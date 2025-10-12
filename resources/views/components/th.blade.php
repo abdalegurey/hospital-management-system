@@ -1,0 +1,1 @@
+<th class="px-2 py-4 border text-left text-xs">{{$slot}}</th>
