@@ -18,6 +18,24 @@ class EventServiceProvider extends ServiceProvider
         Registered::class => [
             SendEmailVerificationNotification::class,
         ],
+        \App\Events\LabRequestCreated::class => [
+            \App\Listeners\NotifyReceptionistOfLabRequest::class,
+        ],
+        \App\Events\LabRequestPaid::class => [
+            \App\Listeners\NotifyLabTechnicianOfPayment::class,
+        ],
+        \App\Events\LabResultUploaded::class => [
+            \App\Listeners\NotifyDoctorOfLabResult::class,
+        ],
+        \App\Events\LabResultRecheck::class => [
+            \App\Listeners\NotifyLabTechnicianOfRecheck::class,
+        ],
+        \App\Events\AppointmentScheduled::class => [
+            \App\Listeners\NotifyDoctorOfNewAppointment::class,
+        ],
+        \App\Events\AppointmentStarted::class => [
+            \App\Listeners\NotifyDoctorOfAppointment::class,
+        ],
     ];
 
     /**

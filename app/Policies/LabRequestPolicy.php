@@ -1,0 +1,144 @@
+<?php
+
+namespace App\Policies;
+
+use App\Models\LabRequest;
+use App\Models\User;
+use Illuminate\Auth\Access\Response;
+
+class LabRequestPolicy
+{
+    /**
+     * Determine whether the user can view any lab requests.
+     */
+    public function viewAny(User $user): bool
+    {
+        // Doctors, Lab Technicians, Receptionists, and Admin can view lab requests
+        return in_array($user->role, ['Admin', 'Doctor', 'Lab Technician', 'Receptionist']);
+    }
+
+    /**
+     * Determine whether the user can view the lab request.
+     */
+    public function view(User $user, LabRequest $labRequest): bool
+    {
+        // Admin can view any request
+        if ($user->role === 'Admin') {
+            return true;
+        }
+
+        // Doctor can view only their own requests
+        if ($user->role === 'Doctor' && $user->doctor) {
+            return $labRequest->doctor_id === $user->doctor->id;
+        }
+
+        // Lab Technician can view paid/processing requests
+        if ($user->role === 'Lab Technician') {
+            return in_array($labRequest->payment_status, ['Paid', 'Processing', 'Completed']);
+        }
+
+        // Receptionist can view all requests (for payment processing)
+        if ($user->role === 'Receptionist') {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Determine whether the user can create lab requests.
+     */
+    public function create(User $user): bool
+    {
+        // Only doctors can create lab requests
+        return $user->role === 'Doctor' && $user->doctor !== null;
+    }
+
+    /**
+     * Determine whether the user can update the lab request.
+     */
+    public function update(User $user, LabRequest $labRequest): Response
+    {
+        // Only doctors can update
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            return Response::deny('Only doctors can edit lab requests.');
+        }
+
+        // Check if doctor owns this request
+        if ($labRequest->doctor_id !== $user->doctor->id) {
+            return Response::deny('You can only edit your own lab requests.');
+        }
+
+        // Check if request has been paid or completed
+        if (in_array($labRequest->payment_status, ['Paid', 'Processing', 'Completed'])) {
+            return Response::deny('Cannot edit lab requests that have been paid or processed.');
+        }
+
+        return Response::allow();
+    }
+
+    /**
+     * Determine whether the user can delete the lab request.
+     */
+    public function delete(User $user, LabRequest $labRequest): Response
+    {
+        // Only doctors can delete
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            return Response::deny('Only doctors can delete lab requests.');
+        }
+
+        // Check if doctor owns this request
+        if ($labRequest->doctor_id !== $user->doctor->id) {
+            return Response::deny('You can only delete your own lab requests.');
+        }
+
+        // Check if request has been paid or completed
+        if (in_array($labRequest->payment_status, ['Paid', 'Processing', 'Completed'])) {
+            return Response::deny('Cannot delete lab requests that have been paid or processed.');
+        }
+
+        return Response::allow();
+    }
+
+    /**
+     * Determine whether the user can restore the lab request.
+     */
+    public function restore(User $user, LabRequest $labRequest): bool
+    {
+        // Only admin can restore
+        return $user->role === 'Admin';
+    }
+
+    /**
+     * Determine whether the user can permanently delete the lab request.
+     */
+    public function forceDelete(User $user, LabRequest $labRequest): bool
+    {
+        // Only admin can force delete
+        return $user->role === 'Admin';
+    }
+
+    /**
+     * Determine whether the user can view results.
+     */
+    public function viewResults(User $user, LabRequest $labRequest): bool
+    {
+        // Admin can view any results
+        if ($user->role === 'Admin') {
+            return true;
+        }
+
+        // Doctor can view results of their own requests
+        if ($user->role === 'Doctor' && $user->doctor) {
+            return $labRequest->doctor_id === $user->doctor->id 
+                && $labRequest->result_status === 'Completed';
+        }
+
+        // Lab Technician can view results they entered
+        if ($user->role === 'Lab Technician') {
+            return $labRequest->result_status === 'Completed';
+        }
+
+        return false;
+    }
+}

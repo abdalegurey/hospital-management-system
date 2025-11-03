@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use App\Traits\Searchable;
+
+class Prescription extends Model
+{
+    use HasFactory, Searchable;
+
+    protected $fillable = [
+        'appointment_id',
+        'patient_id',
+        'doctor_id',
+        'diagnosis',
+        'medicines_data',
+        'notes',
+        'status',
+        'completed_by',
+        'completed_at',
+    ];
+
+    protected $casts = [
+        'medicines_data' => 'array',
+        'completed_at' => 'datetime',
+    ];
+
+    public function appointment()
+    {
+        return $this->belongsTo(Appointment::class);
+    }
+
+    public function patient()
+    {
+        return $this->belongsTo(Patient::class);
+    }
+
+    public function doctor()
+    {
+        return $this->belongsTo(Doctor::class);
+    }
+
+    public function medicines()
+    {
+        return $this->belongsToMany(Medicine::class, 'prescription_medicines')
+                    ->withPivot('quantity', 'dosage', 'instructions', 'status')
+                    ->withTimestamps();
+    }
+
+    public function voiceNotes()
+    {
+        return $this->morphMany(VoiceNote::class, 'noteable');
+    }
+
+    /**
+     * Get the pharmacist who completed this prescription
+     */
+    public function completedBy()
+    {
+        return $this->belongsTo(User::class, 'completed_by');
+    }
+
+    /**
+     * Get all pharmacy sales for this prescription
+     */
+    public function pharmacySales()
+    {
+        return $this->hasMany(PharmacySale::class);
+    }
+
+    /**
+     * Get prescription status options
+     */
+    public static function getStatusOptions(): array
+    {
+        return [
+            'Pending' => 'Pending',
+            'Completed' => 'Completed',
+            'Cancelled' => 'Cancelled',
+        ];
+    }
+
+    /**
+     * Get pending prescriptions count for notifications
+     */
+    public static function pendingCount()
+    {
+        return self::where('status', 'Pending')->count();
+    }
+
+    /**
+     * Scope for pending prescriptions
+     */
+    public function scopePending($query)
+    {
+        return $query->where('status', 'Pending');
+    }
+
+    /**
+     * Scope for completed prescriptions
+     */
+    public function scopeCompleted($query)
+    {
+        return $query->where('status', 'Completed');
+    }
+}

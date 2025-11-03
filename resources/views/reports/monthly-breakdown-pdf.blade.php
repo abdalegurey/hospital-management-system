@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Monthly Revenue Breakdown - {{ $year }}</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'DejaVu Sans', Arial, sans-serif;
+            font-size: 10px;
+            line-height: 1.4;
+            color: #333;
+        }
+        .header {
+            text-align: center;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            margin-bottom: 20px;
+        }
+        .header h1 {
+            font-size: 22px;
+            margin-bottom: 5px;
+        }
+        .header p {
+            font-size: 12px;
+            opacity: 0.9;
+        }
+        .summary-section {
+            background: #f3f4f6;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 5px;
+        }
+        .summary-section h2 {
+            font-size: 14px;
+            margin-bottom: 10px;
+            color: #1f2937;
+        }
+        .summary-grid {
+            display: table;
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        .summary-item {
+            display: table-cell;
+            width: 25%;
+            padding: 8px;
+            text-align: center;
+            background: white;
+            border: 1px solid #e5e7eb;
+        }
+        .summary-item .label {
+            font-size: 9px;
+            color: #6b7280;
+            text-transform: uppercase;
+            margin-bottom: 3px;
+        }
+        .summary-item .value {
+            font-size: 16px;
+            font-weight: bold;
+            color: #111827;
+        }
+        .summary-item .sub-value {
+            font-size: 8px;
+            color: #9ca3af;
+            margin-top: 2px;
+        }
+        .section-title {
+            font-size: 14px;
+            font-weight: bold;
+            color: #1f2937;
+            margin: 20px 0 10px 0;
+            padding-bottom: 5px;
+            border-bottom: 2px solid #3b82f6;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 15px;
+        }
+        table th {
+            background: #3b82f6;
+            color: white;
+            padding: 8px 6px;
+            text-align: center;
+            font-size: 9px;
+            font-weight: bold;
+        }
+        table td {
+            padding: 6px;
+            border-bottom: 1px solid #e5e7eb;
+            font-size: 9px;
+            text-align: center;
+        }
+        table tr:nth-child(even) {
+            background: #f9fafb;
+        }
+        table tr.total-row {
+            background: #dbeafe;
+            font-weight: bold;
+        }
+        .text-right {
+            text-align: right !important;
+        }
+        .text-left {
+            text-align: left !important;
+        }
+        .text-purple {
+            color: #9333ea;
+        }
+        .text-orange {
+            color: #ea580c;
+        }
+        .text-green {
+            color: #16a34a;
+        }
+        .footer {
+            position: fixed;
+            bottom: 0;
+            width: 100%;
+            text-align: center;
+            font-size: 8px;
+            color: #9ca3af;
+            padding: 8px 0;
+            border-top: 1px solid #e5e7eb;
+        }
+        .page-break {
+            page-break-after: always;
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <div class="header">
+        <h1>📅 Monthly Revenue Breakdown</h1>
+        <p>Detailed Patient and Lab Revenue Report for {{ $year }}</p>
+        @if($month)
+            <p style="font-size: 11px; margin-top: 5px;">
+                {{ \Carbon\Carbon::create($year, $month, 1)->format('F Y') }} - Daily Breakdown
+            </p>
+        @endif
+    </div>
+
+    <!-- Yearly Summary -->
+    <div class="summary-section">
+        <h2>📊 {{ $month ? \Carbon\Carbon::create($year, $month, 1)->format('F Y') . ' Summary' : 'Year ' . $year . ' Summary' }}</h2>
+        <div class="summary-grid">
+            <div class="summary-item">
+                <div class="label">Patient Revenue</div>
+                @if($month)
+                    @php
+                        $selectedMonthData = collect($monthlyData)->firstWhere('month', $month);
+                        $displayPatientRevenue = $selectedMonthData['patient_revenue'];
+                        $displayPatientCount = $selectedMonthData['patient_count'];
+                    @endphp
+                    <div class="value">₹{{ number_format($displayPatientRevenue, 2) }}</div>
+                    <div class="sub-value">{{ $displayPatientCount }} patients</div>
+                @else
+                    <div class="value">₹{{ number_format($yearlyPatientRevenue, 2) }}</div>
+                    <div class="sub-value">{{ $yearlyPatientCount }} patients</div>
+                @endif
+            </div>
+            <div class="summary-item">
+                <div class="label">Lab Revenue</div>
+                @if($month)
+                    @php
+                        $displayLabRevenue = $selectedMonthData['lab_revenue'];
+                        $displayLabCount = $selectedMonthData['lab_count'];
+                    @endphp
+                    <div class="value">₹{{ number_format($displayLabRevenue, 2) }}</div>
+                    <div class="sub-value">{{ $displayLabCount }} tests</div>
+                @else
+                    <div class="value">₹{{ number_format($yearlyLabRevenue, 2) }}</div>
+                    <div class="sub-value">{{ $yearlyLabCount }} tests</div>
+                @endif
+            </div>
+            <div class="summary-item">
+                <div class="label">Total Revenue</div>
+                @if($month)
+                    @php
+                        $displayTotal = $selectedMonthData['total_revenue'];
+                    @endphp
+                    <div class="value">₹{{ number_format($displayTotal, 2) }}</div>
+                @else
+                    <div class="value">₹{{ number_format($yearlyTotal, 2) }}</div>
+                @endif
+                <div class="sub-value">Combined Income</div>
+            </div>
+            <div class="summary-item">
+                <div class="label">Total Transactions</div>
+                @if($month)
+                    <div class="value">{{ $displayPatientCount + $displayLabCount }}</div>
+                @else
+                    <div class="value">{{ $yearlyPatientCount + $yearlyLabCount }}</div>
+                @endif
+                <div class="sub-value">All sources</div>
+            </div>
+        </div>
+    </div>
+
+    @if($month && !empty($dailyData))
+        <!-- Daily Breakdown -->
+        <h2 class="section-title">📆 Daily Breakdown - {{ \Carbon\Carbon::create($year, $month, 1)->format('F Y') }}</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Day</th>
+                    <th>Patient Revenue</th>
+                    <th>Patients</th>
+                    <th>Lab Revenue</th>
+                    <th>Lab Tests</th>
+                    <th>Total Revenue</th>
+                </tr>
+            </thead>
+            <tbody>
+                @php $totalDailyRevenue = 0; @endphp
+                @foreach($dailyData as $day)
+                    @php $totalDailyRevenue += $day['total_revenue']; @endphp
+                    <tr>
+                        <td>{{ \Carbon\Carbon::parse($day['date'])->format('M d') }}</td>
+                        <td>{{ $day['day_name'] }}</td>
+                        <td class="text-purple">₹{{ number_format($day['patient_revenue'], 2) }}</td>
+                        <td>{{ $day['patient_count'] }}</td>
+                        <td class="text-orange">₹{{ number_format($day['lab_revenue'], 2) }}</td>
+                        <td>{{ $day['lab_count'] }}</td>
+                        <td class="text-green"><strong>₹{{ number_format($day['total_revenue'], 2) }}</strong></td>
+                    </tr>
+                @endforeach
+                <tr class="total-row">
+                    <td colspan="2">MONTH TOTAL</td>
+                    <td class="text-purple">₹{{ number_format($displayPatientRevenue, 2) }}</td>
+                    <td>{{ $displayPatientCount }}</td>
+                    <td class="text-orange">₹{{ number_format($displayLabRevenue, 2) }}</td>
+                    <td>{{ $displayLabCount }}</td>
+                    <td class="text-green">₹{{ number_format($displayTotal, 2) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    @else
+        <!-- Monthly Summary Table -->
+        <h2 class="section-title">📊 Monthly Summary - {{ $year }}</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Month</th>
+                    <th>Patient Revenue</th>
+                    <th>Patients</th>
+                    <th>Lab Revenue</th>
+                    <th>Lab Tests</th>
+                    <th>Total Revenue</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($monthlyData as $data)
+                    <tr>
+                        <td class="text-left">{{ $data['month_name'] }} {{ $year }}</td>
+                        <td class="text-purple">₹{{ number_format($data['patient_revenue'], 2) }}</td>
+                        <td>{{ $data['patient_count'] }}</td>
+                        <td class="text-orange">₹{{ number_format($data['lab_revenue'], 2) }}</td>
+                        <td>{{ $data['lab_count'] }}</td>
+                        <td class="text-green"><strong>₹{{ number_format($data['total_revenue'], 2) }}</strong></td>
+                    </tr>
+                @endforeach
+                <tr class="total-row">
+                    <td class="text-left">YEAR {{ $year }} TOTAL</td>
+                    <td class="text-purple">₹{{ number_format($yearlyPatientRevenue, 2) }}</td>
+                    <td>{{ $yearlyPatientCount }}</td>
+                    <td class="text-orange">₹{{ number_format($yearlyLabRevenue, 2) }}</td>
+                    <td>{{ $yearlyLabCount }}</td>
+                    <td class="text-green">₹{{ number_format($yearlyTotal, 2) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    @endif
+
+    <!-- Footer -->
+    <div class="footer">
+        Generated on {{ now()->format('F d, Y h:i A') }} | Hospital Management System | Confidential Financial Report
+    </div>
+</body>
+</html>
+
+
+
+
+
+
+

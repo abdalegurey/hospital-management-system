@@ -1,0 +1,110 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="py-6">
+    <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
+        <!-- Header -->
+        <div class="mb-6 flex items-center justify-between">
+            <div>
+                <h2 class="text-3xl font-bold text-gray-900">🧾 Sale Receipt</h2>
+                <p class="text-gray-600 mt-1">Walk-in cash sale (No invoice)</p>
+            </div>
+            <div class="flex gap-3">
+                <button onclick="window.print()" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
+                    <i class="fas fa-print mr-2"></i>Print Receipt
+                </button>
+            </div>
+        </div>
+
+        <!-- Receipt -->
+        <div class="bg-white rounded-lg shadow-lg p-8 print:shadow-none">
+            <!-- Receipt Header -->
+            <div class="text-center border-b-2 border-gray-200 pb-6 mb-6">
+                <h3 class="text-2xl font-bold text-gray-900 mb-2">Hospital Pharmacy</h3>
+                <p class="text-sm text-gray-600">CASH SALE RECEIPT</p>
+                <p class="text-xs text-gray-500 mt-2">{{ now()->format('M d, Y h:i A') }}</p>
+            </div>
+
+            <!-- Items Table -->
+            <div class="mb-6">
+                <table class="min-w-full">
+                    <thead>
+                        <tr class="border-b border-gray-300">
+                            <th class="text-left py-2 text-sm font-bold text-gray-700">Item</th>
+                            <th class="text-center py-2 text-sm font-bold text-gray-700">Qty</th>
+                            <th class="text-right py-2 text-sm font-bold text-gray-700">Price</th>
+                            <th class="text-right py-2 text-sm font-bold text-gray-700">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if(!empty($items))
+                            @foreach($items as $item)
+                            <tr class="border-b border-gray-100">
+                                <td class="py-3 text-sm text-gray-900">{{ $item['medicine_name'] }}</td>
+                                <td class="py-3 text-center text-sm text-gray-700">{{ $item['quantity'] }}</td>
+                                <td class="py-3 text-right text-sm text-gray-700">${{ number_format($item['unit_price'], 2) }}</td>
+                                <td class="py-3 text-right text-sm font-semibold text-gray-900">${{ number_format($item['total'], 2) }}</td>
+                            </tr>
+                            @endforeach
+                        @else
+                            <tr>
+                                <td colspan="4" class="py-8 text-center text-gray-500">
+                                    No items to display
+                                </td>
+                            </tr>
+                        @endif
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Total -->
+            <div class="border-t-2 border-gray-300 pt-4 mb-6">
+                <div class="flex justify-end">
+                    <div class="w-64">
+                        <div class="flex justify-between py-2">
+                            <span class="text-lg font-bold text-gray-900">TOTAL:</span>
+                            <span class="text-lg font-bold text-gray-900">${{ number_format($total ?? 0, 2) }}</span>
+                        </div>
+                        <div class="flex justify-between py-1 text-sm text-gray-600">
+                            <span>Payment:</span>
+                            <span class="font-semibold text-green-600">CASH PAID</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="border-t border-gray-200 pt-6 text-center">
+                <p class="text-sm text-gray-600 mb-2">Served by: <strong>{{ $pharmacist->name ?? 'Pharmacist' }}</strong></p>
+                <p class="text-sm text-gray-500 mb-4">Thank you for your purchase!</p>
+                <p class="text-xs text-gray-400">This is a cash sale receipt. No invoice generated.</p>
+            </div>
+        </div>
+
+        <!-- Back Button -->
+        <div class="mt-6 flex justify-center gap-4">
+            <a href="{{ route('pharmacist.walk-in-sale') }}" class="px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition">
+                <i class="fas fa-plus mr-2"></i>New Sale
+            </a>
+            <a href="{{ route('pharmacist.dashboard') }}" class="px-6 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
+                <i class="fas fa-arrow-left mr-2"></i>Back to Dashboard
+            </a>
+        </div>
+    </div>
+</div>
+
+<style>
+@media print {
+    .no-print, button, a {
+        display: none !important;
+    }
+    body {
+        background: white;
+    }
+}
+</style>
+@endsection
+
+
+
+

@@ -1,0 +1,658 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Appointment;
+use App\Models\Patient;
+use App\Models\Payment;
+use App\Models\LabRequest;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
+use Barryvdh\DomPDF\Facade\Pdf;
+
+class ReportsController extends Controller
+{
+    public function index(Request $request)
+    {
+        // Get filter parameters
+        $filterType = $request->input('filter', 'today'); // today, month, year, custom
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+
+        // Determine date range based on filter
+        $dateRange = $this->getDateRange($filterType, $startDate, $endDate);
+
+        // Get analytics data
+        $appointmentStats = $this->getAppointmentAnalytics($dateRange);
+        $patientStats = $this->getPatientAnalytics($dateRange);
+        $revenueStats = $this->getRevenueAnalytics($dateRange);
+        
+        // Get chart data
+        $appointmentChartData = $this->getAppointmentChartData($dateRange, $filterType);
+        $patientChartData = $this->getPatientChartData($dateRange, $filterType);
+        $revenueChartData = $this->getRevenueChartData($dateRange, $filterType);
+
+        // Calculate growth percentages
+        $growthStats = $this->calculateGrowth($dateRange, $filterType);
+
+        return view('reports.analytics', compact(
+            'appointmentStats',
+            'patientStats',
+            'revenueStats',
+            'appointmentChartData',
+            'patientChartData',
+            'revenueChartData',
+            'growthStats',
+            'filterType',
+            'startDate',
+            'endDate'
+        ));
+    }
+
+    private function getDateRange($filterType, $startDate = null, $endDate = null)
+    {
+        switch ($filterType) {
+            case 'today':
+                return [
+                    'start' => Carbon::today(),
+                    'end' => Carbon::today()->endOfDay()
+                ];
+            case 'month':
+                return [
+                    'start' => Carbon::now()->startOfMonth(),
+                    'end' => Carbon::now()->endOfMonth()
+                ];
+            case 'year':
+                return [
+                    'start' => Carbon::now()->startOfYear(),
+                    'end' => Carbon::now()->endOfYear()
+                ];
+            case 'custom':
+                return [
+                    'start' => $startDate ? Carbon::parse($startDate) : Carbon::today(),
+                    'end' => $endDate ? Carbon::parse($endDate)->endOfDay() : Carbon::today()->endOfDay()
+                ];
+            default:
+                return [
+                    'start' => Carbon::today(),
+                    'end' => Carbon::today()->endOfDay()
+                ];
+        }
+    }
+
+    private function getAppointmentAnalytics($dateRange)
+    {
+        $total = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
+            ->count();
+
+        $byStatus = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
+            ->select('status', DB::raw('count(*) as count'))
+            ->groupBy('status')
+            ->pluck('count', 'status')
+            ->toArray();
+
+        return [
+            'total' => $total,
+            'by_status' => $byStatus,
+            'completed' => $byStatus['Completed'] ?? 0,
+            'pending' => $byStatus['Scheduled'] ?? 0,
+            'cancelled' => $byStatus['Cancelled'] ?? 0,
+        ];
+    }
+
+    private function getPatientAnalytics($dateRange)
+    {
+        $total = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+            ->count();
+
+        $byGender = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+            ->select('gender', DB::raw('count(*) as count'))
+            ->groupBy('gender')
+            ->pluck('count', 'gender')
+            ->toArray();
+
+        return [
+            'total' => $total,
+            'by_gender' => $byGender,
+            'male' => $byGender['Male'] ?? 0,
+            'female' => $byGender['Female'] ?? 0,
+            'other' => $byGender['Other'] ?? 0,
+        ];
+    }
+
+    private function getRevenueAnalytics($dateRange)
+    {
+        // Patient registration fees (from patients.price column)
+        $patientRevenue = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+            ->sum('price');
+
+        $patientPaymentCount = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+            ->whereNotNull('price')
+            ->where('price', '>', 0)
+            ->count();
+
+        // Additional patient payments from payments table (if any)
+        $additionalPatientRevenue = Payment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+            ->sum('amount');
+
+        $additionalPatientCount = Payment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+            ->count();
+
+        // Combine patient revenues
+        $totalPatientRevenue = $patientRevenue + $additionalPatientRevenue;
+        $totalPatientCount = $patientPaymentCount + $additionalPatientCount;
+
+        // Lab test payments (from lab_requests where payment_status = 'Paid')
+        // Using paid_amount which accounts for discounts
+        $labRevenue = LabRequest::where('payment_status', 'Paid')
+            ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
+            ->sum('paid_amount');
+
+        $labPaymentCount = LabRequest::where('payment_status', 'Paid')
+            ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
+            ->count();
+
+        // Combined totals
+        $totalRevenue = $totalPatientRevenue + $labRevenue;
+
+        return [
+            'patient_revenue' => $totalPatientRevenue,
+            'patient_registration_revenue' => $patientRevenue,
+            'patient_additional_revenue' => $additionalPatientRevenue,
+            'patient_count' => $totalPatientCount,
+            'lab_revenue' => $labRevenue,
+            'lab_count' => $labPaymentCount,
+            'total_revenue' => $totalRevenue,
+            'total_transactions' => $totalPatientCount + $labPaymentCount,
+        ];
+    }
+
+    private function getAppointmentChartData($dateRange, $filterType)
+    {
+        if ($filterType === 'year') {
+            // Group by month for yearly view
+            $data = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('MONTH(appointment_date) as month'),
+                    DB::raw('count(*) as count')
+                )
+                ->groupBy('month')
+                ->orderBy('month')
+                ->get();
+
+            $labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            $counts = array_fill(0, 12, 0);
+
+            foreach ($data as $item) {
+                $counts[$item->month - 1] = $item->count;
+            }
+
+            return ['labels' => $labels, 'data' => $counts];
+        } elseif ($filterType === 'month') {
+            // Group by day for monthly view
+            $data = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('DAY(appointment_date) as day'),
+                    DB::raw('count(*) as count')
+                )
+                ->groupBy('day')
+                ->orderBy('day')
+                ->get();
+
+            $daysInMonth = $dateRange['end']->day;
+            $labels = range(1, $daysInMonth);
+            $counts = array_fill(0, $daysInMonth, 0);
+
+            foreach ($data as $item) {
+                $counts[$item->day - 1] = $item->count;
+            }
+
+            return ['labels' => $labels, 'data' => $counts];
+        } else {
+            // For today or custom range, group by hour or date
+            if ($filterType === 'today') {
+                $data = Appointment::whereDate('appointment_date', $dateRange['start'])
+                    ->select(
+                        DB::raw('HOUR(appointment_date) as hour'),
+                        DB::raw('count(*) as count')
+                    )
+                    ->groupBy('hour')
+                    ->orderBy('hour')
+                    ->get();
+
+                $labels = range(0, 23);
+                $counts = array_fill(0, 24, 0);
+
+                foreach ($data as $item) {
+                    $counts[$item->hour] = $item->count;
+                }
+
+                return ['labels' => array_map(fn($h) => $h . ':00', $labels), 'data' => $counts];
+            } else {
+                // Custom date range - group by date
+                $data = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
+                    ->select(
+                        DB::raw('DATE(appointment_date) as date'),
+                        DB::raw('count(*) as count')
+                    )
+                    ->groupBy('date')
+                    ->orderBy('date')
+                    ->get();
+
+                $labels = $data->pluck('date')->map(fn($d) => Carbon::parse($d)->format('M d'))->toArray();
+                $counts = $data->pluck('count')->toArray();
+
+                return ['labels' => $labels, 'data' => $counts];
+            }
+        }
+    }
+
+    private function getPatientChartData($dateRange, $filterType)
+    {
+        if ($filterType === 'year') {
+            $data = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('MONTH(created_at) as month'),
+                    DB::raw('count(*) as count')
+                )
+                ->groupBy('month')
+                ->orderBy('month')
+                ->get();
+
+            $labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            $counts = array_fill(0, 12, 0);
+
+            foreach ($data as $item) {
+                $counts[$item->month - 1] = $item->count;
+            }
+
+            return ['labels' => $labels, 'data' => $counts];
+        } elseif ($filterType === 'month') {
+            $data = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('DAY(created_at) as day'),
+                    DB::raw('count(*) as count')
+                )
+                ->groupBy('day')
+                ->orderBy('day')
+                ->get();
+
+            $daysInMonth = $dateRange['end']->day;
+            $labels = range(1, $daysInMonth);
+            $counts = array_fill(0, $daysInMonth, 0);
+
+            foreach ($data as $item) {
+                $counts[$item->day - 1] = $item->count;
+            }
+
+            return ['labels' => $labels, 'data' => $counts];
+        } else {
+            $data = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('DATE(created_at) as date'),
+                    DB::raw('count(*) as count')
+                )
+                ->groupBy('date')
+                ->orderBy('date')
+                ->get();
+
+            $labels = $data->pluck('date')->map(fn($d) => Carbon::parse($d)->format('M d'))->toArray();
+            $counts = $data->pluck('count')->toArray();
+
+            return ['labels' => $labels, 'data' => $counts];
+        }
+    }
+
+    private function getRevenueChartData($dateRange, $filterType)
+    {
+        if ($filterType === 'year') {
+            // Patient revenue by month (from patients.price)
+            $patientData = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('MONTH(created_at) as month'),
+                    DB::raw('SUM(price) as total')
+                )
+                ->groupBy('month')
+                ->orderBy('month')
+                ->pluck('total', 'month');
+
+            // Lab revenue by month
+            $labData = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('MONTH(paid_at) as month'),
+                    DB::raw('SUM(paid_amount) as total')
+                )
+                ->groupBy('month')
+                ->orderBy('month')
+                ->pluck('total', 'month');
+
+            $labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            $patientRevenue = array_fill(0, 12, 0);
+            $labRevenue = array_fill(0, 12, 0);
+
+            foreach ($patientData as $month => $total) {
+                $patientRevenue[$month - 1] = $total;
+            }
+
+            foreach ($labData as $month => $total) {
+                $labRevenue[$month - 1] = $total;
+            }
+
+            return [
+                'labels' => $labels,
+                'patient_revenue' => $patientRevenue,
+                'lab_revenue' => $labRevenue,
+            ];
+        } elseif ($filterType === 'month') {
+            $patientData = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('DAY(created_at) as day'),
+                    DB::raw('SUM(price) as total')
+                )
+                ->groupBy('day')
+                ->orderBy('day')
+                ->pluck('total', 'day');
+
+            $labData = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('DAY(paid_at) as day'),
+                    DB::raw('SUM(paid_amount) as total')
+                )
+                ->groupBy('day')
+                ->orderBy('day')
+                ->pluck('total', 'day');
+
+            $daysInMonth = $dateRange['end']->day;
+            $labels = range(1, $daysInMonth);
+            $patientRevenue = array_fill(0, $daysInMonth, 0);
+            $labRevenue = array_fill(0, $daysInMonth, 0);
+
+            foreach ($patientData as $day => $total) {
+                $patientRevenue[$day - 1] = $total;
+            }
+
+            foreach ($labData as $day => $total) {
+                $labRevenue[$day - 1] = $total;
+            }
+
+            return [
+                'labels' => $labels,
+                'patient_revenue' => $patientRevenue,
+                'lab_revenue' => $labRevenue,
+            ];
+        } else {
+            $patientData = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('DATE(created_at) as date'),
+                    DB::raw('SUM(price) as total')
+                )
+                ->groupBy('date')
+                ->orderBy('date')
+                ->get();
+
+            $labData = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('DATE(paid_at) as date'),
+                    DB::raw('SUM(total_amount) as total')
+                )
+                ->groupBy('date')
+                ->orderBy('date')
+                ->get();
+
+            $allDates = $patientData->pluck('date')->merge($labData->pluck('date'))->unique()->sort()->values();
+            
+            $labels = $allDates->map(fn($d) => Carbon::parse($d)->format('M d'))->toArray();
+            $patientRevenue = [];
+            $labRevenue = [];
+
+            foreach ($allDates as $date) {
+                $patientRevenue[] = $patientData->firstWhere('date', $date)->total ?? 0;
+                $labRevenue[] = $labData->firstWhere('date', $date)->total ?? 0;
+            }
+
+            return [
+                'labels' => $labels,
+                'patient_revenue' => $patientRevenue,
+                'lab_revenue' => $labRevenue,
+            ];
+        }
+    }
+
+    private function calculateGrowth($dateRange, $filterType)
+    {
+        // Calculate previous period for comparison
+        $diff = $dateRange['start']->diffInDays($dateRange['end']);
+        $prevStart = $dateRange['start']->copy()->subDays($diff + 1);
+        $prevEnd = $dateRange['end']->copy()->subDays($diff + 1);
+
+        // Current period stats
+        $currentAppointments = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])->count();
+        $currentPatients = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])->count();
+        $currentRevenue = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])->sum('price')
+            + LabRequest::where('payment_status', 'Paid')->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])->sum('paid_amount');
+
+        // Previous period stats
+        $prevAppointments = Appointment::whereBetween('appointment_date', [$prevStart, $prevEnd])->count();
+        $prevPatients = Patient::whereBetween('created_at', [$prevStart, $prevEnd])->count();
+        $prevRevenue = Patient::whereBetween('created_at', [$prevStart, $prevEnd])->sum('price')
+            + LabRequest::where('payment_status', 'Paid')->whereBetween('paid_at', [$prevStart, $prevEnd])->sum('paid_amount');
+
+        return [
+            'appointments' => $prevAppointments > 0 ? round((($currentAppointments - $prevAppointments) / $prevAppointments) * 100, 1) : 0,
+            'patients' => $prevPatients > 0 ? round((($currentPatients - $prevPatients) / $prevPatients) * 100, 1) : 0,
+            'revenue' => $prevRevenue > 0 ? round((($currentRevenue - $prevRevenue) / $prevRevenue) * 100, 1) : 0,
+        ];
+    }
+
+    public function monthlyBreakdown(Request $request)
+    {
+        $year = $request->input('year', Carbon::now()->year);
+        $month = $request->input('month');
+
+        // Get all months data for the selected year
+        $monthlyData = [];
+        
+        for ($m = 1; $m <= 12; $m++) {
+            $startDate = Carbon::create($year, $m, 1)->startOfMonth();
+            $endDate = Carbon::create($year, $m, 1)->endOfMonth();
+
+            // Patient revenue from price column
+            $patientRevenue = Patient::whereBetween('created_at', [$startDate, $endDate])
+                ->sum('price');
+
+            $patientCount = Patient::whereBetween('created_at', [$startDate, $endDate])
+                ->whereNotNull('price')
+                ->where('price', '>', 0)
+                ->count();
+
+            // Lab revenue (using paid_amount which includes discounts)
+            $labRevenue = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$startDate, $endDate])
+                ->sum('paid_amount');
+
+            $labCount = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$startDate, $endDate])
+                ->count();
+
+            $monthlyData[] = [
+                'month' => $m,
+                'month_name' => Carbon::create($year, $m, 1)->format('F'),
+                'patient_revenue' => $patientRevenue,
+                'patient_count' => $patientCount,
+                'lab_revenue' => $labRevenue,
+                'lab_count' => $labCount,
+                'total_revenue' => $patientRevenue + $labRevenue,
+            ];
+        }
+
+        // If specific month selected, get daily breakdown
+        $dailyData = [];
+        if ($month) {
+            $startDate = Carbon::create($year, $month, 1)->startOfMonth();
+            $endDate = Carbon::create($year, $month, 1)->endOfMonth();
+            $daysInMonth = $endDate->day;
+
+            for ($d = 1; $d <= $daysInMonth; $d++) {
+                $date = Carbon::create($year, $month, $d);
+
+                $patientRevenue = Patient::whereDate('created_at', $date)->sum('price');
+                $patientCount = Patient::whereDate('created_at', $date)
+                    ->whereNotNull('price')
+                    ->where('price', '>', 0)
+                    ->count();
+
+                $labRevenue = LabRequest::where('payment_status', 'Paid')
+                    ->whereDate('paid_at', $date)
+                    ->sum('paid_amount');
+
+                $labCount = LabRequest::where('payment_status', 'Paid')
+                    ->whereDate('paid_at', $date)
+                    ->count();
+
+                $dailyData[] = [
+                    'date' => $date->format('Y-m-d'),
+                    'day' => $d,
+                    'patient_revenue' => $patientRevenue,
+                    'patient_count' => $patientCount,
+                    'lab_revenue' => $labRevenue,
+                    'lab_count' => $labCount,
+                    'total_revenue' => $patientRevenue + $labRevenue,
+                ];
+            }
+        }
+
+        return view('reports.monthly-breakdown', compact('monthlyData', 'dailyData', 'year', 'month'));
+    }
+
+    public function exportPDF(Request $request)
+    {
+        $filterType = $request->input('filter', 'today');
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+
+        $dateRange = $this->getDateRange($filterType, $startDate, $endDate);
+        
+        $appointmentStats = $this->getAppointmentAnalytics($dateRange);
+        $patientStats = $this->getPatientAnalytics($dateRange);
+        $revenueStats = $this->getRevenueAnalytics($dateRange);
+        $growthStats = $this->calculateGrowth($dateRange, $filterType);
+
+        $pdf = PDF::loadView('reports.pdf', compact(
+            'appointmentStats',
+            'patientStats',
+            'revenueStats',
+            'growthStats',
+            'dateRange',
+            'filterType'
+        ));
+
+        $filename = 'hospital-report-' . Carbon::now()->format('Y-m-d') . '.pdf';
+        return $pdf->download($filename);
+    }
+
+    public function exportMonthlyBreakdownPDF(Request $request)
+    {
+        $year = $request->input('year', Carbon::now()->year);
+        $month = $request->input('month');
+
+        // Get all months data for the selected year
+        $monthlyData = [];
+        
+        for ($m = 1; $m <= 12; $m++) {
+            $startDate = Carbon::create($year, $m, 1)->startOfMonth();
+            $endDate = Carbon::create($year, $m, 1)->endOfMonth();
+
+            // Patient revenue from price column
+            $patientRevenue = Patient::whereBetween('created_at', [$startDate, $endDate])
+                ->sum('price');
+
+            $patientCount = Patient::whereBetween('created_at', [$startDate, $endDate])
+                ->whereNotNull('price')
+                ->where('price', '>', 0)
+                ->count();
+
+            // Lab revenue (using paid_amount which includes discounts)
+            $labRevenue = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$startDate, $endDate])
+                ->sum('paid_amount');
+
+            $labCount = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$startDate, $endDate])
+                ->count();
+
+            $monthlyData[] = [
+                'month' => $m,
+                'month_name' => Carbon::create($year, $m, 1)->format('F'),
+                'patient_revenue' => $patientRevenue,
+                'patient_count' => $patientCount,
+                'lab_revenue' => $labRevenue,
+                'lab_count' => $labCount,
+                'total_revenue' => $patientRevenue + $labRevenue,
+            ];
+        }
+
+        // If specific month selected, get daily breakdown
+        $dailyData = [];
+        if ($month) {
+            $startDate = Carbon::create($year, $month, 1)->startOfMonth();
+            $endDate = Carbon::create($year, $month, 1)->endOfMonth();
+            $daysInMonth = $endDate->day;
+
+            for ($d = 1; $d <= $daysInMonth; $d++) {
+                $date = Carbon::create($year, $month, $d);
+
+                $patientRevenue = Patient::whereDate('created_at', $date)->sum('price');
+                $patientCount = Patient::whereDate('created_at', $date)
+                    ->whereNotNull('price')
+                    ->where('price', '>', 0)
+                    ->count();
+
+                $labRevenue = LabRequest::where('payment_status', 'Paid')
+                    ->whereDate('paid_at', $date)
+                    ->sum('paid_amount');
+
+                $labCount = LabRequest::where('payment_status', 'Paid')
+                    ->whereDate('paid_at', $date)
+                    ->count();
+
+                $dailyData[] = [
+                    'date' => $date->format('Y-m-d'),
+                    'day' => $d,
+                    'day_name' => $date->format('l'),
+                    'patient_revenue' => $patientRevenue,
+                    'patient_count' => $patientCount,
+                    'lab_revenue' => $labRevenue,
+                    'lab_count' => $labCount,
+                    'total_revenue' => $patientRevenue + $labRevenue,
+                ];
+            }
+        }
+
+        // Calculate totals
+        $yearlyPatientRevenue = array_sum(array_column($monthlyData, 'patient_revenue'));
+        $yearlyLabRevenue = array_sum(array_column($monthlyData, 'lab_revenue'));
+        $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue;
+        $yearlyPatientCount = array_sum(array_column($monthlyData, 'patient_count'));
+        $yearlyLabCount = array_sum(array_column($monthlyData, 'lab_count'));
+
+        $pdf = PDF::loadView('reports.monthly-breakdown-pdf', compact(
+            'monthlyData',
+            'dailyData',
+            'year',
+            'month',
+            'yearlyPatientRevenue',
+            'yearlyLabRevenue',
+            'yearlyTotal',
+            'yearlyPatientCount',
+            'yearlyLabCount'
+        ))->setPaper('a4', 'landscape');
+
+        $filename = 'monthly-revenue-breakdown-' . $year . ($month ? '-' . str_pad($month, 2, '0', STR_PAD_LEFT) : '') . '.pdf';
+        return $pdf->download($filename);
+    }
+}
+

@@ -6,14 +6,111 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
-        <!-- Profile -->
-        <div class="ml-auto">
-          <a href="{{ route('profile.edit') }}" class="text-gray-700">Profile</a>
+        
+        <div class="ml-auto flex items-center space-x-4">
+          <!-- Notifications -->
+          <div class="relative" x-data="{ open: false }">
+            <button @click="open = !open" class="relative text-gray-700 hover:text-gray-900 focus:outline-none">
+              <i class="fas fa-bell text-xl"></i>
+              @php
+                $unreadCount = \App\Models\Notification::unreadCount(Auth::id());
+              @endphp
+              @if($unreadCount > 0)
+                <span class="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-bold">
+                  {{ $unreadCount > 9 ? '9+' : $unreadCount }}
+                </span>
+              @endif
+            </button>
+
+            <!-- Notification Dropdown -->
+            <div x-show="open" 
+                 @click.away="open = false"
+                 x-transition:enter="transition ease-out duration-200"
+                 x-transition:enter-start="opacity-0 transform scale-95"
+                 x-transition:enter-end="opacity-100 transform scale-100"
+                 x-transition:leave="transition ease-in duration-150"
+                 x-transition:leave-start="opacity-100 transform scale-100"
+                 x-transition:leave-end="opacity-0 transform scale-95"
+                 class="absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-xl border border-gray-200 z-50"
+                 style="display: none;">
+              
+              <div class="p-4 border-b border-gray-200 flex justify-between items-center">
+                <h3 class="font-semibold text-gray-800">Notifications</h3>
+                <a href="{{ route('notifications.index') }}" class="text-blue-600 hover:text-blue-800 text-sm">
+                  View All
+                </a>
+              </div>
+
+              <div class="max-h-96 overflow-y-auto">
+                @php
+                  $recentNotifications = \App\Models\Notification::where('user_id', Auth::id())
+                    ->orderBy('created_at', 'desc')
+                    ->limit(5)
+                    ->get();
+                @endphp
+
+                @if($recentNotifications->count() > 0)
+                  @foreach($recentNotifications as $notification)
+                    <div class="p-4 border-b border-gray-100 hover:bg-gray-50 {{ $notification->status === 'unread' ? 'bg-blue-50' : '' }}">
+                      <div class="flex items-start space-x-3">
+                        <div class="flex-shrink-0">
+                          @if($notification->type === 'appointment')
+                            <div class="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
+                              <i class="fas fa-calendar-check text-green-600 text-sm"></i>
+                            </div>
+                          @elseif($notification->type === 'lab_request')
+                            <div class="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center">
+                              <i class="fas fa-flask text-purple-600 text-sm"></i>
+                            </div>
+                          @elseif($notification->type === 'lab_result')
+                            <div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                              <i class="fas fa-file-medical text-blue-600 text-sm"></i>
+                            </div>
+                          @elseif($notification->type === 'prescription')
+                            <div class="w-8 h-8 bg-orange-100 rounded-full flex items-center justify-center">
+                              <i class="fas fa-pills text-orange-600 text-sm"></i>
+                            </div>
+                          @endif
+                        </div>
+                        <div class="flex-1 min-w-0">
+                          <p class="text-sm text-gray-800 {{ $notification->status === 'unread' ? 'font-semibold' : '' }}">
+                            {{ Str::limit($notification->message, 80) }}
+                          </p>
+                          <p class="text-xs text-gray-500 mt-1">
+                            {{ $notification->created_at->diffForHumans() }}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  @endforeach
+                @else
+                  <div class="p-8 text-center text-gray-500">
+                    <i class="fas fa-bell-slash text-3xl mb-2"></i>
+                    <p class="text-sm">No notifications</p>
+                  </div>
+                @endif
+              </div>
+
+              @if($recentNotifications->count() > 0)
+                <div class="p-3 border-t border-gray-200 text-center">
+                  <a href="{{ route('notifications.index') }}" class="text-blue-600 hover:text-blue-800 text-sm font-medium">
+                    View All Notifications
+                  </a>
+                </div>
+              @endif
+            </div>
+          </div>
+
+          <!-- Profile -->
+          <div>
+            <a href="{{ route('profile.edit') }}" class="text-gray-700 hover:text-gray-900">Profile</a>
+          </div>
+          
+          <!-- Logout -->
+          <form method="POST" action="{{ route('logout') }}">
+            @csrf
+            <button type="submit" class="text-gray-700 hover:text-gray-900">Log Out</button>
+          </form>
         </div>
-        <!-- Logout -->
-        <form method="POST" action="{{ route('logout') }}" class="ml-4">
-          @csrf
-          <button type="submit" class="text-gray-700">Log Out</button>
-        </form>
       </div>
     </header>

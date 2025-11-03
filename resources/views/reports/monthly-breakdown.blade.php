@@ -1,0 +1,279 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="container mx-auto px-4 py-6">
+    <!-- Header -->
+    <div class="flex justify-between items-center mb-6">
+        <div>
+            <h1 class="text-3xl font-bold text-gray-900">📅 Monthly Revenue Breakdown</h1>
+            <p class="text-gray-600 mt-1">Detailed patient and lab revenue by month</p>
+        </div>
+        <div class="flex gap-3">
+            <a href="{{ route('reports.monthly-breakdown-pdf', ['year' => $year, 'month' => $month]) }}" 
+               class="bg-red-600 text-white px-6 py-3 rounded-lg hover:bg-red-700 shadow-lg transition">
+                <i class="fas fa-file-pdf mr-2"></i>Export PDF
+            </a>
+            <a href="{{ route('reports.analytics') }}" 
+               class="bg-gray-600 text-white px-6 py-3 rounded-lg hover:bg-gray-700 shadow-lg transition">
+                <i class="fas fa-arrow-left mr-2"></i>Back to Analytics
+            </a>
+        </div>
+    </div>
+
+    <!-- Year Selector -->
+    <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+        <form method="GET" action="{{ route('reports.monthly-breakdown') }}" class="flex items-center gap-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Select Year</label>
+                <select name="year" class="border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                    @for($y = Carbon\Carbon::now()->year; $y >= 2020; $y--)
+                        <option value="{{ $y }}" {{ $year == $y ? 'selected' : '' }}>{{ $y }}</option>
+                    @endfor
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Select Month (Optional)</label>
+                <select name="month" class="border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                    <option value="">All Months</option>
+                    @for($m = 1; $m <= 12; $m++)
+                        <option value="{{ $m }}" {{ $month == $m ? 'selected' : '' }}>
+                            {{ Carbon\Carbon::create(null, $m, 1)->format('F') }}
+                        </option>
+                    @endfor
+                </select>
+            </div>
+            <div class="mt-6">
+                <button type="submit" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-bold shadow-lg">
+                    <i class="fas fa-search mr-2"></i>View Report
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Summary Cards - Shows yearly total or selected month -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+        @php
+            // Calculate yearly totals (always needed for the monthly table)
+            $yearlyPatientRevenue = array_sum(array_column($monthlyData, 'patient_revenue'));
+            $yearlyLabRevenue = array_sum(array_column($monthlyData, 'lab_revenue'));
+            $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue;
+            $yearlyPatientCount = array_sum(array_column($monthlyData, 'patient_count'));
+            $yearlyLabCount = array_sum(array_column($monthlyData, 'lab_count'));
+            
+            // If a specific month is selected, show only that month's data in cards
+            if ($month) {
+                $selectedMonthData = collect($monthlyData)->firstWhere('month', $month);
+                $displayPatientRevenue = $selectedMonthData['patient_revenue'];
+                $displayLabRevenue = $selectedMonthData['lab_revenue'];
+                $displayTotal = $selectedMonthData['total_revenue'];
+                $displayPatientCount = $selectedMonthData['patient_count'];
+                $displayLabCount = $selectedMonthData['lab_count'];
+                $displayPeriod = \Carbon\Carbon::create($year, $month, 1)->format('F Y');
+            } else {
+                // Show yearly totals in cards
+                $displayPatientRevenue = $yearlyPatientRevenue;
+                $displayLabRevenue = $yearlyLabRevenue;
+                $displayTotal = $yearlyTotal;
+                $displayPatientCount = $yearlyPatientCount;
+                $displayLabCount = $yearlyLabCount;
+                $displayPeriod = 'Year ' . $year;
+            }
+        @endphp
+
+        <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-lg shadow-lg p-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-purple-100 text-sm font-medium">Patient Revenue</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($displayPatientRevenue, 2) }}</p>
+                    <p class="text-xs mt-2 text-purple-200">{{ $displayPatientCount }} patients</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-user-md text-3xl"></i>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-gradient-to-br from-orange-500 to-orange-600 text-white rounded-lg shadow-lg p-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-orange-100 text-sm font-medium">Lab Revenue</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($displayLabRevenue, 2) }}</p>
+                    <p class="text-xs mt-2 text-orange-200">{{ $displayLabCount }} tests</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-flask text-3xl"></i>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow-lg p-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-green-100 text-sm font-medium">Total Revenue</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($displayTotal, 2) }}</p>
+                    <p class="text-xs mt-2 text-green-200">{{ $displayPeriod }}</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-money-bill-wave text-3xl"></i>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-blue-100 text-sm font-medium">Total Transactions</p>
+                    <p class="text-3xl font-bold mt-2">{{ $displayPatientCount + $displayLabCount }}</p>
+                    <p class="text-xs mt-2 text-blue-200">{{ $month ? 'Monthly' : 'All sources' }}</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-receipt text-3xl"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if($month)
+        <!-- Daily Breakdown for Selected Month -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">
+                📆 Daily Breakdown - {{ Carbon\Carbon::create($year, $month, 1)->format('F Y') }}
+            </h2>
+            
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Day</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Patient Revenue</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Patients</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Lab Revenue</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Lab Tests</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Total Revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @php $totalDailyRevenue = 0; @endphp
+                        @foreach($dailyData as $day)
+                            @php $totalDailyRevenue += $day['total_revenue']; @endphp
+                            <tr class="hover:bg-gray-50 {{ $day['total_revenue'] > 0 ? '' : 'opacity-50' }}">
+                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                    {{ Carbon\Carbon::parse($day['date'])->format('M d, Y') }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                    {{ Carbon\Carbon::parse($day['date'])->format('l') }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-medium text-purple-600">
+                                    ₹{{ number_format($day['patient_revenue'], 2) }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">
+                                    {{ $day['patient_count'] }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-medium text-orange-600">
+                                    ₹{{ number_format($day['lab_revenue'], 2) }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">
+                                    {{ $day['lab_count'] }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-bold text-green-600">
+                                    ₹{{ number_format($day['total_revenue'], 2) }}
+                                </td>
+                            </tr>
+                        @endforeach
+                        <tr class="bg-gray-100 font-bold">
+                            <td colspan="2" class="px-6 py-4 text-sm text-gray-900">MONTH TOTAL</td>
+                            <td class="px-6 py-4 text-sm text-right text-purple-700">
+                                ₹{{ number_format(array_sum(array_column($dailyData, 'patient_revenue')), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-right text-gray-700">
+                                {{ array_sum(array_column($dailyData, 'patient_count')) }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-right text-orange-700">
+                                ₹{{ number_format(array_sum(array_column($dailyData, 'lab_revenue')), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-right text-gray-700">
+                                {{ array_sum(array_column($dailyData, 'lab_count')) }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-right text-green-700">
+                                ₹{{ number_format($totalDailyRevenue, 2) }}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endif
+
+    <!-- Monthly Summary Table -->
+    <div class="bg-white rounded-lg shadow-lg p-6">
+        <h2 class="text-2xl font-bold text-gray-800 mb-4">📊 Monthly Summary - {{ $year }}</h2>
+        
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Month</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Patient Revenue</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Patients</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Lab Revenue</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Lab Tests</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Total Revenue</th>
+                        <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-200">
+                    @foreach($monthlyData as $data)
+                        <tr class="hover:bg-gray-50 {{ $data['total_revenue'] > 0 ? '' : 'opacity-50' }}">
+                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                {{ $data['month_name'] }} {{ $year }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-medium text-purple-600">
+                                ₹{{ number_format($data['patient_revenue'], 2) }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">
+                                {{ $data['patient_count'] }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-medium text-orange-600">
+                                ₹{{ number_format($data['lab_revenue'], 2) }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">
+                                {{ $data['lab_count'] }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-bold text-green-600">
+                                ₹{{ number_format($data['total_revenue'], 2) }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-center">
+                                <a href="{{ route('reports.monthly-breakdown', ['year' => $year, 'month' => $data['month']]) }}" 
+                                   class="text-blue-600 hover:text-blue-800 font-medium text-sm">
+                                    <i class="fas fa-eye mr-1"></i>View Daily
+                                </a>
+                            </td>
+                        </tr>
+                    @endforeach
+                    <tr class="bg-gray-100 font-bold">
+                        <td class="px-6 py-4 text-sm text-gray-900">YEAR {{ $year }} TOTAL</td>
+                        <td class="px-6 py-4 text-sm text-right text-purple-700">
+                            ₹{{ number_format($yearlyPatientRevenue, 2) }}
+                        </td>
+                        <td class="px-6 py-4 text-sm text-right text-gray-700">
+                            {{ $yearlyPatientCount }}
+                        </td>
+                        <td class="px-6 py-4 text-sm text-right text-orange-700">
+                            ₹{{ number_format($yearlyLabRevenue, 2) }}
+                        </td>
+                        <td class="px-6 py-4 text-sm text-right text-gray-700">
+                            {{ $yearlyLabCount }}
+                        </td>
+                        <td class="px-6 py-4 text-sm text-right text-green-700">
+                            ₹{{ number_format($yearlyTotal, 2) }}
+                        </td>
+                        <td class="px-6 py-4"></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+@endsection
+

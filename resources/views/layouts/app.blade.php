@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
 
-  <title>{{ $OtherServices ?? 'Blood Donation Registartion Management System' }}</title>
+  <title>{{ $OtherServices ?? 'Hospital  Management System' }}</title>
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.bunny.net">
@@ -13,6 +13,9 @@
   <link rel="stylesheet" href="{{ asset('assets/css/fontawesome.css') }}" />
   <script src="{{ asset('assets/js/all.min.js') }}"></script>
 
+  <!-- Alpine.js -->
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  
   <!-- Scripts -->
   @vite(['resources/css/app.css', 'resources/js/app.js'])
   <style>
@@ -47,7 +50,85 @@
     <!-- Content -->
     <div class="h-full overflow-hidden pt-20" style="">
       <main id="dashboard-main" class="h-[calc(100vh-10rem)] overflow-auto px-4 py-10">
-        {{ $slot }}
+        <!-- Flash Messages -->
+        @if(session('success'))
+          <div x-data="{ show: true }" 
+               x-show="show" 
+               x-init="setTimeout(() => show = false, 5000)"
+               class="mb-6 bg-green-100 border-l-4 border-green-500 text-green-700 p-4 rounded-lg shadow-lg flex items-start justify-between"
+               role="alert">
+            <div class="flex items-center">
+              <i class="fas fa-check-circle text-2xl mr-3"></i>
+              <div>
+                <p class="font-bold">Success!</p>
+                <p class="text-sm">{{ session('success') }}</p>
+              </div>
+            </div>
+            <button @click="show = false" class="text-green-700 hover:text-green-900">
+              <i class="fas fa-times"></i>
+            </button>
+          </div>
+        @endif
+
+        @if(session('error'))
+          <div x-data="{ show: true }" 
+               x-show="show" 
+               x-init="setTimeout(() => show = false, 7000)"
+               class="mb-6 bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg shadow-lg flex items-start justify-between"
+               role="alert">
+            <div class="flex items-center">
+              <i class="fas fa-exclamation-circle text-2xl mr-3"></i>
+              <div>
+                <p class="font-bold">Error!</p>
+                <p class="text-sm">{{ session('error') }}</p>
+              </div>
+            </div>
+            <button @click="show = false" class="text-red-700 hover:text-red-900">
+              <i class="fas fa-times"></i>
+            </button>
+          </div>
+        @endif
+
+        @if(session('warning'))
+          <div x-data="{ show: true }" 
+               x-show="show" 
+               x-init="setTimeout(() => show = false, 6000)"
+               class="mb-6 bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4 rounded-lg shadow-lg flex items-start justify-between"
+               role="alert">
+            <div class="flex items-center">
+              <i class="fas fa-exclamation-triangle text-2xl mr-3"></i>
+              <div>
+                <p class="font-bold">Warning!</p>
+                <p class="text-sm">{{ session('warning') }}</p>
+              </div>
+            </div>
+            <button @click="show = false" class="text-yellow-700 hover:text-yellow-900">
+              <i class="fas fa-times"></i>
+            </button>
+          </div>
+        @endif
+
+        @if(session('info'))
+          <div x-data="{ show: true }" 
+               x-show="show" 
+               x-init="setTimeout(() => show = false, 5000)"
+               class="mb-6 bg-blue-100 border-l-4 border-blue-500 text-blue-700 p-4 rounded-lg shadow-lg flex items-start justify-between"
+               role="alert">
+            <div class="flex items-center">
+              <i class="fas fa-info-circle text-2xl mr-3"></i>
+              <div>
+                <p class="font-bold">Info</p>
+                <p class="text-sm">{{ session('info') }}</p>
+              </div>
+            </div>
+            <button @click="show = false" class="text-blue-700 hover:text-blue-900">
+              <i class="fas fa-times"></i>
+            </button>
+          </div>
+        @endif
+
+        @yield('content')
+        {{ $slot ?? '' }}
       </main>
     </div>
   </div>
@@ -69,6 +150,8 @@
    }
     })
 </script>
+
+@stack('scripts')
 
 </body>
 </html>

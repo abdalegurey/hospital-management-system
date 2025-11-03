@@ -1,0 +1,226 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="container mx-auto px-4 py-6">
+    <!-- Header -->
+    <div class="mb-6 flex items-center justify-between">
+        <div>
+            <h1 class="text-3xl font-bold text-gray-900">🛒 Medicine Purchases</h1>
+            <p class="text-gray-600 mt-1">Track all medicine purchase transactions</p>
+        </div>
+        <div class="flex gap-3">
+            <a href="{{ route('pharmacist.purchase-report-pdf') }}{{ request()->getQueryString() ? '?' . request()->getQueryString() : '' }}" 
+               class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
+                <i class="fas fa-file-pdf mr-2"></i>
+                Export PDF
+            </a>
+            <a href="{{ route('pharmacist.purchases.create') }}" 
+               class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
+                <i class="fas fa-plus mr-2"></i>
+                New Purchase
+            </a>
+        </div>
+    </div>
+
+    <!-- Statistics Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
+        <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-blue-100 text-xs font-medium">Today's Cost</p>
+                    <p class="text-2xl font-bold mt-1">₹{{ number_format($dailyCost, 2) }}</p>
+                </div>
+                <i class="fas fa-calendar-day text-2xl opacity-50"></i>
+            </div>
+        </div>
+
+        <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow-lg p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-green-100 text-xs font-medium">Monthly Cost</p>
+                    <p class="text-2xl font-bold mt-1">₹{{ number_format($monthlyCost, 2) }}</p>
+                </div>
+                <i class="fas fa-calendar-alt text-2xl opacity-50"></i>
+            </div>
+        </div>
+
+        <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-lg shadow-lg p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-purple-100 text-xs font-medium">Yearly Cost</p>
+                    <p class="text-2xl font-bold mt-1">₹{{ number_format($yearlyCost, 2) }}</p>
+                </div>
+                <i class="fas fa-chart-line text-2xl opacity-50"></i>
+            </div>
+        </div>
+
+        <div class="bg-gradient-to-br from-red-500 to-red-600 text-white rounded-lg shadow-lg p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-red-100 text-xs font-medium">Total Cost</p>
+                    <p class="text-2xl font-bold mt-1">₹{{ number_format($totalCost, 2) }}</p>
+                </div>
+                <i class="fas fa-money-bill-wave text-2xl opacity-50"></i>
+            </div>
+        </div>
+
+        <div class="bg-gradient-to-br from-indigo-500 to-indigo-600 text-white rounded-lg shadow-lg p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-indigo-100 text-xs font-medium">Total Purchases</p>
+                    <p class="text-2xl font-bold mt-1">{{ $totalPurchases }}</p>
+                </div>
+                <i class="fas fa-shopping-cart text-2xl opacity-50"></i>
+            </div>
+        </div>
+    </div>
+
+    <!-- Search and Filters -->
+    <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+        <form method="GET" action="{{ route('pharmacist.purchases') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Search</label>
+                <input type="text" name="search" value="{{ request('search') }}" 
+                       placeholder="Invoice, medicine, supplier..." 
+                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Supplier</label>
+                <select name="supplier_id" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    <option value="">All Suppliers</option>
+                    @foreach($suppliers as $supplier)
+                        <option value="{{ $supplier->id }}" {{ request('supplier_id') == $supplier->id ? 'selected' : '' }}>
+                            {{ $supplier->name }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">From Date</label>
+                <input type="date" name="from_date" value="{{ request('from_date') }}" 
+                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">To Date</label>
+                <input type="date" name="to_date" value="{{ request('to_date') }}" 
+                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+            </div>
+
+            <div class="md:col-span-4 flex items-end gap-2">
+                <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg transition flex-1">
+                    <i class="fas fa-search mr-2"></i>Filter
+                </button>
+                <a href="{{ route('pharmacist.purchases') }}" class="bg-gray-500 hover:bg-gray-600 text-white px-6 py-2 rounded-lg transition">
+                    <i class="fas fa-redo mr-2"></i>Reset
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Purchases Table -->
+    <div class="bg-white rounded-lg shadow-lg overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-200">
+            <h2 class="text-xl font-bold text-gray-900">
+                <i class="fas fa-list text-indigo-600 mr-2"></i>
+                Purchase History ({{ $purchases->total() }})
+            </h2>
+        </div>
+
+        @if($purchases->count() > 0)
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Invoice</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Medicine</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit Price</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total Cost</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @foreach($purchases as $purchase)
+                            <tr class="hover:bg-gray-50">
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <span class="text-sm font-bold text-indigo-600">{{ $purchase->invoice_number }}</span>
+                                </td>
+                                <td class="px-6 py-4">
+                                    <div>
+                                        <p class="text-sm font-medium text-gray-900">{{ $purchase->medicine->name }}</p>
+                                        @if($purchase->batch_number)
+                                            <p class="text-xs text-gray-500">Batch: {{ $purchase->batch_number }}</p>
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="px-6 py-4 text-sm text-gray-600">
+                                    {{ $purchase->supplier ? $purchase->supplier->name : '-' }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                    {{ $purchase->quantity }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                    ₹{{ number_format($purchase->purchase_price, 2) }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">
+                                    ₹{{ number_format($purchase->total_cost, 2) }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                    {{ \Carbon\Carbon::parse($purchase->purchase_date)->format('M d, Y') }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    <div class="flex items-center gap-2">
+                                        <a href="{{ route('pharmacist.purchases.view', $purchase->id) }}" 
+                                           class="text-blue-600 hover:text-blue-800" title="View Details">
+                                            <i class="fas fa-eye"></i>
+                                        </a>
+                                        <form action="{{ route('pharmacist.purchases.delete', $purchase->id) }}" 
+                                              method="POST" class="inline"
+                                              onsubmit="return confirm('Are you sure? This will restore the stock quantity.');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="text-red-600 hover:text-red-800" title="Delete">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                    <tfoot class="bg-gray-50">
+                        <tr>
+                            <td colspan="5" class="px-6 py-4 text-right font-bold text-gray-900">Total:</td>
+                            <td class="px-6 py-4 font-bold text-indigo-600">
+                                ₹{{ number_format($purchases->sum('total_cost'), 2) }}
+                            </td>
+                            <td colspan="2"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            <!-- Pagination -->
+            <div class="px-6 py-4 border-t border-gray-200">
+                {{ $purchases->links() }}
+            </div>
+        @else
+            <div class="p-12 text-center">
+                <i class="fas fa-shopping-cart text-6xl text-gray-300 mb-4"></i>
+                <p class="text-gray-500 text-lg">No purchases found</p>
+                <a href="{{ route('pharmacist.purchases.create') }}" 
+                   class="inline-block mt-4 bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg transition">
+                    <i class="fas fa-plus mr-2"></i>Record First Purchase
+                </a>
+            </div>
+        @endif
+    </div>
+</div>
+@endsection
+
+

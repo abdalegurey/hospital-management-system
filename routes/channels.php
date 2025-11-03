@@ -16,3 +16,8 @@ use Illuminate\Support\Facades\Broadcast;
 Broadcast::channel('App.Models.User.{id}', function ($user, $id) {
     return (int) $user->id === (int) $id;
 });
+
+// Private channel for lab technicians
+Broadcast::channel('role.lab', function ($user) {
+    return in_array($user->role, ['Lab Technician', 'Admin']);
+});

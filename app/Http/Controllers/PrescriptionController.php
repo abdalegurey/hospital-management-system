@@ -1,0 +1,266 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Prescription;
+use App\Models\Patient;
+use App\Models\Doctor;
+use App\Models\Medicine;
+use App\Events\PrescriptionCreated;
+use App\Services\InvoiceService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+
+class PrescriptionController extends Controller
+{
+    protected $invoiceService;
+
+    public function __construct(InvoiceService $invoiceService)
+    {
+        $this->invoiceService = $invoiceService;
+        // Doctors can create/edit/delete their own prescriptions
+        $this->middleware('can:is_doctor')->only(['create', 'store']);
+        // Doctors, Pharmacists, and Admin can view prescriptions
+        // Edit and delete are controlled by PrescriptionPolicy
+        // Pharmacists can mark dispensed
+        $this->middleware('can:manage_pharmacy')->only(['markDispensed']);
+    }
+
+    /**
+     * Display a listing of prescriptions with search and filters
+     */
+    public function index(Request $request)
+    {
+        // Allow doctors, pharmacists, and admin to view prescriptions
+        if (!in_array(Auth::user()->role, ['Admin', 'Doctor', 'Pharmacist'])) {
+            abort(403, 'Unauthorized access to prescriptions.');
+        }
+
+        $filters = $request->only(['search', 'status', 'start_date', 'end_date', 'sort_by', 'sort_direction']);
+        
+        $prescriptions = Prescription::search($filters, ['diagnosis', 'notes'])
+            ->with(['patient', 'doctor'])
+            ->orderBy('created_at', 'desc')
+            ->paginate(10);
+
+        $statusOptions = Prescription::getStatusOptions();
+
+        return view('prescriptions.index', compact('prescriptions', 'statusOptions', 'filters'));
+    }
+
+    /**
+     * Show the form for creating a new prescription
+     */
+    public function create(Request $request)
+    {
+        $patients = Patient::orderBy('first_name')->get();
+        $doctors = Doctor::orderBy('first_name')->get();
+        $medicines = Medicine::orderBy('name')->get();
+
+        $prefill = [
+            'appointment_id' => $request->get('appointment_id'),
+            'patient_id' => $request->get('patient_id'),
+            'doctor_id' => $request->get('doctor_id'),
+        ];
+
+        return view('prescriptions.create', compact('patients', 'doctors', 'medicines', 'prefill'));
+    }
+
+    /**
+     * Store a newly created prescription
+     */
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'appointment_id' => 'nullable|exists:appointments,id',
+            'patient_id' => 'required|exists:patients,id',
+            'doctor_id' => 'required|exists:doctors,id',
+            'diagnosis' => 'required|string|max:500',
+            'notes' => 'nullable|string',
+            'medicines' => 'required|array|min:1',
+            'medicines.*.name' => 'required|string|max:255',
+            'medicines.*.dosage' => 'required|string|max:100',
+            'medicines.*.quantity' => 'required|integer|min:1',
+            'medicines.*.frequency' => 'required|string|max:100',
+            'medicines.*.instructions' => 'nullable|string',
+        ]);
+
+        // Store medicines as JSON array
+        $medicinesData = array_map(function($medicine) {
+            return [
+                'name' => $medicine['name'],
+                'quantity' => $medicine['quantity'],
+                'dosage' => $medicine['dosage'],
+                'frequency' => $medicine['frequency'],
+                'instructions' => $medicine['instructions'] ?? null,
+            ];
+        }, $validated['medicines']);
+
+        $prescription = Prescription::create([
+            'appointment_id' => $validated['appointment_id'] ?? null,
+            'patient_id' => $validated['patient_id'],
+            'doctor_id' => $validated['doctor_id'],
+            'diagnosis' => $validated['diagnosis'],
+            'medicines_data' => $medicinesData,
+            'notes' => $validated['notes'],
+            'status' => 'Pending',
+        ]);
+
+        // ✅ Dispatch event - Pharmacy Dashboard receives update in real-time
+        event(new PrescriptionCreated($prescription));
+
+        return redirect()->route('prescriptions.show', $prescription)
+            ->with('success', 'Prescription created successfully and sent to pharmacy! Pharmacist will be notified.');
+    }
+
+    /**
+     * Display a specific prescription
+     */
+    public function show(Prescription $prescription)
+    {
+        // Allow doctors, pharmacists, and admin to view prescriptions
+        if (!in_array(Auth::user()->role, ['Admin', 'Doctor', 'Pharmacist'])) {
+            abort(403, 'Unauthorized access to prescription details.');
+        }
+
+        $prescription->load(['patient', 'doctor', 'medicines']);
+        return view('prescriptions.show', compact('prescription'));
+    }
+
+    /**
+     * Show the form for editing a prescription
+     */
+    public function edit(Prescription $prescription)
+    {
+        // Use policy authorization
+        $this->authorize('update', $prescription);
+
+        $prescription->load(['patient', 'doctor']);
+        $patients = Patient::orderBy('first_name')->get();
+
+        return view('prescriptions.edit', compact('prescription', 'patients'));
+    }
+
+    /**
+     * Update a prescription
+     */
+    public function update(Request $request, Prescription $prescription)
+    {
+        // Use policy authorization
+        $this->authorize('update', $prescription);
+
+        $validated = $request->validate([
+            'patient_id' => 'required|exists:patients,id',
+            'diagnosis' => 'required|string|max:500',
+            'notes' => 'nullable|string',
+            'medicines' => 'required|array|min:1',
+            'medicines.*.name' => 'required|string|max:255',
+            'medicines.*.dosage' => 'required|string|max:100',
+            'medicines.*.quantity' => 'required|integer|min:1',
+            'medicines.*.frequency' => 'required|string|max:100',
+            'medicines.*.instructions' => 'nullable|string',
+        ]);
+
+        // Store medicines as JSON array
+        $medicinesData = array_map(function($medicine) {
+            return [
+                'name' => $medicine['name'],
+                'quantity' => $medicine['quantity'],
+                'dosage' => $medicine['dosage'],
+                'frequency' => $medicine['frequency'],
+                'instructions' => $medicine['instructions'] ?? null,
+            ];
+        }, $validated['medicines']);
+
+        $prescription->update([
+            'patient_id' => $validated['patient_id'],
+            'diagnosis' => $validated['diagnosis'],
+            'medicines_data' => $medicinesData,
+            'notes' => $validated['notes'],
+        ]);
+
+        return redirect()->route('prescriptions.show', $prescription)
+            ->with('success', 'Prescription updated successfully! The pharmacist will see the changes.');
+    }
+
+    /**
+     * Mark prescription as dispensed
+     */
+    public function markDispensed(Request $request, Prescription $prescription)
+    {
+        $validated = $request->validate([
+            'medicines' => 'required|array',
+            'medicines.*.id' => 'required|exists:medicines,id',
+            'medicines.*.quantity_dispensed' => 'required|integer|min:0',
+        ]);
+
+        $allDispensed = true;
+
+        foreach ($validated['medicines'] as $medicine) {
+            $prescriptionMedicine = $prescription->medicines()
+                ->where('medicine_id', $medicine['id'])
+                ->first();
+
+            if ($prescriptionMedicine) {
+                $quantityDispensed = $medicine['quantity_dispensed'];
+                $quantityOrdered = $prescriptionMedicine->pivot->quantity;
+
+                // Update pivot status
+                if ($quantityDispensed >= $quantityOrdered) {
+                    $prescription->medicines()->updateExistingPivot(
+                        $medicine['id'],
+                        ['status' => 'Dispensed']
+                    );
+                    // Reduce stock
+                    Medicine::find($medicine['id'])->decrement('stock_quantity', $quantityDispensed);
+                } else {
+                    $prescription->medicines()->updateExistingPivot(
+                        $medicine['id'],
+                        ['status' => 'Partial']
+                    );
+                    $allDispensed = false;
+                    // Reduce stock by dispensed amount
+                    Medicine::find($medicine['id'])->decrement('stock_quantity', $quantityDispensed);
+                }
+            }
+        }
+
+        $prescription->update([
+            'status' => $allDispensed ? 'Dispensed' : 'Partial'
+        ]);
+
+        return redirect()->route('prescriptions.show', $prescription)
+            ->with('success', 'Prescription marked as dispensed');
+    }
+
+    /**
+     * Remove a prescription
+     */
+    public function destroy(Prescription $prescription)
+    {
+        // Use policy authorization
+        $this->authorize('delete', $prescription);
+
+        // Store prescription ID for message
+        $prescriptionId = $prescription->id;
+
+        $prescription->medicines()->detach();
+        $prescription->delete();
+
+        return redirect()->route('prescriptions.index')
+            ->with('success', "Prescription #{$prescriptionId} has been deleted successfully.");
+    }
+
+    /**
+     * Generate PDF for prescription
+     */
+    public function generatePDF(Prescription $prescription)
+    {
+        $prescription->load(['patient', 'doctor', 'completedBy']);
+        
+        $pdf = \PDF::loadView('prescriptions.pdf', compact('prescription'));
+        
+        $filename = 'prescription-' . $prescription->id . '-' . $prescription->created_at->format('Y-m-d') . '.pdf';
+        return $pdf->download($filename);
+    }
+}

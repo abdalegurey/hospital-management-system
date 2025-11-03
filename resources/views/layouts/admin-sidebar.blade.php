@@ -1,89 +1,356 @@
 <aside class="fixed inset-y-0 left-0 z-40 w-64 transform -translate-x-full bg-gray-800 text-white transition-transform duration-300 lg:relative lg:translate-x-0 mt-10">
-  <nav class="flex-1 overflow-y-auto max-h-screen"> <!-- Added overflow-y-auto and max-h-screen -->
-    <ul class="mt-12 flex flex-col">
-      <!-- Item 10 -->
-<li class="relative transition">
-  <div class="relative m-2 flex items-center rounded-xl border-b-4 border-gray-300 bg-gray-50 py-3 pl-5 text-sm text-gray-500">
-    <span class=" fas fa-tachometer-alt text-2xl mr-5 flex w-5 text-gray-500">
-     
-    </span>
-    <a href="">Dashboard</a>
+  <div class="flex items-center justify-center h-16 border-b border-gray-700">
+    <span class="text-2xl font-bold">🏥 HMS</span>
   </div>
-</li>
-
-
-<li class="relative transition">
-  <div class="relative m-2 flex items-center rounded-xl border-b-4 border-gray-300 bg-gray-50 py-3 pl-5 text-sm text-gray-500">
-    <span class="fas fa-tint text-2xl  mr-5 flex w-5 text-gray-500">
-     
-   
-    </span>
-    <a href="">  Registration Blood</a>
-  </div>
-</li>
-
-
-<li class="relative transition">
-  <div class="relative m-2 flex items-center rounded-xl border-b-4 border-gray-300 bg-gray-50 py-3 pl-5 text-sm text-gray-500">
-    <span class="fas fa-search mr-5 flex w-5 text-gray-500">
-     
-    </span>
-    <a href="">Search Blood</a>
-  </div>
-</li>
-      <!-- Item 1 -->
-      <li class="relative transition">
-        <input class="peer hidden" type="checkbox" id="menu-1" />
-        <div class="relative m-2 flex items-center rounded-xl border-b-4 border-gray-300 bg-gray-50 py-3 pl-5 text-sm text-gray-500">
-          <span class="fas fa-file-alt text-2xl mr-5 flex w-5 text-gray-500">
-           
-          </span>
- Reports Blood
-          <label for="menu-1" class="absolute inset-0 h-full w-full cursor-pointer"></label>
-        </div>
-        <ul class="duration-400 peer-checked:max-h-96 m-2 flex max-h-0 flex-col overflow-hidden rounded-2xl bg-gray-100 transition-all duration-300">
-          <li class="m-2 flex cursor-pointer rounded-xl py-3 pl-5 text-sm text-gray-500 hover:bg-white">
-            
-         <a href=""> Daily Blood Registration</a>
-        
-        </li>
-          <li class="m-2 flex cursor-pointer rounded-xl py-3 pl-5 text-sm text-gray-500 hover:bg-white">
-           <a href=""> Monthly Blood Registration</a>
-          
-          </li>
-          <li class="m-2 flex cursor-pointer rounded-xl py-3 pl-5 text-sm text-gray-500 hover:bg-white">
-            <a href=""> Yearly Blood Registration</a>
-           
-          
-          </li>
-          <li class="m-2 flex cursor-pointer rounded-xl py-3 pl-5 text-sm text-gray-500 hover:bg-white">
-            
-        
-          <a href=""> Dashboard Blood Registration</a>
-        
-        </li>
-        </ul>
+  
+  <nav class="flex-1 overflow-y-auto max-h-screen">
+    <ul class="mt-6">
+      <!-- Dashboard -->
+      <li class="relative">
+        <a href="{{ route('dashboard') }}" class="relative flex items-center rounded-xl bg-gray-900 py-3 pl-4 text-sm text-white hover:bg-gray-700 transition">
+          <i class="fas fa-tachometer-alt text-xl mr-4"></i>
+          <span>Dashboard</span>
+        </a>
       </li>
 
-      <li class="relative transition">
-  <div class="relative m-2 flex items-center rounded-xl border-b-4 border-gray-300 bg-gray-50 py-3 pl-5 text-sm text-gray-500">
-    <span class=" fas fa-users text-2xl mr-5 flex w-5 text-gray-500">
-     
-    </span>
-    <a href="">Users</a>
-  </div>
-</li>
+      <!-- Role-based separators and items -->
+      @if(auth()->user()->role === 'Admin')
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Admin Panel</li>
+        
+        <!-- Patients -->
+        <li class="relative">
+          <a href="{{ route('patients.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-user-injured text-xl mr-4"></i>
+            <span>Patients</span>
+          </a>
+        </li>
 
+        <!-- Doctors -->
+        <li class="relative">
+          <a href="{{ route('doctors.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-user-doctor text-xl mr-4"></i>
+            <span>Doctors</span>
+          </a>
+        </li>
 
+        <!-- Departments/Settings -->
+        <li class="relative">
+          <a href="#" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-building text-xl mr-4"></i>
+            <span>Departments</span>
+          </a>
+        </li>
+      @endif
 
-      <!-- Item 2 -->
-  
+      @if(in_array(auth()->user()->role, ['Admin', 'Receptionist']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Reception</li>
+        
+        <!-- Patients -->
+        <li class="relative">
+          <a href="{{ route('patients.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-user-injured text-xl mr-4"></i>
+            <span>Patients</span>
+          </a>
+        </li>
 
-<!-- Item 4 -->
+        <!-- Appointments -->
+        <li class="relative">
+          <a href="{{ route('appointments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-calendar-check text-xl mr-4"></i>
+            <span>Appointments</span>
+          </a>
+        </li>
 
+        <!-- Lab Test Payments -->
+        <li class="relative">
+          <a href="{{ route('lab-tests.payments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
+            <span>Lab Test Payments</span>
+          </a>
+        </li>
+        
+        <!-- Analytics & Reports (for Admin & Receptionist) -->
+        <li class="relative">
+          <a href="{{ route('reports.analytics') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-pie text-xl mr-4"></i>
+            <span>Analytics & Reports</span>
+          </a>
+        </li>
+      @endif
 
-      <!-- Additional menu items (3 to 9) go here as in the previous code -->
+      @if(auth()->user()->role === 'Doctor')
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Clinical</li>
+        
+        <!-- My Appointments -->
+        <li class="relative">
+          <a href="{{ route('doctor.appointments') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-calendar-check text-xl mr-4"></i>
+            <span>My Appointments</span>
+          </a>
+        </li>
 
+        <!-- Prescriptions -->
+        <li class="relative">
+          <a href="{{ route('prescriptions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-prescription text-xl mr-4"></i>
+            <span>Prescriptions</span>
+          </a>
+        </li>
+
+        <!-- My Lab Requests -->
+        <li class="relative">
+          <a href="{{ route('lab-requests.my-requests') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-flask text-xl mr-4"></i>
+            <span>My Lab Requests</span>
+            @php
+              $pendingLabRequests = \App\Models\LabRequest::where('doctor_id', auth()->user()->doctor->id ?? 0)
+                  ->where('payment_status', 'Completed')
+                  ->whereHas('labResults')
+                  ->count();
+            @endphp
+            @if($pendingLabRequests > 0)
+              <span class="ml-auto bg-green-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+                {{ $pendingLabRequests }}
+              </span>
+            @endif
+          </a>
+        </li>
+
+        <!-- Surgery -->
+        <li class="relative">
+          <a href="{{ route('surgeries.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-procedures text-xl mr-4"></i>
+            <span>Surgery</span>
+          </a>
+        </li>
+      @endif
+
+      @if(auth()->user()->role === 'Admin')
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Laboratory</li>
+
+        <!-- Lab Tests -->
+        <li class="relative">
+          <a href="{{ route('lab-tests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-flask text-xl mr-4"></i>
+            <span>Lab Tests</span>
+          </a>
+        </li>
+
+        <!-- Lab Requests -->
+        <li class="relative">
+          <a href="{{ route('lab-requests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-clipboard-list text-xl mr-4"></i>
+            <span>Lab Requests</span>
+          </a>
+        </li>
+
+        <!-- Lab Test Data Entry -->
+        <li class="relative">
+          <a href="{{ route('lab-tests-management.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-database text-xl mr-4"></i>
+            <span>Lab Test Data Entry</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'Pharmacist']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">💊 Pharmacy</li>
+        
+        <!-- Pharmacist Dashboard -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.dashboard') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-tachometer-alt text-xl mr-4"></i>
+            <span>Pharmacy Dashboard</span>
+          </a>
+        </li>
+
+        <!-- Prescriptions (with notification badge) -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.prescriptions') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-prescription-bottle-alt text-xl mr-4"></i>
+            <span>Prescriptions</span>
+            @php
+              $pendingCount = \App\Models\Prescription::where('status', 'Pending')->count();
+            @endphp
+            @if($pendingCount > 0)
+              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full px-2 py-1">{{ $pendingCount }}</span>
+            @endif
+          </a>
+        </li>
+
+        <!-- Invoice Sales (Hospital/Credit) -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.invoice-sale') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
+            <span>Invoice Sales</span>
+          </a>
+        </li>
+
+        <!-- Walk-in Sales (Cash) -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.walk-in-sale') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-shopping-cart text-xl mr-4"></i>
+            <span>Walk-in Sales (Cash)</span>
+          </a>
+        </li>
+
+        <!-- Transactions -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.transactions') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-exchange-alt text-xl mr-4"></i>
+            <span>Transactions</span>
+          </a>
+        </li>
+
+        <!-- Analytics -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.analytics') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-line text-xl mr-4"></i>
+            <span>Analytics</span>
+          </a>
+        </li>
+
+        <!-- Invoices -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.invoices') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-invoice text-xl mr-4"></i>
+            <span>Invoices</span>
+          </a>
+        </li>
+
+        <!-- Sales Report -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.sales-report') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
+            <span>Sales Report</span>
+          </a>
+        </li>
+
+        <!-- Inventory Management Section -->
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">📦 Inventory Management</li>
+
+        <!-- Medicine Stock -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.inventory') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-boxes text-xl mr-4"></i>
+            <span>Medicine Stock</span>
+          </a>
+        </li>
+
+        <!-- Medicine Purchases (New Orders) -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.purchases') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-shopping-cart text-xl mr-4"></i>
+            <span>Medicine Purchases</span>
+            <span class="ml-2 text-xs bg-indigo-500 text-white px-2 py-0.5 rounded">New Orders</span>
+          </a>
+        </li>
+
+        <!-- Quick Restock -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.restock') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-plus-circle text-xl mr-4"></i>
+            <span>Quick Restock</span>
+            <span class="ml-2 text-xs bg-green-500 text-white px-2 py-0.5 rounded">Existing</span>
+          </a>
+        </li>
+
+        <!-- Suppliers -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.suppliers') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-truck text-xl mr-4"></i>
+            <span>Suppliers</span>
+          </a>
+        </li>
+
+        <!-- Purchase Reports -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.purchases') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-pdf text-xl mr-4"></i>
+            <span>Purchase Reports</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'Lab Technician']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">🔬 Laboratory</li>
+        
+        <!-- Lab Test Data Entry (Master Data) -->
+        <li class="relative">
+          <a href="{{ route('lab-tests-management.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-database text-xl mr-4"></i>
+            <span>Lab Test Data Entry</span>
+          </a>
+        </li>
+        
+        <!-- Lab Requests (Processing Queue) -->
+        <li class="relative">
+          <a href="{{ route('lab-requests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-clipboard-list text-xl mr-4"></i>
+            <span>Lab Requests Queue</span>
+          </a>
+        </li>
+        
+        <!-- Old Lab Tests (if still needed) -->
+        <li class="relative">
+          <a href="{{ route('lab-tests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-flask-vial text-xl mr-4"></i>
+            <span>Old Lab System</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'Nurse', 'Doctor']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Ward Management</li>
+        
+        <!-- Wards -->
+        <li class="relative">
+          <a href="{{ route('wards.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-bed text-xl mr-4"></i>
+            <span>Wards</span>
+          </a>
+        </li>
+
+        <!-- Admissions -->
+        <li class="relative">
+          <a href="{{ route('admissions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-hospital text-xl mr-4"></i>
+            <span>Admissions</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Financial</li>
+        
+        <!-- Billing -->
+        <li class="relative">
+          <a href="{{ route('billing.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-dollar-sign text-xl mr-4"></i>
+            <span>Invoices</span>
+          </a>
+        </li>
+
+        <!-- Reports & Analytics -->
+        <li class="relative">
+          <a href="{{ route('reports.analytics') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-bar text-xl mr-4"></i>
+            <span>Analytics & Reports</span>
+          </a>
+        </li>
+      @endif
+
+      @if(auth()->user()->role === 'Admin')
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">System</li>
+        
+        <!-- Advanced Analytics for Admin -->
+        <li class="relative">
+          <a href="{{ route('reports.analytics') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-line text-xl mr-4"></i>
+            <span>Advanced Analytics</span>
+          </a>
+        </li>
+      @endif
     </ul>
   </nav>
 </aside>
