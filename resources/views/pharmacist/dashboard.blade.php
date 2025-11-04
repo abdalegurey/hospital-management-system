@@ -23,7 +23,7 @@
     <!-- Notifications/Alerts -->
     @php
         $unreadNotifications = \App\Models\Notification::where('user_id', Auth::id())
-            ->where('status', 'unread')
+            ->where('is_read', false)
             ->orderBy('created_at', 'desc')
             ->limit(3)
             ->get();
