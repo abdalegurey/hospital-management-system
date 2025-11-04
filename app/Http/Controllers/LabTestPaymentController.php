@@ -183,6 +183,9 @@ class LabTestPaymentController extends Controller
             'test_fee' => $validated['amount'],
         ]);
 
+        // 🔔 Notify lab technician about payment completion
+        \App\Services\NotificationService::notifyLabTechnicianPaymentComplete($labTest);
+
         return redirect()->route('lab-tests.payments.receipt', $payment)
             ->with('success', 'Payment recorded successfully. Generate receipt below.');
     }

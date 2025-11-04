@@ -10,17 +10,21 @@ class Notification extends Model
     use HasFactory;
 
     protected $fillable = [
-        'user_id',
-        'sender_id',
         'type',
+        'user_id',
+        'lab_test_id',
+        'title',
         'message',
         'data',
-        'status',
+        'is_read',
         'read_at',
+        'action_url',
+        'priority',
     ];
 
     protected $casts = [
         'data' => 'array',
+        'is_read' => 'boolean',
         'read_at' => 'datetime',
         'created_at' => 'datetime',
     ];
@@ -31,20 +35,20 @@ class Notification extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function sender()
+    public function labTest()
     {
-        return $this->belongsTo(User::class, 'sender_id');
+        return $this->belongsTo(LabTest::class);
     }
 
     // Scopes
     public function scopeUnread($query)
     {
-        return $query->where('status', 'unread');
+        return $query->where('is_read', false);
     }
 
     public function scopeRead($query)
     {
-        return $query->where('status', 'read');
+        return $query->where('is_read', true);
     }
 
     public function scopeForUser($query, $userId)
@@ -57,11 +61,21 @@ class Notification extends Model
         return $query->where('type', $type);
     }
 
+    public function scopeRecent($query, $limit = 10)
+    {
+        return $query->orderBy('created_at', 'desc')->limit($limit);
+    }
+
+    public function scopeHighPriority($query)
+    {
+        return $query->whereIn('priority', ['high', 'urgent']);
+    }
+
     // Methods
     public function markAsRead()
     {
         $this->update([
-            'status' => 'read',
+            'is_read' => true,
             'read_at' => now(),
         ]);
     }
@@ -69,7 +83,7 @@ class Notification extends Model
     public function markAsUnread()
     {
         $this->update([
-            'status' => 'unread',
+            'is_read' => false,
             'read_at' => null,
         ]);
     }
@@ -78,27 +92,34 @@ class Notification extends Model
     public static function unreadCount($userId)
     {
         return self::where('user_id', $userId)
-            ->where('status', 'unread')
+            ->where('is_read', false)
             ->count();
     }
 
-    public static function createNotification($userId, $type, $message, $data = [], $senderId = null)
+    public static function createNotification($userId, $type, $title, $message, $data = [], $labTestId = null, $actionUrl = null, $priority = 'normal')
     {
         return self::create([
             'user_id' => $userId,
-            'sender_id' => $senderId,
             'type' => $type,
+            'lab_test_id' => $labTestId,
+            'title' => $title,
             'message' => $message,
             'data' => $data,
-            'status' => 'unread',
+            'action_url' => $actionUrl,
+            'priority' => $priority,
+            'is_read' => false,
         ]);
     }
 
     // Notification types
+    const TYPE_LAB_REQUEST_CREATED = 'lab_request_created';
+    const TYPE_LAB_REQUEST_PAID = 'lab_request_paid';
+    const TYPE_LAB_TEST_COMPLETED = 'lab_test_completed';
+    const TYPE_LAB_RESULT_READY = 'lab_result_ready';
     const TYPE_APPOINTMENT = 'appointment';
     const TYPE_APPOINTMENT_SCHEDULED = 'appointment_scheduled';
-    const TYPE_LAB_REQUEST = 'lab_request';
-    const TYPE_LAB_RESULT = 'lab_result';
-    const TYPE_LAB_RESULT_RECHECK = 'lab_result_recheck';
     const TYPE_PRESCRIPTION = 'prescription';
+    const TYPE_ADMISSION = 'admission';
+    const TYPE_SURGERY = 'surgery';
+    const TYPE_PAYMENT = 'payment';
 }

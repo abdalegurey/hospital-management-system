@@ -146,6 +146,9 @@ class LabTestController extends Controller
         // ✅ Auto-generate invoice for lab test
         $this->invoiceService->generateLabTestInvoice($labTest);
 
+        // 🔔 Notify receptionist about new lab request
+        \App\Services\NotificationService::notifyReceptionistLabRequest($labTest);
+
         return redirect()->route('lab-tests.index')
             ->with('success', 'Lab test request submitted successfully! Total: $' . number_format($totalFee, 2));
     }
@@ -256,6 +259,8 @@ class LabTestController extends Controller
 
         if ($labTest->status === 'Completed') {
             \App\Events\LabTestCompleted::dispatch($labTest);
+            // 🔔 Notify doctor that lab results are ready
+            \App\Services\NotificationService::notifyDoctorLabResultReady($labTest);
         }
 
         return back()->with('success', 'Lab test status updated');
@@ -302,6 +307,9 @@ class LabTestController extends Controller
 
         $labTest->update($updates);
         \App\Events\LabTestCompleted::dispatch($labTest);
+        
+        // 🔔 Notify doctor that lab results are ready
+        \App\Services\NotificationService::notifyDoctorLabResultReady($labTest);
 
         return back()->with('success', 'Lab test results submitted successfully');
     }

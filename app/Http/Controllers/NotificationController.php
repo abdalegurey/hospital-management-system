@@ -17,12 +17,13 @@ class NotificationController extends Controller
         $filter = $request->get('filter', 'all'); // all, unread, read
 
         $query = Notification::where('user_id', $user->id)
+            ->with('labTest')
             ->orderBy('created_at', 'desc');
 
         if ($filter === 'unread') {
-            $query->where('status', 'unread');
+            $query->where('is_read', false);
         } elseif ($filter === 'read') {
-            $query->where('status', 'read');
+            $query->where('is_read', true);
         }
 
         $notifications = $query->paginate(20);
@@ -52,9 +53,9 @@ class NotificationController extends Controller
     public function markAllAsRead()
     {
         Notification::where('user_id', Auth::id())
-            ->where('status', 'unread')
+            ->where('is_read', false)
             ->update([
-                'status' => 'read',
+                'is_read' => true,
                 'read_at' => now(),
             ]);
 
@@ -91,10 +92,27 @@ class NotificationController extends Controller
     public function getRecent()
     {
         $notifications = Notification::where('user_id', Auth::id())
+            ->with('labTest')
             ->orderBy('created_at', 'desc')
-            ->limit(5)
-            ->get();
+            ->limit(10)
+            ->get()
+            ->map(function ($notification) {
+                return [
+                    'id' => $notification->id,
+                    'type' => $notification->type,
+                    'title' => $notification->title,
+                    'message' => $notification->message,
+                    'is_read' => $notification->is_read,
+                    'action_url' => $notification->action_url,
+                    'priority' => $notification->priority,
+                    'created_at' => $notification->created_at->diffForHumans(),
+                    'data' => $notification->data,
+                ];
+            });
 
-        return response()->json($notifications);
+        return response()->json([
+            'notifications' => $notifications,
+            'unread_count' => Notification::unreadCount(Auth::id())
+        ]);
     }
 }

@@ -25,6 +25,16 @@ Route::middleware('auth')->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
     
+    // Notification Routes
+    Route::prefix('notifications')->name('notifications.')->group(function () {
+        Route::get('/', [App\Http\Controllers\NotificationController::class, 'index'])->name('index');
+        Route::post('/{notification}/mark-as-read', [App\Http\Controllers\NotificationController::class, 'markAsRead'])->name('mark-as-read');
+        Route::post('/mark-all-as-read', [App\Http\Controllers\NotificationController::class, 'markAllAsRead'])->name('mark-all-as-read');
+        Route::delete('/{notification}', [App\Http\Controllers\NotificationController::class, 'destroy'])->name('destroy');
+        Route::get('/unread-count', [App\Http\Controllers\NotificationController::class, 'getUnreadCount'])->name('unread-count');
+        Route::get('/recent', [App\Http\Controllers\NotificationController::class, 'getRecent'])->name('recent');
+    });
+    
     // Patient Routes
     Route::resource('patients', App\Http\Controllers\PatientController::class);
     Route::get('patients/{patient}/pdf', [App\Http\Controllers\PatientController::class, 'generatePdf'])->name('patients.pdf');
@@ -95,6 +105,16 @@ Route::middleware('auth')->group(function () {
         Route::put('/payment/{payment}', [App\Http\Controllers\LabTestPaymentController::class, 'update'])->name('update');
         Route::delete('/payment/{payment}', [App\Http\Controllers\LabTestPaymentController::class, 'destroy'])->name('destroy');
         Route::get('/payment/{payment}/receipt', [App\Http\Controllers\LabTestPaymentController::class, 'generateReceipt'])->name('receipt');
+    });
+    
+    // Receptionist Lab Request Routes (for notifications)
+    Route::prefix('receptionist')->name('receptionist.')->group(function () {
+        Route::get('/lab-requests/pending', [App\Http\Controllers\LabTestPaymentController::class, 'index'])->name('lab-requests.pending');
+    });
+    
+    // Lab Technician Lab Request Routes (for notifications)
+    Route::prefix('lab-technician')->name('lab-technician.')->group(function () {
+        Route::get('/tests/pending', [App\Http\Controllers\LabTestController::class, 'index'])->name('tests.pending');
     });
     
     // Lab Test Management (Lab Technician CRUD) - NEW SYSTEM

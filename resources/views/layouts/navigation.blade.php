@@ -9,17 +9,15 @@
         
         <div class="ml-auto flex items-center space-x-4">
           <!-- Notifications -->
-          <div class="relative" x-data="{ open: false }">
+          <div class="relative notification-bell" x-data="{ open: false }">
             <button @click="open = !open" class="relative text-gray-700 hover:text-gray-900 focus:outline-none">
               <i class="fas fa-bell text-xl"></i>
               @php
                 $unreadCount = \App\Models\Notification::unreadCount(Auth::id());
               @endphp
-              @if($unreadCount > 0)
-                <span class="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-bold">
-                  {{ $unreadCount > 9 ? '9+' : $unreadCount }}
-                </span>
-              @endif
+              <span class="notification-badge absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-bold {{ $unreadCount > 0 ? '' : 'hidden' }}">
+                {{ $unreadCount > 9 ? '9+' : $unreadCount }}
+              </span>
             </button>
 
             <!-- Notification Dropdown -->
@@ -51,10 +49,22 @@
 
                 @if($recentNotifications->count() > 0)
                   @foreach($recentNotifications as $notification)
-                    <div class="p-4 border-b border-gray-100 hover:bg-gray-50 {{ $notification->status === 'unread' ? 'bg-blue-50' : '' }}">
+                    <div class="p-4 border-b border-gray-100 hover:bg-gray-50 {{ !$notification->is_read ? 'bg-blue-50' : '' }}">
                       <div class="flex items-start space-x-3">
                         <div class="flex-shrink-0">
-                          @if($notification->type === 'appointment')
+                          @if($notification->type === 'lab_request_created')
+                            <div class="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center">
+                              <i class="fas fa-vial text-purple-600 text-sm"></i>
+                            </div>
+                          @elseif($notification->type === 'lab_request_paid')
+                            <div class="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
+                              <i class="fas fa-check-circle text-green-600 text-sm"></i>
+                            </div>
+                          @elseif($notification->type === 'lab_result_ready')
+                            <div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                              <i class="fas fa-flask text-blue-600 text-sm"></i>
+                            </div>
+                          @elseif($notification->type === 'appointment')
                             <div class="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
                               <i class="fas fa-calendar-check text-green-600 text-sm"></i>
                             </div>
@@ -73,7 +83,12 @@
                           @endif
                         </div>
                         <div class="flex-1 min-w-0">
-                          <p class="text-sm text-gray-800 {{ $notification->status === 'unread' ? 'font-semibold' : '' }}">
+                          @if(isset($notification->title))
+                            <p class="text-sm font-semibold text-gray-800 mb-1">
+                              {{ $notification->title }}
+                            </p>
+                          @endif
+                          <p class="text-sm text-gray-800 {{ !$notification->is_read ? 'font-semibold' : '' }}">
                             {{ Str::limit($notification->message, 80) }}
                           </p>
                           <p class="text-xs text-gray-500 mt-1">
