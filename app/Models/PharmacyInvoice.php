@@ -132,7 +132,18 @@ class PharmacyInvoice extends Model
     public function addPayment($amount, $paymentMethod, $notes = null, $receivedBy = null)
     {
         $receivedBy = $receivedBy ?? auth()->id();
-        $newBalance = $this->balance - $amount;
+        
+        // Calculate current balance if it's 0 or null (for old invoices)
+        $currentBalance = $this->balance;
+        if ($currentBalance <= 0 && $this->amount_paid <= 0) {
+            // Balance was never set, calculate it from grand_total
+            $currentBalance = $this->grand_total;
+        } else {
+            // Recalculate balance to ensure accuracy
+            $currentBalance = $this->grand_total - ($this->amount_paid ?? 0);
+        }
+        
+        $newBalance = $currentBalance - $amount;
 
         // Create payment record
         $payment = $this->payments()->create([
@@ -145,7 +156,7 @@ class PharmacyInvoice extends Model
         ]);
 
         // Update invoice
-        $this->amount_paid += $amount;
+        $this->amount_paid = ($this->amount_paid ?? 0) + $amount;
         $this->balance = max(0, $newBalance);
         
         // Update payment status

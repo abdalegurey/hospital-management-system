@@ -110,6 +110,41 @@
                             <span class="text-base font-bold text-gray-900">GRAND TOTAL:</span>
                             <span class="text-base font-bold text-gray-900">${{ number_format($invoice->grand_total, 2) }}</span>
                         </div>
+                        
+                        <!-- Payment Details -->
+                        @php
+                            $amountPaid = $invoice->amount_paid ?? 0;
+                            $grandTotal = $invoice->grand_total;
+                            $remainingBalance = $grandTotal - $amountPaid;
+                            $paymentStatus = 'unpaid';
+                            
+                            if ($amountPaid >= $grandTotal) {
+                                $paymentStatus = 'paid';
+                            } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
+                                $paymentStatus = 'partial';
+                            }
+                        @endphp
+                        
+                        <div class="px-4 py-2 border-t-2 border-blue-300 bg-blue-50 flex justify-between">
+                            <span class="text-sm font-medium text-gray-700">Amount Paid:</span>
+                            <span class="text-sm font-bold text-green-600">${{ number_format($amountPaid, 2) }}</span>
+                        </div>
+                        <div class="px-4 py-2 border-b border-gray-300 {{ $remainingBalance > 0 ? 'bg-red-50' : 'bg-green-50' }} flex justify-between">
+                            <span class="text-sm font-medium text-gray-700">Remaining Balance:</span>
+                            <span class="text-sm font-bold {{ $remainingBalance > 0 ? 'text-red-600' : 'text-green-600' }}">
+                                ${{ number_format(max(0, $remainingBalance), 2) }}
+                            </span>
+                        </div>
+                        <div class="px-4 py-2 bg-gray-100 flex justify-between items-center">
+                            <span class="text-sm font-medium text-gray-700">Payment Status:</span>
+                            @if($paymentStatus === 'paid')
+                                <span class="px-2 py-1 rounded text-xs font-bold bg-green-100 text-green-800">✓ PAID</span>
+                            @elseif($paymentStatus === 'partial')
+                                <span class="px-2 py-1 rounded text-xs font-bold bg-orange-100 text-orange-800">◐ PARTIAL</span>
+                            @else
+                                <span class="px-2 py-1 rounded text-xs font-bold bg-red-100 text-red-800">✗ UNPAID</span>
+                            @endif
+                        </div>
                     </div>
                 </div>
             </div>
@@ -118,10 +153,24 @@
             <div class="border-t border-gray-200 pt-6">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
                     <div>
-                        <p><strong>Payment Method:</strong> {{ ucfirst($invoice->payment_method) }}</p>
-                        <p><strong>Payment Status:</strong> 
-                            <span class="px-2 py-1 rounded {{ $invoice->payment_status === 'paid' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
-                                {{ strtoupper($invoice->payment_status) }}
+                        <p><strong>Payment Method:</strong> {{ $invoice->payment_method ? ucfirst(str_replace('_', ' ', $invoice->payment_method)) : 'N/A' }}</p>
+                        @php
+                            $amountPaid = $invoice->amount_paid ?? 0;
+                            $grandTotal = $invoice->grand_total;
+                            $paymentStatusDisplay = 'UNPAID';
+                            $paymentStatusClass = 'bg-red-100 text-red-800';
+                            
+                            if ($amountPaid >= $grandTotal) {
+                                $paymentStatusDisplay = 'PAID';
+                                $paymentStatusClass = 'bg-green-100 text-green-800';
+                            } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
+                                $paymentStatusDisplay = 'PARTIAL';
+                                $paymentStatusClass = 'bg-orange-100 text-orange-800';
+                            }
+                        @endphp
+                        <p class="mt-2"><strong>Payment Status:</strong> 
+                            <span class="px-2 py-1 rounded {{ $paymentStatusClass }}">
+                                {{ $paymentStatusDisplay }}
                             </span>
                         </p>
                     </div>

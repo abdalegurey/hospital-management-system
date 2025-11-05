@@ -3,6 +3,18 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('success') }}</span>
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('error') }}</span>
+            </div>
+        @endif
+
         <!-- Header -->
         <div class="mb-6 flex items-center justify-between">
             <div>
@@ -74,7 +86,7 @@
                     <div>
                         <p class="text-purple-100 text-xs font-medium">This Month</p>
                         <p class="text-2xl font-bold mt-1">${{ number_format($monthlyRevenue, 2) }}</p>
-                        <p class="text-xs mt-1 text-purple-100">{{ $monthlyCount}} invoices</p>
+                        <p class="text-xs mt-1 text-purple-100">{{ $monthlyCount }} invoices</p>
                     </div>
                     <div class="bg-white bg-opacity-20 rounded-full p-3">
                         <i class="fas fa-calendar-alt text-2xl"></i>
@@ -145,8 +157,10 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Customer</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Total Amount</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Balance</th>
+                            <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Pharmacist</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
@@ -183,38 +197,67 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                <div class="font-bold text-green-600">${{ number_format($invoice->grand_total, 2) }}</div>
-                                @if($invoice->payment_status !== 'unpaid')
-                                    <div class="text-xs text-gray-600 mt-1">
-                                        Paid: ${{ number_format($invoice->amount_paid, 2) }}
-                                    </div>
-                                    @if($invoice->balance > 0)
-                                        <div class="text-xs text-red-600 font-semibold">
-                                            Balance: ${{ number_format($invoice->balance, 2) }}
-                                        </div>
-                                    @endif
+                                <div class="font-bold text-gray-900">${{ number_format($invoice->grand_total, 2) }}</div>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-right">
+                                @php
+                                    $amountPaid = $invoice->amount_paid ?? 0;
+                                @endphp
+                                @if($amountPaid > 0)
+                                    <div class="font-bold text-green-600">${{ number_format($amountPaid, 2) }}</div>
+                                @else
+                                    <div class="font-bold text-gray-400">$0.00</div>
                                 @endif
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                @if($invoice->payment_status === 'paid')
-                                    <span class="px-2 py-1 rounded text-xs font-bold bg-green-100 text-green-800">
-                                        FULLY PAID
+                            <td class="px-6 py-4 whitespace-nowrap text-right">
+                                @php
+                                    // Calculate balance correctly
+                                    $amountPaid = $invoice->amount_paid ?? 0;
+                                    $grandTotal = $invoice->grand_total;
+                                    $balance = $invoice->balance ?? ($grandTotal - $amountPaid);
+                                    // Recalculate to ensure accuracy
+                                    $balance = $grandTotal - $amountPaid;
+                                    $balance = max(0, $balance);
+                                @endphp
+                                @if($balance > 0)
+                                    <div class="font-bold text-red-600">${{ number_format($balance, 2) }}</div>
+                                @else
+                                    <div class="font-bold text-green-600">$0.00</div>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-center">
+                                @php
+                                    // Calculate payment status based on amount_paid vs grand_total
+                                    $amountPaid = $invoice->amount_paid ?? 0;
+                                    $grandTotal = $invoice->grand_total;
+                                    $status = 'unpaid';
+                                    
+                                    if ($amountPaid >= $grandTotal) {
+                                        $status = 'paid';
+                                    } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
+                                        $status = 'partial';
+                                    }
+                                @endphp
+                                
+                                @if($status === 'paid')
+                                    <span class="px-3 py-1 rounded-full text-xs font-bold bg-green-100 text-green-800">
+                                        ✓ PAID
                                     </span>
-                                @elseif($invoice->payment_status === 'partially_paid')
-                                    <span class="px-2 py-1 rounded text-xs font-bold bg-orange-100 text-orange-800">
-                                        PARTIALLY PAID
+                                @elseif($status === 'partial')
+                                    <span class="px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-800">
+                                        ◐ PARTIAL
                                     </span>
-                                    <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
-                                        <div class="bg-orange-500 h-2 rounded-full" style="width: {{ $invoice->payment_progress }}%"></div>
+                                    <div class="w-full bg-gray-200 rounded-full h-1.5 mt-1.5 max-w-[60px] mx-auto">
+                                        <div class="bg-orange-500 h-1.5 rounded-full" style="width: {{ ($amountPaid / $grandTotal) * 100 }}%"></div>
                                     </div>
                                 @else
-                                    <span class="px-2 py-1 rounded text-xs font-bold bg-red-100 text-red-800">
-                                        UNPAID
+                                    <span class="px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800">
+                                        ✗ UNPAID
                                     </span>
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                                {{ $invoice->pharmacist->name }}
+                                {{ $invoice->pharmacist->name ?? 'N/A' }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center">
                                 <div class="flex justify-center gap-2">
@@ -226,8 +269,13 @@
                                        class="text-red-600 hover:text-red-900" title="Download PDF">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
-                                    @if($invoice->payment_status !== 'paid')
-                                        <button onclick="openPaymentModal({{ $invoice->id }}, '{{ $invoice->invoice_number }}', {{ $invoice->grand_total }}, {{ $invoice->amount_paid }}, {{ $invoice->balance }})"
+                                    @php
+                                        $amountPaid = $invoice->amount_paid ?? 0;
+                                        $grandTotal = $invoice->grand_total;
+                                        $balance = $grandTotal - $amountPaid;
+                                    @endphp
+                                    @if($balance > 0)
+                                        <button onclick="openPaymentModal({{ $invoice->id }}, '{{ $invoice->invoice_number }}', {{ $grandTotal }}, {{ $amountPaid }}, {{ $balance }})"
                                                 class="text-green-600 hover:text-green-900" title="Make Payment">
                                             <i class="fas fa-money-bill-wave"></i>
                                         </button>
@@ -249,7 +297,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="8" class="px-6 py-12 text-center">
+                            <td colspan="10" class="px-6 py-12 text-center">
                                 <div class="flex flex-col items-center">
                                     <i class="fas fa-file-invoice text-6xl text-gray-300 mb-4"></i>
                                     <p class="text-gray-500 text-lg">No invoices found</p>
@@ -276,32 +324,47 @@
 <div id="paymentModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
     <div class="relative top-20 mx-auto p-8 border w-full max-w-md shadow-2xl rounded-lg bg-white">
         <div class="flex items-center justify-between mb-6">
-            <h3 class="text-2xl font-bold text-gray-900">💰 Make Payment</h3>
+            <h3 class="text-2xl font-bold text-gray-900">💰 Mark as Paid</h3>
             <button onclick="closePaymentModal()" class="text-gray-400 hover:text-gray-600">
                 <i class="fas fa-times text-2xl"></i>
             </button>
         </div>
 
-        <form id="paymentForm" method="POST" action="">
+        <form id="paymentForm" method="POST" action="" onsubmit="return validatePaymentForm(event)">
             @csrf
-            <input type="hidden" name="invoice_id" id="invoice_id">
-            <input type="hidden" id="max_payment" value="0">
-
             <div class="mb-6 bg-blue-50 border-l-4 border-blue-500 p-4 rounded">
                 <p class="text-sm text-gray-700">Invoice: <span id="modal_invoice_number" class="font-bold"></span></p>
-                <p class="text-lg font-bold text-blue-600 mt-2">Total: $<span id="modal_total"></span></p>
-                <p class="text-sm text-gray-600 mt-1">Already Paid: $<span id="modal_paid"></span></p>
-                <p class="text-xl font-bold text-red-600 mt-2">Balance Due: $<span id="modal_balance"></span></p>
+                <p class="text-lg font-bold text-blue-600 mt-2">Total Amount: $<span id="modal_total_amount"></span></p>
+                <p class="text-sm text-gray-600 mt-1">Amount Paid: $<span id="modal_amount_paid">0.00</span></p>
+                <p class="text-lg font-bold text-orange-600 mt-1">Balance Due: $<span id="modal_balance"></span></p>
             </div>
 
             <div class="mb-4">
-                <label class="block text-sm font-medium text-gray-700 mb-2">Amount to Pay <span class="text-red-500">*</span></label>
-                <input type="number" name="amount_paid" id="amount_paid" step="0.01" min="0.01" required
-                       oninput="calculateRemaining()"
-                       class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
-                       placeholder="Enter amount">
-                <p class="text-xs text-gray-500 mt-1">Maximum: $<span id="max_display"></span></p>
-                <p id="remaining_after" class="text-sm font-semibold mt-2"></p>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Payment Status <span class="text-red-500">*</span></label>
+                <select name="payment_status" id="payment_status" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500" onchange="updatePaymentStatus()">
+                    <option value="unpaid">Unpaid</option>
+                    <option value="partial">Partial</option>
+                    <option value="paid">Paid</option>
+                </select>
+            </div>
+
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Amount Paid <span class="text-red-500">*</span></label>
+                <input type="number" name="amount_paid" id="amount_paid" step="0.01" min="0" required
+                       class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 @error('amount_paid') border-red-500 @enderror"
+                       placeholder="0.00" oninput="calculateBalance()" onblur="validateAmountOnBlur()" value="{{ old('amount_paid', '') }}">
+                <p class="text-xs text-gray-500 mt-1">Enter the payment amount</p>
+                <div id="amount_error" class="hidden text-red-600 text-xs mt-1"></div>
+                @error('amount_paid')
+                    <div class="text-red-600 text-xs mt-1">{{ $message }}</div>
+                @enderror
+            </div>
+
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Remaining Balance</label>
+                <input type="text" id="remaining_balance" readonly
+                       class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100 font-bold text-lg"
+                       value="$0.00">
             </div>
 
             <div class="mb-4">
@@ -309,7 +372,7 @@
                 <select name="payment_method" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
                     <option value="">-- Select Method --</option>
                     <option value="cash">Cash</option>
-                    <option value="card">Credit/Debit Card</option>
+                    <option value="card">Card</option>
                     <option value="mobile">Mobile Payment</option>
                     <option value="bank_transfer">Bank Transfer</option>
                     <option value="insurance">Insurance</option>
@@ -318,8 +381,8 @@
             </div>
 
             <div class="mb-4">
-                <label class="block text-sm font-medium text-gray-700 mb-2">Payment Date</label>
-                <input type="date" name="payment_date" value="{{ date('Y-m-d') }}"
+                <label class="block text-sm font-medium text-gray-700 mb-2">Payment Date <span class="text-red-500">*</span></label>
+                <input type="date" name="payment_date" required value="{{ date('Y-m-d') }}"
                        class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
             </div>
 
@@ -364,43 +427,272 @@
 </form>
 
 <script>
-function openPaymentModal(invoiceId, invoiceNumber, total, paid, balance) {
-    document.getElementById('invoice_id').value = invoiceId;
+function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0, balance = null) {
+    totalAmount = parseFloat(totalAmount);
+    amountPaid = parseFloat(amountPaid) || 0;
+    
+    // Always calculate balance from grand_total - amount_paid to ensure accuracy
+    // This fixes the issue where balance might be 0.00 in the database
+    if (balance === null || balance <= 0) {
+        balance = totalAmount - amountPaid;
+    } else {
+        balance = parseFloat(balance);
+        // Recalculate to ensure accuracy
+        balance = totalAmount - amountPaid;
+    }
+    
+    // Ensure balance is never negative
+    balance = Math.max(0, balance);
+    
+    // Store original values for calculations
+    window.currentInvoiceData = {
+        totalAmount: totalAmount,
+        amountPaid: amountPaid,
+        balance: balance
+    };
+    
     document.getElementById('modal_invoice_number').textContent = invoiceNumber;
-    document.getElementById('modal_total').textContent = total.toFixed(2);
-    document.getElementById('modal_paid').textContent = paid.toFixed(2);
+    document.getElementById('modal_total_amount').textContent = totalAmount.toFixed(2);
+    document.getElementById('modal_amount_paid').textContent = amountPaid.toFixed(2);
     document.getElementById('modal_balance').textContent = balance.toFixed(2);
-    document.getElementById('max_payment').value = balance;
-    document.getElementById('max_display').textContent = balance.toFixed(2);
-    document.getElementById('amount_paid').setAttribute('max', balance);
-    document.getElementById('amount_paid').value = balance.toFixed(2); // Default to full payment
-    calculateRemaining();
+    
+    // Set form fields
+    const amountPaidInput = document.getElementById('amount_paid');
+    amountPaidInput.value = '';
+    
+    // Always allow editing - remove readonly if it exists
+    amountPaidInput.removeAttribute('readonly');
+    
+    // Remove max attribute to allow users to type freely
+    amountPaidInput.removeAttribute('max');
+    
+    // Set min based on balance
+    if (balance > 0) {
+        amountPaidInput.min = '0.01';
+        amountPaidInput.placeholder = 'Enter amount (Max: $' + balance.toFixed(2) + ')';
+    } else {
+        amountPaidInput.min = '0';
+        amountPaidInput.value = '0.00';
+        amountPaidInput.placeholder = '0.00 (Invoice fully paid)';
+    }
+    
+    document.getElementById('remaining_balance').value = '$' + Math.max(0, balance).toFixed(2);
+    
+    // Set payment status based on current balance
+    const statusSelect = document.getElementById('payment_status');
+    if (balance <= 0) {
+        statusSelect.value = 'paid';
+    } else if (amountPaid > 0) {
+        statusSelect.value = 'partial';
+    } else {
+        statusSelect.value = 'unpaid';
+    }
+    
+    // Hide error message
+    document.getElementById('amount_error').classList.add('hidden');
+    
     document.getElementById('paymentForm').action = `/pharmacist/invoice/${invoiceId}/pay`;
     document.getElementById('paymentModal').classList.remove('hidden');
 }
 
-function calculateRemaining() {
-    const amountPaid = parseFloat(document.getElementById('amount_paid').value) || 0;
-    const currentBalance = parseFloat(document.getElementById('max_payment').value);
-    const remaining = currentBalance - amountPaid;
+function calculateBalance() {
+    const invoiceData = window.currentInvoiceData;
+    if (!invoiceData) return;
     
-    const remainingEl = document.getElementById('remaining_after');
-    if (amountPaid > 0) {
-        if (remaining <= 0) {
-            remainingEl.textContent = '✅ This will FULLY PAY the invoice!';
-            remainingEl.className = 'text-sm font-semibold mt-2 text-green-600';
+    const amountPaidInput = parseFloat(document.getElementById('amount_paid').value) || 0;
+    const maxAllowed = invoiceData.balance;
+    const errorDiv = document.getElementById('amount_error');
+
+    // During typing, only show errors but don't auto-correct values
+    // This allows users to type freely without interruption
+    
+    // If balance is 0 or less, invoice is already paid
+    if (maxAllowed <= 0) {
+        if (amountPaidInput !== 0 && document.getElementById('amount_paid').value !== '') {
+            errorDiv.textContent = 'Invoice is already fully paid. Amount must be $0.00.';
+            errorDiv.classList.remove('hidden');
         } else {
-            remainingEl.textContent = `Remaining after payment: $${remaining.toFixed(2)}`;
-            remainingEl.className = 'text-sm font-semibold mt-2 text-orange-600';
+            errorDiv.classList.add('hidden');
         }
     } else {
-        remainingEl.textContent = '';
+        // Validate: Amount must be greater than 0 when there's a balance
+        if (amountPaidInput <= 0 && document.getElementById('amount_paid').value !== '') {
+            errorDiv.textContent = 'Amount paid must be greater than 0.';
+            errorDiv.classList.remove('hidden');
+        } else if (amountPaidInput > maxAllowed) {
+            // Show error but don't auto-correct while typing
+            errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowed.toFixed(2) + ').';
+            errorDiv.classList.remove('hidden');
+        } else {
+            // Additional check: ensure total paid (existing + new) doesn't exceed total amount
+            const newTotalPaid = invoiceData.amountPaid + amountPaidInput;
+            if (newTotalPaid > invoiceData.totalAmount) {
+                const maxAllowedPayment = invoiceData.totalAmount - invoiceData.amountPaid;
+                errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowedPayment.toFixed(2) + ').';
+                errorDiv.classList.remove('hidden');
+            } else {
+                // Clear error if valid
+                errorDiv.classList.add('hidden');
+            }
+        }
     }
+
+    // Always update the display (remaining balance and payment status)
+    const newAmountPaid = invoiceData.amountPaid + Math.max(0, amountPaidInput);
+    const currentBalance = Math.max(0, invoiceData.totalAmount - newAmountPaid);
+
+    document.getElementById('remaining_balance').value = '$' + currentBalance.toFixed(2);
+
+    // Update payment status based on new payment
+    const statusSelect = document.getElementById('payment_status');
+    if (currentBalance <= 0 && amountPaidInput > 0) {
+        statusSelect.value = 'paid';
+    } else if (amountPaidInput > 0 && currentBalance > 0) {
+        statusSelect.value = 'partial';
+    } else if (amountPaidInput <= 0) {
+        statusSelect.value = 'unpaid';
+    }
+}
+
+function validateAmountOnBlur() {
+    const invoiceData = window.currentInvoiceData;
+    if (!invoiceData) return;
+    
+    const amountPaidInput = document.getElementById('amount_paid');
+    const inputValue = parseFloat(amountPaidInput.value) || 0;
+    const maxAllowed = invoiceData.balance;
+    const errorDiv = document.getElementById('amount_error');
+
+    // If balance is 0 or less, force to 0.00
+    if (maxAllowed <= 0) {
+        amountPaidInput.value = '0.00';
+        errorDiv.classList.add('hidden');
+        calculateBalance();
+        return;
+    }
+
+    // Auto-correct if amount exceeds the maximum
+    if (inputValue > maxAllowed) {
+        amountPaidInput.value = maxAllowed.toFixed(2);
+        errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowed.toFixed(2) + ').';
+        errorDiv.classList.remove('hidden');
+        calculateBalance();
+        return;
+    }
+
+    // Additional check: ensure total paid (existing + new) doesn't exceed total amount
+    const newTotalPaid = invoiceData.amountPaid + inputValue;
+    if (newTotalPaid > invoiceData.totalAmount) {
+        const maxAllowedPayment = invoiceData.totalAmount - invoiceData.amountPaid;
+        amountPaidInput.value = maxAllowedPayment.toFixed(2);
+        errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowedPayment.toFixed(2) + ').';
+        errorDiv.classList.remove('hidden');
+        calculateBalance();
+        return;
+    }
+
+    // If value is valid, just recalculate
+    calculateBalance();
+}
+
+function updatePaymentStatus() {
+    const invoiceData = window.currentInvoiceData;
+    if (!invoiceData) return;
+
+    const statusSelect = document.getElementById('payment_status');
+    const amountPaidInput = document.getElementById('amount_paid');
+    const errorDiv = document.getElementById('amount_error');
+
+    amountPaidInput.removeAttribute('readonly');
+
+    if (statusSelect.value === 'paid') {
+        const fullBalance = invoiceData.balance;
+        if (fullBalance > 0.01) {
+            amountPaidInput.value = fullBalance.toFixed(2);
+            amountPaidInput.removeAttribute('max');
+            amountPaidInput.min = '0.01';
+            errorDiv.classList.add('hidden');
+            calculateBalance();
+        } else {
+            amountPaidInput.value = '0.00';
+            amountPaidInput.removeAttribute('max');
+            amountPaidInput.min = '0';
+            errorDiv.classList.add('hidden');
+            calculateBalance();
+        }
+    } else if (statusSelect.value === 'unpaid') {
+        amountPaidInput.value = '';
+        amountPaidInput.removeAttribute('max');
+        amountPaidInput.min = '0.01';
+        errorDiv.classList.add('hidden');
+        calculateBalance();
+    } else if (statusSelect.value === 'partial') {
+        if (amountPaidInput.value === '' || amountPaidInput.value === '0.00') {
+            amountPaidInput.value = '';
+        }
+        amountPaidInput.removeAttribute('max');
+        amountPaidInput.min = '0.01';
+        calculateBalance();
+    }
+}
+
+function validatePaymentForm(event) {
+    const invoiceData = window.currentInvoiceData;
+    if (!invoiceData) {
+        event.preventDefault();
+        alert('Error: Invoice data not loaded. Please try again.');
+        return false;
+    }
+
+    const amountPaidInput = parseFloat(document.getElementById('amount_paid').value) || 0;
+    const maxAllowed = invoiceData.balance;
+    const errorDiv = document.getElementById('amount_error');
+
+    // If balance is 0 or less, invoice is already paid - allow 0 only
+    if (maxAllowed <= 0) {
+        if (amountPaidInput !== 0) {
+            errorDiv.textContent = 'Invoice is already fully paid. Amount must be $0.00.';
+            errorDiv.classList.remove('hidden');
+            event.preventDefault();
+            return false;
+        }
+        return true;
+    }
+
+    // Validate: Amount must be greater than 0 when there's a balance
+    if (amountPaidInput <= 0) {
+        errorDiv.textContent = 'Amount paid must be greater than 0.';
+        errorDiv.classList.remove('hidden');
+        event.preventDefault();
+        return false;
+    }
+
+    // Validate: Amount must not exceed the balance
+    if (amountPaidInput > maxAllowed) {
+        errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowed.toFixed(2) + ').';
+        errorDiv.classList.remove('hidden');
+        event.preventDefault();
+        return false;
+    }
+
+    // Additional check: ensure total paid (existing + new) doesn't exceed total amount
+    const newTotalPaid = invoiceData.amountPaid + amountPaidInput;
+    if (newTotalPaid > invoiceData.totalAmount) {
+        const maxAllowedPayment = invoiceData.totalAmount - invoiceData.amountPaid;
+        errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowedPayment.toFixed(2) + ').';
+        errorDiv.classList.remove('hidden');
+        event.preventDefault();
+        return false;
+    }
+
+    return true;
 }
 
 function closePaymentModal() {
     document.getElementById('paymentModal').classList.add('hidden');
     document.getElementById('paymentForm').reset();
+    document.getElementById('amount_error').classList.add('hidden');
+    window.currentInvoiceData = null;
 }
 
 function viewPaymentHistory(invoiceId) {
@@ -498,3 +790,4 @@ document.getElementById('historyModal').addEventListener('click', function(e) {
 });
 </script>
 @endsection
+ 

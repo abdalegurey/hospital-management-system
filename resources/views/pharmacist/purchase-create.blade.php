@@ -27,6 +27,57 @@
 
     <!-- Form -->
     <div class="bg-white rounded-lg shadow-lg p-8">
+        <!-- Display Validation Errors -->
+        @if ($errors->any())
+            <div class="bg-red-50 border-l-4 border-red-500 p-4 mb-6">
+                <div class="flex">
+                    <div class="flex-shrink-0">
+                        <i class="fas fa-exclamation-circle text-red-500"></i>
+                    </div>
+                    <div class="ml-3">
+                        <h3 class="text-sm font-medium text-red-800">
+                            There were {{ $errors->count() }} error(s) with your submission
+                        </h3>
+                        <div class="mt-2 text-sm text-red-700">
+                            <ul class="list-disc list-inside space-y-1">
+                                @foreach ($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
+
+        <!-- Display Success Messages -->
+        @if (session('success'))
+            <div class="bg-green-50 border-l-4 border-green-500 p-4 mb-6">
+                <div class="flex">
+                    <div class="flex-shrink-0">
+                        <i class="fas fa-check-circle text-green-500"></i>
+                    </div>
+                    <div class="ml-3">
+                        <p class="text-sm text-green-700">{{ session('success') }}</p>
+                    </div>
+                </div>
+            </div>
+        @endif
+
+        <!-- Display Error Messages -->
+        @if (session('error'))
+            <div class="bg-red-50 border-l-4 border-red-500 p-4 mb-6">
+                <div class="flex">
+                    <div class="flex-shrink-0">
+                        <i class="fas fa-times-circle text-red-500"></i>
+                    </div>
+                    <div class="ml-3">
+                        <p class="text-sm text-red-700">{{ session('error') }}</p>
+                    </div>
+                </div>
+            </div>
+        @endif
+
         <form action="{{ route('pharmacist.purchases.store') }}" method="POST" id="purchaseForm">
             @csrf
 
@@ -231,6 +282,7 @@
             existingSection.classList.add('hidden');
             newSection.classList.remove('hidden');
             medicineSelect.removeAttribute('required');
+            medicineSelect.value = ''; // Clear selection
             newMedicineName.setAttribute('required', 'required');
             newUnitPrice.setAttribute('required', 'required');
         } else {
@@ -239,6 +291,11 @@
             medicineSelect.setAttribute('required', 'required');
             newMedicineName.removeAttribute('required');
             newUnitPrice.removeAttribute('required');
+            
+            // Clear all new medicine fields
+            document.querySelectorAll('#new_medicine_section input').forEach(input => {
+                input.value = '';
+            });
         }
     }
 

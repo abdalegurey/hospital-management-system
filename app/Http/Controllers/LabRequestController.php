@@ -185,6 +185,9 @@ class LabRequestController extends Controller
 
         // Trigger notification to Lab Technicians
         event(new LabRequestPaid($labRequest));
+        
+        // Also send direct notification to lab technicians
+        $this->notifyLabTechnicians($labRequest);
 
         return redirect()->route('lab-tests.payments.index')
             ->with('success', 'Payment processed successfully! Amount paid: ₹' . number_format($paidAmount, 2));
@@ -208,6 +211,9 @@ class LabRequestController extends Controller
 
         // Trigger notification to Lab Technicians
         event(new LabRequestPaid($labRequest));
+        
+        // Also send direct notification to lab technicians
+        $this->notifyLabTechnicians($labRequest);
 
         return redirect()->back()->with('success', 'Payment confirmed! Request is now processing and visible to Lab Technician.');
     }
@@ -398,5 +404,40 @@ class LabRequestController extends Controller
         ));
 
         return redirect()->back()->with('success', 'Lab result recheck requested successfully. Lab Technicians have been notified.');
+    }
+
+    /**
+     * Helper method to notify lab technicians
+     */
+    private function notifyLabTechnicians($labRequest)
+    {
+        $labTechnicians = \App\Models\User::where('role', 'Lab Technician')->get();
+        
+        $patientName = $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name;
+        $doctorName = $labRequest->doctor->first_name . ' ' . $labRequest->doctor->last_name;
+        $testNames = collect($labRequest->tests)->pluck('test_name')->join(', ');
+        
+        foreach ($labTechnicians as $technician) {
+            \App\Models\Notification::createNotification(
+                userId: $technician->id,
+                type: \App\Models\Notification::TYPE_LAB_REQUEST_PAID,
+                title: '✅ Lab Test Paid - Ready for Processing',
+                message: "Payment confirmed for Lab Request #{$labRequest->id}. Patient: {$patientName}. Tests: {$testNames}",
+                data: [
+                    'lab_request_id' => $labRequest->id,
+                    'patient_id' => $labRequest->patient_id,
+                    'patient_name' => $patientName,
+                    'doctor_id' => $labRequest->doctor_id,
+                    'doctor_name' => $doctorName,
+                    'test_names' => $testNames,
+                    'total_amount' => $labRequest->total_amount,
+                    'paid_at' => now()->format('Y-m-d H:i:s'),
+                    'status' => 'Processing',
+                ],
+                labTestId: null,
+                actionUrl: route('lab-requests.show', $labRequest->id),
+                priority: 'urgent'
+            );
+        }
     }
 }

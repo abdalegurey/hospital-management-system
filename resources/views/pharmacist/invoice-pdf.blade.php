@@ -193,19 +193,41 @@
             </div>
             
             <!-- Payment Breakdown -->
-            @if($invoice->amount_paid > 0 || $invoice->payment_status !== 'unpaid')
+            @php
+                $amountPaid = $invoice->amount_paid ?? 0;
+                $grandTotal = $invoice->grand_total;
+                $remainingBalance = $grandTotal - $amountPaid;
+                $paymentStatus = 'unpaid';
+                
+                if ($amountPaid >= $grandTotal) {
+                    $paymentStatus = 'paid';
+                } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
+                    $paymentStatus = 'partial';
+                }
+            @endphp
+            
             <div class="totals-row" style="background-color: #e8f5e9; border-top: 2px solid #4caf50;">
                 <span>Amount Paid:</span>
-                <span style="color: #2e7d32;"><strong>${{ number_format($invoice->amount_paid, 2) }}</strong></span>
+                <span style="color: #2e7d32;"><strong>${{ number_format($amountPaid, 2) }}</strong></span>
             </div>
-            @endif
             
-            @if($invoice->balance > 0)
-            <div class="totals-row" style="background-color: #ffebee; border-top: 2px solid #f44336;">
-                <span>BALANCE DUE:</span>
-                <span style="color: #c62828;"><strong>${{ number_format($invoice->balance, 2) }}</strong></span>
+            <div class="totals-row" style="background-color: {{ $remainingBalance > 0 ? '#ffebee' : '#e8f5e9' }}; border-top: 2px solid {{ $remainingBalance > 0 ? '#f44336' : '#4caf50' }};">
+                <span>Remaining Balance:</span>
+                <span style="color: {{ $remainingBalance > 0 ? '#c62828' : '#2e7d32' }};"><strong>${{ number_format(max(0, $remainingBalance), 2) }}</strong></span>
             </div>
-            @endif
+            
+            <div class="totals-row" style="background-color: #f3f4f6; border-top: 2px solid #333; font-weight: bold;">
+                <span>Payment Status:</span>
+                <span style="color: {{ $paymentStatus === 'paid' ? '#2e7d32' : ($paymentStatus === 'partial' ? '#f57c00' : '#c62828') }};">
+                    @if($paymentStatus === 'paid')
+                        ✓ PAID
+                    @elseif($paymentStatus === 'partial')
+                        ◐ PARTIAL
+                    @else
+                        ✗ UNPAID
+                    @endif
+                </span>
+            </div>
         </div>
     </div>
 
@@ -213,20 +235,38 @@
     <div class="payment-info">
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
             <div>
+                @php
+                    $amountPaid = $invoice->amount_paid ?? 0;
+                    $grandTotal = $invoice->grand_total;
+                    $remainingBalance = $grandTotal - $amountPaid;
+                    $paymentStatus = 'unpaid';
+                    
+                    if ($amountPaid >= $grandTotal) {
+                        $paymentStatus = 'paid';
+                    } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
+                        $paymentStatus = 'partial';
+                    }
+                @endphp
                 <p style="margin: 5px 0;"><strong>Payment Status:</strong> 
-                    @if($invoice->payment_status === 'paid')
-                        <span style="color: #2e7d32;">✓ FULLY PAID</span>
-                    @elseif($invoice->payment_status === 'partially_paid')
-                        <span style="color: #f57c00;">◐ PARTIALLY PAID</span>
+                    @if($paymentStatus === 'paid')
+                        <span style="color: #2e7d32; font-weight: bold;">✓ PAID</span>
+                    @elseif($paymentStatus === 'partial')
+                        <span style="color: #f57c00; font-weight: bold;">◐ PARTIAL</span>
                     @else
-                        <span style="color: #c62828;">✗ UNPAID</span>
+                        <span style="color: #c62828; font-weight: bold;">✗ UNPAID</span>
                     @endif
                 </p>
+                <p style="margin: 5px 0;"><strong>Total Amount:</strong> ${{ number_format($grandTotal, 2) }}</p>
+                <p style="margin: 5px 0;"><strong>Amount Paid:</strong> ${{ number_format($amountPaid, 2) }}</p>
+                <p style="margin: 5px 0;"><strong>Remaining Balance:</strong> ${{ number_format(max(0, $remainingBalance), 2) }}</p>
                 <p style="margin: 5px 0;"><strong>Sale Type:</strong> {{ ucfirst($invoice->sale_type) }}</p>
             </div>
             <div>
                 <p style="margin: 5px 0;"><strong>Processed By:</strong> {{ $invoice->pharmacist->name }}</p>
                 <p style="margin: 5px 0;"><strong>Invoice Date:</strong> {{ $invoice->invoice_date->format('M d, Y h:i A') }}</p>
+                @if($invoice->payment_method)
+                    <p style="margin: 5px 0;"><strong>Payment Method:</strong> {{ ucfirst(str_replace('_', ' ', $invoice->payment_method)) }}</p>
+                @endif
             </div>
         </div>
     </div>

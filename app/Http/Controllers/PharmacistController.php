@@ -514,6 +514,17 @@ class PharmacistController extends Controller
             $discount = $validated['discount'] ?? 0;
             $grandTotal = $subtotal + $tax - $discount;
 
+            // Calculate initial payment values
+            $amountPaid = 0;
+            $balance = $grandTotal;
+            if ($validated['payment_status'] === 'paid') {
+                $amountPaid = $grandTotal;
+                $balance = 0;
+            } elseif ($validated['payment_status'] === 'partial' && isset($validated['amount_paid'])) {
+                $amountPaid = $validated['amount_paid'];
+                $balance = $grandTotal - $amountPaid;
+            }
+
             // Create invoice
             $invoice = PharmacyInvoice::create([
                 'sale_type' => 'invoice',
@@ -525,6 +536,8 @@ class PharmacistController extends Controller
                 'tax' => $tax,
                 'discount' => $discount,
                 'grand_total' => $grandTotal,
+                'amount_paid' => $amountPaid,
+                'balance' => $balance,
                 'payment_status' => $validated['payment_status'],
                 'payment_method' => $validated['payment_method'],
                 'pharmacist_id' => Auth::id(),
@@ -969,6 +982,114 @@ class PharmacistController extends Controller
     }
 
     /**
+     * View medicine details (AJAX)
+     */
+    public function viewMedicine(Medicine $medicine)
+    {
+        return response()->json([
+            'id' => $medicine->id,
+            'name' => $medicine->name,
+            'generic_name' => $medicine->generic_name,
+            'sku' => $medicine->sku,
+            'manufacturer' => $medicine->manufacturer,
+            'stock_quantity' => $medicine->stock_quantity,
+            'min_stock_level' => $medicine->min_stock_level,
+            'unit_price' => $medicine->unit_price,
+            'expiry_date' => $medicine->expiry_date,
+            'description' => $medicine->description,
+        ]);
+    }
+
+    /**
+     * Get medicine data for editing (AJAX)
+     */
+    public function editMedicine(Medicine $medicine)
+    {
+        return response()->json([
+            'id' => $medicine->id,
+            'name' => $medicine->name,
+            'generic_name' => $medicine->generic_name,
+            'manufacturer' => $medicine->manufacturer,
+            'unit_price' => $medicine->unit_price,
+            'min_stock_level' => $medicine->min_stock_level,
+            'description' => $medicine->description,
+        ]);
+    }
+
+    /**
+     * Update medicine details
+     */
+    public function updateMedicine(Request $request, Medicine $medicine)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'generic_name' => 'nullable|string|max:255',
+            'manufacturer' => 'nullable|string|max:255',
+            'unit_price' => 'required|numeric|min:0',
+            'min_stock_level' => 'required|integer|min:0',
+            'description' => 'nullable|string',
+        ]);
+
+        try {
+            $medicine->update($validated);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Medicine updated successfully'
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error updating medicine: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Delete medicine
+     */
+    public function deleteMedicine(Medicine $medicine)
+    {
+        try {
+            // Check if medicine has sales history
+            $hasSales = PharmacySale::where('medicine_id', $medicine->id)->exists();
+            
+            if ($hasSales) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot delete medicine with existing sales history'
+                ], 400);
+            }
+
+            // Check if medicine has pending prescriptions
+            $hasPrescriptions = \App\Models\Prescription::where('status', 'pending')
+                ->whereHas('medicines', function($query) use ($medicine) {
+                    $query->where('medicine_id', $medicine->id);
+                })
+                ->exists();
+            
+            if ($hasPrescriptions) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot delete medicine with pending prescriptions'
+                ], 400);
+            }
+
+            $medicine->delete();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Medicine deleted successfully'
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error deleting medicine: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
      * Show restock form
      */
     public function showRestockForm()
@@ -1249,16 +1370,57 @@ class PharmacistController extends Controller
             abort(403, 'Only pharmacists and admins can process payments.');
         }
 
-        if ($invoice->payment_status === 'paid') {
-            return back()->with('error', 'Invoice is already fully paid.');
+        // Calculate current balance (fix for invoices with balance = 0)
+        $currentBalance = $invoice->balance;
+        if ($currentBalance <= 0 && ($invoice->amount_paid ?? 0) <= 0) {
+            // Balance was never set, calculate it from grand_total
+            $currentBalance = $invoice->grand_total;
+        } else {
+            // Recalculate to ensure accuracy
+            $currentBalance = $invoice->grand_total - ($invoice->amount_paid ?? 0);
+        }
+        
+        // Block if invoice is fully paid (no balance remaining)
+        $amountPaid = $request->input('amount_paid', 0);
+        if ($currentBalance <= 0) {
+            if ($amountPaid > 0) {
+                return back()->with('error', 'Invoice is already fully paid. Cannot add additional payments.');
+            }
+            // Allow 0.00 submission but don't process payment
+            return back()->with('info', 'Invoice is already fully paid. No payment needed.');
         }
 
+        // Dynamic validation rules based on balance
+        $amountPaidRules = 'required|numeric|max:' . $currentBalance;
+        if ($currentBalance > 0) {
+            $amountPaidRules .= '|min:0.01';
+        } else {
+            $amountPaidRules .= '|min:0';
+        }
+        
         $validated = $request->validate([
-            'amount_paid' => 'required|numeric|min:0.01|max:' . $invoice->balance,
+            'amount_paid' => $amountPaidRules,
             'payment_method' => 'required|in:cash,card,mobile,bank_transfer,insurance,other',
+            'payment_status' => 'required|in:paid,unpaid,partial',
             'payment_date' => 'nullable|date',
             'payment_notes' => 'nullable|string|max:500',
         ]);
+
+        // Additional validation: Ensure paid amount doesn't exceed outstanding balance
+        if ($validated['amount_paid'] > $currentBalance) {
+            return back()
+                ->withErrors(['amount_paid' => 'Amount paid cannot exceed the total amount due ($' . number_format($currentBalance, 2) . ').'])
+                ->withInput();
+        }
+
+        // Ensure total paid (existing + new) doesn't exceed total invoice amount
+        $newTotalPaid = ($invoice->amount_paid ?? 0) + $validated['amount_paid'];
+        if ($newTotalPaid > $invoice->grand_total) {
+            $maxAllowedPayment = $invoice->grand_total - ($invoice->amount_paid ?? 0);
+            return back()
+                ->withErrors(['amount_paid' => 'Amount paid cannot exceed the total amount due ($' . number_format($maxAllowedPayment, 2) . ').'])
+                ->withInput();
+        }
 
         try {
             DB::beginTransaction();
@@ -1552,6 +1714,10 @@ class PharmacistController extends Controller
         // Check if adding new medicine or using existing
         $medicineType = $request->input('medicine_type', 'existing');
         
+        // Debug: Log the medicine type
+        \Log::info('Purchase Medicine Type: ' . $medicineType);
+        \Log::info('Request Data:', $request->all());
+        
         if ($medicineType === 'new') {
             // Validate for new medicine
             $validated = $request->validate([
@@ -1567,7 +1733,7 @@ class PharmacistController extends Controller
                 'purchase_price' => 'required|numeric|min:0.01',
                 'purchase_date' => 'required|date',
                 'batch_number' => 'nullable|string|max:100',
-                'expiry_date' => 'nullable|date|after:today',
+                'expiry_date' => 'nullable|date|after_or_equal:today',
                 'notes' => 'nullable|string',
             ]);
         } else {
@@ -1580,7 +1746,7 @@ class PharmacistController extends Controller
                 'purchase_price' => 'required|numeric|min:0.01',
                 'purchase_date' => 'required|date',
                 'batch_number' => 'nullable|string|max:100',
-                'expiry_date' => 'nullable|date|after:today',
+                'expiry_date' => 'nullable|date|after_or_equal:today',
                 'notes' => 'nullable|string',
             ]);
         }
@@ -1589,7 +1755,11 @@ class PharmacistController extends Controller
             DB::beginTransaction();
 
             // If new medicine, create it first
-            if ($medicineType === 'new') {
+            if ($medicineType === 'new' && !empty($validated['new_medicine_name'])) {
+                // Generate SKU if not provided
+                $sku = $validated['new_sku'] ?? 'MED-' . strtoupper(substr(md5($validated['new_medicine_name'] . time()), 0, 8));
+                
+                // Create new medicine
                 $medicine = Medicine::create([
                     'name' => $validated['new_medicine_name'],
                     'generic_name' => $validated['new_generic_name'] ?? null,
@@ -1598,11 +1768,24 @@ class PharmacistController extends Controller
                     'stock_quantity' => 0, // Will be updated below
                     'expiry_date' => $validated['expiry_date'] ?? null,
                     'description' => $validated['notes'] ?? null,
+                    'sku' => $sku,
+                    'cost' => $validated['purchase_price'], // Use purchase price as cost
+                    'min_stock_level' => $validated['new_min_stock'] ?? 10,
+                    'batch_no' => $validated['batch_number'] ?? null,
+                    'location' => null,
                 ]);
                 $medicineId = $medicine->id;
             } else {
+                // Use existing medicine
+                if (empty($validated['medicine_id'])) {
+                    return back()->with('error', 'Please select a medicine or choose "Add New Medicine"')->withInput();
+                }
                 $medicineId = $validated['medicine_id'];
                 $medicine = Medicine::find($medicineId);
+                
+                if (!$medicine) {
+                    return back()->with('error', 'Selected medicine not found')->withInput();
+                }
             }
 
             // Calculate total cost

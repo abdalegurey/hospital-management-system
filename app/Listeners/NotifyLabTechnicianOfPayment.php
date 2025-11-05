@@ -34,10 +34,11 @@ class NotifyLabTechnicianOfPayment
         // Create notification for each Lab Technician
         foreach ($labTechnicians as $technician) {
             Notification::createNotification(
-                $technician->id,
-                Notification::TYPE_LAB_REQUEST,
-                "Payment confirmed for Lab Request #{$labRequest->id} — ready for testing (Patient: {$labRequest->patient->first_name} {$labRequest->patient->last_name}).",
-                [
+                userId: $technician->id,
+                type: Notification::TYPE_LAB_REQUEST_PAID,
+                title: '✅ Lab Test Paid - Ready for Processing',
+                message: "Payment confirmed for Lab Request #{$labRequest->id} — ready for testing (Patient: {$labRequest->patient->first_name} {$labRequest->patient->last_name}).",
+                data: [
                     'lab_request_id' => $labRequest->id,
                     'patient_id' => $labRequest->patient_id,
                     'doctor_id' => $labRequest->doctor_id,
@@ -46,7 +47,10 @@ class NotifyLabTechnicianOfPayment
                     'test_names' => $testNames,
                     'paid_at' => now()->format('Y-m-d H:i:s'),
                     'status' => 'Paid',
-                ]
+                ],
+                labTestId: null,
+                actionUrl: route('lab-requests.show', $labRequest->id),
+                priority: 'urgent'
             );
         }
     }

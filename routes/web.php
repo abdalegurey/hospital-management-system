@@ -201,6 +201,10 @@ Route::middleware('auth')->group(function () {
         
         // Inventory Management
         Route::get('inventory', [App\Http\Controllers\PharmacistController::class, 'inventory'])->name('pharmacist.inventory');
+        Route::get('inventory/{medicine}', [App\Http\Controllers\PharmacistController::class, 'viewMedicine'])->name('pharmacist.inventory.view');
+        Route::get('inventory/{medicine}/edit', [App\Http\Controllers\PharmacistController::class, 'editMedicine'])->name('pharmacist.inventory.edit');
+        Route::put('inventory/{medicine}', [App\Http\Controllers\PharmacistController::class, 'updateMedicine'])->name('pharmacist.inventory.update');
+        Route::delete('inventory/{medicine}', [App\Http\Controllers\PharmacistController::class, 'deleteMedicine'])->name('pharmacist.inventory.delete');
         Route::get('restock', [App\Http\Controllers\PharmacistController::class, 'showRestockForm'])->name('pharmacist.restock');
         Route::post('restock', [App\Http\Controllers\PharmacistController::class, 'processRestock'])->name('pharmacist.process-restock');
         

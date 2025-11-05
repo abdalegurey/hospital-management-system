@@ -34,10 +34,11 @@ class NotifyReceptionistOfLabRequest
         // Create notification for each Receptionist
         foreach ($receptionists as $receptionist) {
             Notification::createNotification(
-                $receptionist->id,
-                Notification::TYPE_LAB_REQUEST,
-                "New Lab Request received for patient {$labRequest->patient->first_name} {$labRequest->patient->last_name}. Please collect payment.",
-                [
+                userId: $receptionist->id,
+                type: Notification::TYPE_LAB_REQUEST_CREATED,
+                title: '🧪 New Lab Request - Payment Required',
+                message: "New Lab Request received for patient {$labRequest->patient->first_name} {$labRequest->patient->last_name}. Please collect payment.",
+                data: [
                     'lab_request_id' => $labRequest->id,
                     'patient_id' => $labRequest->patient_id,
                     'doctor_id' => $labRequest->doctor_id,
@@ -47,7 +48,10 @@ class NotifyReceptionistOfLabRequest
                     'total_amount' => $labRequest->total_amount,
                     'request_date' => $labRequest->created_at->format('Y-m-d H:i:s'),
                     'status' => $labRequest->payment_status,
-                ]
+                ],
+                labTestId: null,
+                actionUrl: route('lab-requests.show', $labRequest->id),
+                priority: 'high'
             );
         }
     }
