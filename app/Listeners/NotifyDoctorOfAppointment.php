@@ -26,17 +26,23 @@ class NotifyDoctorOfAppointment
         
         // Notify the assigned doctor
         if ($appointment->doctor && $appointment->doctor->user) {
+            $patientName = $appointment->patient->first_name . ' ' . $appointment->patient->last_name;
+            
             Notification::createNotification(
                 $appointment->doctor->user->id,
                 Notification::TYPE_APPOINTMENT,
-                "You have an appointment scheduled now with patient: {$appointment->patient->first_name} {$appointment->patient->last_name}",
+                "Appointment Started",
+                "You have an appointment scheduled now with patient: {$patientName}",
                 [
                     'appointment_id' => $appointment->id,
                     'patient_id' => $appointment->patient_id,
-                    'patient_name' => $appointment->patient->first_name . ' ' . $appointment->patient->last_name,
-                    'appointment_date' => $appointment->appointment_date,
+                    'patient_name' => $patientName,
+                    'appointment_date' => $appointment->appointment_date->format('Y-m-d H:i:s'),
                     'reason' => $appointment->reason,
-                ]
+                ],
+                null, // labTestId
+                route('appointments.show', $appointment), // actionUrl
+                'normal' // priority
             );
         }
     }

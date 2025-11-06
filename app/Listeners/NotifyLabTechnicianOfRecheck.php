@@ -44,6 +44,7 @@ class NotifyLabTechnicianOfRecheck
             Notification::createNotification(
                 $technician->id,
                 Notification::TYPE_LAB_RESULT_RECHECK,
+                "Lab Result Recheck Requested",
                 "Lab Result for patient {$patientName} has been returned for recheck by {$doctorName}.",
                 [
                     'lab_request_id' => $labRequest->id,
@@ -54,7 +55,9 @@ class NotifyLabTechnicianOfRecheck
                     'recheck_notes' => $event->recheckNotes,
                     'returned_at' => now()->format('Y-m-d H:i:s'),
                 ],
-                $doctorId // sender_id (doctor who requested recheck)
+                null, // labTestId
+                route('lab-requests.show', $labRequest), // actionUrl
+                'high' // priority
             );
         }
     }

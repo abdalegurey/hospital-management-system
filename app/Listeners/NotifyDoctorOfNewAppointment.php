@@ -32,7 +32,8 @@ class NotifyDoctorOfNewAppointment
             Notification::createNotification(
                 $appointment->doctor->user->id,
                 Notification::TYPE_APPOINTMENT_SCHEDULED,
-                "New Appointment Scheduled with patient {$patientName} on {$appointmentDate}.",
+                "New Appointment Scheduled",
+                "You have a new appointment with patient {$patientName} on {$appointmentDate}.",
                 [
                     'appointment_id' => $appointment->id,
                     'patient_id' => $appointment->patient_id,
@@ -41,7 +42,9 @@ class NotifyDoctorOfNewAppointment
                     'status' => $appointment->status,
                     'reason' => $appointment->reason,
                 ],
-                auth()->id() // sender_id (who created the appointment)
+                null, // labTestId
+                route('appointments.show', $appointment), // actionUrl
+                'normal' // priority
             );
         }
     }
