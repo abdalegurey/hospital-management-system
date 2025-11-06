@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Notification;
 use App\Models\User;
 use App\Models\LabTest;
+use App\Models\Surgery;
 
 class NotificationService
 {
@@ -176,6 +177,86 @@ class NotificationService
     public static function getUnreadCount($userId)
     {
         return Notification::unreadCount($userId);
+    }
+
+    /**
+     * Notify receptionists that a surgery requires payment
+     */
+    public static function notifyReceptionistSurgeryAwaitingPayment(Surgery $surgery)
+    {
+        $receptionists = User::whereIn('role', ['Receptionist', 'receptionist'])->get();
+        $patientName = $surgery->patient->first_name . ' ' . $surgery->patient->last_name;
+        foreach ($receptionists as $receptionist) {
+            Notification::createNotification(
+                userId: $receptionist->id,
+                type: Notification::TYPE_LAB_REQUEST_CREATED, // reuse generic payment-to-collect type
+                title: '🩺 New Surgery - Payment Required',
+                message: "New surgery created. Please collect payment from patient {$patientName} for surgery {$surgery->surgery_type}. Amount: $" . number_format($surgery->price ?? 0, 2),
+                data: [
+                    'surgery_id' => $surgery->id,
+                    'patient_id' => $surgery->patient_id,
+                    'doctor_id' => $surgery->doctor_id,
+                    'price' => $surgery->price,
+                    'status' => $surgery->status,
+                ],
+                labTestId: null,
+                actionUrl: route('surgery-payments.index'),
+                priority: 'high'
+            );
+        }
+    }
+
+    /**
+     * Notify the doctor that surgery payment is completed
+     */
+    public static function notifyDoctorSurgeryPaid(Surgery $surgery)
+    {
+        $doctorUser = User::where('role', 'Doctor')
+            ->whereHas('doctor', function($q) use ($surgery) {
+                $q->where('id', $surgery->doctor_id);
+            })->first();
+        if ($doctorUser) {
+            $patientName = $surgery->patient->first_name . ' ' . $surgery->patient->last_name;
+            Notification::createNotification(
+                userId: $doctorUser->id,
+                type: Notification::TYPE_LAB_REQUEST_PAID,
+                title: '✅ Surgery Payment Completed',
+                message: "Payment confirmed for surgery {$surgery->surgery_type}. You can now proceed with the operation.",
+                data: [
+                    'surgery_id' => $surgery->id,
+                    'patient_id' => $surgery->patient_id,
+                    'price' => $surgery->price,
+                    'amount_paid' => $surgery->amount_paid,
+                    'status' => $surgery->status,
+                ],
+                labTestId: null,
+                actionUrl: route('surgeries.show', $surgery),
+                priority: 'urgent'
+            );
+        }
+    }
+
+    /**
+     * Notify receptionist that surgery payment was successfully recorded
+     */
+    public static function notifyReceptionistSurgeryPaymentConfirmed(Surgery $surgery, $receptionist)
+    {
+        $patientName = $surgery->patient->first_name . ' ' . $surgery->patient->last_name;
+        Notification::createNotification(
+            userId: $receptionist->id,
+            type: Notification::TYPE_LAB_REQUEST_PAID,
+            title: '✅ Surgery Payment Recorded',
+            message: "Surgery payment successfully recorded and revenue updated for {$patientName} - {$surgery->surgery_type}. Amount: $" . number_format($surgery->amount_paid ?? 0, 2),
+            data: [
+                'surgery_id' => $surgery->id,
+                'patient_id' => $surgery->patient_id,
+                'amount_paid' => $surgery->amount_paid,
+                'payment_method' => $surgery->payment_method,
+            ],
+            labTestId: null,
+            actionUrl: route('surgery-payments.history'),
+            priority: 'normal'
+        );
     }
 }
 

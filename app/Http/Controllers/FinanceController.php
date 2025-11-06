@@ -1,0 +1,288 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Finance;
+use App\Models\Expense;
+use App\Models\HRStaff;
+use App\Models\Surgery;
+use App\Models\LabRequest;
+use App\Models\Patient;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
+
+class FinanceController extends Controller
+{
+    public function __construct()
+    {
+        $this->middleware('auth');
+        $this->middleware(function ($request, $next) {
+            $userRole = Auth::user()->role;
+            if (!in_array($userRole, ['Finance_Officer', 'Admin', 'admin', 'Accountant'])) {
+                abort(403, 'Only Finance Officers, Accountants, and Admins can access this section.');
+            }
+            return $next($request);
+        });
+    }
+
+    /**
+     * Display Finance Dashboard
+     */
+    public function index(Request $request)
+    {
+        $dateRange = $request->input('date_range', 'monthly'); // daily, weekly, monthly, yearly
+        $selectedMonth = $request->input('month', now()->month);
+        $selectedYear = $request->input('year', now()->year);
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+
+        // Calculate date range
+        if ($dateRange === 'daily') {
+            $filterStartDate = now()->startOfDay();
+            $filterEndDate = now()->endOfDay();
+        } elseif ($dateRange === 'weekly') {
+            $filterStartDate = now()->startOfWeek();
+            $filterEndDate = now()->endOfWeek();
+        } elseif ($dateRange === 'monthly') {
+            $filterStartDate = Carbon::create($selectedYear, $selectedMonth, 1)->startOfMonth();
+            $filterEndDate = Carbon::create($selectedYear, $selectedMonth, 1)->endOfMonth();
+        } elseif ($dateRange === 'yearly') {
+            $filterStartDate = Carbon::create($selectedYear, 1, 1)->startOfYear();
+            $filterEndDate = Carbon::create($selectedYear, 12, 31)->endOfYear();
+        } elseif ($dateRange === 'custom' && $startDate && $endDate) {
+            $filterStartDate = Carbon::parse($startDate)->startOfDay();
+            $filterEndDate = Carbon::parse($endDate)->endOfDay();
+        } else {
+            $filterStartDate = now()->startOfMonth();
+            $filterEndDate = now()->endOfMonth();
+        }
+
+        // Revenue calculations
+        $surgeryRevenue = Surgery::where('status', 'completed')
+            ->where('amount_paid', '>', 0)
+            ->whereBetween('payment_date', [$filterStartDate, $filterEndDate])
+            ->sum('amount_paid');
+
+        $labRevenue = LabRequest::where('payment_status', 'Paid')
+            ->whereBetween('paid_at', [$filterStartDate, $filterEndDate])
+            ->sum('paid_amount');
+
+        $patientRevenue = Patient::whereBetween('created_at', [$filterStartDate, $filterEndDate])
+            ->sum('price');
+
+        $totalRevenue = $surgeryRevenue + $labRevenue + $patientRevenue;
+
+        // Expense calculations
+        $expenses = Expense::where('status', 'approved')
+            ->whereBetween('expense_date', [$filterStartDate, $filterEndDate])
+            ->sum('amount');
+
+        $salaryPayments = Finance::where('transaction_type', 'salary_payment')
+            ->where('status', 'completed')
+            ->whereBetween('transaction_date', [$filterStartDate, $filterEndDate])
+            ->sum('amount');
+
+        $totalExpenses = $expenses + $salaryPayments;
+
+        // Profit calculation
+        $profit = $totalRevenue - $totalExpenses;
+
+        // Expense breakdown by type
+        $expenseBreakdown = Expense::where('status', 'approved')
+            ->whereBetween('expense_date', [$filterStartDate, $filterEndDate])
+            ->select('expense_type', DB::raw('SUM(amount) as total'))
+            ->groupBy('expense_type')
+            ->pluck('total', 'expense_type');
+
+        // Monthly revenue vs expense chart data (last 12 months)
+        $monthlyData = [];
+        for ($i = 11; $i >= 0; $i--) {
+            $monthStart = now()->subMonths($i)->startOfMonth();
+            $monthEnd = now()->subMonths($i)->endOfMonth();
+            
+            $monthRevenue = Surgery::where('status', 'completed')
+                ->whereBetween('payment_date', [$monthStart, $monthEnd])
+                ->sum('amount_paid')
+                + LabRequest::where('payment_status', 'Paid')
+                    ->whereBetween('paid_at', [$monthStart, $monthEnd])
+                    ->sum('paid_amount')
+                + Patient::whereBetween('created_at', [$monthStart, $monthEnd])
+                    ->sum('price');
+
+            $monthExpense = Expense::where('status', 'approved')
+                ->whereBetween('expense_date', [$monthStart, $monthEnd])
+                ->sum('amount')
+                + Finance::where('transaction_type', 'salary_payment')
+                    ->where('status', 'completed')
+                    ->whereBetween('transaction_date', [$monthStart, $monthEnd])
+                    ->sum('amount');
+
+            $monthlyData[] = [
+                'month' => $monthStart->format('M Y'),
+                'revenue' => $monthRevenue,
+                'expense' => $monthExpense,
+            ];
+        }
+
+        // Active staff count by role
+        $staffByRole = HRStaff::where('status', 'active')
+            ->select('role', DB::raw('COUNT(*) as count'))
+            ->groupBy('role')
+            ->pluck('count', 'role');
+
+        // Pending expense approvals
+        $pendingExpenses = Expense::where('status', 'pending')
+            ->with(['createdBy', 'approvedBy'])
+            ->orderBy('created_at', 'desc')
+            ->limit(10)
+            ->get();
+
+        // Departmental revenue (simplified - can be expanded)
+        $departmentalRevenue = [
+            'Surgery' => $surgeryRevenue,
+            'Laboratory' => $labRevenue,
+            'Patient Registration' => $patientRevenue,
+        ];
+
+        $stats = [
+            'total_revenue' => $totalRevenue,
+            'total_expenses' => $totalExpenses,
+            'profit' => $profit,
+            'surgery_revenue' => $surgeryRevenue,
+            'lab_revenue' => $labRevenue,
+            'patient_revenue' => $patientRevenue,
+            'expense_count' => Expense::where('status', 'approved')->whereBetween('expense_date', [$filterStartDate, $filterEndDate])->count(),
+            'salary_payments' => $salaryPayments,
+            'pending_approvals' => Expense::where('status', 'pending')->count(),
+            'active_staff_count' => HRStaff::where('status', 'active')->count(),
+        ];
+
+        return view('finance.dashboard', compact(
+            'stats',
+            'expenseBreakdown',
+            'monthlyData',
+            'staffByRole',
+            'pendingExpenses',
+            'departmentalRevenue',
+            'dateRange',
+            'selectedMonth',
+            'selectedYear',
+            'startDate',
+            'endDate',
+            'filterStartDate',
+            'filterEndDate'
+        ));
+    }
+
+    /**
+     * Create new expense
+     */
+    public function createExpense(Request $request)
+    {
+        $validated = $request->validate([
+            'expense_type' => 'required|in:equipment,maintenance,medicine_purchase,utility,staff_supplies,others',
+            'description' => 'required|string',
+            'amount' => 'required|numeric|min:0.01',
+            'expense_date' => 'required|date',
+        ]);
+
+        Expense::create([
+            'expense_type' => $validated['expense_type'],
+            'description' => $validated['description'],
+            'amount' => $validated['amount'],
+            'expense_date' => $validated['expense_date'],
+            'status' => 'pending',
+            'created_by' => Auth::id(),
+        ]);
+
+        return redirect()->route('finance.expenses')
+            ->with('success', 'Expense created successfully. Waiting for approval.');
+    }
+
+    /**
+     * Approve expense
+     */
+    public function approveExpense(Expense $expense)
+    {
+        $expense->update([
+            'status' => 'approved',
+            'approved_by' => Auth::id(),
+        ]);
+
+        // Update finance record status
+        if ($expense->finance_id) {
+            Finance::find($expense->finance_id)->update(['status' => 'approved']);
+        }
+
+        return back()->with('success', 'Expense approved successfully.');
+    }
+
+    /**
+     * Reject expense
+     */
+    public function rejectExpense(Expense $expense)
+    {
+        $expense->update([
+            'status' => 'rejected',
+            'approved_by' => Auth::id(),
+        ]);
+
+        return back()->with('success', 'Expense rejected.');
+    }
+
+    /**
+     * List all expenses
+     */
+    public function expenses(Request $request)
+    {
+        $filters = $request->only(['status', 'expense_type', 'start_date', 'end_date', 'search']);
+
+        $expenses = Expense::with(['createdBy', 'approvedBy'])
+            ->when($filters['status'] ?? null, function ($query) use ($filters) {
+                $query->where('status', $filters['status']);
+            })
+            ->when($filters['expense_type'] ?? null, function ($query) use ($filters) {
+                $query->where('expense_type', $filters['expense_type']);
+            })
+            ->when($filters['start_date'] ?? null, function ($query) use ($filters) {
+                $query->whereDate('expense_date', '>=', $filters['start_date']);
+            })
+            ->when($filters['end_date'] ?? null, function ($query) use ($filters) {
+                $query->whereDate('expense_date', '<=', $filters['end_date']);
+            })
+            ->when($filters['search'] ?? null, function ($query) use ($filters) {
+                $query->where('description', 'like', "%{$filters['search']}%");
+            })
+            ->orderBy('created_at', 'desc')
+            ->paginate(15);
+
+        return view('finance.expenses', compact('expenses', 'filters'));
+    }
+
+    /**
+     * Process salary payment
+     */
+    public function processSalaryPayment(Request $request, HRStaff $staff)
+    {
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0.01',
+            'description' => 'nullable|string',
+            'transaction_date' => 'required|date',
+        ]);
+
+        Finance::create([
+            'transaction_type' => 'salary_payment',
+            'reference_id' => $staff->id,
+            'reference_type' => HRStaff::class,
+            'description' => $validated['description'] ?? "Salary payment for {$staff->full_name}",
+            'amount' => $validated['amount'],
+            'transaction_date' => $validated['transaction_date'],
+            'handled_by' => Auth::id(),
+            'status' => 'completed',
+        ]);
+
+        return back()->with('success', 'Salary payment processed successfully.');
+    }
+}

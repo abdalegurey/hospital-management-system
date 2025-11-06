@@ -4,7 +4,7 @@
 <div class="py-6">
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
         <div class="mb-6">
-            <h1 class="text-3xl font-bold">Schedule Surgery</h1>
+            <h1 class="text-3xl font-bold">🩺 Schedule Surgery</h1>
             <p class="text-gray-600 mt-2">Schedule a surgical procedure for your patient</p>
         </div>
 
@@ -23,27 +23,43 @@
             <form method="POST" action="{{ route('surgeries.store') }}" class="p-6">
                 @csrf
 
-                <!-- Patient Selection -->
-                <div class="mb-6">
-                    <label for="patient_id" class="block text-sm font-medium text-gray-700 mb-2">
-                        Select Patient <span class="text-red-500">*</span>
-                    </label>
-                    <select name="patient_id" id="patient_id" required 
-                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('patient_id') border-red-500 @enderror">
-                        <option value="">-- Select a Patient --</option>
-                        @foreach($patients as $patient)
-                            <option value="{{ $patient->id }}" @selected(old('patient_id') == $patient->id)>
-                                {{ $patient->first_name }} {{ $patient->last_name }} (ID: {{ $patient->id }})
-                            </option>
-                        @endforeach
-                    </select>
-                    @error('patient_id')
-                        <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
-                    @enderror
+                <!-- Patient & Doctor Selection -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                    <div>
+                        <label for="patient_id" class="block text-sm font-medium text-gray-700 mb-2">
+                            Patient <span class="text-red-500">*</span>
+                        </label>
+                        <select name="patient_id" id="patient_id" required 
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('patient_id') border-red-500 @enderror">
+                            <option value="">-- Select a Patient --</option>
+                            @foreach($patients as $patient)
+                                <option value="{{ $patient->id }}" @selected(old('patient_id') == $patient->id)>
+                                    {{ $patient->first_name }} {{ $patient->last_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('patient_id')
+                            <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div>
+                        <label for="doctor_id" class="block text-sm font-medium text-gray-700 mb-2">
+                            Doctor <span class="text-red-500">*</span>
+                        </label>
+                        <select name="doctor_id" id="doctor_id" required 
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('doctor_id') border-red-500 @enderror">
+                            <option value="">-- Select a Doctor --</option>
+                            @foreach($doctors as $doctor)
+                                <option value="{{ $doctor->id }}" @selected(old('doctor_id') == $doctor->id)>
+                                    Dr. {{ $doctor->first_name }} {{ $doctor->last_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('doctor_id')
+                            <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
                 </div>
-
-                <!-- Doctor (Hidden) -->
-                <input type="hidden" name="doctor_id" value="{{ auth()->user()->doctor->id ?? auth()->user()->id }}">
 
                 <!-- Surgery Type -->
                 <div class="mb-6">
@@ -52,7 +68,7 @@
                     </label>
                     <input type="text" name="surgery_type" id="surgery_type" required
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('surgery_type') border-red-500 @enderror"
-                           placeholder="e.g., Appendectomy, Hernia Repair"
+                           placeholder="e.g., Appendectomy, Heart Bypass, Hernia Repair"
                            value="{{ old('surgery_type') }}">
                     @error('surgery_type')
                         <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
@@ -61,35 +77,49 @@
 
                 <!-- Surgery Description -->
                 <div class="mb-6">
-                    <label for="description" class="block text-sm font-medium text-gray-700 mb-2">
-                        Description <span class="text-red-500">*</span>
+                    <label for="surgery_description" class="block text-sm font-medium text-gray-700 mb-2">
+                        Surgery Description
                     </label>
-                    <textarea name="description" id="description" rows="4" required
-                              class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('description') border-red-500 @enderror"
-                              placeholder="Detailed description of the surgical procedure...">{{ old('description') }}</textarea>
-                    @error('description')
+                    <textarea name="surgery_description" id="surgery_description" rows="4"
+                              class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('surgery_description') border-red-500 @enderror"
+                              placeholder="Detailed description of the surgical procedure...">{{ old('surgery_description') }}</textarea>
+                    @error('surgery_description')
                         <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
                     @enderror
                 </div>
 
-                <!-- Scheduled Date & Time -->
+                <!-- Surgery Cost -->
+                <div class="mb-6">
+                    <label for="price" class="block text-sm font-medium text-gray-700 mb-2">
+                        Surgery Cost ($) <span class="text-red-500">*</span>
+                    </label>
+                    <input type="number" name="price" id="price" step="0.01" min="0.01" required
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('price') border-red-500 @enderror"
+                           placeholder="0.00"
+                           value="{{ old('price') }}">
+                    @error('price')
+                        <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Surgery Date & Scheduled Time -->
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                     <div>
-                        <label for="scheduled_date" class="block text-sm font-medium text-gray-700 mb-2">
-                            Scheduled Date <span class="text-red-500">*</span>
+                        <label for="surgery_date" class="block text-sm font-medium text-gray-700 mb-2">
+                            Surgery Date
                         </label>
-                        <input type="date" name="scheduled_date" id="scheduled_date" required
-                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('scheduled_date') border-red-500 @enderror"
-                               value="{{ old('scheduled_date') }}">
-                        @error('scheduled_date')
+                        <input type="date" name="surgery_date" id="surgery_date"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('surgery_date') border-red-500 @enderror"
+                               value="{{ old('surgery_date') }}">
+                        @error('surgery_date')
                             <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
                         @enderror
                     </div>
                     <div>
                         <label for="scheduled_time" class="block text-sm font-medium text-gray-700 mb-2">
-                            Scheduled Time <span class="text-red-500">*</span>
+                            Scheduled Time
                         </label>
-                        <input type="time" name="scheduled_time" id="scheduled_time" required
+                        <input type="time" name="scheduled_time" id="scheduled_time"
                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('scheduled_time') border-red-500 @enderror"
                                value="{{ old('scheduled_time') }}">
                         @error('scheduled_time')
@@ -98,62 +128,57 @@
                     </div>
                 </div>
 
+                <!-- Scheduled Date (DateTime) & Operation Room -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                    <div>
+                        <label for="scheduled_date" class="block text-sm font-medium text-gray-700 mb-2">
+                            Scheduled Date & Time (Alternative)
+                        </label>
+                        <input type="datetime-local" name="scheduled_date" id="scheduled_date"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('scheduled_date') border-red-500 @enderror"
+                               value="{{ old('scheduled_date') }}">
+                        @error('scheduled_date')
+                            <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div>
+                        <label for="operation_room" class="block text-sm font-medium text-gray-700 mb-2">
+                            Operation Room
+                        </label>
+                        <input type="text" name="operation_room" id="operation_room"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                               placeholder="e.g., Room 3A, OR-1"
+                               value="{{ old('operation_room') }}">
+                    </div>
+                </div>
+
                 <!-- Estimated Duration -->
                 <div class="mb-6">
                     <label for="estimated_duration" class="block text-sm font-medium text-gray-700 mb-2">
                         Estimated Duration (minutes)
                     </label>
-                    <input type="number" name="estimated_duration" id="estimated_duration" min="1"
+                    <input type="number" name="estimated_duration" id="estimated_duration" min="15"
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                            placeholder="e.g., 120"
                            value="{{ old('estimated_duration') }}">
                 </div>
 
-                <!-- Operation Room -->
+                <!-- Notes -->
                 <div class="mb-6">
-                    <label for="operation_room" class="block text-sm font-medium text-gray-700 mb-2">
-                        Operation Room
+                    <label for="notes" class="block text-sm font-medium text-gray-700 mb-2">
+                        Notes
                     </label>
-                    <input type="text" name="operation_room" id="operation_room"
-                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                           placeholder="e.g., OR-1, OR-2"
-                           value="{{ old('operation_room') }}">
-                </div>
-
-                <!-- Surgery Assistant -->
-                <div class="mb-6">
-                    <label for="assigned_assistant" class="block text-sm font-medium text-gray-700 mb-2">
-                        Surgery Assistant
-                    </label>
-                    <select name="assigned_assistant" id="assigned_assistant" 
-                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
-                        <option value="">-- No Assistant --</option>
-                        @foreach($doctors as $doctor)
-                            @if($doctor->id !== (auth()->user()->doctor->id ?? auth()->user()->id))
-                                <option value="{{ $doctor->id }}" @selected(old('assigned_assistant') == $doctor->id)>
-                                    Dr. {{ $doctor->first_name }} {{ $doctor->last_name }}
-                                </option>
-                            @endif
-                        @endforeach
-                    </select>
-                </div>
-
-                <!-- Pre-Op Notes -->
-                <div class="mb-6">
-                    <label for="pre_op_notes" class="block text-sm font-medium text-gray-700 mb-2">
-                        Pre-Operative Requirements/Notes
-                    </label>
-                    <textarea name="pre_op_notes" id="pre_op_notes" rows="3"
+                    <textarea name="notes" id="notes" rows="3"
                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                              placeholder="Special preparations, allergies, blood type info, etc...">{{ old('pre_op_notes') }}</textarea>
+                              placeholder="Special preparations, allergies, blood type info, etc...">{{ old('notes') }}</textarea>
                 </div>
 
                 <!-- Buttons -->
                 <div class="flex justify-end gap-4">
-                    <a href="{{ route('surgeries.index') }}" class="bg-gray-600 text-white px-6 py-2 rounded hover:bg-gray-700">
+                    <a href="{{ route('surgeries.index') }}" class="bg-gray-600 text-white px-6 py-2 rounded-lg hover:bg-gray-700 transition">
                         Cancel
                     </a>
-                    <button type="submit" class="bg-blue-600 text-white px-6 py-2 rounded hover:bg-blue-700">
+                    <button type="submit" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition">
                         <i class="fas fa-procedures mr-2"></i>Schedule Surgery
                     </button>
                 </div>
@@ -162,20 +187,3 @@
     </div>
 </div>
 @endsection
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

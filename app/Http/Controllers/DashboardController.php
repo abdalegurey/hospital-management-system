@@ -164,10 +164,33 @@ class DashboardController extends Controller
         }
         
         // Receptionist Dashboard
-        if ($user->role === 'Receptionist') {
-            // Get month filter from request or use current month
+        if ($user->role === 'Receptionist' || $user->role === 'receptionist') {
+            // Get filters from request
+            $dateRange = request()->input('date_range', 'monthly'); // daily, monthly, yearly, custom
             $selectedMonth = request()->input('month', now()->month);
             $selectedYear = request()->input('year', now()->year);
+            $startDate = request()->input('start_date');
+            $endDate = request()->input('end_date');
+            $statusFilter = request()->input('status_filter', 'all'); // all, patient, lab, surgery
+            
+            // Calculate date range based on filter
+            if ($dateRange === 'daily') {
+                $filterStartDate = now()->startOfDay();
+                $filterEndDate = now()->endOfDay();
+            } elseif ($dateRange === 'monthly') {
+                $filterStartDate = \Carbon\Carbon::create($selectedYear, $selectedMonth, 1)->startOfMonth();
+                $filterEndDate = \Carbon\Carbon::create($selectedYear, $selectedMonth, 1)->endOfMonth();
+            } elseif ($dateRange === 'yearly') {
+                $filterStartDate = \Carbon\Carbon::create($selectedYear, 1, 1)->startOfYear();
+                $filterEndDate = \Carbon\Carbon::create($selectedYear, 12, 31)->endOfYear();
+            } elseif ($dateRange === 'custom' && $startDate && $endDate) {
+                $filterStartDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+                $filterEndDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+            } else {
+                // Default to current month
+                $filterStartDate = now()->startOfMonth();
+                $filterEndDate = now()->endOfMonth();
+            }
             
             $todayPatients = Patient::whereDate('created_at', today())->count();
             $todayAppointments = Appointment::whereDate('appointment_date', today())->count();
@@ -177,46 +200,41 @@ class DashboardController extends Controller
                 ->limit(10)
                 ->get();
             
-            // Monthly Revenue Filter
-            // Patient Income for selected month
-            $monthlyPatientRevenue = Patient::whereMonth('created_at', $selectedMonth)
-                ->whereYear('created_at', $selectedYear)
-                ->sum('price');
+            // Patient Income
+            $patientQuery = Patient::whereBetween('created_at', [$filterStartDate, $filterEndDate]);
+            $monthlyPatientRevenue = $patientQuery->sum('price');
+            $monthlyPatientCount = $patientQuery->whereNotNull('price')->where('price', '>', 0)->count();
             
-            $monthlyPatientCount = Patient::whereMonth('created_at', $selectedMonth)
-                ->whereYear('created_at', $selectedYear)
-                ->whereNotNull('price')
-                ->where('price', '>', 0)
-                ->count();
+            // Lab Income
+            $labQuery = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$filterStartDate, $filterEndDate]);
+            $monthlyLabRevenue = $labQuery->sum('paid_amount');
+            $monthlyLabCount = $labQuery->count();
             
-            // Lab Income for selected month
-            $monthlyLabRevenue = LabRequest::where('payment_status', 'Paid')
-                ->whereMonth('paid_at', $selectedMonth)
-                ->whereYear('paid_at', $selectedYear)
+            // Surgery Income
+            $surgeryQuery = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$filterStartDate, $filterEndDate]);
+            $monthlySurgeryRevenue = $surgeryQuery->sum('amount_paid');
+            $monthlySurgeryCount = $surgeryQuery->count();
+            
+            // Total Revenue (Lab + Patient + Surgery)
+            $monthlyTotalRevenue = $monthlyPatientRevenue + $monthlyLabRevenue + $monthlySurgeryRevenue;
+            
+            // Previous period comparison
+            $prevStartDate = $filterStartDate->copy()->subMonth();
+            $prevEndDate = $filterEndDate->copy()->subMonth();
+            
+            $prevPatientRevenue = Patient::whereBetween('created_at', [$prevStartDate, $prevEndDate])->sum('price');
+            $prevLabRevenue = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$prevStartDate, $prevEndDate])
                 ->sum('paid_amount');
+            $prevSurgeryRevenue = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$prevStartDate, $prevEndDate])
+                ->sum('amount_paid');
             
-            $monthlyLabCount = LabRequest::where('payment_status', 'Paid')
-                ->whereMonth('paid_at', $selectedMonth)
-                ->whereYear('paid_at', $selectedYear)
-                ->count();
-            
-            // Total Monthly Revenue
-            $monthlyTotalRevenue = $monthlyPatientRevenue + $monthlyLabRevenue;
-            
-            // Previous month comparison
-            $prevMonth = $selectedMonth == 1 ? 12 : $selectedMonth - 1;
-            $prevYear = $selectedMonth == 1 ? $selectedYear - 1 : $selectedYear;
-            
-            $prevMonthPatientRevenue = Patient::whereMonth('created_at', $prevMonth)
-                ->whereYear('created_at', $prevYear)
-                ->sum('price');
-            
-            $prevMonthLabRevenue = LabRequest::where('payment_status', 'Paid')
-                ->whereMonth('paid_at', $prevMonth)
-                ->whereYear('paid_at', $prevYear)
-                ->sum('paid_amount');
-            
-            $prevMonthTotal = $prevMonthPatientRevenue + $prevMonthLabRevenue;
+            $prevMonthTotal = $prevPatientRevenue + $prevLabRevenue + $prevSurgeryRevenue;
             
             // Calculate growth percentage
             $revenueGrowth = 0;
@@ -224,26 +242,45 @@ class DashboardController extends Controller
                 $revenueGrowth = round((($monthlyTotalRevenue - $prevMonthTotal) / $prevMonthTotal) * 100, 1);
             }
             
-            // Lab Payment Statistics for Receptionist (using paid_amount and paid_at)
+            // Lab Payment Statistics for Receptionist
             $pendingLabPayments = LabRequest::where('status', 'Pending Payment')->count();
             $todayLabRevenue = LabRequest::where('payment_status', 'Paid')
                 ->whereDate('paid_at', today())
                 ->sum('paid_amount');
+            
+            // Today's surgery revenue
+            $todaySurgeryRevenue = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereDate('payment_date', today())
+                ->sum('amount_paid');
+            
+            // Pending surgery payments
+            $pendingSurgeryPayments = Surgery::where('status', 'awaiting_payment')->count();
             
             return view('receptionist.dashboard', compact(
                 'todayPatients',
                 'todayAppointments',
                 'pendingAppointments',
                 'pendingLabPayments',
+                'pendingSurgeryPayments',
                 'todayLabRevenue',
+                'todaySurgeryRevenue',
                 'monthlyLabRevenue',
                 'monthlyPatientRevenue',
+                'monthlySurgeryRevenue',
                 'monthlyPatientCount',
                 'monthlyLabCount',
+                'monthlySurgeryCount',
                 'monthlyTotalRevenue',
                 'revenueGrowth',
                 'selectedMonth',
-                'selectedYear'
+                'selectedYear',
+                'dateRange',
+                'startDate',
+                'endDate',
+                'statusFilter',
+                'filterStartDate',
+                'filterEndDate'
             ));
         }
         

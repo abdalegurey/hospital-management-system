@@ -33,11 +33,51 @@
           </a>
         </li>
 
-        <!-- Departments/Settings -->
+        <!-- Departments -->
         <li class="relative">
-          <a href="#" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+          <a href="{{ route('departments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-building text-xl mr-4"></i>
             <span>Departments</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'HR_Manager']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">HR Management</li>
+        
+        <!-- HR Dashboard -->
+        <li class="relative">
+          <a href="{{ route('hr.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-users text-xl mr-4"></i>
+            <span>HR Dashboard</span>
+          </a>
+        </li>
+
+        <!-- Pending Users -->
+        <li class="relative">
+          <a href="{{ route('hr.pending-users') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-user-clock text-xl mr-4"></i>
+            <span>Pending Approvals</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'Finance_Officer', 'Accountant']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Finance</li>
+        
+        <!-- Finance Dashboard -->
+        <li class="relative">
+          <a href="{{ route('finance.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-line text-xl mr-4"></i>
+            <span>Finance Dashboard</span>
+          </a>
+        </li>
+
+        <!-- Expenses -->
+        <li class="relative">
+          <a href="{{ route('finance.expenses') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-receipt text-xl mr-4"></i>
+            <span>Expenses</span>
           </a>
         </li>
       @endif
@@ -66,6 +106,14 @@
           <a href="{{ route('lab-tests.payments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
             <span>Lab Test Payments</span>
+          </a>
+        </li>
+
+        <!-- Surgery Payments -->
+        <li class="relative">
+          <a href="{{ route('surgery-payments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-money-bill-wave text-xl mr-4"></i>
+            <span>Surgery Payments</span>
           </a>
         </li>
         

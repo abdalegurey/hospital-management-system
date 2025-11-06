@@ -57,4 +57,14 @@ class Doctor extends Model
     {
         return $this->hasMany(Surgery::class);
     }
+
+    /**
+     * Surgeries where this doctor is assisting/helping
+     */
+    public function assistingSurgeries()
+    {
+        return $this->belongsToMany(Surgery::class, 'surgery_assisting_doctors', 'doctor_id', 'surgery_id')
+            ->withPivot('role')
+            ->withTimestamps();
+    }
 }

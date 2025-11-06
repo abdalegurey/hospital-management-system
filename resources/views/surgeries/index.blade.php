@@ -3,6 +3,163 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <div class="mb-6 flex items-center justify-between">
+            <div>
+                <h1 class="text-3xl font-bold">🩺 Surgeries</h1>
+                <p class="text-gray-600 mt-1">Manage surgeries and payments</p>
+            </div>
+            <a href="{{ route('surgeries.create') }}" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                <i class="fas fa-plus mr-2"></i>Create
+            </a>
+        </div>
+
+        <div class="bg-white rounded-lg shadow p-6 mb-6">
+            <form method="GET" action="{{ route('surgeries.index') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>
+                    <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" class="w-full px-4 py-2 border border-gray-300 rounded-md" placeholder="Name, patient...">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                    <select name="status" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="">All</option>
+                        @foreach($statusOptions as $key => $label)
+                            <option value="{{ $key }}" @selected(($filters['status'] ?? '') === $key)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">From</label>
+                    <input type="date" name="start_date" value="{{ $filters['start_date'] ?? '' }}" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">To</label>
+                    <input type="date" name="end_date" value="{{ $filters['end_date'] ?? '' }}" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div class="flex items-end">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Filter</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="bg-white rounded-lg shadow overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Surgery</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Surgery Cost</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
+                            <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @forelse($surgeries as $surgery)
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-6 py-4 font-semibold">{{ $surgery->surgery_type }}</td>
+                            <td class="px-6 py-4">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</td>
+                            <td class="px-6 py-4">Dr. {{ $surgery->doctor->first_name ?? '' }} {{ $surgery->doctor->last_name ?? '' }}</td>
+                            <td class="px-6 py-4 text-right">
+                                <span class="font-semibold">${{ number_format($surgery->cost ?? $surgery->surgery_cost ?? $surgery->price ?? 0, 2) }}</span>
+                                @if($surgery->discount > 0)
+                                    <div class="text-xs text-gray-500">
+                                        <span class="line-through">${{ number_format($surgery->surgery_cost ?? $surgery->cost ?? 0, 2) }}</span>
+                                        <span class="text-green-600">- ${{ number_format($surgery->discount, 2) }}</span>
+                                    </div>
+                                    <div class="text-xs text-blue-600 font-medium mt-1">
+                                        Final: ${{ number_format(($surgery->surgery_cost ?? $surgery->cost ?? 0) - ($surgery->discount ?? 0), 2) }}
+                                    </div>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 text-right">
+                                <span class="font-semibold {{ $surgery->amount_paid > 0 ? 'text-green-600' : 'text-gray-500' }}">
+                                    ${{ number_format($surgery->amount_paid ?? 0, 2) }}
+                                </span>
+                                @if($surgery->amount_paid > 0 && $surgery->amount_paid < (($surgery->surgery_cost ?? $surgery->cost ?? 0) - ($surgery->discount ?? 0)))
+                                    <div class="text-xs text-orange-600">
+                                        Balance: ${{ number_format((($surgery->surgery_cost ?? $surgery->cost ?? 0) - ($surgery->discount ?? 0)) - ($surgery->amount_paid ?? 0), 2) }}
+                                    </div>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4">
+                                @php 
+                                    $paymentStatusMap = [
+                                        'pending' => 'bg-yellow-100 text-yellow-800',
+                                        'paid' => 'bg-green-100 text-green-800',
+                                        'partially_paid' => 'bg-orange-100 text-orange-800'
+                                    ];
+                                    $paymentStatus = $surgery->payment_status ?? 'pending';
+                                @endphp
+                                <span class="px-2 py-1 rounded text-xs font-bold {{ $paymentStatusMap[$paymentStatus] ?? 'bg-gray-100 text-gray-800' }}">
+                                    {{ ucfirst(str_replace('_', ' ', $paymentStatus)) }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4">
+                                @php $map=['pending'=>'bg-yellow-100 text-yellow-800','awaiting_payment'=>'bg-orange-100 text-orange-800','completed'=>'bg-green-100 text-green-800']; @endphp
+                                <span class="px-2 py-1 rounded text-xs font-bold {{ $map[$surgery->status] ?? 'bg-gray-100 text-gray-800' }}">{{ ucfirst(str_replace('_',' ', $surgery->status)) }}</span>
+                            </td>
+                            <td class="px-6 py-4 text-center">
+                                <div class="inline-flex gap-2">
+                                    <a href="{{ route('surgeries.edit', $surgery) }}" class="text-green-600 hover:text-green-800" title="Edit"><i class="fas fa-edit"></i></a>
+                                    <a href="{{ route('surgeries.pdf', $surgery) }}" class="text-red-600 hover:text-red-800" title="PDF"><i class="fas fa-file-pdf"></i></a>
+                                    @if($surgery->status !== 'completed')
+                                        <form method="POST" action="{{ route('surgeries.confirmPayment', $surgery) }}">
+                                            @csrf
+                                            <button type="submit" class="text-purple-600 hover:text-purple-800" title="Confirm Payment"><i class="fas fa-money-bill-wave"></i></button>
+                                        </form>
+                                    @endif
+                                    <form method="POST" action="{{ route('surgeries.destroy', $surgery) }}" onsubmit="return confirm('Delete this surgery?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="text-red-600 hover:text-red-800" title="Delete"><i class="fas fa-trash"></i></button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                        @empty
+                        <tr><td colspan="8" class="px-6 py-12 text-center text-gray-500">No surgeries found</td></tr>
+                        @endforelse
+                    </tbody>
+                    @if($surgeries->count() > 0)
+                    <tfoot class="bg-gray-100 border-t-2 border-gray-300">
+                        <tr>
+                            <td colspan="3" class="px-6 py-3 text-right font-bold text-gray-700">
+                                <span class="text-sm uppercase">Total Revenue Summary:</span>
+                            </td>
+                            <td class="px-6 py-3 text-right font-bold text-gray-700">
+                                <span class="text-sm">Total Cost:</span><br>
+                                <span class="text-lg">${{ number_format($surgeries->sum(function($s) { return $s->cost ?? $s->surgery_cost ?? $s->price ?? 0; }), 2) }}</span>
+                            </td>
+                            <td class="px-6 py-3 text-right font-bold text-green-700">
+                                <span class="text-sm">Total Paid:</span><br>
+                                <span class="text-lg">${{ number_format($surgeries->sum('amount_paid'), 2) }}</span>
+                            </td>
+                            <td colspan="3" class="px-6 py-3 text-right font-bold text-blue-700">
+                                <span class="text-sm">Total Revenue (Surgery Income):</span><br>
+                                <span class="text-lg">${{ number_format($surgeries->where('status', 'completed')->sum('amount_paid'), 2) }}</span>
+                            </td>
+                        </tr>
+                    </tfoot>
+                    @endif
+                </table>
+            </div>
+            @if($surgeries->hasPages())
+                <div class="px-6 py-4 border-t border-gray-200">{{ $surgeries->appends($filters)->links() }}</div>
+            @endif
+        </div>
+    </div>
+</div>
+@endsection
+
+@extends('layouts.app')
+
+@section('content')
+<div class="py-6">
+    <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         <div class="flex justify-between items-center mb-6">
             <h1 class="text-3xl font-bold">Surgeries</h1>
             @can('is_doctor')

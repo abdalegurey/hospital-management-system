@@ -6,6 +6,7 @@ use App\Models\Appointment;
 use App\Models\Patient;
 use App\Models\Payment;
 use App\Models\LabRequest;
+use App\Models\Surgery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -16,9 +17,10 @@ class ReportsController extends Controller
     public function index(Request $request)
     {
         // Get filter parameters
-        $filterType = $request->input('filter', 'today'); // today, month, year, custom
+        $filterType = $request->input('filter', 'month'); // today, month, year, custom
         $startDate = $request->input('start_date');
         $endDate = $request->input('end_date');
+        $statusFilter = $request->input('status_filter', 'all'); // all, patient, lab, surgery
 
         // Determine date range based on filter
         $dateRange = $this->getDateRange($filterType, $startDate, $endDate);
@@ -26,7 +28,7 @@ class ReportsController extends Controller
         // Get analytics data
         $appointmentStats = $this->getAppointmentAnalytics($dateRange);
         $patientStats = $this->getPatientAnalytics($dateRange);
-        $revenueStats = $this->getRevenueAnalytics($dateRange);
+        $revenueStats = $this->getRevenueAnalytics($dateRange, $statusFilter);
         
         // Get chart data
         $appointmentChartData = $this->getAppointmentChartData($dateRange, $filterType);
@@ -46,7 +48,8 @@ class ReportsController extends Controller
             'growthStats',
             'filterType',
             'startDate',
-            'endDate'
+            'endDate',
+            'statusFilter'
         ));
     }
 
@@ -121,40 +124,67 @@ class ReportsController extends Controller
         ];
     }
 
-    private function getRevenueAnalytics($dateRange)
+    private function getRevenueAnalytics($dateRange, $statusFilter = 'all')
     {
         // Patient registration fees (from patients.price column)
-        $patientRevenue = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-            ->sum('price');
+        $patientRevenue = 0;
+        $patientPaymentCount = 0;
+        $additionalPatientRevenue = 0;
+        $additionalPatientCount = 0;
+        
+        if ($statusFilter === 'all' || $statusFilter === 'patient') {
+            $patientRevenue = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+                ->sum('price');
 
-        $patientPaymentCount = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-            ->whereNotNull('price')
-            ->where('price', '>', 0)
-            ->count();
+            $patientPaymentCount = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
+                ->whereNotNull('price')
+                ->where('price', '>', 0)
+                ->count();
 
-        // Additional patient payments from payments table (if any)
-        $additionalPatientRevenue = Payment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
-            ->sum('amount');
+            // Additional patient payments from payments table (if any)
+            $additionalPatientRevenue = Payment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->sum('amount');
 
-        $additionalPatientCount = Payment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
-            ->count();
+            $additionalPatientCount = Payment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->count();
+        }
 
         // Combine patient revenues
         $totalPatientRevenue = $patientRevenue + $additionalPatientRevenue;
         $totalPatientCount = $patientPaymentCount + $additionalPatientCount;
 
         // Lab test payments (from lab_requests where payment_status = 'Paid')
-        // Using paid_amount which accounts for discounts
-        $labRevenue = LabRequest::where('payment_status', 'Paid')
-            ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
-            ->sum('paid_amount');
+        $labRevenue = 0;
+        $labPaymentCount = 0;
+        
+        if ($statusFilter === 'all' || $statusFilter === 'lab') {
+            $labRevenue = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
+                ->sum('paid_amount');
 
-        $labPaymentCount = LabRequest::where('payment_status', 'Paid')
-            ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
-            ->count();
+            $labPaymentCount = LabRequest::where('payment_status', 'Paid')
+                ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
+                ->count();
+        }
 
-        // Combined totals
-        $totalRevenue = $totalPatientRevenue + $labRevenue;
+        // Surgery payments (from surgeries where status = 'completed' and amount_paid > 0)
+        $surgeryRevenue = 0;
+        $surgeryPaymentCount = 0;
+        
+        if ($statusFilter === 'all' || $statusFilter === 'surgery') {
+            $surgeryRevenue = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->sum('amount_paid');
+
+            $surgeryPaymentCount = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->count();
+        }
+
+        // Combined totals (Patient + Lab + Surgery)
+        $totalRevenue = $totalPatientRevenue + $labRevenue + $surgeryRevenue;
 
         return [
             'patient_revenue' => $totalPatientRevenue,
@@ -163,8 +193,10 @@ class ReportsController extends Controller
             'patient_count' => $totalPatientCount,
             'lab_revenue' => $labRevenue,
             'lab_count' => $labPaymentCount,
+            'surgery_revenue' => $surgeryRevenue,
+            'surgery_count' => $surgeryPaymentCount,
             'total_revenue' => $totalRevenue,
-            'total_transactions' => $totalPatientCount + $labPaymentCount,
+            'total_transactions' => $totalPatientCount + $labPaymentCount + $surgeryPaymentCount,
         ];
     }
 
@@ -328,9 +360,22 @@ class ReportsController extends Controller
                 ->orderBy('month')
                 ->pluck('total', 'month');
 
+            // Surgery revenue by month
+            $surgeryData = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('MONTH(payment_date) as month'),
+                    DB::raw('SUM(amount_paid) as total')
+                )
+                ->groupBy('month')
+                ->orderBy('month')
+                ->pluck('total', 'month');
+
             $labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
             $patientRevenue = array_fill(0, 12, 0);
             $labRevenue = array_fill(0, 12, 0);
+            $surgeryRevenue = array_fill(0, 12, 0);
 
             foreach ($patientData as $month => $total) {
                 $patientRevenue[$month - 1] = $total;
@@ -340,10 +385,15 @@ class ReportsController extends Controller
                 $labRevenue[$month - 1] = $total;
             }
 
+            foreach ($surgeryData as $month => $total) {
+                $surgeryRevenue[$month - 1] = $total;
+            }
+
             return [
                 'labels' => $labels,
                 'patient_revenue' => $patientRevenue,
                 'lab_revenue' => $labRevenue,
+                'surgery_revenue' => $surgeryRevenue,
             ];
         } elseif ($filterType === 'month') {
             $patientData = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
@@ -365,10 +415,23 @@ class ReportsController extends Controller
                 ->orderBy('day')
                 ->pluck('total', 'day');
 
+            // Surgery revenue by day
+            $surgeryData = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('DAY(payment_date) as day'),
+                    DB::raw('SUM(amount_paid) as total')
+                )
+                ->groupBy('day')
+                ->orderBy('day')
+                ->pluck('total', 'day');
+
             $daysInMonth = $dateRange['end']->day;
             $labels = range(1, $daysInMonth);
             $patientRevenue = array_fill(0, $daysInMonth, 0);
             $labRevenue = array_fill(0, $daysInMonth, 0);
+            $surgeryRevenue = array_fill(0, $daysInMonth, 0);
 
             foreach ($patientData as $day => $total) {
                 $patientRevenue[$day - 1] = $total;
@@ -378,10 +441,15 @@ class ReportsController extends Controller
                 $labRevenue[$day - 1] = $total;
             }
 
+            foreach ($surgeryData as $day => $total) {
+                $surgeryRevenue[$day - 1] = $total;
+            }
+
             return [
                 'labels' => $labels,
                 'patient_revenue' => $patientRevenue,
                 'lab_revenue' => $labRevenue,
+                'surgery_revenue' => $surgeryRevenue,
             ];
         } else {
             $patientData = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
@@ -397,27 +465,45 @@ class ReportsController extends Controller
                 ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
                 ->select(
                     DB::raw('DATE(paid_at) as date'),
-                    DB::raw('SUM(total_amount) as total')
+                    DB::raw('SUM(paid_amount) as total')
                 )
                 ->groupBy('date')
                 ->orderBy('date')
                 ->get();
 
-            $allDates = $patientData->pluck('date')->merge($labData->pluck('date'))->unique()->sort()->values();
+            // Surgery revenue by date
+            $surgeryData = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->select(
+                    DB::raw('DATE(payment_date) as date'),
+                    DB::raw('SUM(amount_paid) as total')
+                )
+                ->groupBy('date')
+                ->orderBy('date')
+                ->get();
+
+            $allDates = $patientData->pluck('date')
+                ->merge($labData->pluck('date'))
+                ->merge($surgeryData->pluck('date'))
+                ->unique()->sort()->values();
             
             $labels = $allDates->map(fn($d) => Carbon::parse($d)->format('M d'))->toArray();
             $patientRevenue = [];
             $labRevenue = [];
+            $surgeryRevenue = [];
 
             foreach ($allDates as $date) {
                 $patientRevenue[] = $patientData->firstWhere('date', $date)->total ?? 0;
                 $labRevenue[] = $labData->firstWhere('date', $date)->total ?? 0;
+                $surgeryRevenue[] = $surgeryData->firstWhere('date', $date)->total ?? 0;
             }
 
             return [
                 'labels' => $labels,
                 'patient_revenue' => $patientRevenue,
                 'lab_revenue' => $labRevenue,
+                'surgery_revenue' => $surgeryRevenue,
             ];
         }
     }
@@ -433,13 +519,15 @@ class ReportsController extends Controller
         $currentAppointments = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])->count();
         $currentPatients = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])->count();
         $currentRevenue = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])->sum('price')
-            + LabRequest::where('payment_status', 'Paid')->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])->sum('paid_amount');
+            + LabRequest::where('payment_status', 'Paid')->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])->sum('paid_amount')
+            + Surgery::where('status', 'completed')->where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid');
 
         // Previous period stats
         $prevAppointments = Appointment::whereBetween('appointment_date', [$prevStart, $prevEnd])->count();
         $prevPatients = Patient::whereBetween('created_at', [$prevStart, $prevEnd])->count();
         $prevRevenue = Patient::whereBetween('created_at', [$prevStart, $prevEnd])->sum('price')
-            + LabRequest::where('payment_status', 'Paid')->whereBetween('paid_at', [$prevStart, $prevEnd])->sum('paid_amount');
+            + LabRequest::where('payment_status', 'Paid')->whereBetween('paid_at', [$prevStart, $prevEnd])->sum('paid_amount')
+            + Surgery::where('status', 'completed')->where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid');
 
         return [
             'appointments' => $prevAppointments > 0 ? round((($currentAppointments - $prevAppointments) / $prevAppointments) * 100, 1) : 0,
@@ -478,6 +566,17 @@ class ReportsController extends Controller
                 ->whereBetween('paid_at', [$startDate, $endDate])
                 ->count();
 
+            // Surgery revenue
+            $surgeryRevenue = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->sum('amount_paid');
+
+            $surgeryCount = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->count();
+
             $monthlyData[] = [
                 'month' => $m,
                 'month_name' => Carbon::create($year, $m, 1)->format('F'),
@@ -485,7 +584,9 @@ class ReportsController extends Controller
                 'patient_count' => $patientCount,
                 'lab_revenue' => $labRevenue,
                 'lab_count' => $labCount,
-                'total_revenue' => $patientRevenue + $labRevenue,
+                'surgery_revenue' => $surgeryRevenue,
+                'surgery_count' => $surgeryCount,
+                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue,
             ];
         }
 
@@ -513,6 +614,17 @@ class ReportsController extends Controller
                     ->whereDate('paid_at', $date)
                     ->count();
 
+                // Surgery revenue
+                $surgeryRevenue = Surgery::where('status', 'completed')
+                    ->where('amount_paid', '>', 0)
+                    ->whereDate('payment_date', $date)
+                    ->sum('amount_paid');
+
+                $surgeryCount = Surgery::where('status', 'completed')
+                    ->where('amount_paid', '>', 0)
+                    ->whereDate('payment_date', $date)
+                    ->count();
+
                 $dailyData[] = [
                     'date' => $date->format('Y-m-d'),
                     'day' => $d,
@@ -520,7 +632,9 @@ class ReportsController extends Controller
                     'patient_count' => $patientCount,
                     'lab_revenue' => $labRevenue,
                     'lab_count' => $labCount,
-                    'total_revenue' => $patientRevenue + $labRevenue,
+                    'surgery_revenue' => $surgeryRevenue,
+                    'surgery_count' => $surgeryCount,
+                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue,
                 ];
             }
         }
@@ -535,10 +649,11 @@ class ReportsController extends Controller
         $endDate = $request->input('end_date');
 
         $dateRange = $this->getDateRange($filterType, $startDate, $endDate);
+        $statusFilter = $request->input('status_filter', 'all');
         
         $appointmentStats = $this->getAppointmentAnalytics($dateRange);
         $patientStats = $this->getPatientAnalytics($dateRange);
-        $revenueStats = $this->getRevenueAnalytics($dateRange);
+        $revenueStats = $this->getRevenueAnalytics($dateRange, $statusFilter);
         $growthStats = $this->calculateGrowth($dateRange, $filterType);
 
         $pdf = PDF::loadView('reports.pdf', compact(
@@ -584,6 +699,17 @@ class ReportsController extends Controller
                 ->whereBetween('paid_at', [$startDate, $endDate])
                 ->count();
 
+            // Surgery revenue
+            $surgeryRevenue = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->sum('amount_paid');
+
+            $surgeryCount = Surgery::where('status', 'completed')
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->count();
+
             $monthlyData[] = [
                 'month' => $m,
                 'month_name' => Carbon::create($year, $m, 1)->format('F'),
@@ -591,7 +717,9 @@ class ReportsController extends Controller
                 'patient_count' => $patientCount,
                 'lab_revenue' => $labRevenue,
                 'lab_count' => $labCount,
-                'total_revenue' => $patientRevenue + $labRevenue,
+                'surgery_revenue' => $surgeryRevenue,
+                'surgery_count' => $surgeryCount,
+                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue,
             ];
         }
 
@@ -619,6 +747,17 @@ class ReportsController extends Controller
                     ->whereDate('paid_at', $date)
                     ->count();
 
+                // Surgery revenue
+                $surgeryRevenue = Surgery::where('status', 'completed')
+                    ->where('amount_paid', '>', 0)
+                    ->whereDate('payment_date', $date)
+                    ->sum('amount_paid');
+
+                $surgeryCount = Surgery::where('status', 'completed')
+                    ->where('amount_paid', '>', 0)
+                    ->whereDate('payment_date', $date)
+                    ->count();
+
                 $dailyData[] = [
                     'date' => $date->format('Y-m-d'),
                     'day' => $d,
@@ -627,7 +766,9 @@ class ReportsController extends Controller
                     'patient_count' => $patientCount,
                     'lab_revenue' => $labRevenue,
                     'lab_count' => $labCount,
-                    'total_revenue' => $patientRevenue + $labRevenue,
+                    'surgery_revenue' => $surgeryRevenue,
+                    'surgery_count' => $surgeryCount,
+                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue,
                 ];
             }
         }
@@ -635,9 +776,11 @@ class ReportsController extends Controller
         // Calculate totals
         $yearlyPatientRevenue = array_sum(array_column($monthlyData, 'patient_revenue'));
         $yearlyLabRevenue = array_sum(array_column($monthlyData, 'lab_revenue'));
-        $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue;
+        $yearlySurgeryRevenue = array_sum(array_column($monthlyData, 'surgery_revenue'));
+        $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue;
         $yearlyPatientCount = array_sum(array_column($monthlyData, 'patient_count'));
         $yearlyLabCount = array_sum(array_column($monthlyData, 'lab_count'));
+        $yearlySurgeryCount = array_sum(array_column($monthlyData, 'surgery_count'));
 
         $pdf = PDF::loadView('reports.monthly-breakdown-pdf', compact(
             'monthlyData',
@@ -646,9 +789,11 @@ class ReportsController extends Controller
             'month',
             'yearlyPatientRevenue',
             'yearlyLabRevenue',
+            'yearlySurgeryRevenue',
             'yearlyTotal',
             'yearlyPatientCount',
-            'yearlyLabCount'
+            'yearlyLabCount',
+            'yearlySurgeryCount'
         ))->setPaper('a4', 'landscape');
 
         $filename = 'monthly-revenue-breakdown-' . $year . ($month ? '-' . str_pad($month, 2, '0', STR_PAD_LEFT) : '') . '.pdf';

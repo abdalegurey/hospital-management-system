@@ -94,6 +94,37 @@ Route::middleware('auth')->group(function () {
     Route::post('surgeries/{surgery}/status', [App\Http\Controllers\SurgeryController::class, 'updateStatus'])->name('surgeries.status');
     Route::post('surgeries/{surgery}/upload-file', [App\Http\Controllers\SurgeryController::class, 'uploadFile'])->name('surgeries.uploadFile');
     Route::delete('surgeries/{surgeryFile}/delete-file', [App\Http\Controllers\SurgeryController::class, 'deleteFile'])->name('surgeries.deleteFile');
+    Route::post('surgeries/{surgery}/confirm-payment', [App\Http\Controllers\SurgeryController::class, 'confirmPayment'])->name('surgeries.confirmPayment');
+    Route::get('surgeries/{surgery}/pdf', [App\Http\Controllers\SurgeryController::class, 'pdf'])->name('surgeries.pdf');
+    
+    // HR Routes (HR Manager and Admin only)
+    Route::prefix('hr')->name('hr.')->group(function () {
+        Route::get('/', [App\Http\Controllers\HRController::class, 'index'])->name('index');
+        Route::get('/pending-users', [App\Http\Controllers\HRController::class, 'pendingUsers'])->name('pending-users');
+        Route::post('/assign-role/{user}', [App\Http\Controllers\HRController::class, 'assignRole'])->name('assign-role');
+        Route::put('/staff/{staff}', [App\Http\Controllers\HRController::class, 'updateStaff'])->name('update-staff');
+        Route::post('/departments', [App\Http\Controllers\HRController::class, 'createDepartment'])->name('create-department');
+        Route::put('/departments/{department}', [App\Http\Controllers\HRController::class, 'updateDepartment'])->name('update-department');
+        Route::delete('/departments/{department}', [App\Http\Controllers\HRController::class, 'deleteDepartment'])->name('delete-department');
+    });
+
+    // Finance Routes (Finance Officer, Accountant, and Admin only)
+    Route::prefix('finance')->name('finance.')->group(function () {
+        Route::get('/', [App\Http\Controllers\FinanceController::class, 'index'])->name('index');
+        Route::get('/expenses', [App\Http\Controllers\FinanceController::class, 'expenses'])->name('expenses');
+        Route::post('/expenses', [App\Http\Controllers\FinanceController::class, 'createExpense'])->name('create-expense');
+        Route::post('/expenses/{expense}/approve', [App\Http\Controllers\FinanceController::class, 'approveExpense'])->name('approve-expense');
+        Route::post('/expenses/{expense}/reject', [App\Http\Controllers\FinanceController::class, 'rejectExpense'])->name('reject-expense');
+        Route::post('/salary-payment/{staff}', [App\Http\Controllers\FinanceController::class, 'processSalaryPayment'])->name('process-salary');
+    });
+    
+    // Surgery Payment Routes (Receptionist only)
+    Route::prefix('surgery-payments')->middleware(['auth'])->group(function () {
+        Route::get('/', [App\Http\Controllers\SurgeryPaymentController::class, 'index'])->name('surgery-payments.index');
+        Route::get('/{surgery}', [App\Http\Controllers\SurgeryPaymentController::class, 'show'])->name('surgery-payments.show');
+        Route::post('/{surgery}/process', [App\Http\Controllers\SurgeryPaymentController::class, 'processPayment'])->name('surgery-payments.process');
+        Route::get('/history/all', [App\Http\Controllers\SurgeryPaymentController::class, 'paymentsHistory'])->name('surgery-payments.history');
+    });
     
     // Lab Test Payment Routes (Receptionist) - MUST BE BEFORE lab-tests resource
     Route::prefix('lab-tests/payments')->name('lab-tests.payments.')->group(function () {
@@ -239,6 +270,17 @@ Route::middleware('auth')->group(function () {
         Route::delete('purchases/{purchase}', [App\Http\Controllers\PharmacistController::class, 'deletePurchase'])->name('pharmacist.purchases.delete');
         Route::get('purchase-report-pdf', [App\Http\Controllers\PharmacistController::class, 'purchaseReportPDF'])->name('pharmacist.purchase-report-pdf');
     });
+
+// Departments CRUD
+Route::middleware(['auth'])->group(function () {
+    Route::get('departments', [App\Http\Controllers\DepartmentController::class, 'index'])->name('departments.index');
+    Route::get('departments/create', [App\Http\Controllers\DepartmentController::class, 'create'])->name('departments.create');
+    Route::post('departments', [App\Http\Controllers\DepartmentController::class, 'store'])->name('departments.store');
+    Route::get('departments/{department}/edit', [App\Http\Controllers\DepartmentController::class, 'edit'])->name('departments.edit');
+    Route::put('departments/{department}', [App\Http\Controllers\DepartmentController::class, 'update'])->name('departments.update');
+    Route::delete('departments/{department}', [App\Http\Controllers\DepartmentController::class, 'destroy'])->name('departments.destroy');
+    Route::get('departments/pdf/all', [App\Http\Controllers\DepartmentController::class, 'pdf'])->name('departments.pdf');
+});
     
     // Notification Routes
     Route::prefix('notifications')->name('notifications.')->group(function () {

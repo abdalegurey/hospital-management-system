@@ -22,50 +22,62 @@
 
     <!-- Date Filter Section -->
     <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-        <form method="GET" action="{{ route('reports.analytics') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">Filter Type</label>
-                <select name="filter" id="filterType" 
-                        class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500"
-                        onchange="toggleCustomDates()">
-                    <option value="today" {{ $filterType === 'today' ? 'selected' : '' }}>📅 Today</option>
-                    <option value="month" {{ $filterType === 'month' ? 'selected' : '' }}>🗓️ This Month</option>
-                    <option value="year" {{ $filterType === 'year' ? 'selected' : '' }}>📆 This Year</option>
-                    <option value="custom" {{ $filterType === 'custom' ? 'selected' : '' }}>🔍 Custom Range</option>
-                </select>
-            </div>
-
-            <div id="customDates" class="col-span-2 grid grid-cols-2 gap-4 {{ $filterType !== 'custom' ? 'hidden' : '' }}">
+        <form method="GET" action="{{ route('reports.analytics') }}" class="space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-6 gap-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Start Date</label>
-                    <input type="date" name="start_date" value="{{ $startDate }}" 
-                           class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Date Range</label>
+                    <select name="filter" id="filterType" 
+                            class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500"
+                            onchange="toggleCustomDates()">
+                        <option value="today" {{ $filterType === 'today' ? 'selected' : '' }}>📅 Today</option>
+                        <option value="month" {{ ($filterType ?? 'month') === 'month' ? 'selected' : '' }}>🗓️ Monthly</option>
+                        <option value="year" {{ $filterType === 'year' ? 'selected' : '' }}>📆 Yearly</option>
+                        <option value="custom" {{ $filterType === 'custom' ? 'selected' : '' }}>🔍 Custom Range</option>
+                    </select>
                 </div>
+
+                <div id="customDates" class="col-span-2 grid grid-cols-2 gap-4 {{ ($filterType ?? 'month') !== 'custom' ? 'hidden' : '' }}">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Start Date</label>
+                        <input type="date" name="start_date" value="{{ $startDate ?? '' }}" 
+                               class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">End Date</label>
+                        <input type="date" name="end_date" value="{{ $endDate ?? '' }}" 
+                               class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                    </div>
+                </div>
+
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">End Date</label>
-                    <input type="date" name="end_date" value="{{ $endDate }}" 
-                           class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Filter By Status</label>
+                    <select name="status_filter" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        <option value="all" {{ ($statusFilter ?? 'all') === 'all' ? 'selected' : '' }}>All Sources</option>
+                        <option value="patient" {{ ($statusFilter ?? 'all') === 'patient' ? 'selected' : '' }}>Patient Income</option>
+                        <option value="lab" {{ ($statusFilter ?? 'all') === 'lab' ? 'selected' : '' }}>Lab Request</option>
+                        <option value="surgery" {{ ($statusFilter ?? 'all') === 'surgery' ? 'selected' : '' }}>Surgery Payment</option>
+                    </select>
                 </div>
-            </div>
 
-            <div class="flex items-end">
-                <button type="submit" 
-                        class="w-full bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-bold shadow-lg">
-                    <i class="fas fa-search mr-2"></i>Apply Filter
-                </button>
-            </div>
+                <div class="flex items-end">
+                    <button type="submit" 
+                            class="w-full bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-bold shadow-lg">
+                        <i class="fas fa-search mr-2"></i>Apply Filter
+                    </button>
+                </div>
 
-            <div class="flex items-end">
-                <a href="{{ route('reports.analytics') }}" 
-                   class="w-full text-center bg-gray-600 text-white px-6 py-2 rounded-lg hover:bg-gray-700 transition font-bold shadow-lg">
-                    <i class="fas fa-redo mr-2"></i>Reset
-                </a>
+                <div class="flex items-end">
+                    <a href="{{ route('reports.analytics') }}" 
+                       class="w-full text-center bg-gray-600 text-white px-6 py-2 rounded-lg hover:bg-gray-700 transition font-bold shadow-lg">
+                        <i class="fas fa-redo mr-2"></i>Reset
+                    </a>
+                </div>
             </div>
         </form>
     </div>
 
     <!-- Overall Summary Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6 mb-6">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-6 mb-6">
         <!-- Total Appointments -->
         <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
             <div class="flex items-center justify-between">
@@ -105,39 +117,59 @@
         </div>
 
         <!-- Patient Income -->
+        @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'patient')
         <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-purple-100 text-sm font-medium">Patient Income</p>
-                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['patient_revenue'], 2) }}</p>
-                    <p class="text-xs mt-2 text-purple-200">{{ $revenueStats['patient_count'] }} transactions</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['patient_revenue'] ?? 0, 2) }}</p>
+                    <p class="text-xs mt-2 text-purple-200">{{ $revenueStats['patient_count'] ?? 0 }} transactions</p>
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
                     <i class="fas fa-user-md text-3xl"></i>
                 </div>
             </div>
         </div>
+        @endif
 
         <!-- Lab Income -->
+        @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'lab')
         <div class="bg-gradient-to-br from-orange-500 to-orange-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-orange-100 text-sm font-medium">Lab Income</p>
-                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['lab_revenue'], 2) }}</p>
-                    <p class="text-xs mt-2 text-orange-200">{{ $revenueStats['lab_count'] }} tests paid</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['lab_revenue'] ?? 0, 2) }}</p>
+                    <p class="text-xs mt-2 text-orange-200">{{ $revenueStats['lab_count'] ?? 0 }} tests paid</p>
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
                     <i class="fas fa-flask text-3xl"></i>
                 </div>
             </div>
         </div>
+        @endif
+
+        <!-- Surgery Income -->
+        @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'surgery')
+        <div class="bg-gradient-to-br from-pink-500 to-pink-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-pink-100 text-sm font-medium">Surgery Income</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['surgery_revenue'] ?? 0, 2) }}</p>
+                    <p class="text-xs mt-2 text-pink-200">{{ $revenueStats['surgery_count'] ?? 0 }} surgeries paid</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-procedures text-3xl"></i>
+                </div>
+            </div>
+        </div>
+        @endif
 
         <!-- Total Revenue -->
         <div class="bg-gradient-to-br from-red-500 to-red-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-red-100 text-sm font-medium">Total Revenue</p>
-                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['total_revenue'], 2) }}</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['total_revenue'] ?? 0, 2) }}</p>
                     @if($growthStats['revenue'] != 0)
                         <p class="text-xs mt-2 {{ $growthStats['revenue'] > 0 ? 'text-green-200' : 'text-red-200' }}">
                             <i class="fas fa-{{ $growthStats['revenue'] > 0 ? 'arrow-up' : 'arrow-down' }}"></i>
@@ -245,18 +277,45 @@
                 <div class="space-y-2">
                     <div class="flex justify-between items-center p-2 border-b">
                         <span class="text-gray-600">Lab Tests Paid</span>
-                        <span class="font-bold text-orange-700">{{ $revenueStats['lab_count'] }} tests</span>
+                        <span class="font-bold text-orange-700">{{ $revenueStats['lab_count'] ?? 0 }} tests</span>
                     </div>
                     <div class="flex justify-between items-center p-3 bg-orange-50 rounded-lg">
                         <span class="font-medium text-gray-700">Total Lab Revenue</span>
-                        <span class="font-bold text-orange-600">₹{{ number_format($revenueStats['lab_revenue'], 2) }}</span>
+                        <span class="font-bold text-orange-600">₹{{ number_format($revenueStats['lab_revenue'] ?? 0, 2) }}</span>
                     </div>
-                    @if($revenueStats['lab_count'] > 0)
+                    @if(($revenueStats['lab_count'] ?? 0) > 0)
                     <div class="text-sm text-gray-600 mt-2">
-                        <i class="fas fa-calculator mr-1"></i>Average per test: ₹{{ number_format($revenueStats['lab_revenue'] / $revenueStats['lab_count'], 2) }}
+                        <i class="fas fa-calculator mr-1"></i>Average per test: ₹{{ number_format(($revenueStats['lab_revenue'] ?? 0) / ($revenueStats['lab_count'] ?? 1), 2) }}
                     </div>
                     @endif
                 </div>
+            </div>
+            <div>
+                <h4 class="text-lg font-semibold text-pink-600 mb-3">Surgery Revenue</h4>
+                <div class="space-y-2">
+                    <div class="flex justify-between items-center p-2 border-b">
+                        <span class="text-gray-600">Surgeries Paid</span>
+                        <span class="font-bold text-pink-700">{{ $revenueStats['surgery_count'] ?? 0 }} surgeries</span>
+                    </div>
+                    <div class="flex justify-between items-center p-3 bg-pink-50 rounded-lg">
+                        <span class="font-medium text-gray-700">Total Surgery Revenue</span>
+                        <span class="font-bold text-pink-600">₹{{ number_format($revenueStats['surgery_revenue'] ?? 0, 2) }}</span>
+                    </div>
+                    @if(($revenueStats['surgery_count'] ?? 0) > 0)
+                    <div class="text-sm text-gray-600 mt-2">
+                        <i class="fas fa-calculator mr-1"></i>Average per surgery: ₹{{ number_format(($revenueStats['surgery_revenue'] ?? 0) / ($revenueStats['surgery_count'] ?? 1), 2) }}
+                    </div>
+                    @endif
+                </div>
+            </div>
+        </div>
+        <div class="mt-4 p-4 bg-green-50 rounded-lg border-2 border-green-300">
+            <div class="flex justify-between items-center">
+                <span class="text-lg font-bold text-gray-900">Grand Total Revenue:</span>
+                <span class="text-2xl font-bold text-green-600">₹{{ number_format($revenueStats['total_revenue'] ?? 0, 2) }}</span>
+            </div>
+            <div class="text-sm text-gray-600 mt-2">
+                <p>Breakdown: Patient Income (₹{{ number_format($revenueStats['patient_revenue'] ?? 0, 2) }}) + Lab Income (₹{{ number_format($revenueStats['lab_revenue'] ?? 0, 2) }}) + Surgery Income (₹{{ number_format($revenueStats['surgery_revenue'] ?? 0, 2) }})</p>
             </div>
         </div>
     </div>
@@ -363,6 +422,13 @@ new Chart(revenueCtx, {
                 data: @json($revenueChartData['lab_revenue']),
                 backgroundColor: 'rgba(249, 115, 22, 0.7)',
                 borderColor: 'rgb(249, 115, 22)',
+                borderWidth: 2
+            },
+            {
+                label: 'Surgery Revenue',
+                data: @json($revenueChartData['surgery_revenue'] ?? []),
+                backgroundColor: 'rgba(236, 72, 153, 0.7)',
+                borderColor: 'rgb(236, 72, 153)',
                 borderWidth: 2
             }
         ]

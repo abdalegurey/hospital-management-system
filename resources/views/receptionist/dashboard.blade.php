@@ -117,47 +117,115 @@
                     <i class="fas fa-dollar-sign text-5xl text-purple-200"></i>
                 </div>
             </div>
+            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-pink-500">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-600 font-medium">Pending Surgery Payments</p>
+                        <p class="text-4xl font-bold text-pink-600 mt-2">{{ $pendingSurgeryPayments ?? 0 }}</p>
+                    </div>
+                    <i class="fas fa-procedures text-5xl text-pink-200"></i>
+                </div>
+            </div>
         </div>
         
-        <!-- Monthly Revenue Filter & Summary -->
+        <!-- Additional Stats Row -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-blue-500">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-600 font-medium">Today's Surgery Revenue</p>
+                        <p class="text-3xl font-bold text-blue-600 mt-2">${{ number_format($todaySurgeryRevenue ?? 0, 2) }}</p>
+                    </div>
+                    <i class="fas fa-hospital text-5xl text-blue-200"></i>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Revenue Filter & Summary -->
         <div class="bg-white rounded-lg shadow-lg p-6 mb-8">
-            <div class="flex items-center justify-between mb-6">
-                <h2 class="text-2xl font-bold text-gray-900">📊 Monthly Revenue Summary</h2>
+            <div class="mb-6">
+                <h2 class="text-2xl font-bold text-gray-900 mb-4">📊 Revenue Summary</h2>
                 
-                <!-- Month Filter Form -->
-                <form method="GET" action="{{ route('dashboard') }}" class="flex items-center gap-3">
-                    <div>
-                        <select name="month" class="border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
-                            @for($m = 1; $m <= 12; $m++)
-                                <option value="{{ $m }}" {{ $selectedMonth == $m ? 'selected' : '' }}>
-                                    {{ \Carbon\Carbon::create(null, $m, 1)->format('F') }}
-                                </option>
-                            @endfor
-                        </select>
+                <!-- Filters Form -->
+                <form method="GET" action="{{ route('dashboard') }}" class="bg-gray-50 p-4 rounded-lg space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                        <!-- Date Range Filter -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Date Range</label>
+                            <select name="date_range" id="date_range" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500" onchange="toggleCustomDates()">
+                                <option value="daily" {{ ($dateRange ?? 'monthly') === 'daily' ? 'selected' : '' }}>Today</option>
+                                <option value="monthly" {{ ($dateRange ?? 'monthly') === 'monthly' ? 'selected' : '' }}>Monthly</option>
+                                <option value="yearly" {{ ($dateRange ?? 'monthly') === 'yearly' ? 'selected' : '' }}>Yearly</option>
+                                <option value="custom" {{ ($dateRange ?? 'monthly') === 'custom' ? 'selected' : '' }}>Custom Range</option>
+                            </select>
+                        </div>
+                        
+                        <!-- Month (shown when monthly selected) -->
+                        <div id="month_filter" style="display: {{ ($dateRange ?? 'monthly') === 'monthly' ? 'block' : 'none' }};">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Month</label>
+                            <select name="month" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                                @for($m = 1; $m <= 12; $m++)
+                                    <option value="{{ $m }}" {{ ($selectedMonth ?? now()->month) == $m ? 'selected' : '' }}>
+                                        {{ \Carbon\Carbon::create(null, $m, 1)->format('F') }}
+                                    </option>
+                                @endfor
+                            </select>
+                        </div>
+                        
+                        <!-- Year -->
+                        <div id="year_filter" style="display: {{ in_array($dateRange ?? 'monthly', ['monthly', 'yearly']) ? 'block' : 'none' }};">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Year</label>
+                            <select name="year" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                                @for($y = 2023; $y <= \Carbon\Carbon::now()->year + 1; $y++)
+                                    <option value="{{ $y }}" {{ ($selectedYear ?? now()->year) == $y ? 'selected' : '' }}>{{ $y }}</option>
+                                @endfor
+                            </select>
+                        </div>
+                        
+                        <!-- Custom Date Range (shown when custom selected) -->
+                        <div id="custom_dates" style="display: {{ ($dateRange ?? 'monthly') === 'custom' ? 'block' : 'none' }};">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+                            <input type="date" name="start_date" value="{{ $startDate ?? '' }}" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div id="custom_dates_end" style="display: {{ ($dateRange ?? 'monthly') === 'custom' ? 'block' : 'none' }};">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
+                            <input type="date" name="end_date" value="{{ $endDate ?? '' }}" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        
+                        <!-- Status Filter -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Filter By</label>
+                            <select name="status_filter" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                                <option value="all" {{ ($statusFilter ?? 'all') === 'all' ? 'selected' : '' }}>All Sources</option>
+                                <option value="patient" {{ ($statusFilter ?? 'all') === 'patient' ? 'selected' : '' }}>Patient Income</option>
+                                <option value="lab" {{ ($statusFilter ?? 'all') === 'lab' ? 'selected' : '' }}>Lab Request</option>
+                                <option value="surgery" {{ ($statusFilter ?? 'all') === 'surgery' ? 'selected' : '' }}>Surgery Payment</option>
+                            </select>
+                        </div>
                     </div>
-                    <div>
-                        <select name="year" class="border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
-                            @for($y = 2023; $y <= \Carbon\Carbon::now()->year + 1; $y++)
-                                <option value="{{ $y }}" {{ $selectedYear == $y ? 'selected' : '' }}>{{ $y }}</option>
-                            @endfor
-                        </select>
+                    
+                    <div class="flex gap-2">
+                        <button type="submit" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-bold shadow-lg">
+                            <i class="fas fa-search mr-2"></i>Apply Filters
+                        </button>
+                        <a href="{{ route('dashboard') }}" class="bg-gray-600 text-white px-6 py-2 rounded-lg hover:bg-gray-700 transition font-bold shadow-lg">
+                            <i class="fas fa-redo mr-2"></i>Reset
+                        </a>
                     </div>
-                    <button type="submit" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-bold shadow-lg">
-                        <i class="fas fa-search mr-2"></i>View
-                    </button>
                 </form>
             </div>
 
             <!-- Revenue Cards -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
                 <!-- Patient Income -->
+                @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'patient')
                 <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-lg shadow-lg p-6">
                     <div class="flex items-center justify-between">
                         <div>
                             <p class="text-purple-100 text-sm font-medium">💼 Patient Income</p>
-                            <p class="text-4xl font-bold mt-2">₹{{ number_format($monthlyPatientRevenue, 2) }}</p>
+                            <p class="text-4xl font-bold mt-2">${{ number_format($monthlyPatientRevenue ?? 0, 2) }}</p>
                             <p class="text-xs mt-2 text-purple-200">
-                                <i class="fas fa-user mr-1"></i>{{ $monthlyPatientCount }} paying patients
+                                <i class="fas fa-user mr-1"></i>{{ $monthlyPatientCount ?? 0 }} paying patients
                             </p>
                         </div>
                         <div class="bg-white bg-opacity-20 rounded-full p-4">
@@ -165,15 +233,17 @@
                         </div>
                     </div>
                 </div>
+                @endif
 
                 <!-- Lab Income -->
+                @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'lab')
                 <div class="bg-gradient-to-br from-orange-500 to-orange-600 text-white rounded-lg shadow-lg p-6">
                     <div class="flex items-center justify-between">
                         <div>
                             <p class="text-orange-100 text-sm font-medium">🔬 Lab Test Income</p>
-                            <p class="text-4xl font-bold mt-2">₹{{ number_format($monthlyLabRevenue, 2) }}</p>
+                            <p class="text-4xl font-bold mt-2">${{ number_format($monthlyLabRevenue ?? 0, 2) }}</p>
                             <p class="text-xs mt-2 text-orange-200">
-                                <i class="fas fa-flask mr-1"></i>{{ $monthlyLabCount }} paid tests
+                                <i class="fas fa-flask mr-1"></i>{{ $monthlyLabCount ?? 0 }} paid tests
                             </p>
                         </div>
                         <div class="bg-white bg-opacity-20 rounded-full p-4">
@@ -181,17 +251,36 @@
                         </div>
                     </div>
                 </div>
+                @endif
+
+                <!-- Surgery Income -->
+                @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'surgery')
+                <div class="bg-gradient-to-br from-pink-500 to-pink-600 text-white rounded-lg shadow-lg p-6">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-pink-100 text-sm font-medium">🩺 Surgery Income</p>
+                            <p class="text-4xl font-bold mt-2">${{ number_format($monthlySurgeryRevenue ?? 0, 2) }}</p>
+                            <p class="text-xs mt-2 text-pink-200">
+                                <i class="fas fa-procedures mr-1"></i>{{ $monthlySurgeryCount ?? 0 }} surgeries paid
+                            </p>
+                        </div>
+                        <div class="bg-white bg-opacity-20 rounded-full p-4">
+                            <i class="fas fa-hospital text-3xl"></i>
+                        </div>
+                    </div>
+                </div>
+                @endif
 
                 <!-- Total Revenue -->
                 <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow-lg p-6">
                     <div class="flex items-center justify-between">
                         <div>
                             <p class="text-green-100 text-sm font-medium">💰 Total Revenue</p>
-                            <p class="text-4xl font-bold mt-2">₹{{ number_format($monthlyTotalRevenue, 2) }}</p>
-                            @if($revenueGrowth != 0)
-                                <p class="text-xs mt-2 {{ $revenueGrowth > 0 ? 'text-green-200' : 'text-red-200' }}">
-                                    <i class="fas fa-{{ $revenueGrowth > 0 ? 'arrow-up' : 'arrow-down' }} mr-1"></i>
-                                    {{ abs($revenueGrowth) }}% vs previous month
+                            <p class="text-4xl font-bold mt-2">${{ number_format($monthlyTotalRevenue ?? 0, 2) }}</p>
+                            @if(($revenueGrowth ?? 0) != 0)
+                                <p class="text-xs mt-2 {{ ($revenueGrowth ?? 0) > 0 ? 'text-green-200' : 'text-red-200' }}">
+                                    <i class="fas fa-{{ ($revenueGrowth ?? 0) > 0 ? 'arrow-up' : 'arrow-down' }} mr-1"></i>
+                                    {{ abs($revenueGrowth ?? 0) }}% vs previous period
                                 </p>
                             @else
                                 <p class="text-xs mt-2 text-green-200">No previous data</p>
@@ -207,13 +296,32 @@
             <!-- Revenue Breakdown Text -->
             <div class="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
                 <h3 class="text-lg font-bold text-blue-900 mb-2">
-                    {{ \Carbon\Carbon::create($selectedYear, $selectedMonth, 1)->format('F Y') }} Revenue Summary
+                    @php
+                        $periodLabel = 'Revenue Summary';
+                        if(($dateRange ?? 'monthly') === 'daily') {
+                            $periodLabel = today()->format('F d, Y') . ' Revenue Summary';
+                        } elseif(($dateRange ?? 'monthly') === 'monthly') {
+                            $periodLabel = \Carbon\Carbon::create($selectedYear ?? now()->year, $selectedMonth ?? now()->month, 1)->format('F Y') . ' Revenue Summary';
+                        } elseif(($dateRange ?? 'monthly') === 'yearly') {
+                            $periodLabel = ($selectedYear ?? now()->year) . ' Revenue Summary';
+                        } else {
+                            $periodLabel = 'Custom Period Revenue Summary';
+                        }
+                    @endphp
+                    {{ $periodLabel }}
                 </h3>
                 <div class="text-sm text-blue-800 space-y-1">
-                    <p><strong>Patient Income:</strong> ₹{{ number_format($monthlyPatientRevenue, 2) }} ({{ $monthlyPatientCount }} patients)</p>
-                    <p><strong>Lab Income:</strong> ₹{{ number_format($monthlyLabRevenue, 2) }} ({{ $monthlyLabCount }} tests)</p>
+                    @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'patient')
+                    <p><strong>Patient Income:</strong> ${{ number_format($monthlyPatientRevenue ?? 0, 2) }} ({{ $monthlyPatientCount ?? 0 }} patients)</p>
+                    @endif
+                    @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'lab')
+                    <p><strong>Lab Income:</strong> ${{ number_format($monthlyLabRevenue ?? 0, 2) }} ({{ $monthlyLabCount ?? 0 }} tests)</p>
+                    @endif
+                    @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'surgery')
+                    <p><strong>Surgery Income:</strong> ${{ number_format($monthlySurgeryRevenue ?? 0, 2) }} ({{ $monthlySurgeryCount ?? 0 }} surgeries)</p>
+                    @endif
                     <hr class="my-2 border-blue-300">
-                    <p class="text-lg font-bold"><strong>Total Revenue:</strong> ₹{{ number_format($monthlyTotalRevenue, 2) }}</p>
+                    <p class="text-lg font-bold"><strong>Total Revenue:</strong> ${{ number_format($monthlyTotalRevenue ?? 0, 2) }}</p>
                 </div>
             </div>
         </div>
@@ -248,4 +356,41 @@
         </div>
     </div>
 </div>
+
+<script>
+    function toggleCustomDates() {
+        const dateRange = document.getElementById('date_range').value;
+        const monthFilter = document.getElementById('month_filter');
+        const yearFilter = document.getElementById('year_filter');
+        const customDates = document.getElementById('custom_dates');
+        const customDatesEnd = document.getElementById('custom_dates_end');
+        
+        if (dateRange === 'custom') {
+            monthFilter.style.display = 'none';
+            yearFilter.style.display = 'none';
+            customDates.style.display = 'block';
+            customDatesEnd.style.display = 'block';
+        } else if (dateRange === 'yearly') {
+            monthFilter.style.display = 'none';
+            yearFilter.style.display = 'block';
+            customDates.style.display = 'none';
+            customDatesEnd.style.display = 'none';
+        } else if (dateRange === 'monthly') {
+            monthFilter.style.display = 'block';
+            yearFilter.style.display = 'block';
+            customDates.style.display = 'none';
+            customDatesEnd.style.display = 'none';
+        } else {
+            monthFilter.style.display = 'none';
+            yearFilter.style.display = 'none';
+            customDates.style.display = 'none';
+            customDatesEnd.style.display = 'none';
+        }
+    }
+    
+    // Initialize on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        toggleCustomDates();
+    });
+</script>
 @endsection

@@ -79,14 +79,47 @@ class SurgeryController extends Controller
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
             'surgery_type' => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'scheduled_date' => 'required|date|after:now',
-            'estimated_duration' => 'required|integer|min:15',
+            'surgery_description' => 'nullable|string',
+            'description' => 'nullable|string', // Keep for backward compatibility
+            'surgery_cost' => 'nullable|numeric|min:0.01',
+            'price' => 'nullable|numeric|min:0.01', // Accept price for backward compatibility
+            'surgery_date' => 'nullable|date',
+            'scheduled_time' => 'nullable|date_format:H:i',
+            'scheduled_date' => 'nullable|date|after:now',
+            'estimated_duration' => 'nullable|integer|min:15',
             'operation_room' => 'nullable|string|max:100',
             'notes' => 'nullable|string',
         ]);
 
+        // Map price to surgery_cost if price is provided
+        if (isset($validated['price']) && !isset($validated['surgery_cost'])) {
+            $validated['surgery_cost'] = $validated['price'];
+        }
+        // Ensure surgery_cost is set (required)
+        if (!isset($validated['surgery_cost']) || $validated['surgery_cost'] <= 0) {
+            return back()->withErrors(['price' => 'Surgery cost is required and must be greater than 0.'])->withInput();
+        }
+
+        // Map description to surgery_description if description is provided
+        if (isset($validated['description']) && !isset($validated['surgery_description'])) {
+            $validated['surgery_description'] = $validated['description'];
+        }
+
+        // Remove price from validated (we use surgery_cost in database)
+        unset($validated['price']);
+
+        // default workflow
+        $validated['status'] = 'awaiting_payment';
+        
+        // Ensure appointment_id is null if not provided
+        if (empty($validated['appointment_id'])) {
+            $validated['appointment_id'] = null;
+        }
+
         $surgery = Surgery::create($validated);
+
+        // notify receptionist to collect payment
+        \App\Services\NotificationService::notifyReceptionistSurgeryAwaitingPayment($surgery);
 
         // ✅ Dispatch event - Surgery Dashboard receives update in real-time
         SurgeryScheduled::dispatch($surgery);
@@ -123,17 +156,58 @@ class SurgeryController extends Controller
     {
         $validated = $request->validate([
             'surgery_type' => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'scheduled_date' => 'required|date',
-            'estimated_duration' => 'required|integer|min:15',
+            'surgery_description' => 'nullable|string',
+            'description' => 'nullable|string', // Keep for backward compatibility
+            'surgery_cost' => 'nullable|numeric|min:0.01',
+            'price' => 'nullable|numeric|min:0.01', // Accept price for backward compatibility
+            'surgery_date' => 'nullable|date',
+            'scheduled_time' => 'nullable|date_format:H:i',
+            'scheduled_date' => 'nullable|date',
+            'estimated_duration' => 'nullable|integer|min:15',
             'operation_room' => 'nullable|string|max:100',
             'notes' => 'nullable|string',
         ]);
+
+        // Map price to surgery_cost if price is provided
+        if (isset($validated['price']) && !isset($validated['surgery_cost'])) {
+            $validated['surgery_cost'] = $validated['price'];
+        }
+
+        // Map description to surgery_description if description is provided
+        if (isset($validated['description']) && !isset($validated['surgery_description'])) {
+            $validated['surgery_description'] = $validated['description'];
+        }
+
+        // Remove price from validated (we use surgery_cost in database)
+        unset($validated['price']);
 
         $surgery->update($validated);
 
         return redirect()->route('surgeries.show', $surgery)
             ->with('success', 'Surgery updated successfully');
+    }
+
+    /**
+     * Confirm payment (Receptionist action)
+     */
+    public function confirmPayment(Surgery $surgery)
+    {
+        $surgery->update(['status' => 'completed']);
+        // notify doctor
+        \App\Services\NotificationService::notifyDoctorSurgeryPaid($surgery);
+        // optionally create invoice item
+        $this->invoiceService->generateSurgeryInvoice($surgery);
+        return redirect()->route('surgeries.show', $surgery)->with('success', 'Payment confirmed. Surgery marked as completed.');
+    }
+
+    /**
+     * Download PDF summary
+     */
+    public function pdf(Surgery $surgery)
+    {
+        $surgery->load(['patient', 'doctor', 'paymentReceivedBy']);
+        $pdf = \PDF::loadView('surgeries.pdf', compact('surgery'))->setPaper('a4', 'portrait');
+        return $pdf->download('surgery-' . $surgery->id . '-receipt.pdf');
     }
 
     /**

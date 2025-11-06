@@ -40,6 +40,8 @@ class RegisteredUserController extends Controller
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
+            'role' => null, // HR will assign role later
+            'status' => 'pending', // Pending until HR approves
         ]);
 
         event(new Registered($user));
