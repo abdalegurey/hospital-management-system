@@ -97,7 +97,7 @@
                     <label class="block text-sm font-bold text-gray-700 mb-2">Clinical Notes / Reason for Tests</label>
                     <textarea name="doctor_notes" rows="4" 
                               class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                              placeholder="Enter clinical reason for requesting these tests...">{{ old('doctor_notes') }}</textarea>
+                              placeholder="Eimage.pngter clinical reason for requesting these tests...">{{ old('doctor_notes') }}</textarea>
                 </div>
                 
                 <!-- Summary Box -->
@@ -154,13 +154,17 @@ document.addEventListener('DOMContentLoaded', function() {
         checkboxes.forEach(cb => {
             if (cb.checked) {
                 count++;
-                total += parseFloat(cb.dataset.price);
+                const price = parseFloat(cb.dataset.price ?? 0);
+                total += Number.isFinite(price) ? price : 0;
                 testNames.push(cb.dataset.name);
             }
         });
         
         countEl.textContent = count;
-        totalEl.textContent = total.toFixed(2);
+        if (totalEl) {
+            const totalValue = Number.isFinite(total) ? total : 0;
+            totalEl.textContent = totalValue.toFixed(2);
+        }
         
         if (testNames.length > 0) {
             testListEl.innerHTML = testNames.map(name => `• ${name}`).join('<br>');
@@ -187,7 +191,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 testLabels.forEach(label => {
                     const testName = label.querySelector('.font-medium').textContent.toLowerCase();
                     const checkbox = label.querySelector('.test-checkbox');
-                    const testPrice = label.querySelector('.text-green-600').textContent.toLowerCase();
+                    const priceLabel = label.querySelector('.text-green-600');
+                    const testPrice = priceLabel ? priceLabel.textContent.toLowerCase() : '';
                     
                     // Check if test name or price matches search
                     if (testName.includes(searchTerm) || testPrice.includes(searchTerm)) {

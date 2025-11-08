@@ -119,7 +119,7 @@ class LabRequestController extends Controller
         event(new LabRequestCreated($labRequest));
 
         return redirect()->route('lab-requests.show', $labRequest)
-            ->with('success', 'Lab request created successfully! Total: $' . number_format($total, 2));
+            ->with('success', 'Lab request created successfully!');
     }
 
     /**
