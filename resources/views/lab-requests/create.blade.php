@@ -78,7 +78,7 @@
                                            class="h-5 w-5 text-blue-600 test-checkbox rounded focus:ring-2 focus:ring-blue-500">
                                     <span class="ml-3 flex-1">
                                         <span class="font-medium text-gray-900 block">{{ $test->test_name }}</span>
-                                        <span class="text-green-600 font-bold text-lg">${{ number_format($test->price, 2) }}</span>
+                                        <!-- <span class="text-green-600 font-bold text-lg">${{ number_format($test->price, 2) }}</span> -->
                                     </span>
                                 </label>
                             @endforeach
@@ -109,8 +109,8 @@
                             <div id="test-list" class="mt-2 text-sm text-gray-600"></div>
                         </div>
                         <div class="text-right">
-                            <p class="text-gray-700 mb-2">Total Amount:</p>
-                            <p class="text-4xl font-bold text-green-600">$<span id="total-amount">0.00</span></p>
+                             <!-- <p class="text-gray-700 mb-2">Total Amount:</p>  -->
+                            <!-- <p class="text-4xl font-bold text-green-600">$<span id="total-amount">0.00</span></p> -->
                         </div>
                     </div>
                 </div>
