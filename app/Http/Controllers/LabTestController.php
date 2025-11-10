@@ -51,16 +51,22 @@ class LabTestController extends Controller
 
         // Role scoping with payment enforcement
         $user = auth()->user();
-        if ($user->role === 'Doctor') {
+        $columnRole = $user->role;
+        $hasSpatieRole = method_exists($user, 'hasRole');
+        $isDoctor = $columnRole === 'Doctor' || ($hasSpatieRole && $user->hasRole('Doctor'));
+        $isLabTech = in_array($columnRole, ['Lab Technician', 'Lab_Technician'], true) || ($hasSpatieRole && $user->hasRole('Lab_Technician'));
+        $isAdmin = in_array($columnRole, ['Admin', 'admin'], true) || ($hasSpatieRole && $user->hasRole('Admin'));
+
+        if ($isDoctor) {
             // Doctors see only their own requests
             if (!$user->doctor) {
                 abort(403);
             }
             $query->where('doctor_id', $user->doctor->id);
-        } elseif ($user->role === 'Lab Technician') {
+        } elseif ($isLabTech) {
             // Lab Technicians ONLY see PAID tests (payment enforcement)
             $query->where('payment_status', 'Paid');
-        } elseif ($user->role !== 'Admin') {
+        } elseif (!$isAdmin) {
             // Only Admin, Doctor, Lab Technician can access
             abort(403);
         }

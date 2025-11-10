@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Models\User;
 
 class LabRequest extends Model
 {
@@ -12,8 +13,10 @@ class LabRequest extends Model
     protected $fillable = [
         'patient_id',
         'doctor_id',
-        'appointment_id',
+        'receptionist_id',
+        'created_by',
         'selected_tests',
+        'custom_test_name',
         'total_amount',
         'discount',
         'paid_amount',
@@ -21,44 +24,53 @@ class LabRequest extends Model
         'payment_method',
         'payment_notes',
         'status',
+        'result_status',
+        'result_summary',
+        'result_file_path',
+        'result_uploaded_at',
         'doctor_notes',
         'requested_at',
         'paid_at',
+        'payment_date',
         'completed_at',
+        'payment_received_by',
     ];
 
     protected $casts = [
-        'selected_tests' => 'array', // JSON to array
+        'selected_tests' => 'array',
         'total_amount' => 'decimal:2',
         'discount' => 'decimal:2',
         'paid_amount' => 'decimal:2',
         'requested_at' => 'datetime',
         'paid_at' => 'datetime',
+        'payment_date' => 'datetime',
         'completed_at' => 'datetime',
+        'result_uploaded_at' => 'datetime',
     ];
 
-    /**
-     * Get the patient
-     */
-    public function patient()
+    public function creator()
     {
-        return $this->belongsTo(Patient::class);
+        return $this->belongsTo(User::class, 'created_by');
     }
 
-    /**
-     * Get the doctor
-     */
     public function doctor()
     {
         return $this->belongsTo(Doctor::class);
     }
 
-    /**
-     * Get the appointment
-     */
-    public function appointment()
+    public function receptionist()
     {
-        return $this->belongsTo(Appointment::class);
+        return $this->belongsTo(User::class, 'receptionist_id');
+    }
+
+    public function paymentReceiver()
+    {
+        return $this->belongsTo(User::class, 'payment_received_by');
+    }
+
+    public function patient()
+    {
+        return $this->belongsTo(Patient::class);
     }
 
     /**
@@ -88,6 +100,22 @@ class LabRequest extends Model
     public function getTestDetailsAttribute()
     {
         return $this->testDetails();
+    }
+
+    public function getTestsAttribute()
+    {
+        $tests = $this->testDetails();
+
+        if ($tests->isEmpty() && $this->custom_test_name) {
+            return collect([
+                (object) [
+                    'test_name' => $this->custom_test_name,
+                    'price' => $this->total_amount,
+                ],
+            ]);
+        }
+
+        return $tests;
     }
 
     /**
@@ -138,7 +166,7 @@ class LabRequest extends Model
      */
     public function canBeEdited()
     {
-        return !in_array($this->payment_status, ['Paid', 'Processing', 'Completed']);
+        return $this->payment_status !== 'Paid';
     }
 
     /**
@@ -146,7 +174,7 @@ class LabRequest extends Model
      */
     public function canBeDeleted()
     {
-        return !in_array($this->payment_status, ['Paid', 'Processing', 'Completed']);
+        return $this->payment_status !== 'Paid';
     }
 
     /**
@@ -154,6 +182,10 @@ class LabRequest extends Model
      */
     public function getResultStatusAttribute()
     {
+        if (array_key_exists('result_status', $this->attributes) && $this->attributes['result_status']) {
+            return $this->attributes['result_status'];
+        }
+
         // Check if lab results exist
         if ($this->labResults()->count() === 0) {
             return 'Pending';
@@ -173,10 +205,9 @@ class LabRequest extends Model
     public function getStatusBadgeColor()
     {
         return match($this->payment_status) {
-            'Pending' => 'yellow',
-            'Paid' => 'blue',
-            'Processing' => 'purple',
-            'Completed' => 'green',
+            'Pending Payment' => 'yellow',
+            'Paid' => 'green',
+            'Unpaid' => 'red',
             default => 'gray',
         };
     }
@@ -188,6 +219,7 @@ class LabRequest extends Model
     {
         return match($this->result_status) {
             'Pending' => 'yellow',
+            'Processing' => 'blue',
             'Partial' => 'blue',
             'Completed' => 'green',
             default => 'gray',

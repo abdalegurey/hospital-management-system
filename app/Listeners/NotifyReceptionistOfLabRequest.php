@@ -28,26 +28,22 @@ class NotifyReceptionistOfLabRequest
         // Get all Receptionists
         $receptionists = User::where('role', 'Receptionist')->get();
         
-        // Get test names
-        $testNames = collect($labRequest->tests)->pluck('test_name')->join(', ');
-        
         // Create notification for each Receptionist
         foreach ($receptionists as $receptionist) {
             Notification::createNotification(
                 userId: $receptionist->id,
                 type: Notification::TYPE_LAB_REQUEST_CREATED,
-                title: '🧪 New Lab Request - Payment Required',
-                message: "New Lab Request received for patient {$labRequest->patient->first_name} {$labRequest->patient->last_name}. Please collect payment.",
+                title: '🧪 Lab Request Pending Payment',
+                message: "New lab request from Dr. {$labRequest->doctor->first_name} {$labRequest->doctor->last_name} for patient {$labRequest->patient->first_name} {$labRequest->patient->last_name} is pending payment.",
                 data: [
                     'lab_request_id' => $labRequest->id,
                     'patient_id' => $labRequest->patient_id,
                     'doctor_id' => $labRequest->doctor_id,
                     'patient_name' => $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name,
                     'doctor_name' => $labRequest->doctor->first_name . ' ' . $labRequest->doctor->last_name,
-                    'test_names' => $testNames,
                     'total_amount' => $labRequest->total_amount,
                     'request_date' => $labRequest->created_at->format('Y-m-d H:i:s'),
-                    'status' => $labRequest->payment_status,
+                    'payment_status' => $labRequest->payment_status,
                 ],
                 labTestId: null,
                 actionUrl: route('lab-requests.show', $labRequest->id),

@@ -1,0 +1,184 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="py-8">
+    <div class="max-w-6xl mx-auto sm:px-6 lg:px-8 space-y-6">
+        <div class="bg-white shadow-xl rounded-xl overflow-hidden">
+            <div class="px-6 py-6 border-b border-gray-100 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div class="flex items-center gap-4">
+                    <span class="h-16 w-16 flex items-center justify-center rounded-full bg-blue-100 text-blue-600 text-2xl font-bold">
+                        {{ strtoupper(substr($patient->name, 0, 1)) }}
+                    </span>
+                    <div>
+                        <h1 class="text-3xl font-bold text-gray-900">{{ $patient->name }}</h1>
+                        <p class="text-gray-500">Registered on {{ optional($patient->created_at)->format('M d, Y') }}</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    @can('patients.manage')
+                        <a href="{{ route('patients.edit', $patient) }}"
+                           class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50">
+                            <i class="fas fa-edit mr-2"></i>Edit
+                        </a>
+                    @endcan
+                    @can('patients.manage')
+                        <form action="{{ route('patients.destroy', $patient) }}" method="POST" onsubmit="return confirm('Archive patient record?');">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit"
+                                    class="inline-flex items-center px-4 py-2 border border-red-300 text-red-600 rounded-lg hover:bg-red-50">
+                                <i class="fas fa-archive mr-2"></i>Archive
+                            </button>
+                        </form>
+                    @endcan
+                    @can('patients.manage')
+                        <a href="{{ route('patients.pdf', $patient) }}"
+                           class="inline-flex items-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">
+                            <i class="fas fa-file-pdf mr-2"></i>Download PDF
+                        </a>
+                    @endcan
+                </div>
+            </div>
+
+            <div class="px-6 py-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="col-span-1 md:col-span-2 space-y-4">
+                    <div class="bg-gray-50 rounded-xl p-5">
+                        <h2 class="text-lg font-semibold text-gray-800 mb-4">Patient Information</h2>
+                        <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm text-gray-600">
+                            <div>
+                                <dt class="font-semibold text-gray-700">Age</dt>
+                                <dd>{{ $patient->calculated_age ?? '—' }} years</dd>
+                            </div>
+                            <div>
+                                <dt class="font-semibold text-gray-700">Gender</dt>
+                                <dd>{{ $patient->gender }}</dd>
+                            </div>
+                            <div class="sm:col-span-2">
+                                <dt class="font-semibold text-gray-700">Address</dt>
+                                <dd>{{ $patient->address ?? 'Not provided' }}</dd>
+                            </div>
+                            <div>
+                                <dt class="font-semibold text-gray-700">Phone</dt>
+                                <dd>{{ $patient->phone ?? 'Not provided' }}</dd>
+                            </div>
+                            @if($patient->email)
+                            <div>
+                                <dt class="font-semibold text-gray-700">Email</dt>
+                                <dd>{{ $patient->email }}</dd>
+                            </div>
+                            @endif
+                        </dl>
+                    </div>
+
+                    <div class="bg-gray-50 rounded-xl p-5">
+                        <h2 class="text-lg font-semibold text-gray-800 mb-4">Recent Activity</h2>
+                        <div class="space-y-3 text-sm text-gray-600">
+                            <p><strong>Appointments:</strong> {{ $patient->appointments->count() }}</p>
+                            <p><strong>Lab Requests:</strong> {{ $patient->labTests->count() }}</p>
+                            <p><strong>Surgeries:</strong> {{ $patient->surgeries->count() }}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-4">
+                    <div class="bg-blue-50 border border-blue-100 rounded-xl p-5 space-y-3">
+                        <h3 class="text-md font-semibold text-blue-700">Next Actions</h3>
+                        <p class="text-sm text-blue-600">Select one of the quick actions to continue managing this patient.</p>
+                        <div class="space-y-2">
+                            <a href="{{ route('appointments.create', ['patient_id' => $patient->id]) }}"
+                               class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
+                                Schedule Appointment
+                                <i class="fas fa-calendar-plus ml-2"></i>
+                            </a>
+                            <a href="{{ route('lab-requests.create', ['patient_id' => $patient->id]) }}"
+                               class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
+                                Create Lab Request
+                                <i class="fas fa-flask ml-2"></i>
+                            </a>
+                            @if(Route::has('radiology-requests.create'))
+                                <a href="{{ route('radiology-requests.create', ['patient_id' => $patient->id]) }}"
+                                   class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
+                                    Create Radiology Request
+                                    <i class="fas fa-x-ray ml-2"></i>
+                                </a>
+                            @else
+                                <div class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-gray-400 border border-gray-200 rounded-lg">
+                                    Radiology module coming soon
+                                    <i class="fas fa-x-ray ml-2"></i>
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="bg-white border border-gray-100 rounded-xl p-5">
+                        <h3 class="text-md font-semibold text-gray-800 mb-3">Quick Reference</h3>
+                        <dl class="space-y-2 text-sm text-gray-600">
+                            <div class="flex justify-between">
+                                <dt>Created By</dt>
+                                <dd>{{ optional($patient->createdBy)->name ?? 'System' }}</dd>
+                            </div>
+                            <div class="flex justify-between">
+                                <dt>Last Updated</dt>
+                                <dd>{{ optional($patient->updated_at)->diffForHumans() }}</dd>
+                            </div>
+                            <div class="flex justify-between">
+                                <dt>Record Status</dt>
+                                <dd>
+                                    <span class="inline-flex items-center px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-700">
+                                        Active
+                                    </span>
+                                </dd>
+                            </div>
+                        </dl>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="bg-white shadow rounded-xl p-5">
+                <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
+                    <i class="fas fa-calendar-check text-blue-500"></i>
+                    Upcoming Appointments
+                </h2>
+                <div class="space-y-4">
+                    @forelse($patient->appointments->take(5) as $appointment)
+                        <div class="border border-gray-100 rounded-lg p-4">
+                            <p class="font-semibold text-gray-800">
+                                {{ optional($appointment->appointment_date)->format('M d, Y h:i A') ?? 'Pending schedule' }}
+                            </p>
+                            <p class="text-sm text-gray-500">
+                                Doctor: {{ optional($appointment->doctor)->full_name ?? 'TBD' }}
+                            </p>
+                            <p class="text-sm text-gray-500">Status: {{ $appointment->status }}</p>
+                        </div>
+                    @empty
+                        <p class="text-sm text-gray-500">No appointments recorded yet.</p>
+                    @endforelse
+                </div>
+            </div>
+
+            <div class="bg-white shadow rounded-xl p-5">
+                <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
+                    <i class="fas fa-vial text-purple-500"></i>
+                    Recent Lab & Surgery Activity
+                </h2>
+                <div class="space-y-4">
+                    @forelse($patient->labTests->take(5) as $lab)
+                        <div class="border border-gray-100 rounded-lg p-4">
+                            <p class="font-semibold text-gray-800">{{ $lab->test_name ?? 'Lab Request' }}</p>
+                            <p class="text-sm text-gray-500">
+                                Requested {{ optional($lab->created_at)->diffForHumans() }}
+                            </p>
+                            <p class="text-sm text-gray-500">Status: {{ ucfirst($lab->status ?? 'pending') }}</p>
+                        </div>
+                    @empty
+                        <p class="text-sm text-gray-500">No lab history yet.</p>
+                    @endforelse
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+@endsection
+

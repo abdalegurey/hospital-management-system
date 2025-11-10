@@ -124,19 +124,23 @@ class LabRequestPolicy
     public function viewResults(User $user, LabRequest $labRequest): bool
     {
         // Admin can view any results
-        if ($user->role === 'Admin') {
+        if ($user->role === 'Admin' || (method_exists($user, 'hasRole') && $user->hasRole('Admin'))) {
             return true;
         }
 
         // Doctor can view results of their own requests
-        if ($user->role === 'Doctor' && $user->doctor) {
+        if (($user->role === 'Doctor' || (method_exists($user, 'hasRole') && $user->hasRole('Doctor'))) && $user->doctor) {
             return $labRequest->doctor_id === $user->doctor->id 
                 && $labRequest->result_status === 'Completed';
         }
 
         // Lab Technician can view results they entered
-        if ($user->role === 'Lab Technician') {
-            return $labRequest->result_status === 'Completed';
+        if (
+            in_array($user->role, ['Lab Technician', 'Lab_Technician'], true) ||
+            (method_exists($user, 'hasRole') && $user->hasRole('Lab_Technician'))
+        ) {
+            // Lab technicians can view any request that is paid and assigned for processing or completed
+            return $labRequest->payment_status === 'Paid';
         }
 
         return false;

@@ -7,10 +7,19 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
-    use HasApiTokens, HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable, HasRoles;
+
+    /**
+     * Spatie permission guard.
+     *
+     * @var string
+     */
+    protected string $guard_name = 'web';
 
     /**
      * The attributes that are mass assignable.
@@ -45,6 +54,37 @@ class User extends Authenticatable
         'password' => 'hashed',
     ];
 
+    protected static function booted(): void
+    {
+        static::created(function (User $user) {
+            $user->syncSpatieRoleFromColumn();
+        });
+
+        static::updated(function (User $user) {
+            if ($user->isDirty('role')) {
+                $user->syncSpatieRoleFromColumn();
+            }
+        });
+    }
+
+    /**
+     * Synchronise the legacy role column with Spatie roles.
+     */
+    public function syncSpatieRoleFromColumn(): void
+    {
+        if (empty($this->role)) {
+            $this->syncRoles([]);
+            return;
+        }
+
+        $role = Role::firstOrCreate([
+            'name' => $this->role,
+            'guard_name' => $this->guard_name,
+        ]);
+
+        $this->syncRoles([$role]);
+    }
+
     public function doctor()
     {
         return $this->hasOne(Doctor::class);
@@ -57,7 +97,9 @@ class User extends Authenticatable
 
     public function unreadNotifications()
     {
-        return $this->hasMany(Notification::class)->where('status', 'unread')->orderBy('created_at', 'desc');
+        return $this->hasMany(Notification::class)
+            ->where('is_read', false)
+            ->orderBy('created_at', 'desc');
     }
 
     public function hrStaff()

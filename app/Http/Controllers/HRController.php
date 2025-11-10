@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Doctor;
 use App\Models\User;
 use App\Models\HRStaff;
 use App\Models\Department;
@@ -51,6 +52,7 @@ class HRController extends Controller
 
         $departments = Department::orderBy('name')->get();
         $pendingUsers = User::where('status', 'pending')->whereNull('role')->get();
+        $doctors = Doctor::with('department')->orderBy('first_name')->get();
         
         $stats = [
             'total_staff' => HRStaff::count(),
@@ -59,7 +61,7 @@ class HRController extends Controller
             'total_departments' => Department::count(),
         ];
 
-        return view('hr.dashboard', compact('staff', 'departments', 'pendingUsers', 'filters', 'stats'));
+        return view('hr.dashboard', compact('staff', 'departments', 'pendingUsers', 'filters', 'stats', 'doctors'));
     }
 
     /**
@@ -151,6 +153,23 @@ class HRController extends Controller
 
         return redirect()->route('hr.index')
             ->with('success', 'Staff information updated successfully.');
+    }
+
+    /**
+     * Update doctor consultation fee (HR managed)
+     */
+    public function updateConsultationFee(Request $request, Doctor $doctor)
+    {
+        $validated = $request->validate([
+            'consultation_fee' => 'required|numeric|min:0|max:999999.99',
+        ]);
+
+        $doctor->update([
+            'consultation_fee' => $validated['consultation_fee'],
+        ]);
+
+        return redirect()->route('hr.index')
+            ->with('success', 'Consultation fee updated successfully for Dr. ' . $doctor->full_name . '.');
     }
 
     /**

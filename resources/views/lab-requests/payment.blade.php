@@ -23,7 +23,13 @@
             </div>
             <div>
                 <p class="text-sm text-gray-600">Doctor</p>
-                <p class="text-lg font-semibold">Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}</p>
+                <p class="text-lg font-semibold">
+                    @if($labRequest->doctor)
+                        Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                    @else
+                        <span class="text-gray-500">— Not Assigned —</span>
+                    @endif
+                </p>
             </div>
             <div>
                 <p class="text-sm text-gray-600">Request Date</p>
@@ -36,14 +42,18 @@
             <p class="text-sm text-gray-600 mb-2">Requested Tests:</p>
             <div class="bg-gray-50 rounded-lg p-4">
                 @php
-                    $tests = $labRequest->testDetails();
+                    $tests = $labRequest->tests;
                 @endphp
-                @foreach($tests as $test)
+                @forelse($tests as $test)
                     <div class="flex justify-between items-center py-2 border-b border-gray-200 last:border-0">
                         <span class="text-gray-800">{{ $test->test_name }}</span>
                         <span class="font-semibold text-green-600">₹{{ number_format($test->price, 2) }}</span>
                     </div>
-                @endforeach
+                @empty
+                    <div class="py-2 text-sm text-gray-600">
+                        Custom Test: <strong>{{ $labRequest->custom_test_name }}</strong>
+                    </div>
+                @endforelse
             </div>
         </div>
     </div>

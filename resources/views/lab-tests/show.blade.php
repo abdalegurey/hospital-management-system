@@ -159,7 +159,7 @@
                 @can('is_doctor')
                     @if(auth()->user()->doctor && auth()->user()->doctor->id === $labTest->doctor_id && $labTest->status === 'Completed')
                         <a href="{{ route('prescriptions.create', ['appointment_id' => $labTest->appointment_id, 'patient_id' => $labTest->patient_id, 'doctor_id' => $labTest->doctor_id]) }}" class="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700">Prescribe Medicine</a>
-                        <a href="{{ route('lab-tests.create', ['appointment_id' => $labTest->appointment_id, 'patient_id' => $labTest->patient_id, 'doctor_id' => $labTest->doctor_id]) }}" class="bg-yellow-600 text-white px-4 py-2 rounded hover:bg-yellow-700">Request Another Test</a>
+                        <a href="{{ route('lab-requests.create', ['patient_id' => $labTest->patient_id]) }}" class="bg-yellow-600 text-white px-4 py-2 rounded hover:bg-yellow-700">Request Lab Test</a>
                         <a href="{{ route('admissions.create', ['patient_id' => $labTest->patient_id, 'doctor_id' => $labTest->doctor_id]) }}" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700">Admit Patient</a>
                         <a href="{{ route('surgeries.create', ['patient_id' => $labTest->patient_id, 'doctor_id' => $labTest->doctor_id, 'appointment_id' => $labTest->appointment_id]) }}" class="bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700">Recommend Surgery</a>
                     @endif

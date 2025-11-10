@@ -25,8 +25,8 @@ class LabTestPaymentController extends Controller
      */
     public function index(Request $request)
     {
-        $query = LabRequest::with(['patient', 'doctor', 'appointment'])
-            ->whereIn('payment_status', ['Pending', 'Paid']);
+        $query = LabRequest::with(['patient', 'doctor'])
+            ->whereIn('payment_status', ['Unpaid', 'Pending Payment', 'Paid']);
 
         // Date filters
         $filters = $request->only(['date_from', 'date_to', 'payment_status', 'search', 'month_filter']);
@@ -111,8 +111,8 @@ class LabTestPaymentController extends Controller
         $avgPayment = $filteredCount > 0 ? $filteredRevenue / $filteredCount : 0;
 
         // Total pending payments
-        $pendingCount = LabRequest::where('payment_status', 'Pending')->count();
-        $pendingAmount = LabRequest::where('payment_status', 'Pending')->sum('total_amount');
+        $pendingCount = LabRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment'])->count();
+        $pendingAmount = LabRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment'])->sum('total_amount');
 
         return view('lab-tests.payments.index', compact(
             'labRequests',

@@ -19,7 +19,7 @@
                     @endif
                 </p>
             </div>
-            @if(auth()->user()->role === 'Doctor' || auth()->user()->role === 'Admin')
+            @if(in_array(auth()->user()->role, ['Doctor', 'Admin', 'Receptionist']))
                 <a href="{{ route('lab-requests.create') }}" 
                    class="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 font-medium shadow-lg">
                     <i class="fas fa-plus mr-2"></i>Create Lab Request
@@ -101,14 +101,24 @@
                                     <div class="font-semibold text-gray-900">{{ $request->patient->first_name }} {{ $request->patient->last_name }}</div>
                                     <div class="text-xs text-gray-500">ID: #{{ $request->patient->id }}</div>
                                 </td>
-                                <td class="px-6 py-4 text-sm">Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}</td>
                                 <td class="px-6 py-4 text-sm">
-                                    <span class="px-3 py-1 bg-purple-100 text-purple-800 rounded-full font-semibold">
-                                        {{ count($request->selected_tests) }} tests
-                                    </span>
+                                    @if($request->doctor)
+                                        Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}
+                                    @else
+                                        <span class="text-gray-500">—</span>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 text-sm">
+                                    @php
+                                        $testNames = $request->tests->pluck('test_name')->take(2)->implode(', ');
+                                    @endphp
+                                    <span class="font-medium text-gray-800">{{ $testNames ?: $request->custom_test_name }}</span>
+                                    @if($request->tests->count() > 2)
+                                        <span class="block text-xs text-blue-600 mt-1">+{{ $request->tests->count() - 2 }} more</span>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
-                                    <span class="font-bold text-green-600 text-lg">${{ number_format($request->total_amount, 2) }}</span>
+                                    <span class="font-bold text-green-600 text-lg">₹{{ number_format($request->total_amount, 2) }}</span>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                     {{ $request->requested_at->format('M d, Y') }}
@@ -146,7 +156,7 @@
                                         </form>
                                     @endif
                                     
-                                    @if(auth()->user()->role === 'Lab Technician' && $request->status === 'Processing')
+                                    @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']) && $request->status === 'Processing')
                                         <a href="{{ route('lab-results.create', $request) }}" 
                                            class="text-purple-600 hover:text-purple-900 font-medium">
                                             <i class="fas fa-flask"></i> Add Results

@@ -78,7 +78,7 @@
                 <p class="text-sm opacity-90 mt-1">Register New Patient</p>
             </a>
         </div>
-
+        
         <!-- Stats -->
         <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
             <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-blue-500">
@@ -322,7 +322,7 @@
                     @endif
                     <hr class="my-2 border-blue-300">
                     <p class="text-lg font-bold"><strong>Total Revenue:</strong> ${{ number_format($monthlyTotalRevenue ?? 0, 2) }}</p>
-                </div>
+            </div>
             </div>
         </div>
 

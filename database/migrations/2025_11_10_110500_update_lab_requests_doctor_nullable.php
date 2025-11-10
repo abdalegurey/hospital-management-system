@@ -1,0 +1,48 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('lab_requests', function (Blueprint $table) {
+            if (Schema::hasColumn('lab_requests', 'doctor_id')) {
+                $table->dropForeign(['doctor_id']);
+            }
+        });
+
+        if (Schema::hasColumn('lab_requests', 'doctor_id')) {
+            DB::statement('ALTER TABLE lab_requests MODIFY doctor_id BIGINT UNSIGNED NULL');
+        }
+
+        Schema::table('lab_requests', function (Blueprint $table) {
+            if (Schema::hasColumn('lab_requests', 'doctor_id')) {
+                $table->foreign('doctor_id')->references('id')->on('doctors')->nullOnDelete();
+            }
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('lab_requests', function (Blueprint $table) {
+            if (Schema::hasColumn('lab_requests', 'doctor_id')) {
+                $table->dropForeign(['doctor_id']);
+            }
+        });
+
+        if (Schema::hasColumn('lab_requests', 'doctor_id')) {
+            DB::statement('ALTER TABLE lab_requests MODIFY doctor_id BIGINT UNSIGNED NOT NULL');
+        }
+
+        Schema::table('lab_requests', function (Blueprint $table) {
+            if (Schema::hasColumn('lab_requests', 'doctor_id')) {
+                $table->foreign('doctor_id')->references('id')->on('doctors')->cascadeOnDelete();
+            }
+        });
+    }
+};
+

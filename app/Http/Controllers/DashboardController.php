@@ -15,6 +15,7 @@ use App\Models\Ward;
 use App\Models\LabRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Carbon\Carbon;
 
 class DashboardController extends Controller
 {
@@ -290,48 +291,69 @@ class DashboardController extends Controller
         }
         
         // Lab Technician Dashboard
-        if ($user->role === 'Lab Technician') {
-            // Lab Request Statistics (NEW SYSTEM)
-            $processingRequests = LabRequest::where('status', 'Processing')
-                ->with(['patient', 'doctor'])
-                ->orderBy('requested_at', 'desc')
-                ->limit(15)
-                ->get();
-            
-            $completedToday = LabRequest::where('status', 'Completed')
-                ->whereDate('completed_at', today())
-                ->count();
-            
-            $completedThisMonth = LabRequest::where('status', 'Completed')
-                ->whereMonth('completed_at', now()->month)
-                ->whereYear('completed_at', now()->year)
-                ->count();
-            
-            $pendingResults = LabRequest::where('status', 'Processing')->count();
-            $totalCompleted = LabRequest::where('status', 'Completed')->count();
-            
-            // Lab Test Master Data Statistics
-            $totalLabTests = \App\Models\LabTestManagement::count();
-            $activeLabTests = \App\Models\LabTestManagement::where('is_active', true)->count();
-            $labTestCategories = \App\Models\LabTestManagement::distinct()->count('category');
-            
-            // Revenue Contribution (using paid_amount and paid_at)
-            $monthlyRevenue = LabRequest::where('status', 'Completed')
+        if (in_array($user->role, ['Lab Technician', 'Lab_Technician'])) {
+            $today = Carbon::today();
+            $weekStart = Carbon::now()->startOfWeek();
+            $monthStart = Carbon::now()->startOfMonth();
+            $yearStart = Carbon::now()->startOfYear();
+
+            $stats = [
+                'lab_tests_total' => \App\Models\LabTestManagement::count(),
+                'lab_tests_active' => \App\Models\LabTestManagement::where('is_active', true)->count(),
+                'lab_tests_categories' => \App\Models\LabTestManagement::distinct()->count('category'),
+                'requests_today' => LabRequest::whereDate('requested_at', $today)->count(),
+                'requests_week' => LabRequest::whereBetween('requested_at', [$weekStart, Carbon::now()])->count(),
+                'requests_month' => LabRequest::whereBetween('requested_at', [$monthStart, Carbon::now()])->count(),
+                'requests_year' => LabRequest::whereBetween('requested_at', [$yearStart, Carbon::now()])->count(),
+                'paid_processing' => LabRequest::where('payment_status', 'Paid')->where('status', 'Processing')->count(),
+                'completed_today' => LabRequest::where('status', 'Completed')->whereDate('completed_at', $today)->count(),
+                'completed_month' => LabRequest::where('status', 'Completed')->whereBetween('completed_at', [$monthStart, Carbon::now()])->count(),
+                'completed_year' => LabRequest::where('status', 'Completed')->whereBetween('completed_at', [$yearStart, Carbon::now()])->count(),
+                'revenue_today' => LabRequest::where('payment_status', 'Paid')->whereDate('payment_date', $today)->sum('paid_amount'),
+                'revenue_week' => LabRequest::where('payment_status', 'Paid')->whereBetween('payment_date', [$weekStart, Carbon::now()])->sum('paid_amount'),
+                'revenue_month' => LabRequest::where('payment_status', 'Paid')->whereBetween('payment_date', [$monthStart, Carbon::now()])->sum('paid_amount'),
+                'revenue_year' => LabRequest::where('payment_status', 'Paid')->whereBetween('payment_date', [$yearStart, Carbon::now()])->sum('paid_amount'),
+            ];
+
+            $processingRequests = LabRequest::with(['patient', 'doctor'])
+                ->where('status', 'Processing')
                 ->where('payment_status', 'Paid')
-                ->whereMonth('paid_at', now()->month)
-                ->whereYear('paid_at', now()->year)
-                ->sum('paid_amount');
-            
+                ->orderByDesc('requested_at')
+                ->paginate(10);
+
+            $recentResults = LabRequest::with(['patient', 'doctor', 'labResults'])
+                ->where('status', 'Completed')
+                ->orderByDesc('completed_at')
+                ->paginate(10);
+
+            $filters = [
+                'status' => request('status', 'Processing'),
+                'from_date' => request('from_date'),
+                'to_date' => request('to_date'),
+            ];
+
+            $totalLabTests = $stats['lab_tests_total'];
+            $activeLabTests = $stats['lab_tests_active'];
+            $labTestCategories = $stats['lab_tests_categories'];
+            $pendingResults = $stats['paid_processing'];
+            $completedToday = $stats['completed_today'];
+            $completedThisMonth = $stats['completed_month'];
+            $totalCompleted = LabRequest::where('status', 'Completed')->count();
+            $monthlyRevenue = $stats['revenue_month'];
+
             return view('lab_technician.dashboard', compact(
-                'processingRequests',
-                'completedToday',
-                'completedThisMonth',
-                'pendingResults',
-                'totalCompleted',
+                'stats',
                 'totalLabTests',
                 'activeLabTests',
                 'labTestCategories',
-                'monthlyRevenue'
+                'pendingResults',
+                'completedToday',
+                'completedThisMonth',
+                'totalCompleted',
+                'monthlyRevenue',
+                'processingRequests',
+                'recentResults',
+                'filters'
             ));
         }
         

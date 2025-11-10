@@ -89,7 +89,8 @@
                 <label class="block text-sm font-medium text-gray-700 mb-2">Payment Status</label>
                 <select name="payment_status" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
                     <option value="">All</option>
-                    <option value="Pending" {{ ($filters['payment_status'] ?? '') === 'Pending' ? 'selected' : '' }}>Pending</option>
+                    <option value="Unpaid" {{ ($filters['payment_status'] ?? '') === 'Unpaid' ? 'selected' : '' }}>Unpaid</option>
+                    <option value="Pending Payment" {{ ($filters['payment_status'] ?? '') === 'Pending Payment' ? 'selected' : '' }}>Pending Payment</option>
                     <option value="Paid" {{ ($filters['payment_status'] ?? '') === 'Paid' ? 'selected' : '' }}>Paid</option>
                 </select>
             </div>
@@ -156,11 +157,11 @@
                             <td class="px-6 py-4 text-sm text-gray-500">
                                 <div class="max-w-xs">
                                     @php
-                                        $testDetails = $request->testDetails();
+                                        $testDetails = $request->tests;
                                         $testNames = $testDetails->pluck('test_name')->take(2)->implode(', ');
                                     @endphp
-                                    {{ $testNames }}
-                                    @if($testDetails->count() > 2)
+                                    {{ $testNames ?: ($request->custom_test_name ?? '—') }}
+                                    @if($testDetails instanceof \Illuminate\Support\Collection && $testDetails->count() > 2)
                                         <span class="text-blue-600">+{{ $testDetails->count() - 2 }} more</span>
                                     @endif
                                 </div>
@@ -169,7 +170,11 @@
                                 ₹{{ number_format($request->total_amount, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}
+                                @if($request->doctor)
+                                    Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}
+                                @else
+                                    —
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 {{ $request->requested_at ? $request->requested_at->format('M d, Y') : 'N/A' }}
@@ -182,9 +187,13 @@
                                     @if($request->paid_at)
                                         <p class="text-xs text-gray-500 mt-1">{{ $request->paid_at->format('M d, Y') }}</p>
                                     @endif
-                                @else
+                                @elseif($request->payment_status === 'Pending Payment')
                                     <span class="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-yellow-100 text-yellow-800">
-                                        <i class="fas fa-hourglass-half mr-1"></i>Pending
+                                        <i class="fas fa-hourglass-half mr-1"></i>Pending Payment
+                                    </span>
+                                @else
+                                    <span class="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
+                                        <i class="fas fa-exclamation-circle mr-1"></i>Unpaid
                                     </span>
                                 @endif
                             </td>
@@ -195,11 +204,19 @@
                                         <i class="fas fa-eye mr-1"></i>View
                                     </a>
                                     
-                                    @if($request->payment_status === 'Pending' && (auth()->user()->role === 'Receptionist' || auth()->user()->role === 'Admin'))
+                                    @if(in_array($request->payment_status, ['Unpaid', 'Pending Payment']) && (auth()->user()->role === 'Receptionist' || auth()->user()->role === 'Admin'))
                                         <a href="{{ route('lab-requests.payment', $request) }}" 
                                            class="bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 whitespace-nowrap">
                                             <i class="fas fa-dollar-sign mr-1"></i>Process Payment
                                         </a>
+                                        <form action="{{ route('lab-requests.mark-paid', $request) }}" method="POST" class="inline">
+                                            @csrf
+                                            <button type="submit" 
+                                                    class="bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700 whitespace-nowrap"
+                                                    onclick="return confirm('Mark this lab request as paid?');">
+                                                <i class="fas fa-check mr-1"></i>Mark as Paid
+                                            </button>
+                                        </form>
                                     @endif
 
                                     <a href="{{ route('lab-requests.request-pdf', $request) }}" 

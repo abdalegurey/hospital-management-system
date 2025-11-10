@@ -6,6 +6,7 @@ use App\Events\LabResultUploaded;
 use App\Models\Notification;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Str;
 
 class NotifyDoctorOfLabResult
 {
@@ -29,16 +30,22 @@ class NotifyDoctorOfLabResult
         
         // Notify the doctor who created the lab request
         if ($labRequest->doctor && $labRequest->doctor->user) {
+            $summarySnippet = $labRequest->result_summary
+                ? ' Summary: ' . Str::limit($labRequest->result_summary, 80)
+                : '';
+
             Notification::createNotification(
                 $labRequest->doctor->user->id,
                 Notification::TYPE_LAB_RESULT,
-                "Lab results are ready for patient {$labRequest->patient->first_name} {$labRequest->patient->last_name}. Tests: {$testNames}",
+                "Lab results are ready for patient {$labRequest->patient->first_name} {$labRequest->patient->last_name}. Tests: {$testNames}.{$summarySnippet}",
                 [
                     'lab_request_id' => $labRequest->id,
                     'patient_id' => $labRequest->patient_id,
                     'patient_name' => $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name,
                     'test_names' => $testNames,
-                    'completed_at' => $labRequest->updated_at->format('Y-m-d H:i:s'),
+                    'completed_at' => optional($labRequest->result_uploaded_at ?? $labRequest->updated_at)->format('Y-m-d H:i:s'),
+                    'result_summary' => $labRequest->result_summary,
+                    'has_attachment' => !empty($labRequest->result_file_path),
                 ]
             );
         }

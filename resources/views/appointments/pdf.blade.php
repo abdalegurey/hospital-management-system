@@ -167,7 +167,11 @@
             </div>
             <div class="info-row">
                 <div class="info-label">Doctor</div>
-                <div class="info-value">Dr. {{ $appointment->doctor->name ?? 'N/A' }}</div>
+                <div class="info-value">Dr. {{ $appointment->doctor->full_name ?? 'N/A' }}</div>
+            </div>
+            <div class="info-row">
+                <div class="info-label">Consultation Fee</div>
+                <div class="info-value">${{ number_format($appointment->consultation_fee ?? 0, 2) }}</div>
             </div>
             @if($appointment->completed_at)
             <div class="info-row">

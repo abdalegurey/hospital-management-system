@@ -64,6 +64,7 @@ class HospitalSeeder extends Seeder
                 'specialization' => $docData['specialization'],
                 'qualification' => 'MD, MBBS',
                 'license_number' => 'LIC' . rand(1000, 9999),
+                'consultation_fee' => rand(50, 150),
             ]);
         }
 
@@ -75,12 +76,16 @@ class HospitalSeeder extends Seeder
         ];
 
         foreach ($patients as $patient) {
+            $dob = now()->subYears(rand(20, 60));
+
             Patient::create([
+                'name' => $patient['first_name'] . ' ' . $patient['last_name'],
                 'first_name' => $patient['first_name'],
                 'last_name' => $patient['last_name'],
                 'email' => $patient['email'],
                 'phone' => $patient['phone'],
-                'date_of_birth' => now()->subYears(rand(20, 60)),
+                'date_of_birth' => $dob,
+                'age' => $dob ? $dob->age : null,
                 'gender' => ['Male', 'Female'][rand(0, 1)],
                 'address' => '123 Main St',
             ]);

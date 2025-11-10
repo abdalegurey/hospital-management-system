@@ -224,12 +224,10 @@
                     <div class="info-label">Request Date:</div>
                     <div class="info-value">{{ $labRequest->requested_at->format('M d, Y h:i A') }}</div>
                 </div>
-                @if($labRequest->appointment_id)
                 <div class="info-cell">
-                    <div class="info-label">Appointment ID:</div>
-                    <div class="info-value">#{{ $labRequest->appointment_id }}</div>
+                    <div class="info-label">Payment Status:</div>
+                    <div class="info-value">{{ $labRequest->payment_status }}</div>
                 </div>
-                @endif
             </div>
         </div>
     </div>
@@ -252,17 +250,21 @@
             </tr>
         </thead>
         <tbody>
-            @foreach($labRequest->testDetails as $index => $test)
+            @forelse($labRequest->tests as $index => $test)
             <tr>
                 <td>{{ $index + 1 }}</td>
                 <td>{{ $test->test_name }}</td>
-                <td>{{ $test->category }}</td>
-                <td style="text-align: right;">${{ number_format($test->price, 2) }}</td>
+                <td>{{ $test->category ?? 'Custom' }}</td>
+                <td style="text-align: right;">₹{{ number_format($test->price ?? $labRequest->total_amount, 2) }}</td>
             </tr>
-            @endforeach
+            @empty
+            <tr>
+                <td colspan="4">Custom Test: {{ $labRequest->custom_test_name }}</td>
+            </tr>
+            @endforelse
             <tr class="total-row">
                 <td colspan="3" style="text-align: right; padding-right: 15px;">TOTAL AMOUNT:</td>
-                <td style="text-align: right; color: #10B981; font-size: 16px;">${{ number_format($labRequest->total_amount, 2) }}</td>
+                <td style="text-align: right; color: #10B981; font-size: 16px;">₹{{ number_format($labRequest->total_amount, 2) }}</td>
             </tr>
         </tbody>
     </table>

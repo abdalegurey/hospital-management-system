@@ -2,37 +2,97 @@
 
 namespace App\Models;
 
+use App\Traits\Searchable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use App\Traits\Searchable;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 class Patient extends Model
 {
-    use HasFactory, Searchable;
+    use HasFactory, Searchable, SoftDeletes;
 
     protected $fillable = [
+        'name',
         'first_name',
         'last_name',
         'email',
         'phone',
         'date_of_birth',
+        'age',
         'gender',
         'address',
         'emergency_contact_name',
         'emergency_contact_phone',
         'blood_group',
         'medical_history',
-        'price',
     ];
 
     protected $casts = [
         'date_of_birth' => 'date',
-        'price' => 'decimal:2',
+        'age' => 'integer',
+    ];
+
+    protected $appends = [
+        'calculated_age',
     ];
 
     public function getFullNameAttribute()
     {
         return $this->first_name . ' ' . $this->last_name;
+    }
+
+    public function getNameAttribute(): string
+    {
+        return trim($this->full_name);
+    }
+
+    public function getCalculatedAgeAttribute(): ?int
+    {
+        if (!is_null($this->age)) {
+            return $this->age;
+        }
+
+        if ($this->date_of_birth) {
+            return $this->date_of_birth->age;
+        }
+
+        return null;
+    }
+
+    public function setNameAttribute(string $value): void
+    {
+        $name = trim($value);
+
+        if ($name === '') {
+            return;
+        }
+
+        $parts = preg_split('/\s+/', $name, 2);
+
+        $this->attributes['first_name'] = Str::title($parts[0]);
+        $this->attributes['last_name'] = isset($parts[1]) ? Str::title($parts[1]) : '';
+    }
+
+    public function scopeFilterDateRange($query, ?string $startDate, ?string $endDate)
+    {
+        return $query
+            ->when($startDate, fn($q) => $q->whereDate('created_at', '>=', $startDate))
+            ->when($endDate, fn($q) => $q->whereDate('created_at', '<=', $endDate));
+    }
+
+    public function scopeKeyword($query, ?string $search)
+    {
+        return $query->when($search, function ($q) use ($search) {
+            $q->where(function ($inner) use ($search) {
+                $inner
+                    ->where('first_name', 'like', "%{$search}%")
+                    ->orWhere('last_name', 'like', "%{$search}%")
+                    ->orWhereRaw("CONCAT(first_name, ' ', last_name) like ?", ["%{$search}%"])
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
+            });
+        });
     }
 
     public function appointments()

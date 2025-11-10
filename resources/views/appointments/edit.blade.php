@@ -5,7 +5,7 @@
     <div class="max-w-5xl mx-auto sm:px-6 lg:px-8">
         <h1 class="text-2xl font-bold mb-6">Edit Appointment</h1>
         
-        <form action="{{ route('appointments.update', $appointment) }}" method="POST" class="bg-white shadow rounded-lg p-6">
+        <form action="{{ route('appointments.update', $appointment) }}" method="POST" class="bg-white shadow rounded-lg p-6 space-y-6">
             @csrf
             @method('PUT')
 
@@ -40,6 +40,17 @@
                         <!-- Options populated dynamically by department selection -->
                     </select>
                     @error('doctor_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+
+                <div>
+                    <label for="consultation_fee_display" class="block text-sm font-medium text-gray-700 mb-1">Consultation Fee</label>
+                    <div class="relative">
+                        <input type="text" id="consultation_fee_display"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100 text-gray-700"
+                               value="${{ number_format(old('consultation_fee', $appointment->consultation_fee ?? 0), 2) }}" readonly>
+                        <input type="hidden" name="consultation_fee" id="consultation_fee" value="{{ old('consultation_fee', $appointment->consultation_fee ?? 0) }}">
+                        <span class="absolute inset-y-0 right-3 flex items-center text-gray-400 text-sm">Auto</span>
+                    </div>
                 </div>
 
                 <div>
@@ -79,28 +90,51 @@
 </div>
 
 <script>
-function populateDoctors() {
-    const departmentId = document.getElementById('department_id').value;
-    const doctorSelect = document.getElementById('doctor_id');
-    doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
+document.addEventListener('DOMContentLoaded', () => {
     const departments = @json($departments);
-    const selectedDept = departments.find(d => d.id == departmentId);
-    if (selectedDept && selectedDept.doctors) {
+    const doctorSelect = document.getElementById('doctor_id');
+    const departmentSelect = document.getElementById('department_id');
+    const consultationFeeDisplay = document.getElementById('consultation_fee_display');
+    const consultationFeeInput = document.getElementById('consultation_fee');
+    const selectedDoctorId = @json(old('doctor_id', $appointment->doctor_id));
+
+    function updateFeeDisplay(value) {
+        const fee = parseFloat(value ?? 0) || 0;
+        consultationFeeDisplay.value = '$' + fee.toFixed(2);
+        consultationFeeInput.value = fee.toFixed(2);
+    }
+
+    function populateDoctors() {
+        const departmentId = departmentSelect.value;
+        doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
+        updateFeeDisplay(selectedDoctorId ? consultationFeeInput.value : 0);
+
+        const selectedDept = departments.find(dept => dept.id == departmentId);
+        if (!selectedDept || !selectedDept.doctors) {
+            return;
+        }
+
         selectedDept.doctors.forEach(doctor => {
-            const opt = document.createElement('option');
-            opt.value = doctor.id;
-            opt.textContent = 'Dr. ' + doctor.first_name + ' ' + doctor.last_name;
-            if (Number(doctor.id) === Number(@json(old('doctor_id', $appointment->doctor_id)))) {
-                opt.selected = true;
+            const option = document.createElement('option');
+            option.value = doctor.id;
+            option.textContent = 'Dr. ' + doctor.first_name + ' ' + doctor.last_name + ' — $' + parseFloat(doctor.consultation_fee ?? 0).toFixed(2);
+            option.dataset.fee = doctor.consultation_fee ?? 0;
+            if (Number(doctor.id) === Number(selectedDoctorId)) {
+                option.selected = true;
+                updateFeeDisplay(option.dataset.fee);
             }
-            doctorSelect.appendChild(opt);
+            doctorSelect.appendChild(option);
         });
     }
-}
 
-document.getElementById('department_id').addEventListener('change', populateDoctors);
-// Populate on load
-populateDoctors();
+    departmentSelect.addEventListener('change', populateDoctors);
+    doctorSelect.addEventListener('change', event => {
+        const fee = event.target.options[event.target.selectedIndex]?.dataset.fee ?? 0;
+        updateFeeDisplay(fee);
+    });
+
+    populateDoctors();
+});
 </script>
 @endsection
 

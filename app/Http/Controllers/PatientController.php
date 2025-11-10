@@ -2,50 +2,54 @@
 
 namespace App\Http\Controllers;
 
+use Barryvdh\DomPDF\Facade\Pdf;
 use App\Models\Patient;
 use Illuminate\Http\Request;
-use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Support\Str;
 
 class PatientController extends Controller
 {
     public function __construct()
     {
-        // Granular permissions for each action
-        $this->middleware('can:patient.view')->only(['index', 'show']);
-        $this->middleware('can:patient.create')->only(['create', 'store']);
-        $this->middleware('can:patient.edit')->only(['edit', 'update']);
-        $this->middleware('can:patient.delete')->only(['destroy']);
-        $this->middleware('can:patient.pdf')->only(['generatePdf']);
+        $this->middleware('can:patients.view-any')->only(['index', 'show']);
+        $this->middleware('can:patients.manage')->only(['create', 'store', 'edit', 'update', 'destroy', 'generatePdf']);
     }
-    public function index()
+
+    public function index(Request $request)
     {
-        $patients = Patient::orderBy('created_at', 'desc')->paginate(10);
-        return view('admin/patients/index', compact('patients'));
+        $filters = $request->only(['search', 'start_date', 'end_date']);
+
+        $patientsQuery = Patient::query()
+            ->keyword($filters['search'] ?? null)
+            ->filterDateRange($filters['start_date'] ?? null, $filters['end_date'] ?? null)
+            ->orderByDesc('created_at');
+
+        $patients = $patientsQuery->paginate(15)->withQueryString();
+        $totalPatients = (clone $patientsQuery)->count();
+
+        return view('patients.index', [
+            'patients' => $patients,
+            'filters' => $filters,
+            'totalPatients' => $totalPatients,
+        ]);
     }
 
     public function create()
     {
-        return view('admin/patients/create');
+        return view('patients.create');
     }
 
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'first_name' => 'required|string|max:255',
-            'last_name' => 'required|string|max:255',
-            'email' => 'nullable|email|unique:patients,email',
-            'phone' => 'required|string|max:20',
-            'date_of_birth' => 'required|date',
-            'gender' => 'required|in:Male,Female,Other',
-            'address' => 'nullable|string',
-            'emergency_contact_name' => 'nullable|string',
-            'emergency_contact_phone' => 'nullable|string',
-            'blood_group' => 'nullable|string',
-            'medical_history' => 'nullable|string',
-            'price' => 'nullable|numeric|min:0',
+            'name' => 'required|string|max:255',
+            'age' => 'required|integer|min:0|max:130',
+            'gender' => 'required|string|in:Male,Female,Other,male,female,other',
+            'address' => 'required|string|max:500',
+            'phone_number' => 'nullable|string|max:20',
         ]);
 
-        Patient::create($validated);
+        Patient::create($this->mapPatientPayload($validated));
 
         return redirect()->route('patients.index')
             ->with('success', 'Patient registered successfully');
@@ -53,33 +57,36 @@ class PatientController extends Controller
 
     public function show(Patient $patient)
     {
-        $patient->load(['appointments.doctor', 'prescriptions.doctor', 'labTests.doctor']);
-        return view('admin/patients/show', compact('patient'));
+        $patient->load([
+            'appointments.doctor',
+            'prescriptions.doctor',
+            'labTests.doctor',
+            'surgeries.doctor',
+        ]);
+
+        return view('patients.show', [
+            'patient' => $patient,
+        ]);
     }
 
     public function edit(Patient $patient)
     {
-        return view('admin/patients/edit', compact('patient'));
+        return view('patients.edit', [
+            'patient' => $patient,
+        ]);
     }
 
     public function update(Request $request, Patient $patient)
     {
         $validated = $request->validate([
-            'first_name' => 'required|string|max:255',
-            'last_name' => 'required|string|max:255',
-            'email' => 'nullable|email|unique:patients,email,' . $patient->id,
-            'phone' => 'required|string|max:20',
-            'date_of_birth' => 'required|date',
-            'gender' => 'required|in:Male,Female,Other',
-            'address' => 'nullable|string',
-            'emergency_contact_name' => 'nullable|string',
-            'emergency_contact_phone' => 'nullable|string',
-            'blood_group' => 'nullable|string',
-            'medical_history' => 'nullable|string',
-            'price' => 'nullable|numeric|min:0',
+            'name' => 'required|string|max:255',
+            'age' => 'required|integer|min:0|max:130',
+            'gender' => 'required|string|in:Male,Female,Other,male,female,other',
+            'address' => 'required|string|max:500',
+            'phone_number' => 'nullable|string|max:20',
         ]);
 
-        $patient->update($validated);
+        $patient->update($this->mapPatientPayload($validated));
 
         return redirect()->route('patients.index')
             ->with('success', 'Patient updated successfully');
@@ -97,12 +104,59 @@ class PatientController extends Controller
      */
     public function generatePdf(Patient $patient)
     {
-        $patient->load(['appointments.doctor', 'prescriptions.doctor', 'labTests.doctor']);
+        $patient->load([
+            'appointments.doctor',
+            'prescriptions.doctor',
+            'labTests.doctor',
+            'surgeries.doctor',
+        ]);
         
-        $pdf = Pdf::loadView('admin.patients.pdf', compact('patient'));
+        $pdf = Pdf::loadView('patients.pdf', compact('patient'));
         
         $fileName = 'Patient_' . $patient->id . '_' . str_replace(' ', '_', $patient->first_name . '_' . $patient->last_name) . '.pdf';
         
         return $pdf->download($fileName);
+    }
+
+    private function mapPatientPayload(array $data): array
+    {
+        [$firstName, $lastName] = $this->splitName($data['name']);
+
+        return [
+            'name' => Str::title($data['name']),
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'age' => $data['age'],
+            'gender' => $this->normaliseGender($data['gender']),
+            'address' => $data['address'],
+            'phone' => $data['phone_number'] ?? null,
+        ];
+    }
+
+    private function splitName(string $name): array
+    {
+        $name = preg_replace('/\s+/', ' ', trim($name));
+
+        if ($name === '') {
+            return ['', ''];
+        }
+
+        $parts = explode(' ', $name, 2);
+
+        $firstName = Str::title($parts[0]);
+        $lastName = isset($parts[1]) ? Str::title($parts[1]) : '';
+
+        return [$firstName, $lastName];
+    }
+
+    private function normaliseGender(string $gender): string
+    {
+        $normalised = (string) Str::of($gender)->lower();
+
+        return match ($normalised) {
+            'male' => 'Male',
+            'female' => 'Female',
+            default => 'Other',
+        };
     }
 }

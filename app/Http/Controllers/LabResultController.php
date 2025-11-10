@@ -6,6 +6,7 @@ use App\Models\LabRequest;
 use App\Models\LabResult;
 use App\Events\LabResultUploaded;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class LabResultController extends Controller
 {
@@ -34,49 +35,70 @@ class LabResultController extends Controller
     public function store(Request $request, LabRequest $labRequest)
     {
         $validated = $request->validate([
-            'results' => 'required|array',
-            'results.*.lab_test_id' => 'required|exists:lab_tests_management,id',
-            'results.*.result_value' => 'required|string',
+            'results' => 'nullable|array',
+            'results.*.lab_test_id' => 'required_with:results.*|exists:lab_tests_management,id',
+            'results.*.result_value' => 'required_with:results.*|string',
             'results.*.notes' => 'nullable|string',
             'results.*.normal_range' => 'nullable|string',
             'results.*.status' => 'nullable|in:Normal,Abnormal,Critical',
+            'result_summary' => 'nullable|string|max:5000',
+            'result_file' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png,txt|max:10240',
         ]);
 
-        foreach ($validated['results'] as $result) {
-            // Skip if result already exists
-            $existingResult = LabResult::where('lab_request_id', $labRequest->id)
-                ->where('lab_test_id', $result['lab_test_id'])
-                ->first();
+        if (!empty($validated['results'])) {
+            foreach ($validated['results'] as $result) {
+                $existingResult = LabResult::where('lab_request_id', $labRequest->id)
+                    ->where('lab_test_id', $result['lab_test_id'])
+                    ->first();
 
-            if ($existingResult) {
-                // Update existing result
-                $existingResult->update([
-                    'result_value' => $result['result_value'],
-                    'notes' => $result['notes'] ?? null,
-                    'normal_range' => $result['normal_range'] ?? null,
-                    'status' => $result['status'] ?? null,
-                    'technician_id' => auth()->id(),
-                    'completed_at' => now(),
-                ]);
-            } else {
-                // Create new result
-                LabResult::create([
-                    'lab_request_id' => $labRequest->id,
-                    'lab_test_id' => $result['lab_test_id'],
-                    'result_value' => $result['result_value'],
-                    'notes' => $result['notes'] ?? null,
-                    'normal_range' => $result['normal_range'] ?? null,
-                    'status' => $result['status'] ?? null,
-                    'technician_id' => auth()->id(),
-                    'completed_at' => now(),
-                ]);
+                if ($existingResult) {
+                    $existingResult->update([
+                        'result_value' => $result['result_value'],
+                        'notes' => $result['notes'] ?? null,
+                        'normal_range' => $result['normal_range'] ?? null,
+                        'status' => $result['status'] ?? null,
+                        'technician_id' => auth()->id(),
+                        'completed_at' => now(),
+                    ]);
+                } else {
+                    LabResult::create([
+                        'lab_request_id' => $labRequest->id,
+                        'lab_test_id' => $result['lab_test_id'],
+                        'result_value' => $result['result_value'],
+                        'notes' => $result['notes'] ?? null,
+                        'normal_range' => $result['normal_range'] ?? null,
+                        'status' => $result['status'] ?? null,
+                        'technician_id' => auth()->id(),
+                        'completed_at' => now(),
+                    ]);
+                }
             }
+        }
+
+        $updates = [
+            'result_status' => 'Processing',
+        ];
+
+        if (!empty($validated['result_summary'])) {
+            $updates['result_summary'] = $validated['result_summary'];
+        }
+
+        if ($request->hasFile('result_file')) {
+            if ($labRequest->result_file_path) {
+                Storage::disk('public')->delete($labRequest->result_file_path);
+            }
+            $updates['result_file_path'] = $request->file('result_file')->store('lab-results', 'public');
+        }
+
+        if (!empty($validated['result_summary']) || $request->hasFile('result_file')) {
+            $updates['result_uploaded_at'] = now();
         }
 
         // Check if all results are entered
         if ($labRequest->areAllResultsEntered()) {
-            $labRequest->update([
+            $updates = array_merge($updates, [
                 'status' => 'Completed',
+                'result_status' => 'completed',
                 'completed_at' => now(),
             ]);
             
@@ -84,7 +106,127 @@ class LabResultController extends Controller
             event(new LabResultUploaded($labRequest));
         }
 
+        $labRequest->update($updates);
+
         return redirect()->route('lab-requests.show', $labRequest)
             ->with('success', 'Lab results submitted successfully!');
+    }
+
+    /**
+     * Display history of lab results with filtering options
+     */
+    public function history(Request $request)
+    {
+        $user = auth()->user();
+        $hasSpatieRoles = method_exists($user, 'hasRole');
+
+        $isLabTechnician = in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)
+            || ($hasSpatieRoles && $user->hasRole('Lab_Technician'));
+        $isAdmin = in_array($user->role, ['Admin', 'admin'], true)
+            || ($hasSpatieRoles && $user->hasRole('Admin'));
+        $isDoctor = in_array($user->role, ['Doctor'], true)
+            || ($hasSpatieRoles && $user->hasRole('Doctor'));
+
+        if (!($isLabTechnician || $isAdmin || $isDoctor)) {
+            abort(403, 'You are not authorized to view lab result history.');
+        }
+
+        $filters = $request->only(['search', 'status', 'from_date', 'to_date', 'period']);
+
+        $resultsQuery = LabResult::with([
+            'labTest',
+            'technician',
+            'labRequest.patient',
+            'labRequest.doctor',
+            'labRequest.receptionist',
+        ])->whereNotNull('completed_at');
+
+        if ($isDoctor && !$isAdmin) {
+            if (!$user->doctor) {
+                abort(403, 'Doctor profile not found.');
+            }
+            $doctorId = $user->doctor->id;
+            $resultsQuery->whereHas('labRequest', function ($query) use ($doctorId) {
+                $query->where('doctor_id', $doctorId);
+            });
+        }
+
+        if (!$isAdmin && $isLabTechnician) {
+            $resultsQuery->whereHas('labRequest', function ($query) {
+                $query->where('payment_status', 'Paid');
+            });
+        }
+
+        if (!empty($filters['search'])) {
+            $search = $filters['search'];
+            $resultsQuery->where(function ($query) use ($search) {
+                $query->whereHas('labRequest.patient', function ($patientQuery) use ($search) {
+                    $patientQuery->where('first_name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%")
+                        ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$search}%"])
+                        ->orWhere('id', $search);
+                })->orWhereHas('labTest', function ($testQuery) use ($search) {
+                    $testQuery->where('test_name', 'like', "%{$search}%")
+                        ->orWhere('category', 'like', "%{$search}%");
+                })->orWhere('result_value', 'like', "%{$search}%")
+                ->orWhereHas('labRequest', function ($labRequestQuery) use ($search) {
+                    $labRequestQuery->where('id', $search)
+                        ->orWhereHas('doctor', function ($doctorQuery) use ($search) {
+                            $doctorQuery->where('first_name', 'like', "%{$search}%")
+                                ->orWhere('last_name', 'like', "%{$search}%")
+                                ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$search}%"]);
+                        });
+                });
+            });
+        }
+
+        if (!empty($filters['status']) && $filters['status'] !== 'all') {
+            $resultsQuery->where('status', $filters['status']);
+        }
+
+        if (!empty($filters['from_date'])) {
+            $resultsQuery->whereDate('completed_at', '>=', $filters['from_date']);
+        }
+
+        if (!empty($filters['to_date'])) {
+            $resultsQuery->whereDate('completed_at', '<=', $filters['to_date']);
+        }
+
+        if (!empty($filters['period']) && in_array($filters['period'], ['today', 'week', 'month', 'year'], true)) {
+            $now = now();
+            switch ($filters['period']) {
+                case 'today':
+                    $resultsQuery->whereDate('completed_at', $now->toDateString());
+                    break;
+                case 'week':
+                    $resultsQuery->whereBetween('completed_at', [$now->startOfWeek(), now()]);
+                    break;
+                case 'month':
+                    $resultsQuery->whereBetween('completed_at', [$now->startOfMonth(), now()]);
+                    break;
+                case 'year':
+                    $resultsQuery->whereBetween('completed_at', [$now->startOfYear(), now()]);
+                    break;
+            }
+        }
+
+        $resultsQuery->orderByDesc('completed_at');
+
+        $summaryQuery = clone $resultsQuery;
+
+        $labResults = $resultsQuery->paginate(20)->withQueryString();
+
+        $summary = [
+            'total' => $labResults->total(),
+            'normal' => (clone $summaryQuery)->where('status', 'Normal')->count(),
+            'abnormal' => (clone $summaryQuery)->where('status', 'Abnormal')->count(),
+            'critical' => (clone $summaryQuery)->where('status', 'Critical')->count(),
+        ];
+
+        return view('lab-results.history', [
+            'labResults' => $labResults,
+            'filters' => $filters,
+            'summary' => $summary,
+        ]);
     }
 }

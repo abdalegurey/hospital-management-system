@@ -84,16 +84,17 @@ class AppointmentController extends Controller
     /**
      * Show the form for creating a new appointment
      */
-    public function create()
+    public function create(Request $request)
     {
-        // Only show patients registered today
-        $today = \Carbon\Carbon::today();
-        $patients = Patient::whereDate('created_at', $today)
-            ->orderBy('first_name')
-            ->get();
+        $patients = Patient::orderBy('first_name')->get(['id', 'first_name', 'last_name']);
         
-        $departments = Department::with('doctors')->get();
-        return view('appointments.create', compact('patients', 'departments'));
+        $departments = Department::with(['doctors' => function ($query) {
+            $query->select('id', 'department_id', 'first_name', 'last_name', 'consultation_fee');
+        }])->get();
+
+        $prefillPatientId = $request->query('patient_id');
+
+        return view('appointments.create', compact('patients', 'departments', 'prefillPatientId'));
     }
 
     /**
@@ -112,7 +113,9 @@ class AppointmentController extends Controller
             'is_emergency' => 'boolean',
         ]);
 
+        $doctor = Doctor::findOrFail($validated['doctor_id']);
         $validated['status'] = 'Scheduled';
+        $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
         
         $appointment = Appointment::create($validated);
         
@@ -152,8 +155,11 @@ class AppointmentController extends Controller
     public function edit(Appointment $appointment)
     {
         $appointment->load(['patient', 'doctor', 'department']);
-        $patients = Patient::orderBy('first_name')->get();
-        $departments = Department::with('doctors')->get();
+        $patients = Patient::orderBy('first_name')->get(['id', 'first_name', 'last_name']);
+        $departments = Department::with(['doctors' => function ($query) {
+            $query->select('id', 'department_id', 'first_name', 'last_name', 'consultation_fee');
+        }])->get();
+
         return view('appointments.edit', compact('appointment', 'patients', 'departments'));
     }
 
@@ -171,6 +177,9 @@ class AppointmentController extends Controller
             'notes' => 'nullable|string',
             'is_emergency' => 'boolean',
         ]);
+
+        $doctor = Doctor::findOrFail($validated['doctor_id']);
+        $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
 
         $appointment->update($validated);
 

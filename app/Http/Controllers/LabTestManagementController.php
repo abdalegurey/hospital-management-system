@@ -11,7 +11,19 @@ class LabTestManagementController extends Controller
     {
         // Only Lab Technician and Admin can manage lab tests
         $this->middleware(function ($request, $next) {
-            if (!in_array(auth()->user()->role, ['Lab Technician', 'Admin'])) {
+            $user = auth()->user();
+            $allowedColumnRoles = ['Lab Technician', 'Lab_Technician', 'Admin', 'admin'];
+
+            $hasAllowedSpatieRole = method_exists($user, 'hasAnyRole')
+                ? $user->hasAnyRole(['Lab_Technician', 'Admin'])
+                : false;
+
+            if (
+                !($user && (
+                    ($user->role && in_array($user->role, $allowedColumnRoles, true)) ||
+                    $hasAllowedSpatieRole
+                ))
+            ) {
                 abort(403, 'Unauthorized access. Only Lab Technicians can manage lab tests.');
             }
             return $next($request);

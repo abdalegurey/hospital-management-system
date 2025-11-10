@@ -320,7 +320,11 @@
         </li>
       @endif
 
-      @if(in_array(auth()->user()->role, ['Admin', 'Lab Technician']))
+      @php
+        $userRole = auth()->user()->role;
+      @endphp
+
+      @if(in_array($userRole, ['Admin', 'Lab Technician', 'Lab_Technician']))
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">🔬 Laboratory</li>
         
         <!-- Lab Test Data Entry (Master Data) -->
@@ -336,6 +340,15 @@
           <a href="{{ route('lab-requests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-clipboard-list text-xl mr-4"></i>
             <span>Lab Requests Queue</span>
+          </a>
+        </li>
+
+        <!-- Lab Results History -->
+        <li class="relative">
+          <a href="{{ route('lab-requests.view-results', ['labRequest' => optional(\App\Models\LabRequest::latest('requested_at')->first())->id ?? 0]) }}"
+             class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-vials text-xl mr-4"></i>
+            <span>Lab Result History</span>
           </a>
         </li>
         

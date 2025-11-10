@@ -154,14 +154,13 @@
                                 </div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                ${{ number_format($request->total_amount, 2) }}
+                                ₹{{ number_format($request->total_amount, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full 
-                                    @if($request->payment_status === 'Pending') bg-yellow-100 text-yellow-800
-                                    @elseif($request->payment_status === 'Paid') bg-blue-100 text-blue-800
-                                    @elseif($request->payment_status === 'Processing') bg-purple-100 text-purple-800
-                                    @elseif($request->payment_status === 'Completed') bg-green-100 text-green-800
+                                    @if($request->payment_status === 'Pending Payment') bg-yellow-100 text-yellow-800
+                                    @elseif($request->payment_status === 'Paid') bg-green-100 text-green-800
+                                    @elseif($request->payment_status === 'Unpaid') bg-red-100 text-red-800
                                     @else bg-gray-100 text-gray-800 @endif">
                                     {{ $request->payment_status }}
                                 </span>
@@ -224,7 +223,7 @@
                                     <!-- Status indicators when not editable/deletable -->
                                     @cannot('update', $request)
                                         @cannot('delete', $request)
-                                            @if(in_array($request->payment_status, ['Paid', 'Processing', 'Completed']))
+                                            @if($request->payment_status === 'Paid')
                                                 <span class="text-xs text-gray-500 italic px-2 py-1 bg-gray-100 rounded" title="Cannot edit paid/processed requests">
                                                     <i class="fas fa-lock mr-1"></i>Locked
                                                 </span>

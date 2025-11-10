@@ -2,6 +2,205 @@
 
 @section('content')
 <div class="py-6">
+    <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-gray-900">🔬 Lab Technician Dashboard</h1>
+                <p class="text-gray-500 mt-1">Track lab requests, results, and revenue at a glance.</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <a href="{{ route('lab-tests-management.index') }}" class="px-4 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700">
+                    <i class="fas fa-database mr-2"></i>Manage Tests
+                </a>
+                <a href="{{ route('lab-requests.index') }}" class="px-4 py-2 bg-indigo-600 text-white rounded-lg shadow hover:bg-indigo-700">
+                    <i class="fas fa-clipboard-list mr-2"></i>Processing Queue
+                </a>
+            </div>
+        </div>
+
+        <!-- Summary Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <x-dashcard title="Active Test Catalog" :value="$stats['lab_tests_active'].' / '.$stats['lab_tests_total']" subtitle="{{ $stats['lab_tests_categories'] }} categories" icon="fas fa-flask text-blue-400"></x-dashcard>
+            <x-dashcard title="Requests Today" :value="$stats['requests_today']" subtitle="Week {{ $stats['requests_week'] }} • Month {{ $stats['requests_month'] }}" icon="fas fa-calendar-day text-green-400"></x-dashcard>
+            <x-dashcard title="Paid & Processing" :value="$stats['paid_processing']" subtitle="Awaiting Results" icon="fas fa-hourglass-half text-yellow-400"></x-dashcard>
+            <x-dashcard title="Completed This Month" :value="$stats['completed_month']" subtitle="Year {{ $stats['completed_year'] }}" icon="fas fa-check-circle text-purple-400"></x-dashcard>
+        </div>
+
+        <!-- Revenue Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow p-5">
+                <p class="text-sm uppercase text-green-100">Revenue Today</p>
+                <p class="text-3xl font-bold mt-2">₹{{ number_format($stats['revenue_today'], 2) }}</p>
+            </div>
+            <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow p-5">
+                <p class="text-sm uppercase text-blue-100">This Week</p>
+                <p class="text-3xl font-bold mt-2">₹{{ number_format($stats['revenue_week'], 2) }}</p>
+            </div>
+            <div class="bg-gradient-to-br from-indigo-500 to-indigo-600 text-white rounded-lg shadow p-5">
+                <p class="text-sm uppercase text-indigo-100">This Month</p>
+                <p class="text-3xl font-bold mt-2">₹{{ number_format($stats['revenue_month'], 2) }}</p>
+            </div>
+            <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-lg shadow p-5">
+                <p class="text-sm uppercase text-purple-100">This Year</p>
+                <p class="text-3xl font-bold mt-2">₹{{ number_format($stats['revenue_year'], 2) }}</p>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="bg-white rounded-xl shadow p-6">
+            <form method="GET" action="{{ route('dashboard') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <input type="hidden" name="role" value="lab_technician">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                    <select name="status" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500">
+                        <option value="Processing" @selected(($filters['status'] ?? '') === 'Processing')>Processing</option>
+                        <option value="Completed" @selected(($filters['status'] ?? '') === 'Completed')>Completed</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">From Date</label>
+                    <input type="date" name="from_date" value="{{ $filters['from_date'] }}" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">To Date</label>
+                    <input type="date" name="to_date" value="{{ $filters['to_date'] }}" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500">
+                </div>
+                <div class="flex items-end gap-3">
+                    <button class="px-4 py-2 bg-indigo-600 text-white rounded-lg shadow hover:bg-indigo-700">
+                        <i class="fas fa-filter mr-2"></i>Apply
+                    </button>
+                    <a href="{{ route('dashboard') }}" class="px-4 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200">
+                        Reset
+                    </a>
+                </div>
+            </form>
+        </div>
+
+        <!-- Processing Queue -->
+        <div class="bg-white rounded-xl shadow overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <h2 class="text-lg font-semibold text-gray-900">🧪 Paid Requests Awaiting Results</h2>
+                <a href="{{ route('lab-requests.index') }}" class="text-sm text-indigo-600 hover:text-indigo-800">
+                    View all
+                </a>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase">ID</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Patient</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Tests</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Amount</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Requested</th>
+                            <th class="px-6 py-3 text-center text-xs font-semibold text-gray-500 uppercase">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-100">
+                        @forelse($processingRequests as $request)
+                            <tr class="hover:bg-gray-50 transition">
+                                <td class="px-6 py-4 text-sm font-semibold text-gray-800">#{{ $request->id }}</td>
+                                <td class="px-6 py-4 text-sm text-gray-700">
+                                    <div class="font-semibold">{{ $request->patient->first_name }} {{ $request->patient->last_name }}</div>
+                                    <div class="text-xs text-gray-500">Ref: {{ optional($request->doctor)->first_name ?? '—' }}</div>
+                                </td>
+                                <td class="px-6 py-4 text-sm text-gray-600">
+                                    {{ $request->tests->pluck('test_name')->take(2)->implode(', ') ?: $request->custom_test_name }}
+                                    @if($request->tests->count() > 2)
+                                        <span class="text-xs text-indigo-500">+{{ $request->tests->count() - 2 }} more</span>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 text-sm text-green-600 font-semibold">
+                                    ₹{{ number_format($request->total_amount, 2) }}
+                                </td>
+                                <td class="px-6 py-4 text-sm text-gray-500">
+                                    {{ $request->requested_at->format('M d, Y') }}
+                                    <span class="block text-xs">{{ $request->requested_at->format('h:i A') }}</span>
+                                </td>
+                                <td class="px-6 py-4 text-center">
+                                    <a href="{{ route('lab-results.create', $request) }}" class="inline-flex items-center px-3 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-semibold">
+                                        <i class="fas fa-vial mr-2"></i>Enter Results
+                                    </a>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="6" class="px-6 py-10 text-center text-gray-400 text-sm">
+                                    <i class="fas fa-clipboard-check text-4xl mb-2"></i>
+                                    <p>No paid requests awaiting results.</p>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-6 py-4 border-t border-gray-100">
+                {{ $processingRequests->withQueryString()->links() }}
+            </div>
+        </div>
+
+        <!-- Recently Completed Results -->
+        <div class="bg-white rounded-xl shadow overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <h2 class="text-lg font-semibold text-gray-900">📄 Recent Lab Results</h2>
+                <a href="{{ route('lab-requests.index', ['status' => 'Completed']) }}" class="text-sm text-indigo-600 hover:text-indigo-800">
+                    View all completed results
+                </a>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Request</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Patient</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Completed</th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Summary</th>
+                            <th class="px-6 py-3 text-center text-xs font-semibold text-gray-500 uppercase">PDF</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-100">
+                        @forelse($recentResults as $result)
+                            <tr class="hover:bg-gray-50 transition">
+                                <td class="px-6 py-4 text-sm font-semibold text-gray-800">
+                                    #{{ $result->id }}
+                                </td>
+                                <td class="px-6 py-4 text-sm text-gray-700">
+                                    {{ $result->patient->first_name }} {{ $result->patient->last_name }}
+                                </td>
+                                <td class="px-6 py-4 text-sm text-gray-500">
+                                    {{ optional($result->completed_at)->format('M d, Y h:i A') ?? '—' }}
+                                </td>
+                                <td class="px-6 py-4 text-sm text-gray-600">
+                                    {{ \Illuminate\Support\Str::limit($result->result_summary, 80) ?? '—' }}
+                                </td>
+                                <td class="px-6 py-4 text-center">
+                                    <a href="{{ route('lab-requests.results-pdf', $result) }}" class="inline-flex items-center px-3 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 text-sm">
+                                        <i class="fas fa-file-pdf mr-2 text-red-500"></i>PDF
+                                    </a>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="px-6 py-10 text-center text-gray-400 text-sm">
+                                    <i class="fas fa-file-medical text-4xl mb-2"></i>
+                                    <p>No recent completed results.</p>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-6 py-4 border-t border-gray-100">
+                {{ $recentResults->withQueryString()->links() }}
+            </div>
+        </div>
+    </div>
+</div>
+@endsection
+@extends('layouts.app')
+
+@section('content')
+<div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         <div class="flex items-center justify-between mb-6">
             <h1 class="text-3xl font-bold">🔬 Lab Technician Dashboard</h1>
@@ -138,7 +337,7 @@
                 <div class="flex items-center justify-between text-white">
                     <div>
                         <h3 class="text-xl font-bold mb-2">💰 Monthly Revenue</h3>
-                        <p class="text-5xl font-bold">${{ number_format($monthlyRevenue, 2) }}</p>
+                        <p class="text-5xl font-bold">₹{{ number_format($monthlyRevenue, 2) }}</p>
                         <p class="text-sm opacity-90 mt-2">From completed tests this month</p>
                     </div>
                     <i class="fas fa-dollar-sign text-9xl opacity-20"></i>
@@ -167,6 +366,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Tests</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Requested</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
@@ -182,12 +382,23 @@
                                 <div class="text-xs text-gray-500">ID: #{{ $request->patient->id }}</div>
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-700">
-                                Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}
+                                @if($request->doctor)
+                                    Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}
+                                @else
+                                    <span class="text-gray-500 italic">No doctor assigned</span>
+                                @endif
                             </td>
-                            <td class="px-6 py-4">
-                                <span class="px-3 py-1 bg-purple-100 text-purple-800 rounded-full text-xs font-bold">
-                                    {{ count($request->selected_tests) }} tests
-                                </span>
+                            <td class="px-6 py-4 text-sm">
+                                @php
+                                    $testNames = $request->tests->pluck('test_name')->take(2)->implode(', ');
+                                @endphp
+                                <span class="font-medium text-gray-800">{{ $testNames ?: $request->custom_test_name }}</span>
+                                @if($request->tests->count() > 2)
+                                    <span class="block text-xs text-blue-600 mt-1">+{{ $request->tests->count() - 2 }} more</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 text-sm font-semibold text-green-600">
+                                ₹{{ number_format($request->total_amount, 2) }}
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
                                 {{ $request->requested_at->format('M d, Y') }}
@@ -202,7 +413,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="6" class="px-6 py-12 text-center">
+                            <td colspan="7" class="px-6 py-12 text-center">
                                 <div class="flex flex-col items-center">
                                     <i class="fas fa-clipboard-check text-6xl text-gray-300 mb-4"></i>
                                     <p class="text-gray-500 text-lg font-medium">No requests in processing queue</p>

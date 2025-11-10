@@ -50,7 +50,13 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                     <p class="text-sm text-gray-600">Requested By</p>
-                    <p class="text-lg font-bold">{{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}</p>
+                    @if($labRequest->doctor)
+                        <p class="text-lg font-bold">Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}</p>
+                    @elseif($labRequest->receptionist)
+                        <p class="text-lg font-bold">{{ $labRequest->receptionist->name }} <span class="text-sm text-gray-500">(Receptionist)</span></p>
+                    @else
+                        <p class="text-lg font-bold text-gray-500">—</p>
+                    @endif
                 </div>
                 <div>
                     <p class="text-sm text-gray-600">Requested Date</p>
@@ -102,16 +108,16 @@
                                 <p class="text-sm text-gray-600">Reference Range</p>
                                 <p class="text-lg font-bold text-blue-900">{{ $result->labTest->reference_range }}</p>
                             </div>
-                            <div class="rounded-lg p-3 @if($result->is_abnormal) bg-red-50 @else bg-green-50 @endif">
-                                <p class="text-sm text-gray-600">Status</p>
-                                <p class="text-lg font-bold @if($result->is_abnormal) text-red-900 @else text-green-900 @endif">
-                                    @if($result->is_abnormal)
-                                        <i class="fas fa-exclamation-triangle mr-1"></i>Abnormal
-                                    @else
-                                        <i class="fas fa-check-circle mr-1"></i>Normal
-                                    @endif
-                                </p>
-                            </div>
+                    <div class="rounded-lg p-3 {{ $result->is_abnormal ? 'bg-red-50' : 'bg-green-50' }}">
+                        <p class="text-sm text-gray-600">Status</p>
+                        <p class="text-lg font-bold {{ $result->is_abnormal ? 'text-red-900' : 'text-green-900' }}">
+                            @if($result->is_abnormal)
+                                <i class="fas fa-exclamation-triangle mr-1"></i>Abnormal
+                            @else
+                                <i class="fas fa-check-circle mr-1"></i>Normal
+                            @endif
+                        </p>
+                    </div>
                         </div>
                     @endif
 

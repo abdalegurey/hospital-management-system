@@ -5,7 +5,7 @@
     <div class="max-w-5xl mx-auto sm:px-6 lg:px-8">
         <h1 class="text-2xl font-bold mb-6">Schedule Appointment</h1>
         
-        <form action="{{ route('appointments.store') }}" method="POST" class="bg-white shadow rounded-lg p-6">
+        <form action="{{ route('appointments.store') }}" method="POST" class="bg-white shadow rounded-lg p-6 space-y-6">
             @csrf
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -14,7 +14,9 @@
                     <select name="patient_id" id="patient_id" class="w-full px-3 py-2 border border-gray-300 rounded-md" required>
                         <option value="">Select Patient</option>
                         @foreach($patients as $patient)
-                            <option value="{{ $patient->id }}">{{ $patient->first_name }} {{ $patient->last_name }}</option>
+                            <option value="{{ $patient->id }}" @selected(old('patient_id', $prefillPatientId ?? null) == $patient->id)>
+                                {{ $patient->first_name }} {{ $patient->last_name }}
+                            </option>
                         @endforeach
                     </select>
                     @error('patient_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
@@ -37,6 +39,18 @@
                         <option value="">Select Doctor</option>
                     </select>
                     @error('doctor_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+
+                <div>
+                    <label for="consultation_fee_display" class="block text-sm font-medium text-gray-700 mb-1">Consultation Fee</label>
+                    <div class="relative">
+                        <input type="text" id="consultation_fee_display"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100 text-gray-700"
+                               value="${{ number_format(old('consultation_fee', 0), 2) }}" readonly>
+                        <input type="hidden" name="consultation_fee" id="consultation_fee" value="{{ old('consultation_fee', 0) }}">
+                        <span class="absolute inset-y-0 right-3 flex items-center text-gray-400 text-sm">Auto</span>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-1">Managed by HR, automatically applied when a doctor is selected.</p>
                 </div>
 
                 <div>
@@ -76,25 +90,65 @@
 </div>
 
 <script>
-document.getElementById('department_id').addEventListener('change', function() {
-    const departmentId = this.value;
+document.addEventListener('DOMContentLoaded', () => {
+    const departments = @json($departments);
     const doctorSelect = document.getElementById('doctor_id');
-    
-    // Clear existing options
-    doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
-    
-    if (departmentId) {
-        const departments = @json($departments);
-        const selectedDept = departments.find(d => d.id == departmentId);
-        
-        if (selectedDept && selectedDept.doctors) {
-            selectedDept.doctors.forEach(doctor => {
-                const option = document.createElement('option');
-                option.value = doctor.id;
-                option.textContent = 'Dr. ' + doctor.first_name + ' ' + doctor.last_name;
-                doctorSelect.appendChild(option);
-            });
+    const departmentSelect = document.getElementById('department_id');
+    const consultationFeeDisplay = document.getElementById('consultation_fee_display');
+    const consultationFeeInput = document.getElementById('consultation_fee');
+    const preselectedDoctor = @json(old('doctor_id'));
+
+    function renderDoctorOptions(departmentId) {
+        doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
+
+        if (!departmentId) {
+            updateFeeValue(0);
+            return;
         }
+
+        const selectedDepartment = departments.find(d => d.id == departmentId);
+        if (!selectedDepartment || !selectedDepartment.doctors) {
+            updateFeeValue(0);
+            return;
+        }
+
+        selectedDepartment.doctors.forEach(doctor => {
+            const option = document.createElement('option');
+            option.value = doctor.id;
+            option.textContent = 'Dr. ' + doctor.first_name + ' ' + doctor.last_name + ' — $' + parseFloat(doctor.consultation_fee ?? 0).toFixed(2);
+            option.dataset.fee = doctor.consultation_fee ?? 0;
+            doctorSelect.appendChild(option);
+        });
+
+        if (preselectedDoctor) {
+            doctorSelect.value = preselectedDoctor;
+            const selected = doctorSelect.options[doctorSelect.selectedIndex];
+            if (selected) {
+                updateFeeValue(selected.dataset.fee);
+            }
+        }
+    }
+
+    function updateFeeValue(value) {
+        const fee = parseFloat(value ?? 0) || 0;
+        consultationFeeDisplay.value = '$' + fee.toFixed(2);
+        consultationFeeInput.value = fee.toFixed(2);
+    }
+
+    departmentSelect.addEventListener('change', (event) => {
+        renderDoctorOptions(event.target.value);
+    });
+
+    doctorSelect.addEventListener('change', (event) => {
+        const selectedOption = event.target.options[event.target.selectedIndex];
+        updateFeeValue(selectedOption ? selectedOption.dataset.fee : 0);
+    });
+
+    // Initialize on load
+    if (departmentSelect.value) {
+        renderDoctorOptions(departmentSelect.value);
+    } else {
+        updateFeeValue(0);
     }
 });
 </script>

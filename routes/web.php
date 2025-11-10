@@ -20,7 +20,7 @@ Route::get('/', function () {
 
 Route::get('/dashboard', [App\Http\Controllers\DashboardController::class, 'index'])->middleware(['auth', 'verified'])->name('dashboard');
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
@@ -103,6 +103,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/pending-users', [App\Http\Controllers\HRController::class, 'pendingUsers'])->name('pending-users');
         Route::post('/assign-role/{user}', [App\Http\Controllers\HRController::class, 'assignRole'])->name('assign-role');
         Route::put('/staff/{staff}', [App\Http\Controllers\HRController::class, 'updateStaff'])->name('update-staff');
+        Route::put('/doctors/{doctor}/consultation-fee', [App\Http\Controllers\HRController::class, 'updateConsultationFee'])->name('update-consultation-fee');
         Route::post('/departments', [App\Http\Controllers\HRController::class, 'createDepartment'])->name('create-department');
         Route::put('/departments/{department}', [App\Http\Controllers\HRController::class, 'updateDepartment'])->name('update-department');
         Route::delete('/departments/{department}', [App\Http\Controllers\HRController::class, 'deleteDepartment'])->name('delete-department');
@@ -172,6 +173,7 @@ Route::middleware('auth')->group(function () {
     // Lab Results (Lab Technician enters) - NEW SYSTEM
     Route::get('lab-requests/{labRequest}/results/create', [App\Http\Controllers\LabResultController::class, 'create'])->name('lab-results.create');
     Route::post('lab-requests/{labRequest}/results', [App\Http\Controllers\LabResultController::class, 'store'])->name('lab-results.store');
+    Route::get('lab-results/history', [App\Http\Controllers\LabResultController::class, 'history'])->name('lab-results.history');
     
     // Lab Test Category Management (Lab Technician) - OLD SYSTEM
     Route::resource('lab-test-categories', App\Http\Controllers\LabTestCategoryController::class);

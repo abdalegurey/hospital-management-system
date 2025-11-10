@@ -44,10 +44,10 @@
             @endif
         </div>
 
-        <form method="POST" action="{{ route('lab-results.store', $labRequest) }}">
+        <form method="POST" action="{{ route('lab-results.store', $labRequest) }}" enctype="multipart/form-data">
             @csrf
             
-            @foreach($labRequest->testDetails as $index => $test)
+            @foreach($labRequest->tests as $index => $test)
                 @php
                     $existingResult = $labRequest->labResults->where('lab_test_id', $test->id)->first();
                 @endphp
@@ -59,7 +59,7 @@
                             <p class="text-sm text-gray-500">{{ $test->category }}</p>
                         </div>
                         <span class="px-4 py-2 bg-purple-100 text-purple-800 rounded-full font-bold">
-                            ${{ number_format($test->price, 2) }}
+                            ₹{{ number_format($test->price ?? 0, 2) }}
                         </span>
                     </div>
                     
@@ -123,10 +123,46 @@
             <div class="bg-gradient-to-r from-purple-50 to-blue-50 border-2 border-purple-300 rounded-lg p-6 mb-6">
                 <h3 class="font-bold text-lg text-purple-900 mb-2">Summary</h3>
                 <p class="text-gray-700">
-                    You are entering results for <strong>{{ $labRequest->testDetails->count() }}</strong> test(s).
+                    You are entering results for <strong>{{ $labRequest->tests->count() }}</strong> test(s).
                     Once all results are submitted, this request will be marked as <strong class="text-green-600">Completed</strong>
                     and the doctor will be able to view the results.
                 </p>
+            </div>
+
+            <!-- Overall Result Summary -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6 border-l-4 border-blue-500">
+                <h3 class="text-lg font-semibold text-blue-800 mb-4 flex items-center">
+                    <i class="fas fa-file-medical mr-2"></i>Overall Result Summary
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-bold text-gray-700 mb-2">
+                            Summary / Remarks
+                        </label>
+                        <textarea name="result_summary" rows="4"
+                                  class="w-full px-4 py-3 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                  placeholder="Provide a consolidated summary or important remarks for the doctor...">{{ old('result_summary', $labRequest->result_summary) }}</textarea>
+                        @error('result_summary')
+                            <p class="text-xs text-red-500 mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">
+                            Upload Result File (PDF / Image)
+                        </label>
+                        <input type="file" name="result_file"
+                               accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
+                               class="w-full px-4 py-3 border-2 border-dashed border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-gray-50">
+                        @error('result_file')
+                            <p class="text-xs text-red-500 mt-1">{{ $message }}</p>
+                        @enderror
+                        @if($labRequest->result_file_path)
+                            <p class="text-xs text-gray-500 mt-2">
+                                Current file: <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($labRequest->result_file_path) }}" target="_blank" class="text-blue-600 hover:underline">Download</a>
+                            </p>
+                        @endif
+                    </div>
+                </div>
             </div>
 
             <!-- Action Buttons -->

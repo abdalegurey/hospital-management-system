@@ -7,6 +7,8 @@ use App\Models\Patient;
 use App\Models\Payment;
 use App\Models\LabRequest;
 use App\Models\Surgery;
+use App\Models\Doctor;
+use App\Models\Department;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -14,6 +16,13 @@ use Barryvdh\DomPDF\Facade\Pdf;
 
 class ReportsController extends Controller
 {
+    private function ensureAppointmentReportAccess(): void
+    {
+        if (!auth()->check() || !auth()->user()->can('appointments.analytics')) {
+            abort(403);
+        }
+    }
+
     public function index(Request $request)
     {
         // Get filter parameters

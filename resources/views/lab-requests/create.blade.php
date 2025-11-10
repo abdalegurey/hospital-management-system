@@ -37,12 +37,6 @@
                             @endforeach
                         </select>
                     </div>
-                    <div>
-                        <label class="block text-sm font-bold text-gray-700 mb-2">Appointment (Optional)</label>
-                        <input type="number" name="appointment_id" value="{{ old('appointment_id', $prefill['appointment_id'] ?? '') }}" 
-                               class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                               placeholder="Appointment ID">
-                    </div>
                 </div>
             </div>
 
@@ -58,6 +52,7 @@
                         <i class="fas fa-search absolute right-3 top-3 text-gray-400"></i>
                     </div>
                 </div>
+                <p class="text-sm text-gray-500 mb-4">Choose one or more predefined tests, <strong>or</strong> provide a custom test below. Selecting predefined tests will automatically calculate the fee.</p>
                 
                 <div id="no-results" class="hidden text-center py-8 text-gray-500">
                     <i class="fas fa-search text-4xl mb-2"></i>
@@ -75,7 +70,8 @@
                                     <input type="checkbox" name="selected_tests[]" value="{{ $test->id }}" 
                                            data-price="{{ $test->price }}"
                                            data-name="{{ $test->test_name }}"
-                                           class="h-5 w-5 text-blue-600 test-checkbox rounded focus:ring-2 focus:ring-blue-500">
+                                           class="h-5 w-5 text-blue-600 test-checkbox rounded focus:ring-2 focus:ring-blue-500"
+                                           @checked(in_array($test->id, old('selected_tests', [])))>
                                     <span class="ml-3 flex-1">
                                         <span class="font-medium text-gray-900 block">{{ $test->test_name }}</span>
                                         <!-- <span class="text-green-600 font-bold text-lg">${{ number_format($test->price, 2) }}</span> -->
@@ -89,7 +85,82 @@
                 @error('selected_tests')
                     <p class="text-red-500 text-sm mt-2">{{ $message }}</p>
                 @enderror
+
+                <div class="border-t border-dashed border-gray-300 my-6"></div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    @if($userRole === 'Receptionist')
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">Custom Test Name (Optional)</label>
+                        <input type="text" name="custom_test_name" id="custom_test_name"
+                               value="{{ old('custom_test_name') }}"
+                               class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                               placeholder="e.g., Special walk-in test">
+                        @error('custom_test_name') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                        <p class="text-xs text-gray-500 mt-1">Leave empty if you selected predefined tests above.</p>
+                    </div>
+                    @endif
+                    <div>
+                        @if($userRole === 'Receptionist')
+                            <label class="block text-sm font-bold text-gray-700 mb-2">Total Test Cost <span class="text-red-500">*</span></label>
+                            <div class="relative">
+                                <span class="absolute inset-y-0 left-3 flex items-center text-gray-400 text-sm">₹</span>
+                                <input type="number" step="0.01" min="0" name="total_amount" id="total_amount"
+                                       value="{{ old('total_amount', 0) }}"
+                                       class="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            @error('total_amount') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                            <p class="text-xs text-gray-500 mt-1">Adjust if necessary for walk-in or manual requests.</p>
+                        @else
+                            <input type="hidden" name="total_amount" id="total_amount" value="{{ old('total_amount', 0) }}">
+                        @endif
+                    </div>
+                </div>
             </div>
+
+            @if($userRole === 'Receptionist')
+            <!-- Payment Details -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <h2 class="text-xl font-bold mb-4 text-green-600 flex items-center">
+                    <i class="fas fa-receipt mr-2"></i>Payment Details
+                </h2>
+                <div class="flex items-center mb-4">
+                    <input type="checkbox" id="mark_paid" name="mark_paid" value="1" class="h-5 w-5 text-green-600 rounded focus:ring-green-500"
+                        @checked(old('mark_paid', false))>
+                    <label for="mark_paid" class="ml-3 text-sm font-semibold text-gray-700">Mark as Paid</label>
+                </div>
+                <div id="payment-fields" class="grid grid-cols-1 md:grid-cols-3 gap-4 {{ old('mark_paid') ? '' : 'hidden' }}">
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">Amount Paid</label>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-3 flex items-center text-gray-400 text-sm">₹</span>
+                            <input type="number" step="0.01" min="0" name="paid_amount" id="paid_amount"
+                                   value="{{ old('paid_amount', 0) }}"
+                                   class="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
+                        </div>
+                        @error('paid_amount') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">Payment Method</label>
+                        <select name="payment_method" id="payment_method"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
+                            <option value="">Select Method</option>
+                            <option value="Cash" @selected(old('payment_method') === 'Cash')>Cash</option>
+                            <option value="Card" @selected(old('payment_method') === 'Card')>Card</option>
+                            <option value="UPI" @selected(old('payment_method') === 'UPI')>UPI</option>
+                            <option value="Bank Transfer" @selected(old('payment_method') === 'Bank Transfer')>Bank Transfer</option>
+                        </select>
+                        @error('payment_method') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">Payment Notes (Optional)</label>
+                        <textarea name="payment_notes" rows="3"
+                                  class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">{{ old('payment_notes') }}</textarea>
+                        @error('payment_notes') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                    </div>
+                </div>
+            </div>
+            @endif
 
             <!-- Clinical Notes & Summary -->
             <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
@@ -109,8 +180,8 @@
                             <div id="test-list" class="mt-2 text-sm text-gray-600"></div>
                         </div>
                         <div class="text-right">
-                             <!-- <p class="text-gray-700 mb-2">Total Amount:</p>  -->
-                            <!-- <p class="text-4xl font-bold text-green-600">$<span id="total-amount">0.00</span></p> -->
+                            <p class="text-gray-700 mb-1">Total Amount:</p>
+                            <p class="text-3xl font-bold text-green-600">₹<span id="total-amount">0.00</span></p>
                         </div>
                     </div>
                 </div>
@@ -122,10 +193,13 @@
                    class="px-8 py-4 bg-gray-600 text-white rounded-lg hover:bg-gray-700 font-bold shadow-lg">
                     <i class="fas fa-times mr-2"></i>Cancel
                 </a>
+                @php
+                    $submitLabel = $userRole === 'Doctor' ? 'Send to Reception for Payment' : 'Submit Lab Request';
+                @endphp
                 <button type="submit" 
-                        class="px-8 py-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-bold shadow-lg"
+                        class="px-8 py-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-bold shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
                         id="submit-btn" disabled>
-                    <i class="fas fa-paper-plane mr-2"></i>Submit Lab Request
+                    <i class="fas fa-paper-plane mr-2"></i>{{ $submitLabel }}
                 </button>
             </div>
         </form>
@@ -141,10 +215,24 @@ document.addEventListener('DOMContentLoaded', function() {
     const submitBtn = document.getElementById('submit-btn');
     const searchInput = document.getElementById('test-search');
     const noResultsEl = document.getElementById('no-results');
+    const totalAmountInput = document.getElementById('total_amount');
+    const customNameInput = document.getElementById('custom_test_name');
+    const markPaidCheckbox = document.getElementById('mark_paid');
+    const paymentFields = document.getElementById('payment-fields');
+    const paidAmountInput = document.getElementById('paid_amount');
+    const userRole = "{{ $userRole }}";
 
     checkboxes.forEach(checkbox => {
         checkbox.addEventListener('change', updateSummary);
     });
+
+    if (customNameInput) {
+        customNameInput.addEventListener('input', updateSummary);
+    }
+
+    if (totalAmountInput && userRole === 'Receptionist') {
+        totalAmountInput.addEventListener('input', updateSummary);
+    }
 
     function updateSummary() {
         let count = 0;
@@ -168,13 +256,59 @@ document.addEventListener('DOMContentLoaded', function() {
         
         if (testNames.length > 0) {
             testListEl.innerHTML = testNames.map(name => `• ${name}`).join('<br>');
-            submitBtn.disabled = false;
-            submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            if (totalAmountInput) {
+                totalAmountInput.value = total.toFixed(2);
+                if (userRole === 'Doctor') {
+                    totalAmountInput.readOnly = true;
+                }
+            }
         } else {
-            testListEl.innerHTML = '<em>No tests selected</em>';
-            submitBtn.disabled = true;
-            submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            const customValue = customNameInput ? customNameInput.value : '';
+            testListEl.innerHTML = customValue
+                ? `<em>Custom Test: ${customValue}</em>`
+                : '<em>No tests selected</em>';
+            if (totalAmountInput && userRole === 'Doctor') {
+                totalAmountInput.readOnly = true;
+            }
         }
+
+        evaluateSubmitState();
+        syncPaidAmount();
+    }
+
+    function evaluateSubmitState() {
+        const testsSelected = Array.from(checkboxes).some(cb => cb.checked);
+        const customValue = customNameInput ? customNameInput.value.trim() : '';
+        const hasCustom = customValue.length > 0;
+        const amount = parseFloat(totalAmountInput ? totalAmountInput.value : 0);
+        const amountValid = !isNaN(amount) && amount > 0;
+
+        if ((testsSelected && amountValid) || (hasCustom && amountValid && !testsSelected)) {
+            submitBtn.disabled = false;
+        } else {
+            submitBtn.disabled = true;
+        }
+    }
+
+    function syncPaidAmount() {
+        if (markPaidCheckbox && markPaidCheckbox.checked && paidAmountInput && totalAmountInput) {
+            if (!paidAmountInput.value || parseFloat(paidAmountInput.value) === 0) {
+                paidAmountInput.value = totalAmountInput.value;
+            }
+        }
+    }
+
+    if (markPaidCheckbox && paymentFields) {
+        const togglePaymentFields = () => {
+            if (markPaidCheckbox.checked) {
+                paymentFields.classList.remove('hidden');
+                syncPaidAmount();
+            } else {
+                paymentFields.classList.add('hidden');
+            }
+        };
+        markPaidCheckbox.addEventListener('change', togglePaymentFields);
+        togglePaymentFields();
     }
     
     // Search functionality
@@ -223,6 +357,7 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Initial state
     updateSummary();
+    evaluateSubmitState();
 });
 </script>
 @endsection

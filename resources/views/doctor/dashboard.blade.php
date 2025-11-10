@@ -335,19 +335,19 @@
                                     </button>
                                     <div id="dropdown-{{ $labRequest->id }}" class="hidden absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-xl z-50 border border-gray-200">
                                         <div class="py-2">
-                                            <a href="{{ route('prescriptions.create', ['patient_id' => $labRequest->patient_id, 'appointment_id' => $labRequest->appointment_id]) }}" 
+                                            <a href="{{ route('prescriptions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
                                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-700">
                                                 <i class="fas fa-prescription-bottle w-5 mr-2"></i>Write Prescription
                                             </a>
-                                            <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id, 'appointment_id' => $labRequest->appointment_id]) }}" 
+                                            <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id]) }}" 
                                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-green-50 hover:text-green-700">
                                                 <i class="fas fa-flask w-5 mr-2"></i>Request Lab Test
                                             </a>
-                                            <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'appointment_id' => $labRequest->appointment_id]) }}" 
+                                            <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
                                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-red-50 hover:text-red-700">
                                                 <i class="fas fa-procedures w-5 mr-2"></i>Schedule Surgery
                                             </a>
-                                            <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'appointment_id' => $labRequest->appointment_id]) }}" 
+                                            <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
                                                class="block px-4 py-2 text-sm text-gray-700 hover:bg-orange-50 hover:text-orange-700">
                                                 <i class="fas fa-hospital-user w-5 mr-2"></i>Admit Patient
                                             </a>

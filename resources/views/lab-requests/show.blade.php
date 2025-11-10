@@ -97,16 +97,28 @@
                 <div class="space-y-3">
                     <div class="flex justify-between border-b pb-2">
                         <span class="text-gray-600 font-medium">Name:</span>
-                        <span class="font-bold">Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}</span>
+                        <span class="font-bold">
+                            @if($labRequest->doctor)
+                                Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                            @else
+                                —
+                            @endif
+                        </span>
                     </div>
                     <div class="flex justify-between border-b pb-2">
                         <span class="text-gray-600 font-medium">Specialization:</span>
-                        <span class="font-bold">{{ $labRequest->doctor->specialization }}</span>
+                        <span class="font-bold">{{ optional($labRequest->doctor)->specialization ?? '—' }}</span>
                     </div>
                     <div class="flex justify-between border-b pb-2">
                         <span class="text-gray-600 font-medium">Requested On:</span>
                         <span class="font-bold">{{ $labRequest->requested_at->format('M d, Y h:i A') }}</span>
                     </div>
+                    @if($labRequest->creator)
+                        <div class="flex justify-between border-b pb-2">
+                            <span class="text-gray-600 font-medium">Created By:</span>
+                            <span class="font-bold text-gray-800">{{ $labRequest->creator->name }} ({{ $labRequest->creator->role }})</span>
+                        </div>
+                    @endif
                     @if($labRequest->completed_at)
                         <div class="flex justify-between border-b pb-2">
                             <span class="text-gray-600 font-medium">Completed On:</span>
@@ -144,23 +156,71 @@
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
-                        @foreach($labRequest->testDetails as $test)
+                        @forelse($labRequest->tests as $test)
                             <tr class="hover:bg-gray-50">
                                 <td class="px-6 py-4 text-sm font-medium text-gray-900">{{ $test->test_name }}</td>
                                 <td class="px-6 py-4 text-sm text-gray-600">
-                                    <span class="px-2 py-1 bg-indigo-100 text-indigo-800 rounded-full text-xs font-semibold">
-                                        {{ $test->category }}
-                                    </span>
+                                    @if(property_exists($test, 'category') && $test->category)
+                                        <span class="px-2 py-1 bg-indigo-100 text-indigo-800 rounded-full text-xs font-semibold">
+                                            {{ $test->category }}
+                                        </span>
+                                    @else
+                                        <span class="text-xs text-gray-400">Custom</span>
+                                    @endif
                                 </td>
-                                <td class="px-6 py-4 text-sm text-right font-bold text-green-600">${{ number_format($test->price, 2) }}</td>
+                                <td class="px-6 py-4 text-sm text-right font-bold text-green-600">₹{{ number_format($test->price ?? $labRequest->total_amount, 2) }}</td>
                             </tr>
-                        @endforeach
+                        @empty
+                            <tr>
+                                <td colspan="3" class="px-6 py-4 text-sm text-gray-500">
+                                    No predefined tests selected. Custom test: <strong>{{ $labRequest->custom_test_name }}</strong>
+                                </td>
+                            </tr>
+                        @endforelse
                         <tr class="bg-green-50 font-bold">
                             <td colspan="2" class="px-6 py-4 text-right text-gray-900">Total Amount:</td>
-                            <td class="px-6 py-4 text-right text-green-600 text-lg">${{ number_format($labRequest->total_amount, 2) }}</td>
+                            <td class="px-6 py-4 text-right text-green-600 text-lg">₹{{ number_format($labRequest->total_amount, 2) }}</td>
                         </tr>
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <!-- Payment Details -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h2 class="font-bold text-xl mb-4 text-orange-600 flex items-center">
+                <i class="fas fa-receipt mr-2"></i>Payment Details
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="bg-orange-50 p-4 rounded-lg">
+                    <p class="text-sm font-medium text-orange-900">Payment Status</p>
+                    <p class="text-lg font-bold {{ $labRequest->payment_status === 'Paid' ? 'text-green-600' : 'text-yellow-600' }}">
+                        {{ $labRequest->payment_status === 'Paid' ? 'Paid' : 'Pending' }}
+                    </p>
+                    @if($labRequest->paid_at)
+                        <p class="text-xs text-orange-700 mt-2">Paid on {{ $labRequest->paid_at->format('M d, Y h:i A') }}</p>
+                    @endif
+                </div>
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <p class="text-sm font-medium text-gray-700">Payment Method</p>
+                    <p class="text-lg font-bold text-gray-900">{{ $labRequest->payment_method ?? '—' }}</p>
+                    @if($labRequest->receptionist)
+                        <p class="text-xs text-gray-500 mt-2">Handled by {{ $labRequest->receptionist->name }}</p>
+                    @elseif($labRequest->paymentReceiver)
+                        <p class="text-xs text-gray-500 mt-2">Received by {{ $labRequest->paymentReceiver->name }}</p>
+                    @endif
+                </div>
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <p class="text-sm font-medium text-gray-700">Amount Paid</p>
+                    <p class="text-lg font-bold text-green-600">₹{{ number_format($labRequest->paid_amount, 2) }}</p>
+                    @if($labRequest->discount > 0)
+                        <p class="text-xs text-gray-500 mt-2">Discount applied: ₹{{ number_format($labRequest->discount, 2) }}</p>
+                    @endif
+                </div>
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <p class="text-sm font-medium text-gray-700">Payment Notes</p>
+                    <p class="text-sm text-gray-600">{{ $labRequest->payment_notes ?? '—' }}</p>
+                </div>
             </div>
         </div>
 
@@ -223,6 +283,31 @@
             </div>
         @endif
 
+        @if($labRequest->result_summary || $labRequest->result_file_path)
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <h2 class="font-bold text-xl mb-4 text-indigo-600 flex items-center">
+                    <i class="fas fa-file-medical-alt mr-2"></i>Technician Summary
+                </h2>
+                @if($labRequest->result_summary)
+                    <div class="bg-indigo-50 p-4 rounded-lg text-gray-700 whitespace-pre-line">
+                        {{ $labRequest->result_summary }}
+                    </div>
+                @endif
+                @if($labRequest->result_file_path)
+                    <div class="mt-4">
+                        <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($labRequest->result_file_path) }}"
+                           target="_blank"
+                           class="inline-flex items-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shadow">
+                            <i class="fas fa-download mr-2"></i>Download Attached Report
+                        </a>
+                        @if($labRequest->result_uploaded_at)
+                            <p class="text-xs text-gray-500 mt-2">Uploaded {{ $labRequest->result_uploaded_at->diffForHumans() }}</p>
+                        @endif
+                    </div>
+                @endif
+            </div>
+        @endif
+
         <!-- Actions -->
         <div class="bg-white rounded-lg shadow-lg p-6">
             <h2 class="font-bold text-xl mb-4 text-gray-800">Actions</h2>
@@ -272,7 +357,7 @@
                 
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                     <!-- Write Prescription -->
-                    <a href="{{ route('prescriptions.create', ['patient_id' => $labRequest->patient_id, 'appointment_id' => $labRequest->appointment_id]) }}" 
+                    <a href="{{ route('prescriptions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
                        class="bg-purple-600 hover:bg-purple-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-prescription-bottle text-3xl mb-2"></i>
                         <p class="font-bold">Write Prescription</p>
@@ -280,7 +365,7 @@
                     </a>
                     
                     <!-- Request Another Lab Test -->
-                    <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id, 'appointment_id' => $labRequest->appointment_id]) }}" 
+                    <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id]) }}" 
                        class="bg-green-600 hover:bg-green-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-flask text-3xl mb-2"></i>
                         <p class="font-bold">Request Lab Test</p>
@@ -288,7 +373,7 @@
                     </a>
                     
                     <!-- Schedule Surgery -->
-                    <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'appointment_id' => $labRequest->appointment_id]) }}" 
+                    <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
                        class="bg-red-600 hover:bg-red-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-procedures text-3xl mb-2"></i>
                         <p class="font-bold">Schedule Surgery</p>
@@ -296,7 +381,7 @@
                     </a>
                     
                     <!-- Admit Patient -->
-                    <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'appointment_id' => $labRequest->appointment_id]) }}" 
+                    <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
                        class="bg-orange-600 hover:bg-orange-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-hospital-user text-3xl mb-2"></i>
                         <p class="font-bold">Admit Patient</p>

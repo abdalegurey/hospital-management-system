@@ -53,6 +53,10 @@
                             <p class="text-gray-500">Time</p>
                             <p class="font-medium">{{ $appointment->appointment_date->format('H:i') }}</p>
                         </div>
+                        <div>
+                            <p class="text-gray-500">Consultation Fee</p>
+                            <p class="font-medium text-blue-600">${{ number_format($appointment->consultation_fee ?? 0, 2) }}</p>
+                        </div>
                         <div class="md:col-span-2">
                             <p class="text-gray-500">Reason</p>
                             <p class="font-medium">{{ $appointment->reason ?: 'General Checkup' }}</p>
@@ -71,7 +75,7 @@
                             <h3 class="text-lg font-semibold mb-4">Consultation Actions</h3>
                             <div class="flex flex-wrap gap-3">
                                 <a href="{{ route('prescriptions.create', ['appointment_id' => $appointment->id, 'patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id]) }}" class="px-3 py-2 bg-indigo-600 text-white rounded">Prescribe Medicine</a>
-                                <a href="{{ route('lab-requests.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id, 'appointment_id' => $appointment->id]) }}" class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg font-medium shadow transition">🔬 Request Lab Test</a>
+                                <a href="{{ route('lab-requests.create', ['patient_id' => $appointment->patient_id]) }}" class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg font-medium shadow transition">🔬 Request Lab Test</a>
                                 <a href="{{ route('admissions.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id]) }}" class="px-3 py-2 bg-green-600 text-white rounded">Admit Patient</a>
                                 <a href="{{ route('surgeries.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id, 'appointment_id' => $appointment->id]) }}" class="px-3 py-2 bg-red-600 text-white rounded">Request Surgery</a>
                             </div>

@@ -30,6 +30,9 @@ class NotifyLabTechnicianOfPayment
         
         // Get test names
         $testNames = collect($labRequest->tests)->pluck('test_name')->join(', ');
+        $doctorName = $labRequest->doctor
+            ? 'Dr. ' . $labRequest->doctor->first_name . ' ' . $labRequest->doctor->last_name
+            : 'N/A';
         
         // Create notification for each Lab Technician
         foreach ($labTechnicians as $technician) {
@@ -43,9 +46,10 @@ class NotifyLabTechnicianOfPayment
                     'patient_id' => $labRequest->patient_id,
                     'doctor_id' => $labRequest->doctor_id,
                     'patient_name' => $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name,
-                    'doctor_name' => $labRequest->doctor->first_name . ' ' . $labRequest->doctor->last_name,
+                    'doctor_name' => $doctorName,
                     'test_names' => $testNames,
-                    'paid_at' => now()->format('Y-m-d H:i:s'),
+                    'paid_at' => optional($labRequest->paid_at)->format('Y-m-d H:i:s'),
+                    'payment_received_by' => optional($labRequest->paymentReceiver)->name,
                     'status' => 'Paid',
                 ],
                 labTestId: null,

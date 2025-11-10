@@ -5,13 +5,13 @@ namespace App\Http\Controllers;
 use App\Models\LabRequest;
 use App\Models\LabTestManagement;
 use App\Models\Patient;
-use App\Models\Doctor;
-use App\Models\Appointment;
 use App\Models\LabResult;
 use App\Events\LabRequestCreated;
 use App\Events\LabRequestPaid;
 use App\Events\LabResultUploaded;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use PDF;
 
 class LabRequestController extends Controller
@@ -26,13 +26,11 @@ class LabRequestController extends Controller
 
         // Role-based filtering
         if ($user->role === 'Doctor') {
-            $query->where('doctor_id', $user->doctor->id);
+            $query->where('doctor_id', optional($user->doctor)->id);
         } elseif ($user->role === 'Receptionist') {
-            // Receptionist sees Pending Payment requests
             $query->whereIn('status', ['Pending Payment', 'Processing']);
         } elseif ($user->role === 'Lab Technician') {
-            // Lab Technician sees only Processing requests
-            $query->where('status', 'Processing');
+            $query->where('payment_status', 'Paid');
         }
 
         // Filters
@@ -66,19 +64,32 @@ class LabRequestController extends Controller
      */
     public function create(Request $request)
     {
-        if (auth()->user()->role !== 'Doctor' && auth()->user()->role !== 'Admin') {
-            abort(403, 'Only doctors can create lab requests');
+        $user = auth()->user();
+
+        if (!$user->can('lab.requests.create')) {
+            abort(403, 'You do not have permission to create lab requests.');
         }
 
-        $patients = Patient::orderBy('first_name')->get();
-        $tests = LabTestManagement::active()->orderBy('category')->orderBy('test_name')->get()->groupBy('category');
+        $patients = Patient::orderBy('first_name')
+            ->orderBy('last_name')
+            ->get(['id', 'first_name', 'last_name']);
+
+        $tests = LabTestManagement::active()
+            ->orderBy('category')
+            ->orderBy('test_name')
+            ->get()
+            ->groupBy('category');
         
         $prefill = [
             'patient_id' => $request->get('patient_id'),
-            'appointment_id' => $request->get('appointment_id'),
         ];
 
-        return view('lab-requests.create', compact('patients', 'tests', 'prefill'));
+        return view('lab-requests.create', [
+            'patients' => $patients,
+            'tests' => $tests,
+            'prefill' => $prefill,
+            'userRole' => $user->role,
+        ]);
     }
 
     /**
@@ -86,40 +97,162 @@ class LabRequestController extends Controller
      */
     public function store(Request $request)
     {
-        $validated = $request->validate([
-            'patient_id' => 'required|exists:patients,id',
-            'appointment_id' => 'nullable|exists:appointments,id',
-            'selected_tests' => 'required|array|min:1',
-            'selected_tests.*' => 'exists:lab_tests_management,id',
-            'doctor_notes' => 'nullable|string',
-        ]);
+        $user = auth()->user();
 
-        // Get doctor ID
-        $doctor = auth()->user()->doctor;
-        if (!$doctor) {
-            return back()->with('error', 'Doctor profile not found');
+        if (!$user->can('lab.requests.create')) {
+            abort(403);
         }
 
-        // Calculate total
-        $tests = LabTestManagement::whereIn('id', $validated['selected_tests'])->get();
-        $total = $tests->sum('price');
+        $role = $user->role;
+        $isDoctor = $role === 'Doctor';
+        $isReceptionist = $role === 'Receptionist';
 
-        $labRequest = LabRequest::create([
-            'patient_id' => $validated['patient_id'],
-            'doctor_id' => $doctor->id,
-            'appointment_id' => $validated['appointment_id'],
-            'selected_tests' => $validated['selected_tests'],
-            'total_amount' => $total,
-            'status' => 'Pending Payment',
-            'doctor_notes' => $validated['doctor_notes'],
-            'requested_at' => now(),
-        ]);
+        $rules = [
+            'patient_id' => 'required|exists:patients,id',
+            'selected_tests' => 'nullable|array',
+            'selected_tests.*' => 'exists:lab_tests_management,id',
+            'custom_test_name' => 'nullable|string|max:255',
+            'total_amount' => 'nullable|numeric|min:0',
+            'doctor_notes' => 'nullable|string',
+        ];
 
-        // Trigger notification to Lab Technicians
-        event(new LabRequestCreated($labRequest));
+        if ($isReceptionist) {
+            $rules['mark_paid'] = 'nullable|boolean';
+            $rules['paid_amount'] = 'nullable|numeric|min:0';
+            $rules['payment_method'] = 'nullable|string|max:100';
+            $rules['payment_notes'] = 'nullable|string|max:500';
+        }
+
+        $validated = $request->validate($rules);
+
+        $hasSelectedTests = !empty($validated['selected_tests']);
+        $hasCustomTest = !empty($validated['custom_test_name']);
+
+        if (!$hasSelectedTests && !$hasCustomTest) {
+            return back()
+                ->withErrors(['selected_tests' => 'Select at least one predefined test or provide a custom test name.'])
+                ->withInput();
+        }
+
+        if ($hasSelectedTests && $hasCustomTest) {
+            return back()
+                ->withErrors(['custom_test_name' => 'Provide either predefined tests or a custom test name, not both.'])
+                ->withInput();
+        }
+
+        $selectedTestIds = $hasSelectedTests ? $validated['selected_tests'] : [];
+        $marksPaid = $isReceptionist && $request->boolean('mark_paid');
+
+        $doctorId = null;
+        if ($isDoctor) {
+            $doctorId = optional($user->doctor)->id;
+            if (!$doctorId) {
+                return back()->withErrors(['patient_id' => 'Doctor profile not found.'])->withInput();
+            }
+        }
+
+        $labRequest = DB::transaction(function () use ($validated, $selectedTestIds, $hasSelectedTests, $hasCustomTest, $marksPaid, $user, $doctorId, $isDoctor, $isReceptionist) {
+            $selectedIds = array_values($selectedTestIds);
+            $tests = collect();
+            $customTestName = null;
+            $totalAmount = 0;
+
+            if ($hasSelectedTests) {
+                $tests = LabTestManagement::whereIn('id', $selectedIds)->get();
+                $totalAmount = $tests->sum('price');
+            }
+
+            if ($hasCustomTest) {
+                $customTest = LabTestManagement::create([
+                    'test_name' => $validated['custom_test_name'],
+                    'category' => 'Custom',
+                    'description' => 'Custom lab test created on ' . now()->toDayDateTimeString(),
+                    'price' => $validated['total_amount'] ?? 0,
+                    'is_active' => false,
+                ]);
+                $tests = collect([$customTest]);
+                $totalAmount = $customTest->price;
+                $selectedIds = [$customTest->id];
+                $customTestName = $customTest->test_name;
+            }
+
+            if ($isReceptionist && isset($validated['total_amount']) && $validated['total_amount'] > 0) {
+                $totalAmount = $validated['total_amount'];
+            }
+
+            if ($isDoctor && $totalAmount <= 0) {
+                throw ValidationException::withMessages([
+                    'selected_tests' => 'The selected tests must have a price greater than zero.',
+                ]);
+            }
+
+            if ($totalAmount <= 0) {
+                throw ValidationException::withMessages([
+                    'total_amount' => 'The total amount must be greater than zero.',
+                ]);
+            }
+
+            $paymentStatus = 'Unpaid';
+            $status = 'Pending Payment';
+            $paidAmount = 0;
+            $paymentMethod = null;
+            $paymentDate = null;
+            $paidAt = null;
+            $paymentReceivedBy = null;
+
+            if ($isDoctor) {
+                $paymentStatus = 'Pending Payment';
+            } elseif ($marksPaid) {
+                $paymentStatus = 'Paid';
+                $status = 'Processing';
+                $paidAmount = $validated['paid_amount'] ?? $totalAmount;
+                if ($paidAmount <= 0) {
+                    throw ValidationException::withMessages([
+                        'paid_amount' => 'Amount paid must be greater than zero when marking as paid.',
+                    ]);
+                }
+                $paymentMethod = $validated['payment_method'] ?? 'Cash';
+                $paymentDate = now();
+                $paidAt = now();
+                $paymentReceivedBy = $user->id;
+            }
+
+            return LabRequest::create([
+                'patient_id' => $validated['patient_id'],
+                'doctor_id' => $doctorId,
+                'receptionist_id' => $isReceptionist ? $user->id : null,
+                'created_by' => $user->id,
+                'selected_tests' => $selectedIds,
+                'custom_test_name' => $customTestName,
+                'total_amount' => $totalAmount,
+                'discount' => 0,
+                'paid_amount' => $paidAmount,
+                'payment_status' => $paymentStatus,
+                'payment_method' => $paymentMethod,
+                'payment_notes' => $marksPaid ? ($validated['payment_notes'] ?? null) : null,
+                'status' => $status,
+                'result_status' => 'Pending',
+                'doctor_notes' => $validated['doctor_notes'] ?? null,
+                'requested_at' => now(),
+                'paid_at' => $paidAt,
+                'payment_date' => $paymentDate,
+                'payment_received_by' => $paymentReceivedBy,
+            ]);
+        });
+
+        if ($isDoctor) {
+            event(new LabRequestCreated($labRequest));
+            $message = 'Lab request submitted to reception for payment.';
+        } elseif ($marksPaid) {
+            event(new LabRequestPaid($labRequest));
+            $this->notifyLabTechnicians($labRequest);
+            $message = 'Lab request created and marked as paid. Lab technicians have been notified.';
+        } else {
+            $message = 'Lab request recorded. Awaiting payment.';
+        }
 
         return redirect()->route('lab-requests.show', $labRequest)
-            ->with('success', 'Lab request created successfully!');
+            ->with('success', $message);
     }
 
     /**
@@ -127,7 +260,15 @@ class LabRequestController extends Controller
      */
     public function show(LabRequest $labRequest)
     {
-        $labRequest->load(['patient', 'doctor', 'appointment', 'labResults.labTest', 'labResults.technician']);
+        $labRequest->load([
+            'patient',
+            'doctor',
+            'receptionist',
+            'labResults.labTest',
+            'labResults.technician',
+            'creator',
+            'paymentReceiver',
+        ]);
         
         return view('lab-requests.show', compact('labRequest'));
     }
@@ -180,7 +321,11 @@ class LabRequestController extends Controller
             'payment_notes' => $validated['payment_notes'] ?? null,
             'payment_status' => 'Paid',
             'status' => 'Processing',
+            'result_status' => 'Processing',
             'paid_at' => now(),
+            'payment_date' => now(),
+            'receptionist_id' => $labRequest->receptionist_id ?: auth()->id(),
+            'payment_received_by' => auth()->id(),
         ]);
 
         // Trigger notification to Lab Technicians
@@ -206,7 +351,11 @@ class LabRequestController extends Controller
             'paid_amount' => $labRequest->total_amount,
             'payment_status' => 'Paid',
             'status' => 'Processing',
+            'result_status' => 'Processing',
             'paid_at' => now(),
+            'payment_date' => now(),
+            'receptionist_id' => $labRequest->receptionist_id ?: auth()->id(),
+            'payment_received_by' => auth()->id(),
         ]);
 
         // Trigger notification to Lab Technicians
@@ -286,9 +435,9 @@ class LabRequestController extends Controller
 
         // Statistics
         $stats = [
-            'pending' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Pending')->count(),
+            'pending' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Pending Payment')->count(),
+            'unpaid' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Unpaid')->count(),
             'paid' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Paid')->count(),
-            'completed' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Completed')->count(),
             'total_month' => LabRequest::ownedBy($doctorId)->whereMonth('requested_at', now()->month)->count(),
         ];
 
@@ -412,27 +561,23 @@ class LabRequestController extends Controller
     private function notifyLabTechnicians($labRequest)
     {
         $labTechnicians = \App\Models\User::where('role', 'Lab Technician')->get();
-        
+
         $patientName = $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name;
-        $doctorName = $labRequest->doctor->first_name . ' ' . $labRequest->doctor->last_name;
         $testNames = collect($labRequest->tests)->pluck('test_name')->join(', ');
-        
+
         foreach ($labTechnicians as $technician) {
             \App\Models\Notification::createNotification(
                 userId: $technician->id,
                 type: \App\Models\Notification::TYPE_LAB_REQUEST_PAID,
-                title: '✅ Lab Test Paid - Ready for Processing',
-                message: "Payment confirmed for Lab Request #{$labRequest->id}. Patient: {$patientName}. Tests: {$testNames}",
+                title: '✅ Paid Lab Request Ready',
+                message: "Paid lab request for {$patientName} is ready for processing." . ($testNames ? " Tests: {$testNames}." : ''),
                 data: [
                     'lab_request_id' => $labRequest->id,
                     'patient_id' => $labRequest->patient_id,
                     'patient_name' => $patientName,
-                    'doctor_id' => $labRequest->doctor_id,
-                    'doctor_name' => $doctorName,
-                    'test_names' => $testNames,
                     'total_amount' => $labRequest->total_amount,
-                    'paid_at' => now()->format('Y-m-d H:i:s'),
-                    'status' => 'Processing',
+                    'payment_status' => $labRequest->payment_status,
+                    'paid_at' => optional($labRequest->payment_date)->format('Y-m-d H:i:s'),
                 ],
                 labTestId: null,
                 actionUrl: route('lab-requests.show', $labRequest->id),

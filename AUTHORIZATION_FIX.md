@@ -17,7 +17,7 @@ $this->middleware('can:manage_pharmacy')->only(['index', 'show', 'markDispensed'
 
 This middleware restricted the `index` and `show` methods to only:
 - ✅ Admin
-- ✅ Pharmacist
+- ✅ Pharmacist 
 - ❌ Doctor (BLOCKED!)
 
 This prevented doctors from viewing the prescriptions list and prescription details, which conflicts with the requirement that **doctors should have full access to view all prescriptions**.
@@ -26,10 +26,10 @@ This prevented doctors from viewing the prescriptions list and prescription deta
 
 ## ✅ Solution Applied
 
-### **1. Updated Constructor Middleware**
+### **1. Updated Constructor Middleware** 
 
 **File:** `app/Http/Controllers/PrescriptionController.php`
-
+  
 ```php
 // ✅ AFTER:
 public function __construct(InvoiceService $invoiceService)

@@ -21,6 +21,11 @@ class Doctor extends Model
         'license_number',
         'bio',
         'is_available',
+        'consultation_fee',
+    ];
+
+    protected $casts = [
+        'consultation_fee' => 'decimal:2',
     ];
 
     public function getFullNameAttribute()

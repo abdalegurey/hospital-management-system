@@ -20,12 +20,14 @@ class Appointment extends Model
         'reason',
         'notes',
         'is_emergency',
+        'consultation_fee',
     ];
 
     protected $casts = [
         'appointment_date' => 'datetime',
         'completed_at' => 'datetime',
         'is_emergency' => 'boolean',
+        'consultation_fee' => 'decimal:2',
     ];
 
     public function patient()
