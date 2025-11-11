@@ -53,7 +53,7 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
                     <select name="status" class="w-full rounded-lg border-gray-300 focus:ring-indigo-500 focus:border-indigo-500">
-                        <option value="Processing" @selected(($filters['status'] ?? '') === 'Processing')>Processing</option>
+                        <option value="In Progress" @selected(($filters['status'] ?? '') === 'In Progress')>In Progress</option>
                         <option value="Completed" @selected(($filters['status'] ?? '') === 'Completed')>Completed</option>
                     </select>
                 </div>

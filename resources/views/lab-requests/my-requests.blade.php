@@ -9,10 +9,10 @@
                 <h1 class="text-3xl font-bold text-gray-900">My Lab Requests</h1>
                 <p class="text-sm text-gray-600 mt-1">View and manage all your lab test requests</p>
             </div>
-            <a href="{{ route('lab-requests.create') }}" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition">
+            <!-- <a href="{{ route('lab-requests.create') }}" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition">
                 <i class="fas fa-plus mr-1"></i>New Lab Request
-            </a>
-        </div>
+            </a> -->
+        </div>  
 
         <!-- Statistics Cards -->
         <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
@@ -31,7 +31,7 @@
             <div class="bg-blue-50 border-l-4 border-blue-500 p-6 rounded-lg shadow">
                 <div class="flex items-center justify-between">
                     <div>
-                        <p class="text-sm text-blue-700 font-medium">Paid / Processing</p>
+                        <p class="text-sm text-blue-700 font-medium">Paid / In Progress</p>
                         <p class="text-3xl font-bold text-blue-900 mt-2">{{ $stats['paid'] }}</p>
                     </div>
                     <i class="fas fa-spinner text-4xl text-blue-300"></i>
@@ -75,10 +75,9 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Payment Status</label>
                     <select name="payment_status" class="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
                         <option value="">All Statuses</option>
-                        <option value="Pending" {{ ($filters['payment_status'] ?? '') === 'Pending' ? 'selected' : '' }}>Pending</option>
+                        <option value="Pending Payment" {{ ($filters['payment_status'] ?? '') === 'Pending Payment' ? 'selected' : '' }}>Pending Payment</option>
                         <option value="Paid" {{ ($filters['payment_status'] ?? '') === 'Paid' ? 'selected' : '' }}>Paid</option>
-                        <option value="Processing" {{ ($filters['payment_status'] ?? '') === 'Processing' ? 'selected' : '' }}>Processing</option>
-                        <option value="Completed" {{ ($filters['payment_status'] ?? '') === 'Completed' ? 'selected' : '' }}>Completed</option>
+                        <option value="Unpaid" {{ ($filters['payment_status'] ?? '') === 'Unpaid' ? 'selected' : '' }}>Unpaid</option>
                     </select>
                 </div>
 

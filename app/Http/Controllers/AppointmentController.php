@@ -10,8 +10,10 @@ use App\Events\AppointmentScheduled;
 use App\Events\AppointmentStarted;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 use Barryvdh\DomPDF\Facade\Pdf;
+use App\Models\StatusChangeLog;
 
 class AppointmentController extends Controller
 {
@@ -66,17 +68,11 @@ class AppointmentController extends Controller
         }
 
         $appointments = $query
-            ->orderByRaw("CASE WHEN status = 'In Progress' THEN 0 ELSE 1 END")
+            ->orderByRaw("CASE WHEN status = ? THEN 0 ELSE 1 END", [Appointment::STATUS_IN_PROGRESS])
             ->orderBy('appointment_date', 'desc')
             ->paginate(10);
         
-        $statusOptions = [
-            'Scheduled' => 'Pending',
-            'In Progress' => 'Checked',
-            'Completed' => 'Completed',
-            'Cancelled' => 'Cancelled',
-            'No-Show' => 'No-Show',
-        ];
+        $statusOptions = array_combine(Appointment::STATUS_OPTIONS, Appointment::STATUS_OPTIONS);
 
         return view('appointments.index', compact('appointments', 'statusOptions', 'filters'));
     }
@@ -139,13 +135,7 @@ class AppointmentController extends Controller
             }
         }
         $appointment->load(['patient', 'doctor', 'department', 'prescriptions', 'labTests', 'surgeries']);
-        $statusOptions = [
-            'Scheduled' => 'Scheduled',
-            'In Progress' => 'In Progress',
-            'Completed' => 'Completed',
-            'Cancelled' => 'Cancelled',
-            'No-Show' => 'No-Show',
-        ];
+        $statusOptions = array_combine(Appointment::STATUS_OPTIONS, Appointment::STATUS_OPTIONS);
         return view('appointments.show', compact('appointment', 'statusOptions'));
     }
 
@@ -192,37 +182,35 @@ class AppointmentController extends Controller
      */
     public function updateStatus(Request $request, Appointment $appointment)
     {
-        // Ensure only the assigned doctor can update status
-        $user = Auth::user();
-        if (!$user->doctor || $appointment->doctor_id !== $user->doctor->id) {
-            abort(403, 'Unauthorized');
-        }
+        $this->authorize('updateStatus', $appointment);
+
         $validated = $request->validate([
-            'status' => 'required|in:Scheduled,In Progress,Completed,Cancelled,No-Show',
-            'completion_notes' => 'nullable|string',
+            'status' => ['required', Rule::in(Appointment::STATUS_OPTIONS)],
         ]);
 
-        // If marking as completed, set completion time
-        if ($validated['status'] === 'Completed') {
-            $appointment->completed_at = now();
+        $newStatus = $validated['status'];
+        $previousStatus = $appointment->status;
+
+        if ($newStatus === $previousStatus) {
+            return back()->with('info', 'Appointment status already set to ' . $newStatus . '.');
         }
 
-        // Trigger notification when appointment is marked as "In Progress"
-        $oldStatus = $appointment->status;
-        
-        $appointment->update([
-            'status' => $validated['status'],
-            'notes' => $validated['completion_notes'] ?? $appointment->notes,
-            'completed_at' => $appointment->completed_at ?? null,
+        $appointment->status = $newStatus;
+        $appointment->completed_at = $newStatus === Appointment::STATUS_COMPLETED ? now() : null;
+        $appointment->save();
+
+        StatusChangeLog::create([
+            'receptionist_id' => Auth::id(),
+            'appointment_id' => $appointment->id,
+            'lab_request_id' => null,
+            'new_status' => $newStatus,
         ]);
 
-        // Send notification if status changed to "In Progress"
-        if ($oldStatus !== 'In Progress' && $validated['status'] === 'In Progress') {
-            event(new AppointmentStarted($appointment));
+        if ($previousStatus !== Appointment::STATUS_IN_PROGRESS && $newStatus === Appointment::STATUS_IN_PROGRESS) {
+            AppointmentStarted::dispatch($appointment);
         }
 
-        return redirect()->route('appointments.show', $appointment)
-            ->with('success', 'Appointment status updated successfully');
+        return back()->with('success', 'Appointment status updated to ' . $newStatus . '.');
     }
 
     /**
@@ -249,7 +237,7 @@ class AppointmentController extends Controller
 
         $query = Appointment::where('doctor_id', $user->doctor->id)
             ->with(['patient', 'department'])
-            ->orderByRaw("CASE WHEN status = 'In Progress' THEN 0 ELSE 1 END")
+            ->orderByRaw("CASE WHEN status = ? THEN 0 ELSE 1 END", [Appointment::STATUS_IN_PROGRESS])
             ->orderBy('appointment_date', 'asc');
 
         // Date filters: today | week | month
@@ -286,13 +274,7 @@ class AppointmentController extends Controller
 
         $appointments = $query->paginate(12);
 
-        $statusOptions = [
-            'Scheduled' => 'Scheduled',
-            'In Progress' => 'In Progress',
-            'Completed' => 'Completed',
-            'Cancelled' => 'Cancelled',
-            'No-Show' => 'No-Show',
-        ];
+        $statusOptions = array_combine(Appointment::STATUS_OPTIONS, Appointment::STATUS_OPTIONS);
 
         return view('doctor.appointments', compact('appointments', 'filters', 'statusOptions'));
     }

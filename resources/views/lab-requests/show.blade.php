@@ -39,13 +39,33 @@
                         </div>
                     </div>
                 </div>
-            @elseif($labRequest->status === 'Processing')
+            @elseif($labRequest->status === \App\Models\LabRequest::STATUS_IN_PROGRESS)
                 <div class="bg-blue-100 border-l-4 border-blue-500 p-6 rounded-lg">
                     <div class="flex items-center">
                         <i class="fas fa-spinner fa-spin text-3xl text-blue-600 mr-4"></i>
                         <div>
-                            <h3 class="font-bold text-lg text-blue-900">Processing</h3>
+                            <h3 class="font-bold text-lg text-blue-900">In Progress</h3>
                             <p class="text-blue-800">Lab Technician is currently working on this request.</p>
+                        </div>
+                    </div>
+                </div>
+            @elseif($labRequest->status === \App\Models\LabRequest::STATUS_CANCELLED)
+                <div class="bg-red-100 border-l-4 border-red-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-ban text-3xl text-red-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-red-900">Cancelled</h3>
+                            <p class="text-red-800">This request has been cancelled and will not be processed.</p>
+                        </div>
+                    </div>
+                </div>
+            @elseif($labRequest->status === \App\Models\LabRequest::STATUS_SCHEDULED)
+                <div class="bg-purple-100 border-l-4 border-purple-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-calendar-alt text-3xl text-purple-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-purple-900">Scheduled</h3>
+                            <p class="text-purple-800">This lab request is scheduled and awaiting payment or processing.</p>
                         </div>
                     </div>
                 </div>
@@ -323,7 +343,7 @@
                     </form>
                 @endif
                 
-                @if(auth()->user()->role === 'Lab Technician' && $labRequest->status === 'Processing')
+                @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']) && $labRequest->status === \App\Models\LabRequest::STATUS_IN_PROGRESS)
                     <a href="{{ route('lab-results.create', $labRequest) }}" 
                        class="bg-purple-600 text-white px-6 py-3 rounded-lg hover:bg-purple-700 font-bold shadow-lg inline-block">
                         <i class="fas fa-flask mr-2"></i>Enter Test Results
@@ -341,6 +361,21 @@
                         <i class="fas fa-file-medical mr-2"></i>View Results PDF
                     </a>
                 @endif
+
+                @can('lab_request.update_status')
+                    <form method="POST" action="{{ route('lab-requests.status', $labRequest) }}" class="w-full md:w-auto mt-4 md:mt-0 md:ml-auto flex flex-col md:flex-row md:items-center gap-2">
+                        @csrf
+                        <label for="lab-request-status" class="text-sm font-semibold text-gray-700">Update Status</label>
+                        <select name="status" id="lab-request-status" class="px-3 py-2 border border-gray-300 rounded-md">
+                            @foreach(\App\Models\LabRequest::statusOptionsForSelect() as $value => $label)
+                                <option value="{{ $value }}" @selected($labRequest->status === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700 font-semibold">
+                            Save
+                        </button>
+                    </form>
+                @endcan
             </div>
         </div>
 

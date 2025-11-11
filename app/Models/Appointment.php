@@ -10,6 +10,20 @@ class Appointment extends Model
 {
     use HasFactory, Searchable;
 
+    public const STATUS_SCHEDULED = 'Scheduled';
+    public const STATUS_IN_PROGRESS = 'In Progress';
+    public const STATUS_COMPLETED = 'Completed';
+    public const STATUS_CANCELLED = 'Cancelled';
+    public const STATUS_PENDING_PAYMENT = 'Pending Payment';
+
+    public const STATUS_OPTIONS = [
+        self::STATUS_SCHEDULED,
+        self::STATUS_IN_PROGRESS,
+        self::STATUS_COMPLETED,
+        self::STATUS_CANCELLED,
+        self::STATUS_PENDING_PAYMENT,
+    ];
+
     protected $fillable = [
         'patient_id',
         'doctor_id',
@@ -63,5 +77,10 @@ class Appointment extends Model
     public function invoices()
     {
         return $this->hasMany(Invoice::class);
+    }
+
+    public function statusChangeLogs()
+    {
+        return $this->hasMany(StatusChangeLog::class);
     }
 }

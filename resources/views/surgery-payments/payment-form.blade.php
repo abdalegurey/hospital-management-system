@@ -47,6 +47,12 @@
             @endif
         </div>
 
+        @php
+            $baseCost = $surgery->surgery_cost ?? $surgery->cost ?? $surgery->price ?? 0;
+            $existingDiscount = old('discount', $surgery->discount ?? 0);
+            $calculatedFinalAmount = max(0, $baseCost - $existingDiscount);
+            $amountPaidValue = old('amount_paid', $calculatedFinalAmount);
+        @endphp
         <!-- Payment Form -->
         <div class="bg-white rounded-lg shadow p-6">
             <h2 class="text-xl font-bold mb-4 text-green-600">Payment Information</h2>
@@ -55,10 +61,10 @@
 
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-700 mb-2">Discount Amount ($) <span class="text-gray-500">(Optional)</span></label>
-                    <input type="number" name="discount" id="discount" step="0.01" min="0" max="{{ $surgery->surgery_cost ?? $surgery->cost ?? $surgery->price ?? 0 }}" 
-                           value="{{ old('discount', $surgery->discount ?? 0) }}" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 @error('discount') border-red-500 @enderror"
+                    <input type="number" name="discount" id="discount" step="0.01" min="0" max="{{ $baseCost }}" 
+                           value="{{ $existingDiscount }}" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 @error('discount') border-red-500 @enderror"
                            oninput="calculateFinalAmount()">
-                    <p class="text-xs text-gray-500 mt-1">Maximum discount: ${{ number_format($surgery->surgery_cost ?? $surgery_cost ?? $surgery->surgery_cost ?? 0, 2) }}</p>
+                    <p class="text-xs text-gray-500 mt-1">Maximum discount: ${{ number_format($baseCost, 2) }}</p>
                     @error('discount')
                         <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
                     @enderror
@@ -67,22 +73,22 @@
                 <div class="mb-4 bg-gray-50 p-4 rounded-lg">
                     <div class="flex justify-between items-center mb-2">
                         <span class="text-sm font-medium text-gray-700">Original Price:</span>
-                        <span class="font-bold">$<span id="originalPrice">{{ number_format($surgery->surgery_cost ?? $surgery->cost ?? $surgery->surgery->cost ?? 0, 2) }}</span></span>
+                        <span class="font-bold">$<span id="originalPrice">{{ number_format($baseCost, 2) }}</span></span>
                     </div>
                     <div class="flex justify-between items-center mb-2">
                         <span class="text-sm font-medium text-gray-700">Discount:</span>
-                        <span class="font-bold text-red-600">-$<span id="discountAmount">0.00</span></span>
+                        <span class="font-bold text-red-600">-$<span id="discountAmount">{{ number_format($existingDiscount, 2) }}</span></span>
                     </div>
                     <div class="flex justify-between items-center pt-2 border-t border-gray-300">
                         <span class="text-lg font-bold text-gray-900">Final Amount:</span>
-                        <span class="text-lg font-bold text-green-600">$<span id="finalAmount">{{ number_format(($surgery->surgery_cost ?? $surgery->cost ?? $surgery->surgery->cost ?? 0) - ($surgery->discount ?? 0), 2) }}</span></span>
+                        <span class="text-lg font-bold text-green-600">$<span id="finalAmount">{{ number_format($calculatedFinalAmount, 2) }}</span></span>
                     </div>
                 </div>
 
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-700 mb-2">Amount Paid ($) <span class="text-red-500">*</span></label>
                     <input type="number" name="amount_paid" id="amount_paid" step="0.01" min="0.01" 
-                           value="{{ old('amount_paid', $surgery->surgery_cost ?? $surgery->cost ?? $surgery->price ?? 0) }}" required
+                           value="{{ number_format($amountPaidValue, 2, '.', '') }}" required
                            class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 @error('amount_paid') border-red-500 @enderror"
                            oninput="validateAmount()">
                     <p class="text-xs text-gray-500 mt-1">Enter the amount received from patient</p>
@@ -122,16 +128,10 @@
 </div>
 
 <script>
-    const originalPrice = {{ $surgery->surgery_cost ?? $surgery_cost ?? $surgery->surgery_cost  ?? 0 }};
-    const initialDiscount = {{ $surgery->discount ?? 0 }};
+    const originalPrice = {{ $baseCost }};
 
-    // Initialize discount amount display on page load
     window.addEventListener('DOMContentLoaded', function() {
-        if (initialDiscount > 0) {
-            document.getElementById('discountAmount').textContent = initialDiscount.toFixed(2);
-            const finalAmount = Math.max(0, originalPrice - initialDiscount);
-            document.getElementById('finalAmount').textContent = finalAmount.toFixed(2);
-        }
+        calculateFinalAmount();
     });
 
     function calculateFinalAmount() {
@@ -141,9 +141,8 @@
         document.getElementById('discountAmount').textContent = discount.toFixed(2);
         document.getElementById('finalAmount').textContent = finalAmount.toFixed(2);
         
-        // Update amount_paid to match final amount if it was previously set to original price
         const amountPaid = parseFloat(document.getElementById('amount_paid').value) || 0;
-        if (Math.abs(amountPaid - originalPrice) < 0.01) {
+        if (amountPaid > finalAmount) {
             document.getElementById('amount_paid').value = finalAmount.toFixed(2);
         }
         

@@ -10,6 +10,20 @@ class LabRequest extends Model
 {
     use HasFactory;
 
+    public const STATUS_SCHEDULED = 'Scheduled';
+    public const STATUS_PENDING_PAYMENT = 'Pending Payment';
+    public const STATUS_IN_PROGRESS = 'In Progress';
+    public const STATUS_COMPLETED = 'Completed';
+    public const STATUS_CANCELLED = 'Cancelled';
+
+    public const STATUS_OPTIONS = [
+        self::STATUS_SCHEDULED,
+        self::STATUS_PENDING_PAYMENT,
+        self::STATUS_IN_PROGRESS,
+        self::STATUS_COMPLETED,
+        self::STATUS_CANCELLED,
+    ];
+
     protected $fillable = [
         'patient_id',
         'doctor_id',
@@ -81,6 +95,11 @@ class LabRequest extends Model
         return $this->hasMany(LabResult::class);
     }
 
+    public function statusChangeLogs()
+    {
+        return $this->hasMany(StatusChangeLog::class);
+    }
+
     /**
      * Get selected test details as a relationship
      */
@@ -134,7 +153,7 @@ class LabRequest extends Model
      */
     public function scopePendingPayment($query)
     {
-        return $query->where('status', 'Pending Payment');
+        return $query->where('status', self::STATUS_PENDING_PAYMENT);
     }
 
     /**
@@ -142,7 +161,7 @@ class LabRequest extends Model
      */
     public function scopeProcessing($query)
     {
-        return $query->where('status', 'Processing');
+        return $query->where('status', self::STATUS_IN_PROGRESS);
     }
 
     /**
@@ -150,7 +169,7 @@ class LabRequest extends Model
      */
     public function scopeCompleted($query)
     {
-        return $query->where('status', 'Completed');
+        return $query->where('status', self::STATUS_COMPLETED);
     }
 
     /**
@@ -224,5 +243,10 @@ class LabRequest extends Model
             'Completed' => 'green',
             default => 'gray',
         };
+    }
+
+    public static function statusOptionsForSelect(): array
+    {
+        return array_combine(self::STATUS_OPTIONS, self::STATUS_OPTIONS);
     }
 }

@@ -18,6 +18,18 @@
             </div>
         </div>
 
+        @if(session('success'))
+            <div class="mb-6 bg-green-100 border-l-4 border-green-500 text-green-700 px-4 py-3 rounded">
+                <i class="fas fa-check-circle mr-2"></i>{{ session('success') }}
+            </div>
+        @endif
+
+        @if(session('info'))
+            <div class="mb-6 bg-blue-100 border-l-4 border-blue-500 text-blue-700 px-4 py-3 rounded">
+                <i class="fas fa-info-circle mr-2"></i>{{ session('info') }}
+            </div>
+        @endif
+
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="lg:col-span-2 space-y-6">
                 <!-- Core Details -->
@@ -32,6 +44,7 @@
                             @elseif($appointment->status === 'In Progress') bg-yellow-100 text-yellow-800
                             @elseif($appointment->status === 'Completed') bg-green-100 text-green-800
                             @elseif($appointment->status === 'Cancelled') bg-red-100 text-red-800
+                            @elseif($appointment->status === 'Pending Payment') bg-purple-100 text-purple-800
                             @else bg-gray-100 text-gray-800 @endif">
                             {{ $appointment->status }}
                         </span>
@@ -80,32 +93,28 @@
                                 <a href="{{ route('surgeries.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id, 'appointment_id' => $appointment->id]) }}" class="px-3 py-2 bg-red-600 text-white rounded">Request Surgery</a>
                             </div>
                         </div>
-
-                        <div class="bg-white shadow rounded-lg p-6">
-                            <h3 class="text-lg font-semibold mb-4">Update Appointment Status</h3>
-                            <form action="{{ route('appointments.status', $appointment) }}" method="POST" class="space-y-4">
-                                @csrf
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div>
-                                        <label for="status" class="block text-sm font-medium text-gray-700 mb-1">Status</label>
-                                        <select name="status" id="status" class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                                            @foreach($statusOptions as $value => $label)
-                                                <option value="{{ $value }}" {{ $appointment->status === $value ? 'selected' : '' }}>{{ $label }}</option>
-                                            @endforeach
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label for="completion_notes" class="block text-sm font-medium text-gray-700 mb-1">Notes</label>
-                                        <input type="text" id="completion_notes" name="completion_notes" value="{{ old('completion_notes') }}" class="w-full px-3 py-2 border border-gray-300 rounded-md" placeholder="Optional" />
-                                    </div>
-                                </div>
-                                <div class="flex justify-end">
-                                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded">Update Status</button>
-                                </div>
-                            </form>
-                        </div>
                     @endif
                 @endcan
+
+        @can('appointment.update_status')
+            <div class="bg-white shadow rounded-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">Update Appointment Status</h3>
+                <form action="{{ route('appointments.status', $appointment) }}" method="POST" class="space-y-4 md:space-y-0 md:flex md:items-center md:gap-4">
+                    @csrf
+                    <div class="flex-1">
+                        <label for="appointment-status" class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                        <select name="status" id="appointment-status" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                            @foreach($statusOptions as $value => $label)
+                                <option value="{{ $value }}" {{ $appointment->status === $value ? 'selected' : '' }}>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="flex justify-end">
+                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded shadow hover:bg-blue-700 font-semibold">Save Status</button>
+                    </div>
+                </form>
+            </div>
+        @endcan
             </div>
 
             <!-- Sidebar: Patient quick info -->

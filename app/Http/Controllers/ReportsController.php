@@ -135,22 +135,23 @@ class ReportsController extends Controller
 
     private function getRevenueAnalytics($dateRange, $statusFilter = 'all')
     {
-        // Patient registration fees (from patients.price column)
+        // Patient income (consultation fees from appointments + any additional patient payments)
         $patientRevenue = 0;
         $patientPaymentCount = 0;
         $additionalPatientRevenue = 0;
         $additionalPatientCount = 0;
         
         if ($statusFilter === 'all' || $statusFilter === 'patient') {
-            $patientRevenue = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-                ->sum('price');
+            // Consultation fees collected via appointments
+            $patientRevenue = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
+                ->sum('consultation_fee');
 
-            $patientPaymentCount = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-                ->whereNotNull('price')
-                ->where('price', '>', 0)
+            $patientPaymentCount = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
+                ->whereNotNull('consultation_fee')
+                ->where('consultation_fee', '>', 0)
                 ->count();
 
-            // Additional patient payments from payments table (if any)
+            // Additional patient payments (legacy or other fees) from payments table (if any)
             $additionalPatientRevenue = Payment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
                 ->sum('amount');
 

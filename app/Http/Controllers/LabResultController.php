@@ -19,8 +19,8 @@ class LabResultController extends Controller
             abort(403, 'Only Lab Technicians can enter results');
         }
 
-        if ($labRequest->status !== 'Processing') {
-            return back()->with('error', 'This request is not ready for result entry. Status must be "Processing".');
+        if ($labRequest->status !== LabRequest::STATUS_IN_PROGRESS) {
+            return back()->with('error', 'This request is not ready for result entry. Status must be "In Progress".');
         }
 
         // Load relationships (not testDetails as it's a method, not a relationship)

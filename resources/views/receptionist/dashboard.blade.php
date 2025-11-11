@@ -225,7 +225,7 @@
                             <p class="text-purple-100 text-sm font-medium">💼 Patient Income</p>
                             <p class="text-4xl font-bold mt-2">${{ number_format($monthlyPatientRevenue ?? 0, 2) }}</p>
                             <p class="text-xs mt-2 text-purple-200">
-                                <i class="fas fa-user mr-1"></i>{{ $monthlyPatientCount ?? 0 }} paying patients
+                                <i class="fas fa-user mr-1"></i>{{ $monthlyPatientCount ?? 0 }} consultations
                             </p>
                         </div>
                         <div class="bg-white bg-opacity-20 rounded-full p-4">
@@ -312,7 +312,7 @@
                 </h3>
                 <div class="text-sm text-blue-800 space-y-1">
                     @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'patient')
-                    <p><strong>Patient Income:</strong> ${{ number_format($monthlyPatientRevenue ?? 0, 2) }} ({{ $monthlyPatientCount ?? 0 }} patients)</p>
+                    <p><strong>Patient Income:</strong> ${{ number_format($monthlyPatientRevenue ?? 0, 2) }} ({{ $monthlyPatientCount ?? 0 }} appointments)</p>
                     @endif
                     @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'lab')
                     <p><strong>Lab Income:</strong> ${{ number_format($monthlyLabRevenue ?? 0, 2) }} ({{ $monthlyLabCount ?? 0 }} tests)</p>

@@ -14,6 +14,7 @@ class AuthServiceProvider extends ServiceProvider
      * @var array<class-string, class-string>
      */
     protected $policies = [
+        \App\Models\Appointment::class => \App\Policies\AppointmentPolicy::class,
         \App\Models\Prescription::class => \App\Policies\PrescriptionPolicy::class,
         \App\Models\LabRequest::class => \App\Policies\LabRequestPolicy::class,
     ];
@@ -76,7 +77,7 @@ class AuthServiceProvider extends ServiceProvider
         Gate::define('appointment.view', fn($user) => in_array($user->role, ['Admin', 'Receptionist', 'Doctor', 'Nurse']));
         Gate::define('appointment.delete', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
         Gate::define('appointment.pdf', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
-        Gate::define('appointment.update_status', fn($user) => in_array($user->role, ['Admin', 'Doctor']));
+        Gate::define('appointment.update_status', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
         
         // ========================================
         // LAB TEST WORKFLOW PERMISSIONS
@@ -92,6 +93,7 @@ class AuthServiceProvider extends ServiceProvider
         Gate::define('lab_test.payment.edit', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
         Gate::define('lab_test.payment.delete', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
         Gate::define('lab_test.payment.pdf', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
+        Gate::define('lab_request.update_status', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
         
         // Lab Technician: View paid requests, process tests, submit results, generate reports
         Gate::define('lab_test.view_for_processing', fn($user) => in_array($user->role, ['Admin', 'Lab Technician']));

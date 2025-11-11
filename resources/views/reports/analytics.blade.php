@@ -254,7 +254,7 @@
                 <h4 class="text-lg font-semibold text-purple-600 mb-3">Patient Revenue Breakdown</h4>
                 <div class="space-y-2">
                     <div class="flex justify-between items-center p-2 border-b">
-                        <span class="text-gray-600">Registration Fees (patients.price)</span>
+                        <span class="text-gray-600">Consultation Fees (appointments.consultation_fee)</span>
                         <span class="font-bold text-purple-700">₹{{ number_format($revenueStats['patient_registration_revenue'], 2) }}</span>
                     </div>
                     @if($revenueStats['patient_additional_revenue'] > 0)
@@ -268,7 +268,7 @@
                         <span class="font-bold text-purple-600">₹{{ number_format($revenueStats['patient_revenue'], 2) }}</span>
                     </div>
                     <div class="text-sm text-gray-600 mt-2">
-                        <i class="fas fa-info-circle mr-1"></i>From {{ $revenueStats['patient_count'] }} patient registrations
+                        <i class="fas fa-info-circle mr-1"></i>From {{ $revenueStats['patient_count'] }} appointments
                     </div>
                 </div>
             </div>

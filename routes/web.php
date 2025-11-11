@@ -165,6 +165,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('lab-requests/{labRequest}/payment', [App\Http\Controllers\LabRequestController::class, 'showPaymentForm'])->name('lab-requests.payment');
     Route::post('lab-requests/{labRequest}/process-payment', [App\Http\Controllers\LabRequestController::class, 'processPayment'])->name('lab-requests.process-payment');
     Route::post('lab-requests/{labRequest}/mark-paid', [App\Http\Controllers\LabRequestController::class, 'markAsPaid'])->name('lab-requests.mark-paid');
+    Route::post('lab-requests/{labRequest}/status', [App\Http\Controllers\LabRequestController::class, 'updateStatus'])->name('lab-requests.status');
     
     // PDF routes
     Route::get('lab-requests/{labRequest}/request-pdf', [App\Http\Controllers\LabRequestController::class, 'generateRequestPDF'])->name('lab-requests.request-pdf');

@@ -101,26 +101,14 @@
                     </div>
                     @endif
                     <div>
-                        @if($userRole === 'Receptionist')
-                            <label class="block text-sm font-bold text-gray-700 mb-2">Total Test Cost <span class="text-red-500">*</span></label>
-                            <div class="relative">
-                                <span class="absolute inset-y-0 left-3 flex items-center text-gray-400 text-sm">₹</span>
-                                <input type="number" step="0.01" min="0" name="total_amount" id="total_amount"
-                                       value="{{ old('total_amount', 0) }}"
-                                       class="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                            </div>
-                            @error('total_amount') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                            <p class="text-xs text-gray-500 mt-1">Adjust if necessary for walk-in or manual requests.</p>
-                        @else
-                            <input type="hidden" name="total_amount" id="total_amount" value="{{ old('total_amount', 0) }}">
-                        @endif
+                        
                     </div>
                 </div>
             </div>
 
             @if($userRole === 'Receptionist')
             <!-- Payment Details -->
-            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <!-- <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
                 <h2 class="text-xl font-bold mb-4 text-green-600 flex items-center">
                     <i class="fas fa-receipt mr-2"></i>Payment Details
                 </h2>
@@ -159,7 +147,7 @@
                         @error('payment_notes') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                     </div>
                 </div>
-            </div>
+            </div> -->
             @endif
 
             <!-- Clinical Notes & Summary -->
@@ -180,8 +168,8 @@
                             <div id="test-list" class="mt-2 text-sm text-gray-600"></div>
                         </div>
                         <div class="text-right">
-                            <p class="text-gray-700 mb-1">Total Amount:</p>
-                            <p class="text-3xl font-bold text-green-600">₹<span id="total-amount">0.00</span></p>
+                            <!-- <p class="text-gray-700 mb-1">Total Amount:</p>
+                            <p class="text-3xl font-bold text-green-600">₹<span id="total-amount">0.00</span></p> -->
                         </div>
                     </div>
                 </div>

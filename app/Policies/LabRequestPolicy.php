@@ -33,8 +33,8 @@ class LabRequestPolicy
         }
 
         // Lab Technician can view paid/processing requests
-        if ($user->role === 'Lab Technician') {
-            return in_array($labRequest->payment_status, ['Paid', 'Processing', 'Completed']);
+        if (in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)) {
+            return $labRequest->payment_status === 'Paid';
         }
 
         // Receptionist can view all requests (for payment processing)
@@ -70,7 +70,7 @@ class LabRequestPolicy
         }
 
         // Check if request has been paid or completed
-        if (in_array($labRequest->payment_status, ['Paid', 'Processing', 'Completed'])) {
+        if ($labRequest->payment_status === 'Paid') {
             return Response::deny('Cannot edit lab requests that have been paid or processed.');
         }
 
@@ -93,7 +93,7 @@ class LabRequestPolicy
         }
 
         // Check if request has been paid or completed
-        if (in_array($labRequest->payment_status, ['Paid', 'Processing', 'Completed'])) {
+        if ($labRequest->payment_status === 'Paid') {
             return Response::deny('Cannot delete lab requests that have been paid or processed.');
         }
 
@@ -141,6 +141,21 @@ class LabRequestPolicy
         ) {
             // Lab technicians can view any request that is paid and assigned for processing or completed
             return $labRequest->payment_status === 'Paid';
+        }
+
+        return false;
+    }
+
+    public function updateStatus(User $user, LabRequest $labRequest): bool
+    {
+        $hasSpatieRoles = method_exists($user, 'hasRole');
+
+        if (in_array($user->role, ['Admin', 'Receptionist'], true)) {
+            return true;
+        }
+
+        if ($hasSpatieRoles && ($user->hasRole('Admin') || $user->hasRole('Receptionist'))) {
+            return true;
         }
 
         return false;

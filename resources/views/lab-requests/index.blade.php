@@ -40,6 +40,12 @@
             </div>
         @endif
 
+        @if(session('info'))
+            <div class="bg-blue-100 border-l-4 border-blue-500 text-blue-700 px-4 py-3 rounded mb-6">
+                <i class="fas fa-info-circle mr-2"></i>{{ session('info') }}
+            </div>
+        @endif
+
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
             <form method="GET" action="{{ route('lab-requests.index') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
@@ -53,9 +59,9 @@
                     <label class="block text-sm font-medium text-gray-700 mb-2">Status</label>
                     <select name="status" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
                         <option value="">All Statuses</option>
-                        <option value="Pending Payment" @selected(($filters['status'] ?? '') === 'Pending Payment')>Pending Payment</option>
-                        <option value="Processing" @selected(($filters['status'] ?? '') === 'Processing')>Processing</option>
-                        <option value="Completed" @selected(($filters['status'] ?? '') === 'Completed')>Completed</option>
+                        @foreach(($statusOptions ?? []) as $value => $label)
+                            <option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>{{ $label }}</option>
+                        @endforeach
                     </select>
                 </div>
                 <div>
@@ -125,19 +131,28 @@
                                     <div class="text-xs">{{ $request->requested_at->format('h:i A') }}</div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
-                                    @if($request->status === 'Pending Payment')
-                                        <span class="px-3 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">
-                                            <i class="fas fa-clock"></i> Pending Payment
-                                        </span>
-                                    @elseif($request->status === 'Processing')
-                                        <span class="px-3 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
-                                            <i class="fas fa-spinner"></i> Processing
-                                        </span>
-                                    @else
-                                        <span class="px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">
-                                            <i class="fas fa-check-circle"></i> Completed
-                                        </span>
-                                    @endif
+                                    @php
+                                        $statusClasses = [
+                                            \App\Models\LabRequest::STATUS_PENDING_PAYMENT => 'bg-yellow-100 text-yellow-800',
+                                            \App\Models\LabRequest::STATUS_IN_PROGRESS => 'bg-blue-100 text-blue-800',
+                                            \App\Models\LabRequest::STATUS_COMPLETED => 'bg-green-100 text-green-800',
+                                            \App\Models\LabRequest::STATUS_CANCELLED => 'bg-red-100 text-red-800',
+                                            \App\Models\LabRequest::STATUS_SCHEDULED => 'bg-purple-100 text-purple-800',
+                                        ];
+
+                                        $statusIcons = [
+                                            \App\Models\LabRequest::STATUS_PENDING_PAYMENT => 'fa-clock',
+                                            \App\Models\LabRequest::STATUS_IN_PROGRESS => 'fa-spinner',
+                                            \App\Models\LabRequest::STATUS_COMPLETED => 'fa-check-circle',
+                                            \App\Models\LabRequest::STATUS_CANCELLED => 'fa-ban',
+                                            \App\Models\LabRequest::STATUS_SCHEDULED => 'fa-calendar-alt',
+                                        ];
+                                        $statusClass = $statusClasses[$request->status] ?? 'bg-gray-100 text-gray-800';
+                                        $statusIcon = $statusIcons[$request->status] ?? 'fa-circle';
+                                    @endphp
+                                    <span class="px-3 py-1 rounded-full text-xs font-semibold {{ $statusClass }}">
+                                        <i class="fas {{ $statusIcon }}"></i> {{ $request->status }}
+                                    </span>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-center text-sm">
                                     <a href="{{ route('lab-requests.show', $request) }}" 
@@ -156,12 +171,29 @@
                                         </form>
                                     @endif
                                     
-                                    @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']) && $request->status === 'Processing')
+                                    @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']) && $request->status === \App\Models\LabRequest::STATUS_IN_PROGRESS)
                                         <a href="{{ route('lab-results.create', $request) }}" 
                                            class="text-purple-600 hover:text-purple-900 font-medium">
                                             <i class="fas fa-flask"></i> Add Results
                                         </a>
                                     @endif
+
+                                    @can('lab_request.update_status')
+                                        <form method="POST" action="{{ route('lab-requests.status', $request) }}" class="mt-3 space-y-2 text-left">
+                                            @csrf
+                                            <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Update Status</label>
+                                            <div class="flex items-center gap-2">
+                                                <select name="status" class="px-2 py-1 text-sm border border-gray-300 rounded">
+                                                    @foreach(($statusOptions ?? \App\Models\LabRequest::statusOptionsForSelect()) as $value => $label)
+                                                        <option value="{{ $value }}" @selected($request->status === $value)>{{ $label }}</option>
+                                                    @endforeach
+                                                </select>
+                                                <button type="submit" class="px-3 py-1 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700">
+                                                    Update
+                                                </button>
+                                            </div>
+                                        </form>
+                                    @endcan
                                 </td>
                             </tr>
                         @empty

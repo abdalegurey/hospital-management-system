@@ -171,7 +171,7 @@
                     <span class="info-label">Status:</span>
                     <span class="status-badge 
                         @if($labRequest->status === 'Pending Payment') status-pending
-                        @elseif($labRequest->status === 'Processing') status-processing
+                        @elseif($labRequest->status === 'In Progress') status-processing
                         @else status-completed @endif">
                         {{ strtoupper($labRequest->status) }}
                     </span>

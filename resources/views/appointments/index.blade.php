@@ -7,9 +7,9 @@
         <div class="flex justify-between items-center mb-6">
             <h1 class="text-3xl font-bold">Appointments</h1>
             @can('is_receptionist')
-                <a href="{{ route('appointments.create') }}" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
+                <!-- <a href="{{ route('appointments.create') }}" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
                     <i class="fas fa-calendar-plus mr-2"></i>Schedule Appointment
-                </a>
+                </a> -->
             @endcan
         </div>
 
@@ -20,6 +20,18 @@
             :statusOptions="$statusOptions"
             :placeholders="['search' => 'Patient name, reason...']"
         />
+
+        @if(session('success'))
+            <div class="mt-4 bg-green-100 border-l-4 border-green-500 text-green-700 px-4 py-3 rounded">
+                <i class="fas fa-check-circle mr-2"></i>{{ session('success') }}
+            </div>
+        @endif
+
+        @if(session('info'))
+            <div class="mt-4 bg-blue-100 border-l-4 border-blue-500 text-blue-700 px-4 py-3 rounded">
+                <i class="fas fa-info-circle mr-2"></i>{{ session('info') }}
+            </div>
+        @endif
 
         <!-- Appointments Table -->
         <div class="bg-white rounded-lg shadow overflow-hidden">
@@ -57,6 +69,7 @@
                                         @elseif($appointment->status === 'In Progress') bg-yellow-100 text-yellow-800
                                         @elseif($appointment->status === 'Completed') bg-green-100 text-green-800
                                         @elseif($appointment->status === 'Cancelled') bg-red-100 text-red-800
+                                        @elseif($appointment->status === 'Pending Payment') bg-purple-100 text-purple-800
                                         @else bg-gray-100 text-gray-800 @endif">
                                         {{ $appointment->status }}
                                     </span>
@@ -78,6 +91,21 @@
                                     <a href="{{ route('appointments.pdf', $appointment) }}" class="text-red-600 hover:text-red-900" title="Download PDF">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
+                                    @endcan
+
+                                    @can('appointment.update_status')
+                                        <form action="{{ route('appointments.status', $appointment) }}" method="POST" class="mt-3 flex items-center gap-2">
+                                            @csrf
+                                            <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</label>
+                                            <select name="status" class="px-2 py-1 text-xs border border-gray-300 rounded">
+                                                @foreach($statusOptions as $value => $label)
+                                                    <option value="{{ $value }}" @selected($appointment->status === $value)>{{ $label }}</option>
+                                                @endforeach
+                                            </select>
+                                            <button type="submit" class="px-3 py-1 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700">
+                                                Update
+                                            </button>
+                                        </form>
                                     @endcan
                                 </td>
                             </tr>

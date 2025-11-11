@@ -6,16 +6,24 @@ use App\Models\LabRequest;
 use App\Models\LabTestManagement;
 use App\Models\Patient;
 use App\Models\LabResult;
+use App\Models\StatusChangeLog;
 use App\Events\LabRequestCreated;
 use App\Events\LabRequestPaid;
 use App\Events\LabResultUploaded;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use PDF;
 
 class LabRequestController extends Controller
 {
+    public function __construct()
+    {
+        $this->middleware('can:lab_request.update_status')->only('updateStatus');
+    }
+
     /**
      * Display lab requests based on user role
      */
@@ -28,8 +36,8 @@ class LabRequestController extends Controller
         if ($user->role === 'Doctor') {
             $query->where('doctor_id', optional($user->doctor)->id);
         } elseif ($user->role === 'Receptionist') {
-            $query->whereIn('status', ['Pending Payment', 'Processing']);
-        } elseif ($user->role === 'Lab Technician') {
+            $query->whereIn('status', [LabRequest::STATUS_PENDING_PAYMENT, LabRequest::STATUS_IN_PROGRESS]);
+        } elseif (in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)) {
             $query->where('payment_status', 'Paid');
         }
 
@@ -55,8 +63,9 @@ class LabRequestController extends Controller
 
         $requests = $query->orderBy('requested_at', 'desc')->paginate(15);
         $filters = $request->only(['search', 'status', 'from_date', 'to_date']);
+        $statusOptions = LabRequest::statusOptionsForSelect();
 
-        return view('lab-requests.index', compact('requests', 'filters'));
+        return view('lab-requests.index', compact('requests', 'filters', 'statusOptions'));
     }
 
     /**
@@ -204,7 +213,7 @@ class LabRequestController extends Controller
                 $paymentStatus = 'Pending Payment';
             } elseif ($marksPaid) {
                 $paymentStatus = 'Paid';
-                $status = 'Processing';
+                $status = LabRequest::STATUS_IN_PROGRESS;
                 $paidAmount = $validated['paid_amount'] ?? $totalAmount;
                 if ($paidAmount <= 0) {
                     throw ValidationException::withMessages([
@@ -320,7 +329,7 @@ class LabRequestController extends Controller
             'payment_method' => $validated['payment_method'],
             'payment_notes' => $validated['payment_notes'] ?? null,
             'payment_status' => 'Paid',
-            'status' => 'Processing',
+            'status' => LabRequest::STATUS_IN_PROGRESS,
             'result_status' => 'Processing',
             'paid_at' => now(),
             'payment_date' => now(),
@@ -350,7 +359,7 @@ class LabRequestController extends Controller
         $labRequest->update([
             'paid_amount' => $labRequest->total_amount,
             'payment_status' => 'Paid',
-            'status' => 'Processing',
+            'status' => LabRequest::STATUS_IN_PROGRESS,
             'result_status' => 'Processing',
             'paid_at' => now(),
             'payment_date' => now(),
@@ -365,6 +374,36 @@ class LabRequestController extends Controller
         $this->notifyLabTechnicians($labRequest);
 
         return redirect()->back()->with('success', 'Payment confirmed! Request is now processing and visible to Lab Technician.');
+    }
+
+    /**
+     * Update the workflow status of a lab request (Receptionist/Admin only)
+     */
+    public function updateStatus(Request $request, LabRequest $labRequest)
+    {
+        $this->authorize('updateStatus', $labRequest);
+
+        $validated = $request->validate([
+            'status' => ['required', Rule::in(LabRequest::STATUS_OPTIONS)],
+        ]);
+
+        $newStatus = $validated['status'];
+        $currentStatus = $labRequest->status;
+
+        if ($newStatus === $currentStatus) {
+            return back()->with('info', 'Lab request is already marked as ' . $newStatus . '.');
+        }
+
+        $labRequest->update(['status' => $newStatus]);
+
+        StatusChangeLog::create([
+            'receptionist_id' => Auth::id(),
+            'appointment_id' => null,
+            'lab_request_id' => $labRequest->id,
+            'new_status' => $newStatus,
+        ]);
+
+        return back()->with('success', 'Lab request status updated to ' . $newStatus . '.');
     }
 
     /**
@@ -438,6 +477,9 @@ class LabRequestController extends Controller
             'pending' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Pending Payment')->count(),
             'unpaid' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Unpaid')->count(),
             'paid' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Paid')->count(),
+            'completed' => LabRequest::ownedBy($doctorId)
+                ->whereIn('result_status', ['completed', 'Completed'])
+                ->count(),
             'total_month' => LabRequest::ownedBy($doctorId)->whereMonth('requested_at', now()->month)->count(),
         ];
 

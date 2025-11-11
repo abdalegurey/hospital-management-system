@@ -6,9 +6,9 @@
         <div class="flex justify-between items-center mb-6">
             <h1 class="text-3xl font-bold">Prescriptions</h1>
             @can('is_doctor')
-                <a href="{{ route('prescriptions.create') }}" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
+                <!-- <a href="{{ route('prescriptions.create') }}" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
                     <i class="fas fa-plus mr-2"></i>Create Prescription
-                </a>
+                </a> -->
             @endcan
         </div>
  

@@ -71,7 +71,7 @@
                             </td>
                             <td class="px-6 py-4">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</td>
                             <td class="px-6 py-4">Dr. {{ $surgery->doctor->first_name ?? '' }} {{ $surgery->doctor->last_name ?? '' }}</td>
-                            <td class="px-6 py-4 text-right">${{ number_format($surgery->price ?? 0, 2) }}</td>
+                            <td class="px-6 py-4 text-right">${{ number_format($surgery->surgery_cost ?? 0, 2) }}</td>
                             <td class="px-6 py-4 text-right">
                                 @if($surgery->discount > 0)
                                     <span class="text-red-600">-${{ number_format($surgery->discount, 2) }}</span>

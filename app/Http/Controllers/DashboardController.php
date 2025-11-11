@@ -46,7 +46,7 @@ class DashboardController extends Controller
             $totalLabRequests = LabRequest::count();
             $completedLabRequests = LabRequest::where('status', 'Completed')->count();
             $pendingLabPayments = LabRequest::where('status', 'Pending Payment')->count();
-            $processingLabRequests = LabRequest::where('status', 'Processing')->count();
+            $processingLabRequests = LabRequest::where('status', LabRequest::STATUS_IN_PROGRESS)->count();
             
             // Lab Revenue Statistics (using paid_amount and paid_at)
             $totalLabRevenue = LabRequest::where('payment_status', 'Paid')->sum('paid_amount');
@@ -201,10 +201,10 @@ class DashboardController extends Controller
                 ->limit(10)
                 ->get();
             
-            // Patient Income
-            $patientQuery = Patient::whereBetween('created_at', [$filterStartDate, $filterEndDate]);
-            $monthlyPatientRevenue = $patientQuery->sum('price');
-            $monthlyPatientCount = $patientQuery->whereNotNull('price')->where('price', '>', 0)->count();
+            // Patient Income (Appointments consultation fees)
+            $appointmentQuery = Appointment::whereBetween('appointment_date', [$filterStartDate, $filterEndDate]);
+            $monthlyPatientRevenue = (clone $appointmentQuery)->sum('consultation_fee');
+            $monthlyPatientCount = (clone $appointmentQuery)->count();
             
             // Lab Income
             $labQuery = LabRequest::where('payment_status', 'Paid')
@@ -226,7 +226,7 @@ class DashboardController extends Controller
             $prevStartDate = $filterStartDate->copy()->subMonth();
             $prevEndDate = $filterEndDate->copy()->subMonth();
             
-            $prevPatientRevenue = Patient::whereBetween('created_at', [$prevStartDate, $prevEndDate])->sum('price');
+            $prevPatientRevenue = Appointment::whereBetween('appointment_date', [$prevStartDate, $prevEndDate])->sum('consultation_fee');
             $prevLabRevenue = LabRequest::where('payment_status', 'Paid')
                 ->whereBetween('paid_at', [$prevStartDate, $prevEndDate])
                 ->sum('paid_amount');
@@ -305,7 +305,7 @@ class DashboardController extends Controller
                 'requests_week' => LabRequest::whereBetween('requested_at', [$weekStart, Carbon::now()])->count(),
                 'requests_month' => LabRequest::whereBetween('requested_at', [$monthStart, Carbon::now()])->count(),
                 'requests_year' => LabRequest::whereBetween('requested_at', [$yearStart, Carbon::now()])->count(),
-                'paid_processing' => LabRequest::where('payment_status', 'Paid')->where('status', 'Processing')->count(),
+                'paid_processing' => LabRequest::where('payment_status', 'Paid')->where('status', LabRequest::STATUS_IN_PROGRESS)->count(),
                 'completed_today' => LabRequest::where('status', 'Completed')->whereDate('completed_at', $today)->count(),
                 'completed_month' => LabRequest::where('status', 'Completed')->whereBetween('completed_at', [$monthStart, Carbon::now()])->count(),
                 'completed_year' => LabRequest::where('status', 'Completed')->whereBetween('completed_at', [$yearStart, Carbon::now()])->count(),
@@ -316,7 +316,7 @@ class DashboardController extends Controller
             ];
 
             $processingRequests = LabRequest::with(['patient', 'doctor'])
-                ->where('status', 'Processing')
+                ->where('status', LabRequest::STATUS_IN_PROGRESS)
                 ->where('payment_status', 'Paid')
                 ->orderByDesc('requested_at')
                 ->paginate(10);
@@ -327,7 +327,7 @@ class DashboardController extends Controller
                 ->paginate(10);
 
             $filters = [
-                'status' => request('status', 'Processing'),
+                'status' => request('status', LabRequest::STATUS_IN_PROGRESS),
                 'from_date' => request('from_date'),
                 'to_date' => request('to_date'),
             ];
