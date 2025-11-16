@@ -101,7 +101,7 @@
                     </div>
                     @endif
                     <div>
-                        
+                         
                     </div>
                 </div>
             </div>
@@ -270,6 +270,15 @@ document.addEventListener('DOMContentLoaded', function() {
         const hasCustom = customValue.length > 0;
         const amount = parseFloat(totalAmountInput ? totalAmountInput.value : 0);
         const amountValid = !isNaN(amount) && amount > 0;
+
+        // If there is no total amount input (e.g., Doctor view with hidden pricing),
+        // allow submission as long as at least one predefined test is selected
+        // or a custom test name is provided.
+        if (!totalAmountInput) {
+            const hasTestsOrCustom = testsSelected || (hasCustom && !testsSelected);
+            submitBtn.disabled = !hasTestsOrCustom;
+            return;
+        }
 
         if ((testsSelected && amountValid) || (hasCustom && amountValid && !testsSelected)) {
             submitBtn.disabled = false;
