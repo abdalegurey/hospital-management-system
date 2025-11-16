@@ -46,12 +46,20 @@
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">
                     <thead class="bg-gray-50">
+                        @php
+                            $user = auth()->user();
+                            $hasSpatie = method_exists($user, 'hasRole');
+                            $canViewMoney = in_array($user->role, ['Admin','Finance','Accountant'], true)
+                                || ($hasSpatie && ($user->hasRole('Admin') || $user->hasRole('Finance') || $user->hasRole('Accountant')));
+                        @endphp
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Surgery</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Surgery Cost</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                            @if($canViewMoney)
+                                <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Surgery Cost</th>
+                                <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                            @endif
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
@@ -63,28 +71,30 @@
                             <td class="px-6 py-4 font-semibold">{{ $surgery->surgery_type }}</td>
                             <td class="px-6 py-4">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</td>
                             <td class="px-6 py-4">Dr. {{ $surgery->doctor->first_name ?? '' }} {{ $surgery->doctor->last_name ?? '' }}</td>
-                            <td class="px-6 py-4 text-right">
-                                <span class="font-semibold">${{ number_format($surgery->cost ?? $surgery->surgery_cost ?? $surgery->price ?? 0, 2) }}</span>
-                                @if($surgery->discount > 0)
-                                    <div class="text-xs text-gray-500">
-                                        <span class="line-through">${{ number_format($surgery->surgery_cost ?? $surgery->cost ?? 0, 2) }}</span>
-                                        <span class="text-green-600">- ${{ number_format($surgery->discount, 2) }}</span>
-                                    </div>
-                                    <div class="text-xs text-blue-600 font-medium mt-1">
-                                        Final: ${{ number_format(($surgery->surgery_cost ?? $surgery->cost ?? 0) - ($surgery->discount ?? 0), 2) }}
-                                    </div>
-                                @endif
-                            </td>
-                            <td class="px-6 py-4 text-right">
-                                <span class="font-semibold {{ $surgery->amount_paid > 0 ? 'text-green-600' : 'text-gray-500' }}">
-                                    ${{ number_format($surgery->amount_paid ?? 0, 2) }}
-                                </span>
-                                @if($surgery->amount_paid > 0 && $surgery->amount_paid < (($surgery->surgery_cost ?? $surgery->cost ?? 0) - ($surgery->discount ?? 0)))
-                                    <div class="text-xs text-orange-600">
-                                        Balance: ${{ number_format((($surgery->surgery_cost ?? $surgery->cost ?? 0) - ($surgery->discount ?? 0)) - ($surgery->amount_paid ?? 0), 2) }}
-                                    </div>
-                                @endif
-                            </td>
+                            @if($canViewMoney)
+                                <td class="px-6 py-4 text-right">
+                                    <span class="font-semibold">${{ number_format($surgery->cost ?? $surgery->surgery_cost ?? $surgery->price ?? 0, 2) }}</span>
+                                    @if($surgery->discount > 0)
+                                        <div class="text-xs text-gray-500">
+                                            <span class="line-through">${{ number_format($surgery->surgery_cost ?? $surgery->cost ?? 0, 2) }}</span>
+                                            <span class="text-green-600">- ${{ number_format($surgery->discount, 2) }}</span>
+                                        </div>
+                                        <div class="text-xs text-blue-600 font-medium mt-1">
+                                            Final: ${{ number_format(($surgery->surgery_cost ?? $surgery->cost ?? 0) - ($surgery->discount ?? 0), 2) }}
+                                        </div>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 text-right">
+                                    <span class="font-semibold {{ $surgery->amount_paid > 0 ? 'text-green-600' : 'text-gray-500' }}">
+                                        ${{ number_format($surgery->amount_paid ?? 0, 2) }}
+                                    </span>
+                                    @if($surgery->amount_paid > 0 && $surgery->amount_paid < (($surgery->surgery_cost ?? $surgery->cost ?? 0) - ($surgery->discount ?? 0)))
+                                        <div class="text-xs text-orange-600">
+                                            Balance: ${{ number_format((($surgery->surgery_cost ?? $surgery->cost ?? 0) - ($surgery->discount ?? 0)) - ($surgery->amount_paid ?? 0), 2) }}
+                                        </div>
+                                    @endif
+                                </td>
+                            @endif
                             <td class="px-6 py-4">
                                 @php 
                                     $paymentStatusMap = [
@@ -125,6 +135,7 @@
                         @endforelse
                     </tbody>
                     @if($surgeries->count() > 0)
+                    @if($canViewMoney)
                     <tfoot class="bg-gray-100 border-t-2 border-gray-300">
                         <tr>
                             <td colspan="3" class="px-6 py-3 text-right font-bold text-gray-700">
@@ -144,6 +155,7 @@
                             </td>
                         </tr>
                     </tfoot>
+                    @endif
                     @endif
                 </table>
             </div>

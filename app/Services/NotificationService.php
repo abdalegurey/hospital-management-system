@@ -184,19 +184,29 @@ class NotificationService
      */
     public static function notifyReceptionistSurgeryAwaitingPayment(Surgery $surgery)
     {
-        $receptionists = User::whereIn('role', ['Receptionist', 'receptionist'])->get();
+        // Include both plain role column and Spatie roles if available
+        $receptionists = User::whereIn('role', [
+                'Receptionist', 'receptionist', 'Receptionalist', 'receptionalist', 'Reception',
+            ])->get();
+        if (class_exists(\Spatie\Permission\Models\Role::class)) {
+            $spatieReceptionists = User::whereHas('roles', function ($q) {
+                $q->whereIn('name', ['Receptionist', 'receptionist', 'Receptionalist']);
+            })->get();
+            $receptionists = $receptionists->merge($spatieReceptionists)->unique('id');
+        }
         $patientName = $surgery->patient->first_name . ' ' . $surgery->patient->last_name;
+        $amount = $surgery->surgery_cost ?? $surgery->price ?? 0;
         foreach ($receptionists as $receptionist) {
             Notification::createNotification(
                 userId: $receptionist->id,
-                type: Notification::TYPE_LAB_REQUEST_CREATED, // reuse generic payment-to-collect type
+                type: Notification::TYPE_PAYMENT,
                 title: '🩺 New Surgery - Payment Required',
-                message: "New surgery created. Please collect payment from patient {$patientName} for surgery {$surgery->surgery_type}. Amount: $" . number_format($surgery->price ?? 0, 2),
+                message: "Collect payment for surgery {$surgery->surgery_type} (Patient: {$patientName}). Amount: $" . number_format($amount, 2),
                 data: [
                     'surgery_id' => $surgery->id,
                     'patient_id' => $surgery->patient_id,
                     'doctor_id' => $surgery->doctor_id,
-                    'price' => $surgery->price,
+                    'amount' => $amount,
                     'status' => $surgery->status,
                 ],
                 labTestId: null,

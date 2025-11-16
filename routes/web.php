@@ -297,6 +297,14 @@ Route::middleware(['auth'])->group(function () {
         Route::get('unread-count', [App\Http\Controllers\NotificationController::class, 'getUnreadCount'])->name('unread-count');
         Route::get('recent', [App\Http\Controllers\NotificationController::class, 'getRecent'])->name('recent');
     });
+
+    // Invoice Accounting Module
+    Route::get('billing', [App\Http\Controllers\BillingController::class, 'index'])->name('billing.index');
+    Route::get('billing/create', [App\Http\Controllers\InvoiceController::class, 'create'])->name('billing.create');
+    Route::post('invoices', [App\Http\Controllers\InvoiceController::class, 'store'])->name('invoices.store');
+    Route::get('invoices/{invoice}', [App\Http\Controllers\InvoiceController::class, 'show'])->name('invoices.show');
+    Route::post('invoices/{invoice}/payments', [App\Http\Controllers\InvoiceController::class, 'addPayment'])->name('invoices.pay');
+    Route::get('invoices/{invoice}/pdf', [App\Http\Controllers\InvoiceController::class, 'pdf'])->name('invoices.pdf');
 });
 
 require __DIR__.'/auth.php';

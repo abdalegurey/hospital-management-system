@@ -29,11 +29,29 @@
                         <label for="patient_id" class="block text-sm font-medium text-gray-700 mb-2">
                             Patient <span class="text-red-500">*</span>
                         </label>
+                        @php
+                            $selectedPatientId = old('patient_id', request()->get('patient_id'));
+                            $selectedDoctorId = old('doctor_id', request()->get('doctor_id'));
+                            // Restrict the list to patients created today
+                            $todayPatients = collect($patients)->filter(function($p) {
+                                return optional($p->created_at)->isToday();
+                            });
+                            // Ensure preselected patient (from URL) is present even if not created today
+                            $includeSelectedPatient = $selectedPatientId && !$todayPatients->firstWhere('id', $selectedPatientId);
+                        @endphp
                         <select name="patient_id" id="patient_id" required 
                                 class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('patient_id') border-red-500 @enderror">
                             <option value="">-- Select a Patient --</option>
-                            @foreach($patients as $patient)
-                                <option value="{{ $patient->id }}" @selected(old('patient_id') == $patient->id)>
+                            @if($includeSelectedPatient)
+                                @php $p = collect($patients)->firstWhere('id', $selectedPatientId); @endphp
+                                @if($p)
+                                    <option value="{{ $p->id }}" selected>
+                                        {{ $p->first_name }} {{ $p->last_name }}
+                                    </option>
+                                @endif
+                            @endif
+                            @foreach($todayPatients as $patient)
+                                <option value="{{ $patient->id }}" @selected($selectedPatientId == $patient->id)>
                                     {{ $patient->first_name }} {{ $patient->last_name }}
                                 </option>
                             @endforeach
@@ -50,7 +68,7 @@
                                 class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('doctor_id') border-red-500 @enderror">
                             <option value="">-- Select a Doctor --</option>
                             @foreach($doctors as $doctor)
-                                <option value="{{ $doctor->id }}" @selected(old('doctor_id') == $doctor->id)>
+                                <option value="{{ $doctor->id }}" @selected($selectedDoctorId == $doctor->id)>
                                     Dr. {{ $doctor->first_name }} {{ $doctor->last_name }}
                                 </option>
                             @endforeach
