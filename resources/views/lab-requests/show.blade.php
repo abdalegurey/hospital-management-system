@@ -30,9 +30,15 @@
         @php
             $user = auth()->user();
             $hasSpatieTop = method_exists($user, 'hasRole');
+            $isLabTechTop = in_array($user->role, ['Lab Technician','Lab_Technician'], true)
+                || ($hasSpatieTop && ($user->hasRole('Lab Technician') || $user->hasRole('Lab_Technician')));
             $canViewTransactionsTop =
                 in_array($user->role, ['Admin','Receptionist','Accountant','Finance'], true) ||
                 ($hasSpatieTop && ($user->hasRole('Admin') || $user->hasRole('Receptionist') || $user->hasRole('Accountant') || $user->hasRole('Finance')));
+            // Force-hide prices for lab technicians even if they hold additional roles
+            if ($isLabTechTop) {
+                $canViewTransactionsTop = false;
+            }
         @endphp
 
         <!-- Status Banner -->
@@ -223,9 +229,14 @@
         <!-- Payment Details (restricted visibility) -->
         @php
             $hasSpatie = method_exists($user, 'hasRole');
+            $isLabTech = in_array($user->role, ['Lab Technician','Lab_Technician'], true)
+                || ($hasSpatie && ($user->hasRole('Lab Technician') || $user->hasRole('Lab_Technician')));
             $canViewTransactions =
                 in_array($user->role, ['Admin','Receptionist','Accountant','Finance'], true) ||
                 ($hasSpatie && ($user->hasRole('Admin') || $user->hasRole('Receptionist') || $user->hasRole('Accountant') || $user->hasRole('Finance')));
+            if ($isLabTech) {
+                $canViewTransactions = false;
+            }
         @endphp
         @if($canViewTransactions)
             <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
@@ -337,8 +348,7 @@
                 @endif
                 @if($labRequest->result_file_path)
                     <div class="mt-4">
-                        <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($labRequest->result_file_path) }}"
-                           target="_blank"
+                        <a href="{{ route('lab-results.download-attachment', $labRequest) }}"
                            class="inline-flex items-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shadow">
                             <i class="fas fa-download mr-2"></i>Download Attached Report
                         </a>
@@ -371,11 +381,6 @@
                         <i class="fas fa-flask mr-2"></i>Enter Test Results
                     </a>
                 @endif
-                
-                <a href="{{ route('lab-requests.request-pdf', $labRequest) }}" target="_blank"
-                   class="bg-red-600 text-white px-6 py-3 rounded-lg hover:bg-red-700 font-bold shadow-lg inline-block">
-                    <i class="fas fa-file-pdf mr-2"></i>View Request PDF
-                </a>
                 
                 @if($labRequest->status === 'Completed')
                     <a href="{{ route('lab-requests.results-pdf', $labRequest) }}" target="_blank"

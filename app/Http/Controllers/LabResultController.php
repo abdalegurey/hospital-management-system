@@ -235,4 +235,25 @@ class LabResultController extends Controller
             'summary' => $summary,
         ]);
     }
+
+    /**
+     * Download the attached result file for a lab request, if present.
+     * This avoids relying on the public/storage symlink.
+     */
+    public function downloadAttachment(LabRequest $labRequest)
+    {
+        if (!$labRequest->result_file_path) {
+            abort(404, 'No attachment found for this lab request.');
+        }
+        // Authorization: allow Admin, Doctor for that request, and Lab Technicians
+        $user = auth()->user();
+        $hasSpatie = method_exists($user, 'hasRole');
+        $isAdmin = in_array($user->role, ['Admin','admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
+        $isLabTech = in_array($user->role, ['Lab Technician','Lab_Technician'], true) || ($hasSpatie && ($user->hasRole('Lab Technician') || $user->hasRole('Lab_Technician')));
+        $isDoctorForRequest = $labRequest->doctor && $labRequest->doctor->user_id === $user->id;
+        if (!($isAdmin || $isLabTech || $isDoctorForRequest)) {
+            abort(403, 'Not authorized to download this attachment.');
+        }
+        return Storage::disk('public')->download($labRequest->result_file_path);
+    }
 }

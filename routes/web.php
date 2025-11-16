@@ -175,6 +175,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('lab-requests/{labRequest}/results/create', [App\Http\Controllers\LabResultController::class, 'create'])->name('lab-results.create');
     Route::post('lab-requests/{labRequest}/results', [App\Http\Controllers\LabResultController::class, 'store'])->name('lab-results.store');
     Route::get('lab-results/history', [App\Http\Controllers\LabResultController::class, 'history'])->name('lab-results.history');
+    // Secure download for attached result file (bypasses web server symlink issues)
+    Route::get('lab-requests/{labRequest}/result-attachment', [App\Http\Controllers\LabResultController::class, 'downloadAttachment'])
+        ->name('lab-results.download-attachment');
     
     // Lab Test Category Management (Lab Technician) - OLD SYSTEM
     Route::resource('lab-test-categories', App\Http\Controllers\LabTestCategoryController::class);
