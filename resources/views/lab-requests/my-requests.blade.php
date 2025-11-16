@@ -112,9 +112,9 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">ID</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Patient</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tests</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Amount</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payment Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Result Status</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Result Docs</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                     </tr>
@@ -134,7 +134,7 @@
                                 </div>
                             </td>
                             <td class="px-6 py-4">
-                                <!-- <div class="text-sm text-gray-900">
+                                <div class="text-sm text-gray-900">
                                     @php
                                         $testDetails = $request->testDetails();
                                         $testCount = $testDetails->count();
@@ -150,10 +150,7 @@
                                     @else
                                         <span class="text-gray-400">No tests</span>
                                     @endif
-                                </div> -->
-                            </td>
-                            <!-- <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                ₹{{ number_format($request->total_amount, 2) }}
+                                </div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full 
@@ -172,6 +169,23 @@
                                     @else bg-gray-100 text-gray-800 @endif">
                                     {{ $request->result_status }}
                                 </span>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                @php
+                                    $hasAttachment = !empty($request->result_file_path);
+                                    $resultCount = $request->labResults->count() ?? 0;
+                                @endphp
+                                <div class="flex items-center gap-2">
+                                    <span class="text-gray-700">{{ $resultCount }} result(s)</span>
+                                    @if($hasAttachment)
+                                        <a href="{{ route('lab-results.download-attachment', $request) }}"
+                                           class="inline-flex items-center px-2 py-1 bg-indigo-600 text-white rounded text-xs hover:bg-indigo-700">
+                                            <i class="fas fa-download mr-1"></i>Attachment
+                                        </a>
+                                    @else
+                                        <span class="text-xs text-gray-400">No attachment</span>
+                                    @endif
+                                </div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 {{ $request->requested_at->format('M d, Y') }}
@@ -230,7 +244,7 @@
                                         @endcannot
                                     @endcannot
                                 </div>
-                            <!-- </td> --> 
+                            </td>
                         </tr>
                     @empty
                         <tr>
