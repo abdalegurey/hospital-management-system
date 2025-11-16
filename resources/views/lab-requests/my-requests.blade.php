@@ -134,7 +134,7 @@
                                 </div>
                             </td>
                             <td class="px-6 py-4">
-                                <div class="text-sm text-gray-900">
+                                <!-- <div class="text-sm text-gray-900">
                                     @php
                                         $testDetails = $request->testDetails();
                                         $testCount = $testDetails->count();
@@ -150,9 +150,9 @@
                                     @else
                                         <span class="text-gray-400">No tests</span>
                                     @endif
-                                </div>
+                                </div> -->
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                            <!-- <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                 ₹{{ number_format($request->total_amount, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
@@ -230,7 +230,7 @@
                                         @endcannot
                                     @endcannot
                                 </div>
-                            </td>
+                            <!-- </td> --> 
                         </tr>
                     @empty
                         <tr>

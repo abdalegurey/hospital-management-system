@@ -1,6 +1,21 @@
 @extends('layouts.app')
 
 @section('content')
+@php
+    $user = auth()->user();
+    $hasSpatie = method_exists($user, 'hasRole');
+    $canAccessPayments =
+        in_array($user->role, ['Admin','Receptionist','Accountant','Finance'], true) ||
+        ($hasSpatie && ($user->hasRole('Admin') || $user->hasRole('Receptionist') || $user->hasRole('Accountant') || $user->hasRole('Finance')));
+@endphp
+@if(!$canAccessPayments)
+    <div class="container mx-auto px-4 py-10 max-w-3xl">
+        <div class="bg-yellow-100 border-l-4 border-yellow-500 p-6 rounded-lg">
+            <h2 class="font-bold text-lg text-yellow-900 mb-2">Restricted</h2>
+            <p class="text-yellow-800">You are not authorized to view or process transactions.</p>
+        </div>
+    </div>
+@else
 <div class="container mx-auto px-4 py-6 max-w-4xl">
     <div class="flex items-center justify-between mb-6">
         <h1 class="text-3xl font-bold text-gray-900">💰 Process Lab Payment</h1>
@@ -178,6 +193,7 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 @endsection
+@endif
 
 
 

@@ -15,7 +15,13 @@ class LabResultController extends Controller
      */
     public function create(LabRequest $labRequest)
     {
-        if (auth()->user()->role !== 'Lab Technician' && auth()->user()->role !== 'Admin') {
+        $user = auth()->user();
+        $hasSpatieRoles = method_exists($user, 'hasRole');
+        $isLabTech = in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)
+            || ($hasSpatieRoles && ($user->hasRole('Lab Technician') || $user->hasRole('Lab_Technician')));
+        $isAdmin = in_array($user->role, ['Admin', 'admin'], true)
+            || ($hasSpatieRoles && $user->hasRole('Admin'));
+        if (!($isLabTech || $isAdmin)) {
             abort(403, 'Only Lab Technicians can enter results');
         }
 

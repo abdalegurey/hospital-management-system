@@ -27,6 +27,14 @@
             </div>
         @endif
 
+        @php
+            $user = auth()->user();
+            $hasSpatieTop = method_exists($user, 'hasRole');
+            $canViewTransactionsTop =
+                in_array($user->role, ['Admin','Receptionist','Accountant','Finance'], true) ||
+                ($hasSpatieTop && ($user->hasRole('Admin') || $user->hasRole('Receptionist') || $user->hasRole('Accountant') || $user->hasRole('Finance')));
+        @endphp
+
         <!-- Status Banner -->
         <div class="mb-6">
             @if($labRequest->status === 'Pending Payment')
@@ -172,7 +180,9 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Test Name</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Category</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Price</th>
+                            @if($canViewTransactionsTop)
+                                <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Price</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
@@ -188,61 +198,73 @@
                                         <span class="text-xs text-gray-400">Custom</span>
                                     @endif
                                 </td>
-                                <td class="px-6 py-4 text-sm text-right font-bold text-green-600">₹{{ number_format($test->price ?? $labRequest->total_amount, 2) }}</td>
+                                @if($canViewTransactionsTop)
+                                    <td class="px-6 py-4 text-sm text-right font-bold text-green-600">₹{{ number_format($test->price ?? $labRequest->total_amount, 2) }}</td>
+                                @endif
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="3" class="px-6 py-4 text-sm text-gray-500">
+                                <td colspan="{{ $canViewTransactionsTop ? 3 : 2 }}" class="px-6 py-4 text-sm text-gray-500">
                                     No predefined tests selected. Custom test: <strong>{{ $labRequest->custom_test_name }}</strong>
                                 </td>
                             </tr>
                         @endforelse
-                        <tr class="bg-green-50 font-bold">
-                            <td colspan="2" class="px-6 py-4 text-right text-gray-900">Total Amount:</td>
-                            <td class="px-6 py-4 text-right text-green-600 text-lg">₹{{ number_format($labRequest->total_amount, 2) }}</td>
-                        </tr>
+                        @if($canViewTransactionsTop)
+                            <tr class="bg-green-50 font-bold">
+                                <td colspan="2" class="px-6 py-4 text-right text-gray-900">Total Amount:</td>
+                                <td class="px-6 py-4 text-right text-green-600 text-lg">₹{{ number_format($labRequest->total_amount, 2) }}</td>
+                            </tr>
+                        @endif
                     </tbody>
                 </table>
             </div>
         </div>
 
-        <!-- Payment Details -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-            <h2 class="font-bold text-xl mb-4 text-orange-600 flex items-center">
-                <i class="fas fa-receipt mr-2"></i>Payment Details
-            </h2>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div class="bg-orange-50 p-4 rounded-lg">
-                    <p class="text-sm font-medium text-orange-900">Payment Status</p>
-                    <p class="text-lg font-bold {{ $labRequest->payment_status === 'Paid' ? 'text-green-600' : 'text-yellow-600' }}">
-                        {{ $labRequest->payment_status === 'Paid' ? 'Paid' : 'Pending' }}
-                    </p>
-                    @if($labRequest->paid_at)
-                        <p class="text-xs text-orange-700 mt-2">Paid on {{ $labRequest->paid_at->format('M d, Y h:i A') }}</p>
-                    @endif
-                </div>
-                <div class="bg-gray-50 p-4 rounded-lg">
-                    <p class="text-sm font-medium text-gray-700">Payment Method</p>
-                    <p class="text-lg font-bold text-gray-900">{{ $labRequest->payment_method ?? '—' }}</p>
-                    @if($labRequest->receptionist)
-                        <p class="text-xs text-gray-500 mt-2">Handled by {{ $labRequest->receptionist->name }}</p>
-                    @elseif($labRequest->paymentReceiver)
-                        <p class="text-xs text-gray-500 mt-2">Received by {{ $labRequest->paymentReceiver->name }}</p>
-                    @endif
-                </div>
-                <div class="bg-gray-50 p-4 rounded-lg">
-                    <p class="text-sm font-medium text-gray-700">Amount Paid</p>
-                    <p class="text-lg font-bold text-green-600">₹{{ number_format($labRequest->paid_amount, 2) }}</p>
-                    @if($labRequest->discount > 0)
-                        <p class="text-xs text-gray-500 mt-2">Discount applied: ₹{{ number_format($labRequest->discount, 2) }}</p>
-                    @endif
-                </div>
-                <div class="bg-gray-50 p-4 rounded-lg">
-                    <p class="text-sm font-medium text-gray-700">Payment Notes</p>
-                    <p class="text-sm text-gray-600">{{ $labRequest->payment_notes ?? '—' }}</p>
+        <!-- Payment Details (restricted visibility) -->
+        @php
+            $hasSpatie = method_exists($user, 'hasRole');
+            $canViewTransactions =
+                in_array($user->role, ['Admin','Receptionist','Accountant','Finance'], true) ||
+                ($hasSpatie && ($user->hasRole('Admin') || $user->hasRole('Receptionist') || $user->hasRole('Accountant') || $user->hasRole('Finance')));
+        @endphp
+        @if($canViewTransactions)
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <h2 class="font-bold text-xl mb-4 text-orange-600 flex items-center">
+                    <i class="fas fa-receipt mr-2"></i>Payment Details
+                </h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="bg-orange-50 p-4 rounded-lg">
+                        <p class="text-sm font-medium text-orange-900">Payment Status</p>
+                        <p class="text-lg font-bold {{ $labRequest->payment_status === 'Paid' ? 'text-green-600' : 'text-yellow-600' }}">
+                            {{ $labRequest->payment_status === 'Paid' ? 'Paid' : 'Pending' }}
+                        </p>
+                        @if($labRequest->paid_at)
+                            <p class="text-xs text-orange-700 mt-2">Paid on {{ $labRequest->paid_at->format('M d, Y h:i A') }}</p>
+                        @endif
+                    </div>
+                    <div class="bg-gray-50 p-4 rounded-lg">
+                        <p class="text-sm font-medium text-gray-700">Payment Method</p>
+                        <p class="text-lg font-bold text-gray-900">{{ $labRequest->payment_method ?? '—' }}</p>
+                        @if($labRequest->receptionist)
+                            <p class="text-xs text-gray-500 mt-2">Handled by {{ $labRequest->receptionist->name }}</p>
+                        @elseif($labRequest->paymentReceiver)
+                            <p class="text-xs text-gray-500 mt-2">Received by {{ $labRequest->paymentReceiver->name }}</p>
+                        @endif
+                    </div>
+                    <div class="bg-gray-50 p-4 rounded-lg">
+                        <p class="text-sm font-medium text-gray-700">Amount Paid</p>
+                        <p class="text-lg font-bold text-green-600">₹{{ number_format($labRequest->paid_amount, 2) }}</p>
+                        @if($labRequest->discount > 0)
+                            <p class="text-xs text-gray-500 mt-2">Discount applied: ₹{{ number_format($labRequest->discount, 2) }}</p>
+                        @endif
+                    </div>
+                    <div class="bg-gray-50 p-4 rounded-lg">
+                        <p class="text-sm font-medium text-gray-700">Payment Notes</p>
+                        <p class="text-sm text-gray-600">{{ $labRequest->payment_notes ?? '—' }}</p>
+                    </div>
                 </div>
             </div>
-        </div>
+        @endif
 
         <!-- Lab Results (if completed) -->
         @if($labRequest->status === 'Completed' && $labRequest->labResults->count() > 0)

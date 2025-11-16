@@ -58,9 +58,9 @@
                             <h3 class="font-bold text-xl text-gray-900">{{ $test->test_name }}</h3>
                             <p class="text-sm text-gray-500">{{ $test->category }}</p>
                         </div>
-                        <span class="px-4 py-2 bg-purple-100 text-purple-800 rounded-full font-bold">
-                            ₹{{ number_format($test->price ?? 0, 2) }}
-                        </span>
+                        <!-- <span class="px-4 py-2 bg-purple-100 text-purple-800 rounded-full font-bold">
+                            <!-- ₹{{ number_format($test->price ?? 0, 2) }} -->
+                        <!-- </span> --> -->
                     </div>
                     
                     <input type="hidden" name="results[{{ $index }}][lab_test_id]" value="{{ $test->id }}">
