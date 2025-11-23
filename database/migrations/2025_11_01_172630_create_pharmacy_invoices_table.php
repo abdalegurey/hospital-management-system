@@ -11,7 +11,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('pharmacy_invoices', function (Blueprint $table) {
+        if (!Schema::hasTable('pharmacy_invoices')) {
+            Schema::create('pharmacy_invoices', function (Blueprint $table) {
             $table->id();
             $table->string('invoice_number')->unique();
             $table->enum('sale_type', ['prescription', 'walk-in']); // prescription or walk-in
@@ -32,7 +33,8 @@ return new class extends Migration
 
             $table->index('invoice_number');
             $table->index(['sale_type', 'invoice_date']);
-        });
+            });
+        }
     }
 
     /**

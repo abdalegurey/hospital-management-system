@@ -102,16 +102,27 @@ class AppointmentController extends Controller
             'patient_id' => 'required|exists:patients,id',
             'department_id' => 'required|exists:departments,id',
             'doctor_id' => 'required|exists:doctors,id',
-            // Allow any time today or any date in the future
             'appointment_date' => 'required|date|after_or_equal:today',
             'reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string',
             'is_emergency' => 'boolean',
+            'is_free' => 'boolean',
+            'consultation_fee' => 'nullable|numeric|min:0',
         ]);
 
         $doctor = Doctor::findOrFail($validated['doctor_id']);
         $validated['status'] = 'Scheduled';
-        $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+        
+        if (isset($validated['is_free']) && $validated['is_free']) {
+            $validated['consultation_fee'] = 0;
+        } elseif (isset($validated['consultation_fee'])) {
+            $validated['consultation_fee'] = max(0, $validated['consultation_fee']);
+            if ($validated['consultation_fee'] > ($doctor->consultation_fee ?? 0)) {
+                $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+            }
+        } else {
+            $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+        }
         
         $appointment = Appointment::create($validated);
         
@@ -166,10 +177,22 @@ class AppointmentController extends Controller
             'reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string',
             'is_emergency' => 'boolean',
+            'is_free' => 'boolean',
+            'consultation_fee' => 'nullable|numeric|min:0',
         ]);
 
         $doctor = Doctor::findOrFail($validated['doctor_id']);
-        $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+        
+        if (isset($validated['is_free']) && $validated['is_free']) {
+            $validated['consultation_fee'] = 0;
+        } elseif (isset($validated['consultation_fee'])) {
+            $validated['consultation_fee'] = max(0, $validated['consultation_fee']);
+            if ($validated['consultation_fee'] > ($doctor->consultation_fee ?? 0)) {
+                $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+            }
+        } else {
+            $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+        }
 
         $appointment->update($validated);
 

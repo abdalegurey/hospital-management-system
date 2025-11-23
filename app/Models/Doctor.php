@@ -72,4 +72,19 @@ class Doctor extends Model
             ->withPivot('role')
             ->withTimestamps();
     }
+
+    public function radiologyRequests()
+    {
+        return $this->hasMany(RadiologyRequest::class);
+    }
+
+    public function radiologyResults()
+    {
+        return $this->hasMany(RadiologyResult::class, 'radiologist_id');
+    }
+
+    public function verifiedRadiologyResults()
+    {
+        return $this->hasMany(RadiologyResult::class, 'verified_by');
+    }
 }

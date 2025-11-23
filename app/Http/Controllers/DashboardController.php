@@ -381,34 +381,9 @@ class DashboardController extends Controller
             ));
         }
         
-        // Accountant Dashboard
+        // Accountant Dashboard - Redirect to Accounting Dashboard
         if ($user->role === 'Accountant') {
-            $totalRevenue = Invoice::where('status', 'Paid')->sum('final_amount');
-            $monthlyRevenue = Invoice::whereMonth('created_at', now()->month)
-                ->whereYear('created_at', now()->year)
-                ->where('status', 'Paid')
-                ->sum('final_amount');
-            
-            $pendingPayments = Invoice::where('status', 'Pending')
-                ->orWhere('status', 'Partially Paid')
-                ->count();
-            
-            $paidInvoices = Invoice::where('status', 'Paid')->count();
-            $totalInvoices = Invoice::count();
-            
-            $recentInvoices = Invoice::with(['patient'])
-                ->orderBy('created_at', 'desc')
-                ->limit(10)
-                ->get();
-            
-            return view('accountant.dashboard', compact(
-                'totalRevenue',
-                'monthlyRevenue',
-                'pendingPayments',
-                'paidInvoices',
-                'totalInvoices',
-                'recentInvoices'
-            ));
+            return redirect()->route('accounting.dashboard');
         }
         
         // Patient Dashboard

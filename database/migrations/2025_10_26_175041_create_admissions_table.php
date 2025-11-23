@@ -8,7 +8,8 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('admissions', function (Blueprint $table) {
+        if (!Schema::hasTable('admissions')) {
+            Schema::create('admissions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('patient_id')->constrained()->onDelete('cascade');
             $table->foreignId('doctor_id')->constrained()->onDelete('doctors')->onDelete('cascade');
@@ -22,7 +23,8 @@ return new class extends Migration
             $table->foreignId('admitted_by')->nullable()->constrained('users')->onDelete('set null');
             $table->foreignId('discharged_by')->nullable()->constrained('users')->onDelete('set null');
             $table->timestamps();
-        });
+            });
+        }
     }
 
     public function down(): void

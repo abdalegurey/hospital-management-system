@@ -14,11 +14,16 @@ class SurgeryPaymentController extends Controller
     public function __construct()
     {
         $this->middleware('auth');
-        // Only receptionist can access payment methods
+        // Only receptionist and admin can access payment methods
         $this->middleware(function ($request, $next) {
             $userRole = Auth::user()->role;
-            // Check for both lowercase and capitalized variations
-            if (!in_array($userRole, ['Receptionist', 'receptionist', 'Admin', 'admin'])) {
+            $hasSpatie = method_exists(Auth::user(), 'hasRole');
+            // Check for both lowercase and capitalized variations, and Spatie roles
+            $isReceptionist = in_array($userRole, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && (Auth::user()->hasRole('Receptionist') || Auth::user()->hasRole('Receptionalist')));
+            $isAdmin = in_array($userRole, ['Admin', 'admin'], true) || ($hasSpatie && Auth::user()->hasRole('Admin'));
+            
+            if (!($isReceptionist || $isAdmin)) {
                 abort(403, 'Only receptionists can handle surgery payments.');
             }
             return $next($request);

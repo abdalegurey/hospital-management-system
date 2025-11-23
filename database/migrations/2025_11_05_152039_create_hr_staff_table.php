@@ -12,7 +12,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('hr_staff', function (Blueprint $table) {
+        if (!Schema::hasTable('hr_staff')) {
+            Schema::create('hr_staff', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignId('user_id')->constrained('users')->onDelete('cascade');
             $table->string('full_name');
@@ -27,8 +28,9 @@ return new class extends Migration
             $table->unique('user_id');
         });
 
-        // Add UUID generation trigger
-        DB::statement('ALTER TABLE hr_staff MODIFY COLUMN id CHAR(36) NOT NULL');
+            // Add UUID generation trigger
+            DB::statement('ALTER TABLE hr_staff MODIFY COLUMN id CHAR(36) NOT NULL');
+        }
     }
 
     /**

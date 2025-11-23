@@ -39,7 +39,7 @@
                 </div>
             @endif
 
-            <form id="sale-form" method="POST" action="{{ route('pharmacist.process-invoice-sale') }}">
+            <form id="sale-form" method="POST" action="{{ route('pharmacist.invoice-sale.store') }}">
                 @csrf
 
             <!-- Customer Details -->

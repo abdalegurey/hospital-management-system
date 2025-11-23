@@ -16,7 +16,7 @@
         <!-- Create Expense Form -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
             <h2 class="text-xl font-bold mb-4">Create New Expense</h2>
-            <form method="POST" action="{{ route('finance.create-expense') }}">
+            <form method="POST" action="{{ route('finance.expenses.create') }}">
                 @csrf
                 <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                     <div>

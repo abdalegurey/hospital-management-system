@@ -17,11 +17,17 @@ return new class extends Migration
         
         Schema::table('prescriptions', function (Blueprint $table) {
             // Add JSON column to store medicine entries as text (not from inventory)
-            $table->json('medicines_data')->after('diagnosis')->nullable();
+            if (!Schema::hasColumn('prescriptions', 'medicines_data')) {
+                $table->json('medicines_data')->after('diagnosis')->nullable();
+            }
             
             // Add completed by and completed at timestamps
-            $table->foreignId('completed_by')->nullable()->after('status')->constrained('users')->onDelete('set null');
-            $table->timestamp('completed_at')->nullable()->after('completed_by');
+            if (!Schema::hasColumn('prescriptions', 'completed_by')) {
+                $table->foreignId('completed_by')->nullable()->after('status')->constrained('users')->onDelete('set null');
+            }
+            if (!Schema::hasColumn('prescriptions', 'completed_at')) {
+                $table->timestamp('completed_at')->nullable()->after('completed_by');
+            }
         });
         
         // Now change the enum after data is cleaned

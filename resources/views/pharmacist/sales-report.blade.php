@@ -9,7 +9,7 @@
             <p class="text-gray-600 mt-1">View and export sales analytics</p>
         </div>
         <div class="flex gap-3">
-            <a href="{{ route('pharmacist.sales-pdf', ['year' => $year, 'month' => $month, 'search' => $search, 'sale_type' => $saleType]) }}" 
+            <a href="{{ route('pharmacist.sales-report.pdf', ['year' => $year, 'month' => $month, 'search' => $search, 'sale_type' => $saleType]) }}" 
                class="bg-red-600 text-white px-6 py-3 rounded-lg hover:bg-red-700 shadow-lg transition">
                 <i class="fas fa-file-pdf mr-2"></i>Export PDF
             </a>

@@ -11,7 +11,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('invoice_payments', function (Blueprint $table) {
+        if (!Schema::hasTable('invoice_payments')) {
+            Schema::create('invoice_payments', function (Blueprint $table) {
             $table->id();
             $table->foreignId('invoice_id')->constrained('pharmacy_invoices')->onDelete('cascade');
             $table->decimal('amount_paid', 10, 2);
@@ -21,7 +22,8 @@ return new class extends Migration
             $table->foreignId('received_by')->constrained('users')->onDelete('cascade'); // Pharmacist/Admin who received payment
             $table->timestamp('payment_date');
             $table->timestamps();
-        });
+            });
+        }
     }
 
     /**

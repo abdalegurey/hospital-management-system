@@ -8,7 +8,8 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('lab_test_payments', function (Blueprint $table) {
+        if (!Schema::hasTable('lab_test_payments')) {
+            Schema::create('lab_test_payments', function (Blueprint $table) {
             $table->id();
             $table->foreignId('lab_test_id')->constrained('lab_tests')->onDelete('cascade');
             $table->foreignId('patient_id')->constrained('patients')->onDelete('cascade');
@@ -19,7 +20,8 @@ return new class extends Migration
             $table->text('notes')->nullable();
             $table->timestamp('paid_at');
             $table->timestamps();
-        });
+            });
+        }
     }
 
     public function down(): void

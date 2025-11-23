@@ -11,7 +11,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('lab_test_request_items', function (Blueprint $table) {
+        if (!Schema::hasTable('lab_test_request_items')) {
+            Schema::create('lab_test_request_items', function (Blueprint $table) {
             $table->id();
             $table->foreignId('lab_test_id')->constrained('lab_tests')->onDelete('cascade');
             $table->foreignId('lab_test_category_id')->constrained('lab_test_categories')->onDelete('cascade');
@@ -20,7 +21,8 @@ return new class extends Migration
             $table->string('result_status')->default('Pending'); // Pending, Completed
             $table->timestamp('completed_at')->nullable();
             $table->timestamps();
-        });
+            });
+        }
     }
 
     /**

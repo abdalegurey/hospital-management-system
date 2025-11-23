@@ -11,7 +11,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('pharmacy_sales', function (Blueprint $table) {
+        if (!Schema::hasTable('pharmacy_sales')) {
+            Schema::create('pharmacy_sales', function (Blueprint $table) {
             $table->id();
             $table->foreignId('prescription_id')->constrained('prescriptions')->onDelete('cascade');
             $table->foreignId('patient_id')->constrained('patients')->onDelete('cascade');
@@ -34,7 +35,8 @@ return new class extends Migration
             $table->index('sold_at');
             $table->index('patient_id');
             $table->index('pharmacist_id');
-        });
+            });
+        }
     }
 
     /**

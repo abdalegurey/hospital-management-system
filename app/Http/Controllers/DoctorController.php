@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Doctor;
 use App\Models\Department;
 use App\Models\User;
+use App\Models\Appointment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Auth;
 
 class DoctorController extends Controller
 {
@@ -104,5 +106,93 @@ class DoctorController extends Controller
         $doctor->delete();
         return redirect()->route('doctors.index')
             ->with('success', 'Doctor deleted successfully');
+    }
+
+    /**
+     * Display doctor's appointments
+     */
+    public function appointments(Request $request)
+    {
+        $user = Auth::user();
+        
+        // Ensure user is a doctor and has a doctor profile
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            abort(403, 'Access denied. Only doctors can view appointments.');
+        }
+
+        $filters = $request->only(['search', 'status', 'date_range']);
+        
+        // Get appointments for this doctor
+        $query = Appointment::where('doctor_id', $user->doctor->id)
+            ->with(['patient', 'department'])
+            ->orderBy('appointment_date', 'desc');
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->where('reason', 'like', "%{$searchTerm}%")
+                  ->orWhereHas('patient', function ($q) use ($searchTerm) {
+                      $q->where('first_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('phone', 'like', "%{$searchTerm}%")
+                        ->orWhere('email', 'like', "%{$searchTerm}%");
+                  });
+            });
+        }
+
+        // Status filter
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        // Date range filter
+        if (!empty($filters['date_range'])) {
+            switch ($filters['date_range']) {
+                case 'today':
+                    $query->whereDate('appointment_date', today());
+                    break;
+                case 'week':
+                    $query->whereBetween('appointment_date', [now()->startOfWeek(), now()->endOfWeek()]);
+                    break;
+                case 'month':
+                    $query->whereMonth('appointment_date', now()->month)
+                          ->whereYear('appointment_date', now()->year);
+                    break;
+            }
+        }
+
+        $appointments = $query->paginate(15)->withQueryString();
+
+        $statusOptions = [
+            'Scheduled' => 'Scheduled',
+            'Confirmed' => 'Confirmed',
+            'In Progress' => 'In Progress',
+            'Completed' => 'Completed',
+            'Cancelled' => 'Cancelled',
+            'No Show' => 'No Show',
+        ];
+
+        return view('doctor.appointments', compact('appointments', 'filters', 'statusOptions'));
+    }
+
+    /**
+     * Display doctor's prescriptions
+     */
+    public function prescriptions(Request $request)
+    {
+        $user = Auth::user();
+        
+        // Ensure user is a doctor and has a doctor profile
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            abort(403, 'Access denied. Only doctors can view prescriptions.');
+        }
+
+        $prescriptions = \App\Models\Prescription::where('doctor_id', $user->doctor->id)
+            ->with(['patient'])
+            ->orderBy('created_at', 'desc')
+            ->paginate(15);
+
+        return view('doctor.prescriptions', compact('prescriptions'));
     }
 }

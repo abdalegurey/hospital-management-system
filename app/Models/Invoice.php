@@ -17,13 +17,30 @@ class Invoice extends Model
         'discount',
         'tax',
         'final_amount',
+        'amount_paid',
+        'remaining_balance',
         'status',
         'due_date',
+        'issued_at',
+        'paid_at',
+        'cancelled_at',
+        'cancelled_by',
+        'cancellation_reason',
         'notes',
+        'created_by',
     ];
 
     protected $casts = [
         'due_date' => 'datetime',
+        'issued_at' => 'datetime',
+        'paid_at' => 'datetime',
+        'cancelled_at' => 'datetime',
+        'total_amount' => 'decimal:2',
+        'discount' => 'decimal:2',
+        'tax' => 'decimal:2',
+        'final_amount' => 'decimal:2',
+        'amount_paid' => 'decimal:2',
+        'remaining_balance' => 'decimal:2',
     ];
 
     public function patient()
@@ -46,23 +63,94 @@ class Invoice extends Model
         return $this->hasMany(Payment::class);
     }
 
+    public function financialTransactions()
+    {
+        return $this->hasMany(FinancialTransaction::class);
+    }
+
+    public function createdBy()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function cancelledBy()
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
     public function getTotalPaidAttribute()
     {
-        return $this->payments()->where('status', 'Completed')->sum('amount');
+        return $this->amount_paid ?? $this->payments()->where('status', 'Completed')->sum('amount');
     }
 
-    public function getRemainingBalanceAttribute()
+    public function getOutstandingBalanceAttribute()
     {
-        return $this->final_amount - $this->total_paid;
+        return $this->remaining_balance ?? max(0, $this->final_amount - $this->total_paid);
     }
 
-    public function getPaymentStatusAttribute()
+    public function isPaid(): bool
     {
-        if ($this->total_paid >= $this->final_amount) {
-            return 'Paid';
-        } elseif ($this->total_paid > 0) {
-            return 'Partial';
+        return $this->status === 'Paid' || ($this->amount_paid >= $this->final_amount && $this->final_amount > 0);
+    }
+
+    public function isUnpaid(): bool
+    {
+        return $this->status === 'Unpaid' || $this->amount_paid == 0;
+    }
+
+    public function isPartiallyPaid(): bool
+    {
+        return $this->status === 'Partially Paid' || ($this->amount_paid > 0 && $this->amount_paid < $this->final_amount);
+    }
+
+    public function isOverdue(): bool
+    {
+        return $this->due_date && $this->due_date->isPast() && !$this->isPaid();
+    }
+
+    public function calculateBalance(): void
+    {
+        $this->amount_paid = $this->payments()->where('status', 'Completed')->sum('amount');
+        $this->remaining_balance = max(0, $this->final_amount - $this->amount_paid);
+        
+        if ($this->amount_paid >= $this->final_amount && $this->final_amount > 0) {
+            $this->status = 'Paid';
+            if (!$this->paid_at) {
+                $this->paid_at = now();
+            }
+        } elseif ($this->amount_paid > 0) {
+            $this->status = 'Partially Paid';
+        } else {
+            $this->status = 'Unpaid';
         }
-        return 'Pending';
+    }
+
+    protected static function boot()
+    {
+        parent::boot();
+
+        static::creating(function ($invoice) {
+            if (!$invoice->created_by) {
+                $invoice->created_by = auth()->id();
+            }
+            if (!$invoice->issued_at) {
+                $invoice->issued_at = now();
+            }
+            if (empty($invoice->invoice_number)) {
+                $invoice->invoice_number = 'INV-' . date('Y') . '-' . str_pad(
+                    static::whereYear('created_at', date('Y'))->count() + 1,
+                    6,
+                    '0',
+                    STR_PAD_LEFT
+                );
+            }
+            if (!$invoice->status) {
+                $invoice->status = 'Unpaid';
+            }
+        });
+
+        static::saving(function ($invoice) {
+            $invoice->calculateBalance();
+        });
     }
 }

@@ -11,7 +11,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('finance', function (Blueprint $table) {
+        if (!Schema::hasTable('finance')) {
+            Schema::create('finance', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->enum('transaction_type', ['revenue', 'expense', 'salary_payment'])->default('revenue');
             $table->uuid('reference_id')->nullable()->comment('ID from Surgeries, LabPayments, Expenses, or Payroll');
@@ -29,8 +30,9 @@ return new class extends Migration
             $table->index('status');
         });
 
-        // Add UUID generation
-        DB::statement('ALTER TABLE finance MODIFY COLUMN id CHAR(36) NOT NULL');
+            // Add UUID generation
+            DB::statement('ALTER TABLE finance MODIFY COLUMN id CHAR(36) NOT NULL');
+        }
     }
 
     /**

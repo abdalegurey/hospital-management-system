@@ -11,9 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('users', function (Blueprint $table) {
-            $table->enum('status', ['pending', 'active', 'inactive'])->default('pending')->after('role');
-        });
+        if (!Schema::hasColumn('users', 'status')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->enum('status', ['pending', 'active', 'inactive'])->default('pending')->after('role');
+            });
+        }
     }
 
     /**

@@ -8,7 +8,8 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('revenues', function (Blueprint $table) {
+        if (!Schema::hasTable('revenues')) {
+            Schema::create('revenues', function (Blueprint $table) {
             $table->id();
             $table->foreignId('receptionist_id')->constrained('users')->onDelete('cascade');
             $table->enum('source_type', ['surgery', 'lab', 'patient', 'pharmacy'])->default('surgery');
@@ -22,7 +23,8 @@ return new class extends Migration
             $table->index(['receptionist_id', 'date']);
             $table->index(['source_type', 'date']);
             $table->index(['reference_type', 'reference_id']);
-        });
+            });
+        }
     }
 
     public function down(): void

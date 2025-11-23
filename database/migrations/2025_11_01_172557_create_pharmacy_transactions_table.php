@@ -11,7 +11,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('pharmacy_transactions', function (Blueprint $table) {
+        if (!Schema::hasTable('pharmacy_transactions')) {
+            Schema::create('pharmacy_transactions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('medicine_id')->constrained()->onDelete('cascade');
             $table->enum('transaction_type', ['IN', 'OUT']); // IN = restock, OUT = sale
@@ -26,7 +27,8 @@ return new class extends Migration
 
             $table->index(['medicine_id', 'transaction_type']);
             $table->index('transaction_date');
-        });
+            });
+        }
     }
 
     /**

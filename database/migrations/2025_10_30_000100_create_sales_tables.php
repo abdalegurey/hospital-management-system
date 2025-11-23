@@ -8,7 +8,8 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('sales', function (Blueprint $table) {
+        if (!Schema::hasTable('sales')) {
+            Schema::create('sales', function (Blueprint $table) {
             $table->id();
             $table->string('customer_name')->nullable();
             $table->decimal('subtotal', 12, 2)->default(0);
@@ -19,7 +20,7 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        Schema::create('sale_items', function (Blueprint $table) {
+            Schema::create('sale_items', function (Blueprint $table) {
             $table->id();
             $table->foreignId('sale_id')->constrained('sales')->onDelete('cascade');
             $table->foreignId('medicine_id')->constrained('medicines')->onDelete('cascade');
@@ -27,7 +28,8 @@ return new class extends Migration
             $table->decimal('unit_price', 12, 2);
             $table->decimal('total_price', 12, 2);
             $table->timestamps();
-        });
+            });
+        }
     }
 
     public function down(): void

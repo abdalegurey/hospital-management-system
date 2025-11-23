@@ -27,8 +27,13 @@ class AuthServiceProvider extends ServiceProvider
         // Admin gate - full access
         Gate::define('is_admin', fn($user) => $user->role === 'Admin');
         
-        // Receptionist gate - patient registration, appointments
-        Gate::define('is_receptionist', fn($user) => $user->role === 'Receptionist');
+        // Receptionist gate - patient registration, appointments (supports multiple variations)
+        Gate::define('is_receptionist', function($user) {
+            $role = $user->role ?? '';
+            $hasSpatie = method_exists($user, 'hasRole');
+            return in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
+        });
         
         // Doctor gate - appointments, prescriptions, lab tests, admissions
         Gate::define('is_doctor', fn($user) => $user->role === 'Doctor');
@@ -72,12 +77,57 @@ class AuthServiceProvider extends ServiceProvider
         // GRANULAR APPOINTMENT PERMISSIONS
         // ========================================
         // Receptionist: Create, Edit, View, Delete, Generate PDF
-        Gate::define('appointment.create', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
-        Gate::define('appointment.edit', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
-        Gate::define('appointment.view', fn($user) => in_array($user->role, ['Admin', 'Receptionist', 'Doctor', 'Nurse']));
-        Gate::define('appointment.delete', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
-        Gate::define('appointment.pdf', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
-        Gate::define('appointment.update_status', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
+        Gate::define('appointment.view', function($user) {
+            $role = $user->role ?? '';
+            $hasSpatie = method_exists($user, 'hasRole');
+            $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
+            $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
+            $isDoctor = in_array($role, ['Doctor', 'doctor'], true) || ($hasSpatie && $user->hasRole('Doctor'));
+            $isNurse = in_array($role, ['Nurse', 'nurse'], true) || ($hasSpatie && $user->hasRole('Nurse'));
+            return $isReceptionist || $isAdmin || $isDoctor || $isNurse;
+        });
+        Gate::define('appointment.create', function($user) {
+            $role = $user->role ?? '';
+            $hasSpatie = method_exists($user, 'hasRole');
+            $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
+            $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
+            return $isReceptionist || $isAdmin;
+        });
+        Gate::define('appointment.edit', function($user) {
+            $role = $user->role ?? '';
+            $hasSpatie = method_exists($user, 'hasRole');
+            $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
+            $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
+            return $isReceptionist || $isAdmin;
+        });
+        Gate::define('appointment.delete', function($user) {
+            $role = $user->role ?? '';
+            $hasSpatie = method_exists($user, 'hasRole');
+            $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
+            $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
+            return $isReceptionist || $isAdmin;
+        });
+        Gate::define('appointment.pdf', function($user) {
+            $role = $user->role ?? '';
+            $hasSpatie = method_exists($user, 'hasRole');
+            $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
+            $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
+            return $isReceptionist || $isAdmin;
+        });
+        Gate::define('appointment.update_status', function($user) {
+            $role = $user->role ?? '';
+            $hasSpatie = method_exists($user, 'hasRole');
+            $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
+            $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
+            $isDoctor = in_array($role, ['Doctor', 'doctor'], true) || ($hasSpatie && $user->hasRole('Doctor'));
+            return $isReceptionist || $isAdmin || $isDoctor;
+        });
         
         // ========================================
         // LAB TEST WORKFLOW PERMISSIONS
@@ -159,5 +209,29 @@ class AuthServiceProvider extends ServiceProvider
         Gate::define('manage_lab_payments', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
         Gate::define('enter_lab_results', fn($user) => in_array($user->role, ['Admin', 'Lab Technician']));
         Gate::define('view_lab_results', fn($user) => in_array($user->role, ['Admin', 'Doctor', 'Lab Technician']));
+        
+        // ========================================
+        // PATIENT CONTROLLER PERMISSIONS (Resource Gates)
+        // ========================================
+        // For PatientController: index, show
+        Gate::define('patients.view-any', function($user) {
+            $role = $user->role ?? '';
+            $hasSpatie = method_exists($user, 'hasRole');
+            $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
+            $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
+            $isDoctor = in_array($role, ['Doctor', 'doctor'], true) || ($hasSpatie && $user->hasRole('Doctor'));
+            $isNurse = in_array($role, ['Nurse', 'nurse'], true) || ($hasSpatie && $user->hasRole('Nurse'));
+            return $isReceptionist || $isAdmin || $isDoctor || $isNurse;
+        });
+        // For PatientController: create, store, edit, update, destroy, generatePdf
+        Gate::define('patients.manage', function($user) {
+            $role = $user->role ?? '';
+            $hasSpatie = method_exists($user, 'hasRole');
+            $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+                ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
+            $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
+            return $isReceptionist || $isAdmin;
+        });
     }
 }

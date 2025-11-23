@@ -8,9 +8,11 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('appointments', function (Blueprint $table) {
-            $table->timestamp('completed_at')->nullable()->after('appointment_date');
-        });
+        if (!Schema::hasColumn('appointments', 'completed_at')) {
+            Schema::table('appointments', function (Blueprint $table) {
+                $table->timestamp('completed_at')->nullable()->after('appointment_date');
+            });
+        }
     }
 
     public function down(): void

@@ -11,7 +11,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('lab_test_categories', function (Blueprint $table) {
+        if (!Schema::hasTable('lab_test_categories')) {
+            Schema::create('lab_test_categories', function (Blueprint $table) {
             $table->id();
             $table->string('category_name'); // e.g., Biochemistry, Hematology
             $table->string('test_name'); // e.g., Total Bilirubin, CBC
@@ -21,7 +22,8 @@ return new class extends Migration
             $table->boolean('is_active')->default(true);
             $table->integer('sort_order')->default(0);
             $table->timestamps();
-        });
+            });
+        }
     }
 
     /**

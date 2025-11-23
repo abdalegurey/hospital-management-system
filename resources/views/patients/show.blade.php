@@ -95,18 +95,11 @@
                                 Create Lab Request
                                 <i class="fas fa-flask ml-2"></i>
                             </a>
-                            @if(Route::has('radiology-requests.create'))
-                                <a href="{{ route('radiology-requests.create', ['patient_id' => $patient->id]) }}"
-                                   class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
-                                    Create Radiology Request
-                                    <i class="fas fa-x-ray ml-2"></i>
-                                </a>
-                            @else
-                                <div class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-gray-400 border border-gray-200 rounded-lg">
-                                    Radiology module coming soon
-                                    <i class="fas fa-x-ray ml-2"></i>
-                                </div>
-                            @endif
+                            <a href="{{ route('radiology.requests.create', ['patient_id' => $patient->id]) }}"
+                               class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
+                                Create Radiology Request
+                                <i class="fas fa-x-ray ml-2"></i>
+                            </a>
                         </div>
                     </div>
 

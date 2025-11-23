@@ -12,7 +12,8 @@ return new class extends Migration
     public function up(): void
     {
         // Lab Requests created by doctors
-        Schema::create('lab_requests', function (Blueprint $table) {
+        if (!Schema::hasTable('lab_requests')) {
+            Schema::create('lab_requests', function (Blueprint $table) {
             $table->id();
             $table->foreignId('patient_id')->constrained('patients')->onDelete('cascade');
             $table->foreignId('doctor_id')->constrained('doctors')->onDelete('cascade');
@@ -26,7 +27,8 @@ return new class extends Migration
             $table->timestamp('paid_at')->nullable();
             $table->timestamp('completed_at')->nullable();
             $table->timestamps();
-        });
+            });
+        }
     }
 
     /**

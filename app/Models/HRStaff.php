@@ -19,17 +19,35 @@ class HRStaff extends Model
     protected $fillable = [
         'id',
         'user_id',
+        'employee_id',
         'full_name',
+        'phone',
+        'email',
+        'date_of_birth',
+        'gender',
+        'address',
+        'emergency_contact_name',
+        'emergency_contact_phone',
         'role',
         'department_id',
         'salary',
         'hire_date',
+        'termination_date',
+        'termination_reason',
+        'annual_leave_balance',
+        'sick_leave_balance',
+        'casual_leave_balance',
         'status',
     ];
 
     protected $casts = [
         'salary' => 'decimal:2',
         'hire_date' => 'date',
+        'date_of_birth' => 'date',
+        'termination_date' => 'date',
+        'annual_leave_balance' => 'integer',
+        'sick_leave_balance' => 'integer',
+        'casual_leave_balance' => 'integer',
     ];
 
     protected static function boot()
@@ -40,10 +58,50 @@ class HRStaff extends Model
             if (empty($model->id)) {
                 $model->id = (string) Str::uuid();
             }
+            if (empty($model->employee_id)) {
+                $year = date('Y');
+                $deptCode = $model->department ? substr(strtoupper($model->department->name), 0, 3) : 'EMP';
+                $model->employee_id = $deptCode . '-' . $year . '-' . str_pad(
+                    static::whereYear('hire_date', $year)->count() + 1,
+                    4,
+                    '0',
+                    STR_PAD_LEFT
+                );
+            }
+            // Set default leave balances
+            if (!isset($model->annual_leave_balance)) {
+                $model->annual_leave_balance = 30; // 30 days annual leave
+            }
+            if (!isset($model->sick_leave_balance)) {
+                $model->sick_leave_balance = 10; // 10 days sick leave
+            }
+            if (!isset($model->casual_leave_balance)) {
+                $model->casual_leave_balance = 7; // 7 days casual leave
+            }
         });
     }
 
     // Relationships
+    public function attendance()
+    {
+        return $this->hasMany(EmployeeAttendance::class);
+    }
+
+    public function leaves()
+    {
+        return $this->hasMany(EmployeeLeave::class);
+    }
+
+    public function payrollRecords()
+    {
+        return $this->hasMany(PayrollRecord::class);
+    }
+
+    public function performanceReviews()
+    {
+        return $this->hasMany(EmployeePerformance::class);
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);

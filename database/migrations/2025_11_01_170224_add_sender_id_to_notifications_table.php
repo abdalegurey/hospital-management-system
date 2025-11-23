@@ -11,9 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('notifications', function (Blueprint $table) {
-            $table->foreignId('sender_id')->nullable()->after('user_id')->constrained('users')->onDelete('cascade');
-        });
+        if (!Schema::hasColumn('notifications', 'sender_id')) {
+            Schema::table('notifications', function (Blueprint $table) {
+                $table->foreignId('sender_id')->nullable()->after('user_id')->constrained('users')->onDelete('cascade');
+            });
+        }
     }
 
     /**

@@ -8,7 +8,8 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('wards', function (Blueprint $table) {
+        if (!Schema::hasTable('wards')) {
+            Schema::create('wards', function (Blueprint $table) {
             $table->id();
             $table->string('name'); // e.g., "Ward A", "ICU", "Emergency"
             $table->string('type'); // General, ICU, Emergency, Private
@@ -18,7 +19,8 @@ return new class extends Migration
             $table->text('description')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestamps();
-        });
+            });
+        }
     }
 
     public function down(): void

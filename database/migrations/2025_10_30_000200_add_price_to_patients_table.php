@@ -8,9 +8,11 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('patients', function (Blueprint $table) {
-            $table->decimal('price', 10, 2)->default(0)->after('medical_history');
-        });
+        if (!Schema::hasColumn('patients', 'price')) {
+            Schema::table('patients', function (Blueprint $table) {
+                $table->decimal('price', 10, 2)->default(0)->after('medical_history');
+            });
+        }
     }
 
     public function down(): void

@@ -19,7 +19,7 @@
 
         <!-- Restock Form -->
         <div class="bg-white rounded-lg shadow p-6">
-            <form method="POST" action="{{ route('pharmacist.process-restock') }}">
+            <form method="POST" action="{{ route('pharmacist.restock.process') }}">
                 @csrf
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">

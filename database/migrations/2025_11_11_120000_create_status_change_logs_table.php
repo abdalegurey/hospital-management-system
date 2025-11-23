@@ -9,7 +9,8 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('status_change_logs', function (Blueprint $table) {
+        if (!Schema::hasTable('status_change_logs')) {
+            Schema::create('status_change_logs', function (Blueprint $table) {
             $table->id();
             $table->foreignId('receptionist_id')
                 ->constrained('users')
@@ -24,9 +25,9 @@ return new class extends Migration
                 ->nullOnDelete();
             $table->string('new_status', 50);
             $table->timestamps();
-        });
+            });
 
-        // Expand appointment status enum to include pending payment and temporarily keep legacy values
+            // Expand appointment status enum to include pending payment and temporarily keep legacy values
         DB::statement("
             ALTER TABLE appointments
             MODIFY COLUMN status ENUM('Scheduled', 'In Progress', 'Completed', 'Cancelled', 'Pending Payment', 'No-Show')
@@ -59,11 +60,13 @@ return new class extends Migration
             MODIFY COLUMN status ENUM('Pending Payment', 'In Progress', 'Completed', 'Cancelled', 'Scheduled')
             NOT NULL DEFAULT 'Pending Payment'
         ");
+        }
     }
 
     public function down(): void
     {
-        // Revert lab request statuses back to original options
+        if (Schema::hasTable('status_change_logs')) {
+            // Revert lab request statuses back to original options
         DB::statement("UPDATE lab_requests SET status = 'Processing' WHERE status = 'In Progress'");
 
         DB::statement("
@@ -81,7 +84,8 @@ return new class extends Migration
             NOT NULL DEFAULT 'Scheduled'
         ");
 
-        Schema::dropIfExists('status_change_logs');
+            Schema::dropIfExists('status_change_logs');
+        }
     }
 };
 

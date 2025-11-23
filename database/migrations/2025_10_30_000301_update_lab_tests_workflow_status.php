@@ -10,8 +10,12 @@ return new class extends Migration
     {
         Schema::table('lab_tests', function (Blueprint $table) {
             // Update status enum to include workflow statuses
-            $table->string('payment_status')->default('Pending')->after('status'); // Pending, Paid
-            $table->decimal('test_fee', 10, 2)->default(0)->after('payment_status');
+            if (!Schema::hasColumn('lab_tests', 'payment_status')) {
+                $table->string('payment_status')->default('Pending')->after('status'); // Pending, Paid
+            }
+            if (!Schema::hasColumn('lab_tests', 'test_fee')) {
+                $table->decimal('test_fee', 10, 2)->default(0)->after('payment_status');
+            }
         });
     }
 

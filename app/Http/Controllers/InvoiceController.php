@@ -101,17 +101,22 @@ class InvoiceController extends Controller
             // Record payment transaction if needed
             $paid = (float) ($request->input('amount_paid') ?? 0);
             if ($paid > 0) {
-                Payment::create([
+                $payment = Payment::create([
                     'invoice_id' => $invoice->id,
                     'amount' => $paid,
                     'payment_method' => $request->input('payment_method', 'Cash'),
                     'status' => 'Completed',
                     'transaction_id' => null,
-                    'reference_number' => null,
+                    'reference_number' => $request->input('reference_number'),
                     'notes' => 'Initial payment on invoice creation',
                     'processed_by' => auth()->id(),
                     'payment_date' => now(),
                 ]);
+
+                \App\Services\AccountingService::recordPayment($payment);
+                $invoice->refresh();
+                $invoice->calculateBalance();
+                $invoice->save();
             }
 
             return $invoice->fresh(['patient', 'items', 'payments']);
@@ -134,21 +139,21 @@ class InvoiceController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        Payment::create([
+        $payment = Payment::create([
             'invoice_id' => $invoice->id,
             'amount' => $request->amount,
             'payment_method' => $request->payment_method,
             'status' => 'Completed',
+            'reference_number' => $request->input('reference_number'),
             'notes' => $request->notes,
             'processed_by' => auth()->id(),
             'payment_date' => now(),
         ]);
 
-        // Refresh derived status
-        $paid = $invoice->payments()->where('status', 'Completed')->sum('amount');
-        $invoice->update([
-            'status' => $paid >= $invoice->final_amount ? 'Paid' : ($paid > 0 ? 'Partially Paid' : 'Pending'),
-        ]);
+        \App\Services\AccountingService::recordPayment($payment);
+        $invoice->refresh();
+        $invoice->calculateBalance();
+        $invoice->save();
 
         return back()->with('success', 'Payment recorded.');
     }

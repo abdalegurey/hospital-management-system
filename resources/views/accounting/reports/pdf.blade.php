@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Financial Report - {{ $accountingReport->report_number ?? $accountingReport->id }}</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'DejaVu Sans', Arial, sans-serif;
+            font-size: 10px;
+            line-height: 1.4;
+            color: #333;
+            padding: 20px;
+        }
+        .header {
+            text-align: center;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            margin-bottom: 20px;
+            border-radius: 5px;
+        }
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 5px;
+        }
+        .header p {
+            font-size: 12px;
+            opacity: 0.9;
+        }
+        .report-info {
+            display: table;
+            width: 100%;
+            margin-bottom: 20px;
+        }
+        .report-info-left {
+            display: table-cell;
+            width: 50%;
+            vertical-align: top;
+        }
+        .report-info-right {
+            display: table-cell;
+            width: 50%;
+            vertical-align: top;
+            text-align: right;
+        }
+        .summary-section {
+            background: #f3f4f6;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 5px;
+        }
+        .summary-section h2 {
+            font-size: 14px;
+            margin-bottom: 10px;
+            color: #1f2937;
+            font-weight: bold;
+        }
+        .summary-grid {
+            display: table;
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        .summary-item {
+            display: table-cell;
+            width: 25%;
+            padding: 10px;
+            text-align: center;
+            background: white;
+            margin: 5px;
+            border-radius: 3px;
+        }
+        .summary-item-label {
+            font-size: 9px;
+            color: #666;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+        }
+        .summary-item-value {
+            font-size: 18px;
+            font-weight: bold;
+            color: #1f2937;
+        }
+        .summary-item-value.revenue { color: #059669; }
+        .summary-item-value.expense { color: #dc2626; }
+        .summary-item-value.profit { color: #2563eb; }
+        .summary-item-value.outstanding { color: #d97706; }
+        .table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 20px;
+            background: white;
+        }
+        .table th {
+            background-color: #1f2937;
+            color: white;
+            padding: 10px;
+            text-align: left;
+            font-size: 10px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        .table td {
+            padding: 8px;
+            border-bottom: 1px solid #e5e7eb;
+            font-size: 9px;
+        }
+        .table .right {
+            text-align: right;
+        }
+        .table .center {
+            text-align: center;
+        }
+        .table tfoot {
+            background-color: #f9fafb;
+            font-weight: bold;
+        }
+        .table tfoot td {
+            border-top: 2px solid #1f2937;
+            padding: 10px;
+        }
+        .status-badge {
+            padding: 3px 8px;
+            border-radius: 3px;
+            font-size: 8px;
+            font-weight: bold;
+            display: inline-block;
+        }
+        .status-paid { background-color: #d1fae5; color: #065f46; }
+        .status-unpaid { background-color: #fee2e2; color: #991b1b; }
+        .status-partial { background-color: #fef3c7; color: #92400e; }
+        .footer {
+            margin-top: 30px;
+            padding-top: 15px;
+            border-top: 1px solid #e5e7eb;
+            text-align: center;
+            color: #666;
+            font-size: 8px;
+        }
+        .breakdown-section {
+            margin-top: 20px;
+            page-break-inside: avoid;
+        }
+        .breakdown-grid {
+            display: table;
+            width: 100%;
+        }
+        .breakdown-item {
+            display: table-cell;
+            width: 50%;
+            padding: 10px;
+            vertical-align: top;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
+        <p>Financial Report</p>
+    </div>
+
+    <div class="report-info">
+        <div class="report-info-left">
+            <h3>Report Information</h3>
+            <p>
+                <strong>Report Type:</strong> {{ $accountingReport->report_type }}<br>
+                <strong>Report Number:</strong> {{ $accountingReport->report_number ?? $accountingReport->id }}<br>
+                <strong>Generated By:</strong> {{ $accountingReport->generatedBy->name ?? 'System' }}<br>
+                <strong>Generated At:</strong> {{ \Carbon\Carbon::parse($accountingReport->generated_at)->format('M d, Y H:i') }}
+            </p>
+        </div>
+        <div class="report-info-right">
+            <h3>Report Period</h3>
+            <p>
+                <strong>Start Date:</strong> {{ \Carbon\Carbon::parse($accountingReport->period_start)->format('M d, Y') }}<br>
+                <strong>End Date:</strong> {{ \Carbon\Carbon::parse($accountingReport->period_end)->format('M d, Y') }}<br>
+                <strong>Duration:</strong> {{ \Carbon\Carbon::parse($accountingReport->period_start)->diffInDays(\Carbon\Carbon::parse($accountingReport->period_end)) + 1 }} days
+            </p>
+        </div>
+    </div>
+
+    <!-- Financial Summary -->
+    <div class="summary-section">
+        <h2>Financial Summary</h2>
+        <div class="summary-grid">
+            <div class="summary-item">
+                <div class="summary-item-label">Total Revenue</div>
+                <div class="summary-item-value revenue">${{ number_format($accountingReport->total_revenue ?? 0, 2) }}</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-item-label">Total Expenses</div>
+                <div class="summary-item-value expense">${{ number_format($accountingReport->total_expenses ?? 0, 2) }}</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-item-label">Net Profit</div>
+                <div class="summary-item-value profit">${{ number_format($accountingReport->net_profit ?? 0, 2) }}</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-item-label">Outstanding Balance</div>
+                <div class="summary-item-value outstanding">${{ number_format($accountingReport->outstanding_balance ?? 0, 2) }}</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Invoice Statistics -->
+    <div class="summary-section">
+        <h2>Invoice Statistics</h2>
+        <div class="summary-grid">
+            <div class="summary-item">
+                <div class="summary-item-label">Total Invoices</div>
+                <div class="summary-item-value">{{ $accountingReport->total_invoices ?? 0 }}</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-item-label">Paid Invoices</div>
+                <div class="summary-item-value" style="color: #059669;">{{ $accountingReport->paid_invoices ?? 0 }}</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-item-label">Unpaid Invoices</div>
+                <div class="summary-item-value" style="color: #dc2626;">{{ $accountingReport->unpaid_invoices ?? 0 }}</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-item-label">Partial Invoices</div>
+                <div class="summary-item-value" style="color: #d97706;">{{ $accountingReport->partial_invoices ?? 0 }}</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Breakdown Details -->
+    @php
+        $breakdown = is_string($accountingReport->breakdown) ? json_decode($accountingReport->breakdown, true) : $accountingReport->breakdown;
+        $breakdown = is_array($breakdown) ? $breakdown : [];
+    @endphp
+
+    @if(isset($breakdown['by_method']) && is_array($breakdown['by_method']))
+    <div class="breakdown-section">
+        <h2 style="font-size: 14px; margin-bottom: 10px; color: #1f2937;">Revenue by Payment Method</h2>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Payment Method</th>
+                    <th class="right">Amount</th>
+                    <th class="right">Percentage</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($breakdown['by_method'] as $method => $amount)
+                @if(is_numeric($amount))
+                <tr>
+                    <td>{{ ucfirst($method) }}</td>
+                    <td class="right">${{ number_format((float)$amount, 2) }}</td>
+                    <td class="right">
+                        {{ ($accountingReport->total_revenue ?? 0) > 0 ? number_format(((float)$amount / (float)$accountingReport->total_revenue) * 100, 2) : 0 }}%
+                    </td>
+                </tr>
+                @endif
+                @endforeach
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td><strong>Total</strong></td>
+                    <td class="right"><strong>${{ number_format($accountingReport->total_revenue ?? 0, 2) }}</strong></td>
+                    <td class="right"><strong>100%</strong></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    @endif
+
+    @if(isset($breakdown['by_status']) && is_array($breakdown['by_status']))
+    <div class="breakdown-section">
+        <h2 style="font-size: 14px; margin-bottom: 10px; color: #1f2937;">Invoices by Status</h2>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Status</th>
+                    <th class="center">Count</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($breakdown['by_status'] as $status => $count)
+                <tr>
+                    <td>{{ ucfirst($status) }}</td>
+                    <td class="center"><strong>{{ is_numeric($count) ? $count : 0 }}</strong></td>
+                </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+    @endif
+
+    <!-- Profit & Loss Summary -->
+    <div class="summary-section">
+        <h2>Profit & Loss Summary</h2>
+        <table class="table" style="width: 100%; margin-top: 10px;">
+            <tr>
+                <td style="width: 70%;"><strong>Total Revenue</strong></td>
+                <td class="right" style="color: #059669; font-weight: bold;">${{ number_format($accountingReport->total_revenue ?? 0, 2) }}</td>
+            </tr>
+            <tr>
+                <td><strong>Total Expenses</strong></td>
+                <td class="right" style="color: #dc2626; font-weight: bold;">-${{ number_format($accountingReport->total_expenses ?? 0, 2) }}</td>
+            </tr>
+            <tr style="background-color: #eff6ff; border-top: 2px solid #2563eb; border-bottom: 2px solid #2563eb;">
+                <td><strong>Net Profit/Loss</strong></td>
+                <td class="right" style="font-size: 14px; font-weight: bold; color: {{ ($accountingReport->net_profit ?? 0) >= 0 ? '#059669' : '#dc2626' }};">
+                    {{ ($accountingReport->net_profit ?? 0) >= 0 ? '+' : '' }}${{ number_format($accountingReport->net_profit ?? 0, 2) }}
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="footer">
+        <p><strong>Hospital Management System</strong></p>
+        <p>Report Generated on {{ now()->format('M d, Y H:i:s') }}</p>
+        <p>This is a computer-generated financial report and does not require a signature.</p>
+    </div>
+</body>
+</html>
+
+

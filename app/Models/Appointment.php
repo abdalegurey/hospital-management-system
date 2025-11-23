@@ -34,6 +34,7 @@ class Appointment extends Model
         'reason',
         'notes',
         'is_emergency',
+        'is_free',
         'consultation_fee',
     ];
 
@@ -41,8 +42,46 @@ class Appointment extends Model
         'appointment_date' => 'datetime',
         'completed_at' => 'datetime',
         'is_emergency' => 'boolean',
+        'is_free' => 'boolean',
         'consultation_fee' => 'decimal:2',
     ];
+
+    protected static function boot()
+    {
+        parent::boot();
+
+        static::saving(function ($appointment) {
+            if ($appointment->is_free) {
+                $appointment->consultation_fee = 0;
+            }
+            if (isset($appointment->consultation_fee) && $appointment->consultation_fee < 0) {
+                $appointment->consultation_fee = 0;
+            }
+        });
+    }
+
+    public function isFree(): bool
+    {
+        return (bool) $this->is_free;
+    }
+
+    public function hasDiscount(): bool
+    {
+        if ($this->is_free) {
+            return false;
+        }
+        $doctorFee = $this->doctor->consultation_fee ?? 0;
+        return $this->consultation_fee < $doctorFee && $this->consultation_fee > 0;
+    }
+
+    public function getDiscountAmountAttribute(): float
+    {
+        if ($this->is_free) {
+            return $this->doctor->consultation_fee ?? 0;
+        }
+        $doctorFee = $this->doctor->consultation_fee ?? 0;
+        return max(0, $doctorFee - $this->consultation_fee);
+    }
 
     public function patient()
     {
@@ -82,5 +121,10 @@ class Appointment extends Model
     public function statusChangeLogs()
     {
         return $this->hasMany(StatusChangeLog::class);
+    }
+
+    public function radiologyRequests()
+    {
+        return $this->hasMany(RadiologyRequest::class);
     }
 }

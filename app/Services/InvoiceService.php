@@ -166,5 +166,17 @@ class InvoiceService
 
         return $prefix . '-' . str_pad($newNumber, 5, '0', STR_PAD_LEFT);
     }
+
+    /**
+     * Create invoice with accounting tracking
+     */
+    public static function createInvoice(array $data): Invoice
+    {
+        $invoice = Invoice::create($data);
+        
+        \App\Services\AccountingService::recordInvoiceCreated($invoice);
+        
+        return $invoice;
+    }
 }
 

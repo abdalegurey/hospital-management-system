@@ -119,4 +119,9 @@ class Patient extends Model
     {
         return $this->hasMany(Invoice::class);
     }
+
+    public function radiologyRequests()
+    {
+        return $this->hasMany(RadiologyRequest::class);
+    }
 }

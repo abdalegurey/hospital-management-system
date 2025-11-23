@@ -11,7 +11,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('medicine_purchases', function (Blueprint $table) {
+        if (!Schema::hasTable('medicine_purchases')) {
+            Schema::create('medicine_purchases', function (Blueprint $table) {
             $table->id();
             $table->string('invoice_number')->unique();
             $table->foreignId('medicine_id')->constrained('medicines')->onDelete('cascade');
@@ -26,7 +27,8 @@ return new class extends Migration
             $table->text('notes')->nullable();
             $table->foreignId('added_by')->constrained('users')->onDelete('cascade'); // Pharmacist who added
             $table->timestamps();
-        });
+            });
+        }
     }
 
     /**

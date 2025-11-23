@@ -6,9 +6,14 @@ use App\Models\Doctor;
 use App\Models\User;
 use App\Models\HRStaff;
 use App\Models\Department;
+use App\Models\EmployeeAttendance;
+use App\Models\EmployeeLeave;
+use App\Models\PayrollRecord;
+use App\Models\EmployeePerformance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
 
 class HRController extends Controller
 {
@@ -43,6 +48,7 @@ class HRController extends Controller
             })
             ->when($filters['search'] ?? null, function ($query) use ($filters) {
                 $query->where('full_name', 'like', "%{$filters['search']}%")
+                    ->orWhere('employee_id', 'like', "%{$filters['search']}%")
                     ->orWhereHas('user', function ($q) use ($filters) {
                         $q->where('email', 'like', "%{$filters['search']}%");
                     });
@@ -54,11 +60,21 @@ class HRController extends Controller
         $pendingUsers = User::where('status', 'pending')->whereNull('role')->get();
         $doctors = Doctor::with('department')->orderBy('first_name')->get();
         
+        // Enhanced statistics for HR Dashboard
+        $today = Carbon::today()->format('Y-m-d');
+        $thisMonth = Carbon::now()->startOfMonth();
+        
         $stats = [
             'total_staff' => HRStaff::count(),
             'active_staff' => HRStaff::where('status', 'active')->count(),
             'pending_approvals' => User::where('status', 'pending')->count(),
             'total_departments' => Department::count(),
+            'today_present' => EmployeeAttendance::where('attendance_date', $today)->where('status', 'Present')->count(),
+            'today_absent' => EmployeeAttendance::where('attendance_date', $today)->where('status', 'Absent')->count(),
+            'pending_leaves' => EmployeeLeave::where('status', 'Pending')->count(),
+            'this_month_payroll' => PayrollRecord::whereBetween('pay_period_start', [$thisMonth, Carbon::now()])->where('status', 'Paid')->sum('net_salary') ?? 0,
+            'total_pending_leaves' => EmployeeLeave::where('status', 'Pending')->count(),
+            'active_payrolls' => PayrollRecord::where('status', 'Pending')->count(),
         ];
 
         return view('hr.dashboard', compact('staff', 'departments', 'pendingUsers', 'filters', 'stats', 'doctors'));
@@ -94,21 +110,39 @@ class HRController extends Controller
         DB::beginTransaction();
         try {
             // Update user role and status
-            $user->update([
+            $updateData = [
                 'role' => $validated['role'],
                 'status' => 'active',
-            ]);
+            ];
+            
+            // Also update name if provided
+            if (!empty($validated['full_name'])) {
+                $updateData['name'] = $validated['full_name'];
+            }
+            
+            $user->update($updateData);
 
-            // Create HR staff record
-            HRStaff::create([
-                'user_id' => $user->id,
-                'full_name' => $validated['full_name'],
-                'role' => $validated['role'],
-                'department_id' => $validated['department_id'] ?? null,
-                'salary' => $validated['salary'] ?? 0,
-                'hire_date' => now(),
-                'status' => 'active',
-            ]);
+            // Check if HRStaff record already exists, update or create
+            $hrStaff = HRStaff::where('user_id', $user->id)->first();
+            if ($hrStaff) {
+                $hrStaff->update([
+                    'full_name' => $validated['full_name'],
+                    'role' => $validated['role'],
+                    'department_id' => $validated['department_id'] ?? null,
+                    'salary' => $validated['salary'] ?? 0,
+                    'status' => 'active',
+                ]);
+            } else {
+                HRStaff::create([
+                    'user_id' => $user->id,
+                    'full_name' => $validated['full_name'],
+                    'role' => $validated['role'],
+                    'department_id' => $validated['department_id'] ?? null,
+                    'salary' => $validated['salary'] ?? 0,
+                    'hire_date' => now(),
+                    'status' => 'active',
+                ]);
+            }
 
             // If role is Doctor, also create/update Doctor record
             if ($validated['role'] === 'Doctor' && $validated['department_id']) {
@@ -130,8 +164,21 @@ class HRController extends Controller
 
             return redirect()->route('hr.pending-users')
                 ->with('success', 'Role assigned successfully. User can now access the system.');
+        } catch (\Illuminate\Database\QueryException $e) {
+            DB::rollBack();
+            \Log::error('Error assigning role: ' . $e->getMessage(), [
+                'user_id' => $user->id,
+                'role' => $validated['role'] ?? null,
+                'exception' => $e
+            ]);
+            return back()->with('error', 'Database error: ' . $e->getMessage())->withInput();
         } catch (\Exception $e) {
             DB::rollBack();
+            \Log::error('Error assigning role: ' . $e->getMessage(), [
+                'user_id' => $user->id,
+                'role' => $validated['role'] ?? null,
+                'exception' => $e
+            ]);
             return back()->with('error', 'Error assigning role: ' . $e->getMessage())->withInput();
         }
     }
@@ -147,12 +194,36 @@ class HRController extends Controller
             'department_id' => 'required_if:role,Doctor|nullable|exists:departments,id',
             'salary' => 'nullable|numeric|min:0',
             'status' => 'required|in:active,inactive,terminated,on_leave',
+            'phone' => 'nullable|string|max:20',
+            'email' => 'nullable|email|max:255',
         ]);
 
-        $staff->update($validated);
+        DB::beginTransaction();
+        try {
+            $staff->update($validated);
+            
+            // Also update user record if needed
+            if ($staff->user) {
+                $userUpdate = [];
+                if (!empty($validated['full_name'])) {
+                    $userUpdate['name'] = $validated['full_name'];
+                }
+                if (!empty($validated['email'])) {
+                    $userUpdate['email'] = $validated['email'];
+                }
+                if (!empty($userUpdate)) {
+                    $staff->user->update($userUpdate);
+                }
+            }
 
-        return redirect()->route('hr.index')
-            ->with('success', 'Staff information updated successfully.');
+            DB::commit();
+
+            return redirect()->route('hr.index')
+                ->with('success', 'Staff information updated successfully.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error updating staff: ' . $e->getMessage())->withInput();
+        }
     }
 
     /**
@@ -222,5 +293,505 @@ class HRController extends Controller
 
         return redirect()->route('hr.index')
             ->with('success', 'Department deleted successfully.');
+    }
+
+    // ==================== ATTENDANCE MANAGEMENT ====================
+
+    /**
+     * Display attendance management page
+     */
+    public function attendance(Request $request)
+    {
+        $filters = $request->only(['user_id', 'date', 'status', 'start_date', 'end_date']);
+        
+        $query = EmployeeAttendance::with(['user', 'hrStaff.department', 'markedBy']);
+        
+        if ($filters['user_id'] ?? null) {
+            $query->where('user_id', $filters['user_id']);
+        }
+        
+        if ($filters['date'] ?? null) {
+            $query->whereDate('attendance_date', $filters['date']);
+        } elseif ($filters['start_date'] ?? null && $filters['end_date'] ?? null) {
+            $query->whereBetween('attendance_date', [$filters['start_date'], $filters['end_date']]);
+        } else {
+            // Default to today if no date filter
+            $query->whereDate('attendance_date', Carbon::today());
+        }
+        
+        if ($filters['status'] ?? null) {
+            $query->where('status', $filters['status']);
+        }
+        
+        $attendance = $query->orderByDesc('attendance_date')->orderByDesc('check_in')->paginate(20);
+        
+        $staff = HRStaff::where('status', 'active')->with('user')->orderBy('full_name')->get();
+        
+        // Statistics
+        $today = Carbon::today();
+        $stats = [
+            'today_present' => EmployeeAttendance::whereDate('attendance_date', $today)->where('status', 'Present')->count(),
+            'today_absent' => EmployeeAttendance::whereDate('attendance_date', $today)->where('status', 'Absent')->count(),
+            'today_late' => EmployeeAttendance::whereDate('attendance_date', $today)->where('status', 'Late')->count(),
+            'month_present' => EmployeeAttendance::whereMonth('attendance_date', Carbon::now()->month)
+                ->whereYear('attendance_date', Carbon::now()->year)
+                ->where('status', 'Present')->count(),
+        ];
+        
+        return view('hr.attendance.index', compact('attendance', 'staff', 'filters', 'stats'));
+    }
+
+    /**
+     * Mark attendance for an employee
+     */
+    public function markAttendance(Request $request)
+    {
+        $validated = $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'attendance_date' => 'required|date',
+            'check_in' => 'nullable|date_format:H:i',
+            'check_out' => 'nullable|date_format:H:i|after:check_in',
+            'status' => 'required|in:Present,Absent,Late,Half Day,Leave,Holiday',
+            'notes' => 'nullable|string|max:500',
+            'check_in_location' => 'nullable|string|max:255',
+            'check_out_location' => 'nullable|string|max:255',
+        ]);
+
+        $hrStaff = HRStaff::where('user_id', $validated['user_id'])->first();
+        
+        if (!$hrStaff) {
+            return back()->with('error', 'Employee record not found. Please assign role first.');
+        }
+
+        DB::beginTransaction();
+        try {
+            // Check if attendance already exists for this date
+            $existing = EmployeeAttendance::where('user_id', $validated['user_id'])
+                ->whereDate('attendance_date', $validated['attendance_date'])
+                ->first();
+            
+            if ($existing) {
+                // Update existing attendance
+                $data = [
+                    'status' => $validated['status'],
+                    'notes' => $validated['notes'] ?? null,
+                ];
+                
+                if ($validated['check_in'] ?? null) {
+                    $data['check_in'] = $validated['check_in'];
+                    $data['check_in_location'] = $validated['check_in_location'] ?? null;
+                }
+                
+                if ($validated['check_out'] ?? null) {
+                    $data['check_out'] = $validated['check_out'];
+                    $data['check_out_location'] = $validated['check_out_location'] ?? null;
+                }
+                
+                $existing->update($data);
+                $attendance = $existing;
+            } else {
+                // Create new attendance
+                $attendance = EmployeeAttendance::create([
+                    'user_id' => $validated['user_id'],
+                    'hr_staff_id' => $hrStaff->id,
+                    'attendance_date' => $validated['attendance_date'],
+                    'check_in' => $validated['check_in'] ?? null,
+                    'check_out' => $validated['check_out'] ?? null,
+                    'status' => $validated['status'],
+                    'notes' => $validated['notes'] ?? null,
+                    'check_in_location' => $validated['check_in_location'] ?? null,
+                    'check_out_location' => $validated['check_out_location'] ?? null,
+                    'marked_by' => Auth::id(),
+                ]);
+            }
+            
+            // Calculate hours worked if check-in and check-out are provided
+            if ($attendance->check_in && $attendance->check_out) {
+                $attendance->calculateHoursWorked();
+            }
+            
+            DB::commit();
+            
+            return redirect()->route('hr.attendance')
+                ->with('success', 'Attendance marked successfully for ' . $hrStaff->full_name);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error marking attendance: ' . $e->getMessage())->withInput();
+        }
+    }
+
+    // ==================== LEAVE MANAGEMENT ====================
+
+    /**
+     * Display leave management page
+     */
+    public function leaves(Request $request)
+    {
+        $filters = $request->only(['user_id', 'status', 'leave_type', 'start_date', 'end_date']);
+        
+        $query = EmployeeLeave::with(['user', 'hrStaff.department', 'approvedBy', 'appliedBy']);
+        
+        if ($filters['user_id'] ?? null) {
+            $query->where('user_id', $filters['user_id']);
+        }
+        
+        if ($filters['status'] ?? null) {
+            $query->where('status', $filters['status']);
+        }
+        
+        if ($filters['leave_type'] ?? null) {
+            $query->where('leave_type', $filters['leave_type']);
+        }
+        
+        if ($filters['start_date'] ?? null && $filters['end_date'] ?? null) {
+            $query->byDateRange($filters['start_date'], $filters['end_date']);
+        }
+        
+        $leaves = $query->orderByDesc('created_at')->paginate(20);
+        
+        $staff = HRStaff::where('status', 'active')->with('user')->orderBy('full_name')->get();
+        
+        // Statistics
+        $stats = [
+            'pending_leaves' => EmployeeLeave::where('status', 'Pending')->count(),
+            'approved_leaves' => EmployeeLeave::where('status', 'Approved')->count(),
+            'rejected_leaves' => EmployeeLeave::where('status', 'Rejected')->count(),
+            'this_month_leaves' => EmployeeLeave::whereMonth('start_date', Carbon::now()->month)
+                ->whereYear('start_date', Carbon::now()->year)
+                ->where('status', 'Approved')->sum('total_days'),
+        ];
+        
+        return view('hr.leaves.index', compact('leaves', 'staff', 'filters', 'stats'));
+    }
+
+    /**
+     * Approve or reject a leave request
+     */
+    public function processLeave(Request $request, EmployeeLeave $leave)
+    {
+        $validated = $request->validate([
+            'action' => 'required|in:approve,reject',
+            'rejection_reason' => 'required_if:action,reject|nullable|string|max:500',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            if ($validated['action'] === 'approve') {
+                // Check leave balance
+                $hrStaff = $leave->hrStaff;
+                if ($hrStaff) {
+                    $leaveType = strtolower($leave->leave_type);
+                    $balanceField = $leaveType . '_leave_balance';
+                    
+                    if ($leaveType === 'annual') {
+                        $balanceField = 'annual_leave_balance';
+                    } elseif ($leaveType === 'sick') {
+                        $balanceField = 'sick_leave_balance';
+                    } elseif ($leaveType === 'casual') {
+                        $balanceField = 'casual_leave_balance';
+                    }
+                    
+                    $currentBalance = $hrStaff->$balanceField ?? 0;
+                    
+                    if ($currentBalance < $leave->total_days && $leaveType !== 'unpaid') {
+                        DB::rollBack();
+                        return back()->with('error', 'Insufficient leave balance. Available: ' . $currentBalance . ' days');
+                    }
+                    
+                    // Deduct leave balance if not unpaid
+                    if ($leaveType !== 'unpaid' && isset($hrStaff->$balanceField)) {
+                        $hrStaff->$balanceField = max(0, $currentBalance - $leave->total_days);
+                        $hrStaff->save();
+                    }
+                }
+                
+                $leave->approve(Auth::id());
+            } else {
+                $leave->reject(Auth::id(), $validated['rejection_reason'] ?? null);
+            }
+            
+            DB::commit();
+            
+            $action = $validated['action'] === 'approve' ? 'approved' : 'rejected';
+            return redirect()->route('hr.leaves')
+                ->with('success', 'Leave request ' . $action . ' successfully.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error processing leave: ' . $e->getMessage());
+        }
+    }
+
+    // ==================== PAYROLL MANAGEMENT ====================
+
+    /**
+     * Display payroll management page
+     */
+    public function payroll(Request $request)
+    {
+        $filters = $request->only(['user_id', 'status', 'pay_period_start', 'pay_period_end']);
+        
+        $query = PayrollRecord::with(['user', 'hrStaff.department', 'processedBy', 'approvedBy']);
+        
+        if ($filters['user_id'] ?? null) {
+            $query->where('user_id', $filters['user_id']);
+        }
+        
+        if ($filters['status'] ?? null) {
+            $query->where('status', $filters['status']);
+        }
+        
+        if ($filters['pay_period_start'] ?? null && $filters['pay_period_end'] ?? null) {
+            $query->byPeriod($filters['pay_period_start'], $filters['pay_period_end']);
+        }
+        
+        $payrolls = $query->orderByDesc('pay_period_start')->paginate(20);
+        
+        $staff = HRStaff::where('status', 'active')->with('user')->orderBy('full_name')->get();
+        
+        // Statistics
+        $thisMonth = Carbon::now()->startOfMonth();
+        $stats = [
+            'pending_payrolls' => PayrollRecord::where('status', 'Pending')->count(),
+            'approved_payrolls' => PayrollRecord::where('status', 'Approved')->count(),
+            'paid_payrolls' => PayrollRecord::where('status', 'Paid')->count(),
+            'this_month_total' => PayrollRecord::whereBetween('pay_period_start', [$thisMonth, Carbon::now()])
+                ->where('status', 'Paid')->sum('net_salary'),
+            'total_pending_amount' => PayrollRecord::where('status', 'Pending')->sum('net_salary'),
+        ];
+        
+        return view('hr.payroll.index', compact('payrolls', 'staff', 'filters', 'stats'));
+    }
+
+    /**
+     * Generate payroll for an employee
+     */
+    public function generatePayroll(Request $request)
+    {
+        $validated = $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'pay_period_start' => 'required|date',
+            'pay_period_end' => 'required|date|after_or_equal:pay_period_start',
+            'base_salary' => 'required|numeric|min:0',
+            'overtime_hours' => 'nullable|numeric|min:0',
+            'overtime_rate' => 'nullable|numeric|min:0',
+            'allowances' => 'nullable|numeric|min:0',
+            'bonuses' => 'nullable|numeric|min:0',
+            'incentives' => 'nullable|numeric|min:0',
+            'tax_deduction' => 'nullable|numeric|min:0',
+            'insurance_deduction' => 'nullable|numeric|min:0',
+            'loan_deduction' => 'nullable|numeric|min:0',
+            'other_deductions' => 'nullable|numeric|min:0',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        $hrStaff = HRStaff::where('user_id', $validated['user_id'])->first();
+        
+        if (!$hrStaff) {
+            return back()->with('error', 'Employee record not found.');
+        }
+
+        DB::beginTransaction();
+        try {
+            // Check if payroll already exists for this period
+            $existing = PayrollRecord::where('user_id', $validated['user_id'])
+                ->where('pay_period_start', $validated['pay_period_start'])
+                ->where('pay_period_end', $validated['pay_period_end'])
+                ->first();
+            
+            if ($existing) {
+                return back()->with('error', 'Payroll already exists for this period.');
+            }
+            
+            // Get attendance and leaves for the period
+            $attendance = EmployeeAttendance::where('user_id', $validated['user_id'])
+                ->whereBetween('attendance_date', [$validated['pay_period_start'], $validated['pay_period_end']])
+                ->get();
+            
+            $leaves = EmployeeLeave::where('user_id', $validated['user_id'])
+                ->byDateRange($validated['pay_period_start'], $validated['pay_period_end'])
+                ->where('status', 'Approved')
+                ->get();
+            
+            // Calculate overtime pay
+            $overtimePay = 0;
+            if ($validated['overtime_hours'] ?? 0 > 0 && $validated['overtime_rate'] ?? 0 > 0) {
+                $overtimePay = $validated['overtime_hours'] * $validated['overtime_rate'];
+            }
+            
+            // Calculate leave deductions
+            $leaveDeduction = 0;
+            $totalLeaves = $leaves->sum('total_days');
+            if ($totalLeaves > 0) {
+                $daysInPeriod = Carbon::parse($validated['pay_period_start'])->diffInDays(Carbon::parse($validated['pay_period_end'])) + 1;
+                $dailyRate = $validated['base_salary'] / 30; // Assuming 30 days per month
+                $leaveDeduction = $totalLeaves * $dailyRate;
+            }
+            
+            // Create payroll record
+            $payroll = PayrollRecord::create([
+                'user_id' => $validated['user_id'],
+                'hr_staff_id' => $hrStaff->id,
+                'pay_period_start' => $validated['pay_period_start'],
+                'pay_period_end' => $validated['pay_period_end'],
+                'days_worked' => $attendance->where('status', 'Present')->count(),
+                'days_present' => $attendance->where('status', 'Present')->count(),
+                'days_absent' => $attendance->where('status', 'Absent')->count(),
+                'leaves_taken' => $totalLeaves,
+                'base_salary' => $validated['base_salary'],
+                'overtime_hours' => $validated['overtime_hours'] ?? 0,
+                'overtime_pay' => $overtimePay,
+                'allowances' => $validated['allowances'] ?? 0,
+                'bonuses' => $validated['bonuses'] ?? 0,
+                'incentives' => $validated['incentives'] ?? 0,
+                'tax_deduction' => $validated['tax_deduction'] ?? 0,
+                'insurance_deduction' => $validated['insurance_deduction'] ?? 0,
+                'loan_deduction' => $validated['loan_deduction'] ?? 0,
+                'leave_deduction' => $leaveDeduction,
+                'other_deductions' => $validated['other_deductions'] ?? 0,
+                'status' => 'Pending',
+                'processed_by' => Auth::id(),
+                'notes' => $validated['notes'] ?? null,
+            ]);
+            
+            DB::commit();
+            
+            return redirect()->route('hr.payroll')
+                ->with('success', 'Payroll generated successfully. Payroll Number: ' . $payroll->payroll_number);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error generating payroll: ' . $e->getMessage())->withInput();
+        }
+    }
+
+    /**
+     * Approve payroll
+     */
+    public function approvePayroll(PayrollRecord $payroll)
+    {
+        $payroll->approve(Auth::id());
+        
+        return redirect()->route('hr.payroll')
+            ->with('success', 'Payroll approved successfully.');
+    }
+
+    /**
+     * Mark payroll as paid
+     */
+    public function markPayrollPaid(Request $request, PayrollRecord $payroll)
+    {
+        $validated = $request->validate([
+            'payment_date' => 'required|date',
+            'payment_method' => 'required|in:Bank Transfer,Cash,Cheque,Online',
+            'payment_reference' => 'nullable|string|max:255',
+        ]);
+
+        $payroll->markAsPaid(
+            $validated['payment_date'],
+            $validated['payment_method'],
+            $validated['payment_reference'] ?? null
+        );
+        
+        return redirect()->route('hr.payroll')
+            ->with('success', 'Payroll marked as paid successfully.');
+    }
+
+    // ==================== PERFORMANCE MANAGEMENT ====================
+
+    /**
+     * Display performance reviews page
+     */
+    public function performance(Request $request)
+    {
+        $filters = $request->only(['user_id', 'status', 'review_period']);
+        
+        $query = EmployeePerformance::with(['user', 'hrStaff.department', 'reviewedBy']);
+        
+        if ($filters['user_id'] ?? null) {
+            $query->where('user_id', $filters['user_id']);
+        }
+        
+        if ($filters['status'] ?? null) {
+            $query->where('status', $filters['status']);
+        }
+        
+        if ($filters['review_period'] ?? null) {
+            $query->where('review_period', $filters['review_period']);
+        }
+        
+        $reviews = $query->orderByDesc('review_date')->paginate(20);
+        
+        $staff = HRStaff::where('status', 'active')->with('user')->orderBy('full_name')->get();
+        
+        // Statistics
+        $stats = [
+            'total_reviews' => EmployeePerformance::count(),
+            'completed_reviews' => EmployeePerformance::where('status', 'Completed')->count(),
+            'under_review' => EmployeePerformance::where('status', 'Under Review')->count(),
+            'average_rating' => EmployeePerformance::where('status', 'Completed')
+                ->whereNotNull('overall_rating')
+                ->avg('overall_rating'),
+        ];
+        
+        return view('hr.performance.index', compact('reviews', 'staff', 'filters', 'stats'));
+    }
+
+    /**
+     * Create or update performance review
+     */
+    public function savePerformanceReview(Request $request, EmployeePerformance $performance = null)
+    {
+        $validated = $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'review_period' => 'required|in:Monthly,Quarterly,Annual',
+            'review_date' => 'required|date',
+            'period_start' => 'required|date',
+            'period_end' => 'required|date|after_or_equal:period_start',
+            'quality_of_work' => 'nullable|integer|min:1|max:5',
+            'productivity' => 'nullable|integer|min:1|max:5',
+            'communication' => 'nullable|integer|min:1|max:5',
+            'teamwork' => 'nullable|integer|min:1|max:5',
+            'punctuality' => 'nullable|integer|min:1|max:5',
+            'problem_solving' => 'nullable|integer|min:1|max:5',
+            'initiative' => 'nullable|integer|min:1|max:5',
+            'adaptability' => 'nullable|integer|min:1|max:5',
+            'strengths' => 'nullable|string|max:1000',
+            'areas_for_improvement' => 'nullable|string|max:1000',
+            'goals' => 'nullable|string|max:1000',
+            'comments' => 'nullable|string|max:1000',
+            'status' => 'required|in:Draft,Under Review,Completed,Acknowledged',
+        ]);
+
+        $hrStaff = HRStaff::where('user_id', $validated['user_id'])->first();
+        
+        if (!$hrStaff) {
+            return back()->with('error', 'Employee record not found.');
+        }
+
+        DB::beginTransaction();
+        try {
+            if ($performance) {
+                // Update existing review
+                $performance->update(array_merge($validated, [
+                    'hr_staff_id' => $hrStaff->id,
+                    'reviewed_by' => Auth::id(),
+                ]));
+                $message = 'Performance review updated successfully.';
+            } else {
+                // Create new review
+                EmployeePerformance::create(array_merge($validated, [
+                    'hr_staff_id' => $hrStaff->id,
+                    'reviewed_by' => Auth::id(),
+                ]));
+                $message = 'Performance review created successfully.';
+            }
+            
+            DB::commit();
+            
+            return redirect()->route('hr.performance')
+                ->with('success', $message);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Error saving performance review: ' . $e->getMessage())->withInput();
+        }
     }
 }

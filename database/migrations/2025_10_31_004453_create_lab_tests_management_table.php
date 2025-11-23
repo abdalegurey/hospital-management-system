@@ -12,7 +12,8 @@ return new class extends Migration
     public function up(): void
     {
         // This is the MASTER table for available lab tests (managed by Lab Technician)
-        Schema::create('lab_tests_management', function (Blueprint $table) {
+        if (!Schema::hasTable('lab_tests_management')) {
+            Schema::create('lab_tests_management', function (Blueprint $table) {
             $table->id();
             $table->string('test_name');
             $table->string('category'); // Biochemistry, Hematology, etc.
@@ -20,7 +21,8 @@ return new class extends Migration
             $table->decimal('price', 10, 2);
             $table->boolean('is_active')->default(true);
             $table->timestamps();
-        });
+            });
+        }
     }
 
     /**

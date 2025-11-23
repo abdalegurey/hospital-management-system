@@ -18,7 +18,7 @@
                 </p>
             </div>
 
-            <form id="sale-form" method="POST" action="{{ route('pharmacist.process-walk-in-sale') }}">
+            <form id="sale-form" method="POST" action="{{ route('pharmacist.walk-in-sale.store') }}">
                 @csrf
 
                 <!-- Medicine Selection -->

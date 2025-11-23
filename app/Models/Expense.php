@@ -17,10 +17,19 @@ class Expense extends Model
     protected $fillable = [
         'id',
         'finance_id',
+        'expense_category_id',
+        'expense_number',
         'expense_type',
         'description',
         'amount',
+        'tax_amount',
+        'total_amount',
+        'vendor_name',
+        'invoice_number',
+        'payment_method',
+        'payment_reference',
         'expense_date',
+        'receipt_file',
         'approved_by',
         'status',
         'created_by',
@@ -28,6 +37,8 @@ class Expense extends Model
 
     protected $casts = [
         'amount' => 'decimal:2',
+        'tax_amount' => 'decimal:2',
+        'total_amount' => 'decimal:2',
         'expense_date' => 'date',
     ];
 
@@ -39,36 +50,71 @@ class Expense extends Model
             if (empty($model->id)) {
                 $model->id = (string) Str::uuid();
             }
+            if (empty($model->expense_number)) {
+                $year = $model->expense_date ? date('Y', strtotime($model->expense_date)) : date('Y');
+                $model->expense_number = 'EXP-' . $year . '-' . str_pad(
+                    static::whereYear('expense_date', $year)->count() + 1,
+                    6,
+                    '0',
+                    STR_PAD_LEFT
+                );
+            }
+            // Calculate total_amount if not set
+            if (!isset($model->total_amount) || $model->total_amount == 0) {
+                $model->total_amount = ($model->amount ?? 0) + ($model->tax_amount ?? 0);
+            }
+        });
+
+        static::saving(function ($model) {
+            // Recalculate total_amount
+            if (isset($model->amount) || isset($model->tax_amount)) {
+                $model->total_amount = ($model->amount ?? 0) + ($model->tax_amount ?? 0);
+            }
         });
 
         // Auto-create finance record when expense is created
         static::created(function ($expense) {
-            if (!$expense->finance_id) {
-                $finance = Finance::create([
-                    'transaction_type' => 'expense',
-                    'reference_id' => $expense->id,
-                    'reference_type' => Expense::class,
-                    'description' => $expense->description,
-                    'amount' => $expense->amount,
-                    'transaction_date' => $expense->expense_date,
-                    'handled_by' => $expense->created_by,
-                    'status' => $expense->status === 'approved' ? 'approved' : 'pending',
-                ]);
-                $expense->update(['finance_id' => $finance->id]);
+            if (!$expense->finance_id && class_exists('App\Models\Finance')) {
+                try {
+                    $finance = \App\Models\Finance::create([
+                        'transaction_type' => 'expense',
+                        'reference_id' => $expense->id,
+                        'reference_type' => Expense::class,
+                        'description' => $expense->description,
+                        'amount' => $expense->amount,
+                        'transaction_date' => $expense->expense_date,
+                        'handled_by' => $expense->created_by,
+                        'status' => $expense->status === 'approved' ? 'approved' : 'pending',
+                    ]);
+                    $expense->update(['finance_id' => $finance->id]);
+                } catch (\Exception $e) {
+                    // Silently fail if Finance model doesn't exist or table doesn't exist
+                    \Log::warning('Could not create Finance record for expense: ' . $e->getMessage());
+                }
             }
         });
 
         // Update finance status when expense status changes
         static::updated(function ($expense) {
-            if ($expense->finance_id && $expense->isDirty('status')) {
-                $finance = Finance::find($expense->finance_id);
-                if ($finance) {
-                    $finance->update([
-                        'status' => $expense->status === 'approved' ? 'approved' : ($expense->status === 'rejected' ? 'pending' : 'pending'),
-                    ]);
+            if ($expense->finance_id && $expense->isDirty('status') && class_exists('App\Models\Finance')) {
+                try {
+                    $finance = \App\Models\Finance::find($expense->finance_id);
+                    if ($finance) {
+                        $finance->update([
+                            'status' => $expense->status === 'approved' ? 'approved' : ($expense->status === 'rejected' ? 'pending' : 'pending'),
+                        ]);
+                    }
+                } catch (\Exception $e) {
+                    \Log::warning('Could not update Finance record for expense: ' . $e->getMessage());
                 }
             }
         });
+    }
+
+    // Relationships
+    public function expenseCategory()
+    {
+        return $this->belongsTo(ExpenseCategory::class);
     }
 
     // Relationships

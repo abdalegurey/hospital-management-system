@@ -8,7 +8,8 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('voice_notes', function (Blueprint $table) {
+        if (!Schema::hasTable('voice_notes')) {
+            Schema::create('voice_notes', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained('users')->onDelete('cascade');
             $table->morphs('noteable'); // Can be attached to prescriptions, surgeries, lab tests, admissions
@@ -18,7 +19,8 @@ return new class extends Migration
             $table->text('transcription')->nullable(); // Optional transcription
             $table->timestamps();
             $table->softDeletes();
-        });
+            });
+        }
     }
 
     public function down(): void

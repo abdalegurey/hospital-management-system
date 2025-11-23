@@ -57,7 +57,7 @@
 <div id="assignModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 hidden items-center justify-center z-50">
     <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4">
         <h2 class="text-2xl font-bold mb-4">Assign Role</h2>
-        <form id="assignRoleForm" method="POST">
+        <form id="assignRoleForm" method="POST" action="">
             @csrf
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-2">Full Name</label>
@@ -101,7 +101,11 @@
 <script>
 function openAssignModal(userId, userName, userEmail) {
     document.getElementById('full_name').value = userName;
-    document.getElementById('assignRoleForm').action = `/hr/assign-role/${userId}`;
+    document.getElementById('assignRoleForm').action = `{{ url('/hr/users') }}/${userId}/assign-role`;
+    document.getElementById('role').value = '';
+    document.getElementById('department_id').value = '';
+    document.getElementById('departmentField').classList.add('hidden');
+    document.getElementById('department_id').required = false;
     document.getElementById('assignModal').classList.remove('hidden');
     document.getElementById('assignModal').classList.add('flex');
 }

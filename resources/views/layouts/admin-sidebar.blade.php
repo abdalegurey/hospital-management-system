@@ -60,6 +60,38 @@
             <span>Pending Approvals</span>
           </a>
         </li>
+
+        <!-- Attendance -->
+        <li class="relative">
+          <a href="{{ route('hr.attendance') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-calendar-check text-xl mr-4"></i>
+            <span>Attendance</span>
+          </a>
+        </li>
+
+        <!-- Leaves -->
+        <li class="relative">
+          <a href="{{ route('hr.leaves') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-calendar-times text-xl mr-4"></i>
+            <span>Leave Management</span>
+          </a>
+        </li>
+
+        <!-- Payroll -->
+        <li class="relative">
+          <a href="{{ route('hr.payroll') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-money-check-alt text-xl mr-4"></i>
+            <span>Payroll</span>
+          </a>
+        </li>
+
+        <!-- Performance -->
+        <li class="relative">
+          <a href="{{ route('hr.performance') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-line text-xl mr-4"></i>
+            <span>Performance Reviews</span>
+          </a>
+        </li>
       @endif
 
       @if(in_array(auth()->user()->role, ['Admin', 'Finance_Officer', 'Accountant']))
@@ -78,6 +110,42 @@
           <a href="{{ route('finance.expenses') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-receipt text-xl mr-4"></i>
             <span>Expenses</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Accounting</li>
+        
+        <!-- Accounting Dashboard -->
+        <li class="relative">
+          <a href="{{ route('accounting.dashboard') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-calculator text-xl mr-4"></i>
+            <span>Accounting Dashboard</span>
+          </a>
+        </li>
+
+        <!-- Invoices -->
+        <li class="relative">
+          <a href="{{ route('accounting.invoices.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-invoice text-xl mr-4"></i>
+            <span>Invoices</span>
+          </a>
+        </li>
+
+        <!-- Financial Reports -->
+        <li class="relative">
+          <a href="{{ route('accounting.reports.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-bar text-xl mr-4"></i>
+            <span>Financial Reports</span>
+          </a>
+        </li>
+
+        <!-- Transactions -->
+        <li class="relative">
+          <a href="{{ route('accounting.transactions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-exchange-alt text-xl mr-4"></i>
+            <span>Transactions</span>
           </a>
         </li>
       @endif
@@ -103,7 +171,7 @@
 
         <!-- Lab Test Payments -->
         <li class="relative">
-          <a href="{{ route('lab-tests.payments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+          <a href="{{ route('lab-tests.payments') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
             <span>Lab Test Payments</span>
           </a>
@@ -345,7 +413,7 @@
 
         <!-- Lab Results History -->
         <li class="relative">
-          <a href="{{ route('lab-requests.view-results', ['labRequest' => optional(\App\Models\LabRequest::latest('requested_at')->first())->id ?? 0]) }}"
+          <a href="{{ route('lab-results.history') }}"
              class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-vials text-xl mr-4"></i>
             <span>Lab Result History</span>

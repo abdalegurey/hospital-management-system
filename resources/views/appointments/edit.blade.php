@@ -47,10 +47,13 @@
                     <div class="relative">
                         <input type="text" id="consultation_fee_display"
                                class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100 text-gray-700"
-                               value="${{ number_format(old('consultation_fee', $appointment->consultation_fee ?? 0), 2) }}" readonly>
+                               value="{{ old('is_free', $appointment->is_free) ? 'FREE' : '$' . number_format(old('consultation_fee', $appointment->consultation_fee ?? 0), 2) }}" readonly>
                         <input type="hidden" name="consultation_fee" id="consultation_fee" value="{{ old('consultation_fee', $appointment->consultation_fee ?? 0) }}">
-                        <span class="absolute inset-y-0 right-3 flex items-center text-gray-400 text-sm">Auto</span>
+                        <span class="absolute inset-y-0 right-3 flex items-center text-gray-400 text-sm" id="fee_label">
+                            {{ old('is_free', $appointment->is_free) ? 'FREE' : 'Auto' }}
+                        </span>
                     </div>
+                    <p class="text-xs text-gray-500 mt-1">Managed by HR, automatically applied when a doctor is selected.</p>
                 </div>
 
                 <div>
@@ -74,10 +77,19 @@
 
                 <div>
                     <label class="flex items-center">
-                        <input type="checkbox" name="is_emergency" value="1" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                        <input type="checkbox" name="is_emergency" id="is_emergency" value="1" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                                {{ old('is_emergency', $appointment->is_emergency) ? 'checked' : '' }}>
                         <span class="ml-2 text-sm">Emergency Appointment</span>
                     </label>
+                </div>
+
+                <div>
+                    <label class="flex items-center">
+                        <input type="checkbox" name="is_free" id="is_free" value="1" class="rounded border-gray-300 text-green-600 focus:ring-green-500"
+                               {{ old('is_free', $appointment->is_free) ? 'checked' : '' }}>
+                        <span class="ml-2 text-sm font-medium text-green-700">Free Appointment</span>
+                    </label>
+                    <p class="text-xs text-gray-500 mt-1 ml-6">Check to mark this appointment as free (no charge).</p>
                 </div>
             </div>
 
@@ -96,18 +108,45 @@ document.addEventListener('DOMContentLoaded', () => {
     const departmentSelect = document.getElementById('department_id');
     const consultationFeeDisplay = document.getElementById('consultation_fee_display');
     const consultationFeeInput = document.getElementById('consultation_fee');
+    const freeCheckbox = document.getElementById('is_free');
     const selectedDoctorId = @json(old('doctor_id', $appointment->doctor_id));
+    const isCurrentlyFree = {{ old('is_free', $appointment->is_free) ? 'true' : 'false' }};
 
-    function updateFeeDisplay(value) {
-        const fee = parseFloat(value ?? 0) || 0;
-        consultationFeeDisplay.value = '$' + fee.toFixed(2);
+    function updateFeeDisplay(value, isFree = false) {
+        const fee = isFree ? 0 : (parseFloat(value ?? 0) || 0);
+        consultationFeeDisplay.value = fee === 0 && isFree ? 'FREE' : '$' + fee.toFixed(2);
         consultationFeeInput.value = fee.toFixed(2);
+        
+        const feeLabel = document.getElementById('fee_label');
+        if (feeLabel) {
+            feeLabel.textContent = isFree ? 'FREE' : 'Auto';
+        }
+    }
+
+    if (freeCheckbox) {
+        if (isCurrentlyFree) {
+            updateFeeDisplay(0, true);
+        }
+
+        freeCheckbox.addEventListener('change', function() {
+            const isFree = this.checked;
+            if (isFree) {
+                updateFeeDisplay(0, true);
+            } else {
+                const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
+                updateFeeDisplay(selectedOption ? selectedOption.dataset.fee : consultationFeeInput.value, false);
+            }
+        });
     }
 
     function populateDoctors() {
         const departmentId = departmentSelect.value;
         doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
-        updateFeeDisplay(selectedDoctorId ? consultationFeeInput.value : 0);
+        
+        const isFree = freeCheckbox ? freeCheckbox.checked : isCurrentlyFree;
+        if (!isFree) {
+            updateFeeDisplay(selectedDoctorId ? consultationFeeInput.value : 0, false);
+        }
 
         const selectedDept = departments.find(dept => dept.id == departmentId);
         if (!selectedDept || !selectedDept.doctors) {
@@ -121,7 +160,9 @@ document.addEventListener('DOMContentLoaded', () => {
             option.dataset.fee = doctor.consultation_fee ?? 0;
             if (Number(doctor.id) === Number(selectedDoctorId)) {
                 option.selected = true;
-                updateFeeDisplay(option.dataset.fee);
+                if (!isFree) {
+                    updateFeeDisplay(option.dataset.fee, false);
+                }
             }
             doctorSelect.appendChild(option);
         });
@@ -129,8 +170,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     departmentSelect.addEventListener('change', populateDoctors);
     doctorSelect.addEventListener('change', event => {
-        const fee = event.target.options[event.target.selectedIndex]?.dataset.fee ?? 0;
-        updateFeeDisplay(fee);
+        const isFree = freeCheckbox ? freeCheckbox.checked : false;
+        if (!isFree) {
+            const fee = event.target.options[event.target.selectedIndex]?.dataset.fee ?? 0;
+            updateFeeDisplay(fee, false);
+        }
     });
 
     populateDoctors();

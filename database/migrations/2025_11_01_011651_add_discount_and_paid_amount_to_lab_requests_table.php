@@ -12,10 +12,18 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('lab_requests', function (Blueprint $table) {
-            $table->decimal('discount', 10, 2)->default(0)->after('total_amount');
-            $table->decimal('paid_amount', 10, 2)->default(0)->after('discount');
-            $table->string('payment_method')->nullable()->after('paid_amount');
-            $table->text('payment_notes')->nullable()->after('payment_method');
+            if (!Schema::hasColumn('lab_requests', 'discount')) {
+                $table->decimal('discount', 10, 2)->default(0)->after('total_amount');
+            }
+            if (!Schema::hasColumn('lab_requests', 'paid_amount')) {
+                $table->decimal('paid_amount', 10, 2)->default(0)->after('discount');
+            }
+            if (!Schema::hasColumn('lab_requests', 'payment_method')) {
+                $table->string('payment_method')->nullable()->after('paid_amount');
+            }
+            if (!Schema::hasColumn('lab_requests', 'payment_notes')) {
+                $table->text('payment_notes')->nullable()->after('payment_method');
+            }
         });
     }
 

@@ -14,7 +14,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('surgery_assisting_doctors', function (Blueprint $table) {
+        if (!Schema::hasTable('surgery_assisting_doctors')) {
+            Schema::create('surgery_assisting_doctors', function (Blueprint $table) {
             $table->id();
             $table->foreignId('surgery_id')->constrained('surgeries')->onDelete('cascade');
             $table->foreignId('doctor_id')->constrained('doctors')->onDelete('cascade');
@@ -23,7 +24,8 @@ return new class extends Migration
 
             // Ensure a doctor can only be assigned once per surgery
             $table->unique(['surgery_id', 'doctor_id']);
-        });
+            });
+        }
     }
 
     /**

@@ -16,23 +16,71 @@
         </div>
 
         <!-- Statistics Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-            <div class="bg-white rounded-lg shadow p-6">
+        <div class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-6 gap-4 mb-6">
+            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
                 <div class="text-sm font-medium text-gray-500 uppercase">Total Staff</div>
                 <div class="text-3xl font-bold text-blue-600">{{ $stats['total_staff'] }}</div>
             </div>
-            <div class="bg-white rounded-lg shadow p-6">
+            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
                 <div class="text-sm font-medium text-gray-500 uppercase">Active Staff</div>
                 <div class="text-3xl font-bold text-green-600">{{ $stats['active_staff'] }}</div>
             </div>
-            <div class="bg-white rounded-lg shadow p-6">
+            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
                 <div class="text-sm font-medium text-gray-500 uppercase">Pending Approvals</div>
                 <div class="text-3xl font-bold text-orange-600">{{ $stats['pending_approvals'] }}</div>
             </div>
-            <div class="bg-white rounded-lg shadow p-6">
+            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
                 <div class="text-sm font-medium text-gray-500 uppercase">Departments</div>
                 <div class="text-3xl font-bold text-purple-600">{{ $stats['total_departments'] }}</div>
             </div>
+            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
+                <div class="text-sm font-medium text-gray-500 uppercase">Today Present</div>
+                <div class="text-3xl font-bold text-green-600">{{ $stats['today_present'] ?? 0 }}</div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
+                <div class="text-sm font-medium text-gray-500 uppercase">Pending Leaves</div>
+                <div class="text-3xl font-bold text-yellow-600">{{ $stats['total_pending_leaves'] ?? 0 }}</div>
+            </div>
+        </div>
+
+        <!-- Quick Access Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <a href="{{ route('hr.attendance') }}" class="bg-gradient-to-r from-blue-500 to-blue-600 rounded-lg shadow p-6 text-white hover:shadow-lg transition transform hover:scale-105">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-sm font-medium opacity-90 uppercase">Attendance</div>
+                        <div class="text-2xl font-bold mt-2">Manage</div>
+                    </div>
+                    <i class="fas fa-calendar-check text-4xl opacity-75"></i>
+                </div>
+            </a>
+            <a href="{{ route('hr.leaves') }}" class="bg-gradient-to-r from-green-500 to-green-600 rounded-lg shadow p-6 text-white hover:shadow-lg transition transform hover:scale-105">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-sm font-medium opacity-90 uppercase">Leave Management</div>
+                        <div class="text-2xl font-bold mt-2">Manage</div>
+                    </div>
+                    <i class="fas fa-calendar-times text-4xl opacity-75"></i>
+                </div>
+            </a>
+            <a href="{{ route('hr.payroll') }}" class="bg-gradient-to-r from-purple-500 to-purple-600 rounded-lg shadow p-6 text-white hover:shadow-lg transition transform hover:scale-105">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-sm font-medium opacity-90 uppercase">Payroll</div>
+                        <div class="text-2xl font-bold mt-2">Manage</div>
+                    </div>
+                    <i class="fas fa-money-check-alt text-4xl opacity-75"></i>
+                </div>
+            </a>
+            <a href="{{ route('hr.performance') }}" class="bg-gradient-to-r from-orange-500 to-orange-600 rounded-lg shadow p-6 text-white hover:shadow-lg transition transform hover:scale-105">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-sm font-medium opacity-90 uppercase">Performance</div>
+                        <div class="text-2xl font-bold mt-2">Reviews</div>
+                    </div>
+                    <i class="fas fa-chart-line text-4xl opacity-75"></i>
+                </div>
+            </a>
         </div>
 
         <!-- Filters -->
@@ -167,7 +215,19 @@
                                 </span>
                             </td>
                             <td class="px-6 py-4 text-center">
-                                <a href="#" class="text-blue-600 hover:text-blue-800" title="Edit"><i class="fas fa-edit"></i></a>
+                                <button onclick="openEditModal(
+                                    '{{ $member->id }}',
+                                    '{{ addslashes($member->full_name) }}',
+                                    '{{ $member->role }}',
+                                    '{{ $member->department_id ?? '' }}',
+                                    '{{ $member->salary }}',
+                                    '{{ $member->status }}',
+                                    '{{ $member->employee_id ?? '' }}',
+                                    '{{ addslashes($member->phone ?? '') }}',
+                                    '{{ addslashes($member->email ?? '') }}'
+                                )" class="text-blue-600 hover:text-blue-800" title="Edit">
+                                    <i class="fas fa-edit"></i>
+                                </button>
                             </td>
                         </tr>
                         @empty
@@ -205,6 +265,123 @@
         </div>
     </div>
 </div>
+
+<!-- Edit Staff Modal -->
+<div id="editStaffModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="text-xl font-bold">Edit Staff Information</h3>
+            <button onclick="closeEditModal()" class="text-gray-400 hover:text-gray-600">
+                <i class="fas fa-times text-2xl"></i>
+            </button>
+        </div>
+        <form method="POST" id="editStaffForm" action="">
+            @csrf
+            @method('POST')
+            <input type="hidden" name="_method" value="POST">
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Employee ID</label>
+                    <input type="text" id="edit_employee_id" readonly class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50" disabled>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Full Name *</label>
+                    <input type="text" name="full_name" id="edit_full_name" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Role *</label>
+                    <select name="role" id="edit_role" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="Doctor">Doctor</option>
+                        <option value="Receptionist">Receptionist</option>
+                        <option value="Finance_Officer">Finance Officer</option>
+                        <option value="Pharmacist">Pharmacist</option>
+                        <option value="HR_Manager">HR Manager</option>
+                        <option value="Lab_Technician">Lab Technician</option>
+                        <option value="Nurse">Nurse</option>
+                        <option value="Accountant">Accountant</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Department</label>
+                    <select name="department_id" id="edit_department_id" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="">Select Department</option>
+                        @foreach($departments as $dept)
+                            <option value="{{ $dept->id }}">{{ $dept->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Salary</label>
+                    <input type="number" name="salary" id="edit_salary" step="0.01" min="0" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Status *</label>
+                    <select name="status" id="edit_status" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                        <option value="terminated">Terminated</option>
+                        <option value="on_leave">On Leave</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+                    <input type="text" name="phone" id="edit_phone" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                    <input type="email" name="email" id="edit_email" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                </div>
+            </div>
+            
+            <div class="mt-6 flex gap-3 justify-end">
+                <button type="button" onclick="closeEditModal()" class="px-4 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400">
+                    Cancel
+                </button>
+                <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                    <i class="fas fa-save mr-2"></i>Update Staff
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function openEditModal(id, fullName, role, departmentId, salary, status, employeeId, phone, email) {
+    // Set form action
+    document.getElementById('editStaffForm').action = '{{ route("hr.staff.update", ":id") }}'.replace(':id', id);
+    
+    // Populate form fields
+    document.getElementById('edit_employee_id').value = employeeId || '';
+    document.getElementById('edit_full_name').value = fullName || '';
+    document.getElementById('edit_role').value = role || '';
+    document.getElementById('edit_department_id').value = departmentId || '';
+    document.getElementById('edit_salary').value = salary || '';
+    document.getElementById('edit_status').value = status || 'active';
+    document.getElementById('edit_phone').value = phone || '';
+    document.getElementById('edit_email').value = email || '';
+    
+    // Show modal
+    document.getElementById('editStaffModal').classList.remove('hidden');
+}
+
+function closeEditModal() {
+    document.getElementById('editStaffModal').classList.add('hidden');
+    document.getElementById('editStaffForm').reset();
+}
+
+// Close modal when clicking outside
+document.addEventListener('DOMContentLoaded', function() {
+    const modal = document.getElementById('editStaffModal');
+    if (modal) {
+        modal.addEventListener('click', function(e) {
+            if (e.target === modal) {
+                closeEditModal();
+            }
+        });
+    }
+});
+</script>
 @endsection
 
 
