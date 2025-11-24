@@ -76,6 +76,7 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('surgeries', App\Http\Controllers\SurgeryController::class);
     Route::get('surgery-payments', [App\Http\Controllers\SurgeryPaymentController::class, 'index'])->name('surgery-payments.index');
     Route::get('surgery-payments/history', [App\Http\Controllers\SurgeryPaymentController::class, 'paymentsHistory'])->name('surgery-payments.history');
+    Route::get('surgery-payments/{surgery}', [App\Http\Controllers\SurgeryPaymentController::class, 'show'])->name('surgery-payments.show');
     Route::post('surgery-payments/{surgery}', [App\Http\Controllers\SurgeryPaymentController::class, 'processPayment'])->name('surgery-payments.process');
 
     // Radiology Routes

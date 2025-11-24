@@ -23,82 +23,13 @@ class UserFactory extends Factory
      */
     public function definition(): array
     {
-        $roles = [
-            'Admin',
-            'Receptionist',
-            'Doctor',
-            'Pharmacist',
-            'Lab_Technician',
-            'HR_Manager',
-            'Finance_Officer',
-            'Accountant',
-            'Nurse'
-        ];
-
         return [
-            'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
+            'name' => fake()->name(),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
-            'role' => fake()->randomElement($roles),
-            'status' => fake()->randomElement(['active', 'pending', 'inactive']),
         ];
-    }
-
-    /**
-     * Indicate that the user should be an Admin.
-     */
-    public function admin(): static
-    {
-        return $this->state(fn (array $attributes) => [
-            'role' => 'Admin',
-            'status' => 'active',
-        ]);
-    }
-
-    /**
-     * Indicate that the user should be a Receptionist.
-     */
-    public function receptionist(): static
-    {
-        return $this->state(fn (array $attributes) => [
-            'role' => 'Receptionist',
-            'status' => 'active',
-        ]);
-    }
-
-    /**
-     * Indicate that the user should be a Doctor.
-     */
-    public function doctor(): static
-    {
-        return $this->state(fn (array $attributes) => [
-            'role' => 'Doctor',
-            'status' => 'active',
-        ]);
-    }
-
-    /**
-     * Indicate that the user should be a Lab Technician.
-     */
-    public function labTechnician(): static
-    {
-        return $this->state(fn (array $attributes) => [
-            'role' => 'Lab_Technician',
-            'status' => 'active',
-        ]);
-    }
-
-    /**
-     * Indicate that the user should be a Pharmacist.
-     */
-    public function pharmacist(): static
-    {
-        return $this->state(fn (array $attributes) => [
-            'role' => 'Pharmacist',
-            'status' => 'active',
-        ]);
     }
 
     /**

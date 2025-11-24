@@ -31,7 +31,7 @@
                 <div class="flex items-start justify-between">
                     <div class="flex-1">
                         <h3 class="text-lg font-semibold text-yellow-800 mb-2">
-                            <i class="fas fa-bell mr-2"></i>New Lab Payment Requests ({{ $unreadNotifications->count() }})
+                            <i class="fas fa-bell mr-2"></i>New Payment Requests ({{ $unreadNotifications->count() }})
                         </h3>
                         <div class="space-y-2">
                             @foreach($unreadNotifications as $notification)
@@ -40,6 +40,11 @@
                                     <p class="text-xs text-gray-500 mt-1">{{ $notification->created_at->diffForHumans() }}</p>
                                     @if($notification->data && isset($notification->data['lab_request_id']))
                                         <a href="{{ route('lab-requests.show', $notification->data['lab_request_id']) }}" 
+                                           class="text-xs text-blue-600 hover:text-blue-800 font-medium mt-1 inline-block">
+                                            <i class="fas fa-arrow-right mr-1"></i>Process Payment
+                                        </a>
+                                    @elseif($notification->data && isset($notification->data['surgery_id']))
+                                        <a href="{{ route('surgery-payments.show', $notification->data['surgery_id']) }}" 
                                            class="text-xs text-blue-600 hover:text-blue-800 font-medium mt-1 inline-block">
                                             <i class="fas fa-arrow-right mr-1"></i>Process Payment
                                         </a>
