@@ -73,6 +73,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('lab-results/{labRequest}/download-attachment', [App\Http\Controllers\LabResultController::class, 'downloadAttachment'])->name('lab-results.download-attachment');
 
     // Surgery Routes
+    Route::get('surgeries/{surgery}/pdf', [App\Http\Controllers\SurgeryController::class, 'pdf'])->name('surgeries.pdf');
     Route::resource('surgeries', App\Http\Controllers\SurgeryController::class);
     Route::get('surgery-payments', [App\Http\Controllers\SurgeryPaymentController::class, 'index'])->name('surgery-payments.index');
     Route::get('surgery-payments/history', [App\Http\Controllers\SurgeryPaymentController::class, 'paymentsHistory'])->name('surgery-payments.history');
