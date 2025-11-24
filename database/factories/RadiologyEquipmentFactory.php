@@ -43,3 +43,5 @@ class RadiologyEquipmentFactory extends Factory
 }
 
 
+
+

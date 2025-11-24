@@ -35,11 +35,10 @@ class LabRequestController extends Controller
         // Role-based filtering
         if ($user->role === 'Doctor') {
             $query->where('doctor_id', optional($user->doctor)->id);
-        } elseif ($user->role === 'Receptionist') {
-            $query->whereIn('status', [LabRequest::STATUS_PENDING_PAYMENT, LabRequest::STATUS_IN_PROGRESS]);
         } elseif (in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)) {
             $query->where('payment_status', 'Paid');
         }
+        // Receptionist and Admin can see all records - no filtering
 
         // Filters
         if ($request->filled('search')) {
@@ -53,6 +52,11 @@ class LabRequestController extends Controller
             $query->where('status', $request->status);
         }
 
+        // Payment status filter
+        if ($request->filled('payment_status')) {
+            $query->where('payment_status', $request->payment_status);
+        }
+
         if ($request->filled('from_date')) {
             $query->whereDate('requested_at', '>=', $request->from_date);
         }
@@ -62,7 +66,7 @@ class LabRequestController extends Controller
         }
 
         $requests = $query->orderBy('requested_at', 'desc')->paginate(15);
-        $filters = $request->only(['search', 'status', 'from_date', 'to_date']);
+        $filters = $request->only(['search', 'status', 'payment_status', 'from_date', 'to_date']);
         $statusOptions = LabRequest::statusOptionsForSelect();
 
         return view('lab-requests.index', compact('requests', 'filters', 'statusOptions'));
@@ -299,7 +303,7 @@ class LabRequestController extends Controller
     }
 
     /**
-     * Process payment with discount (Receptionist)
+     * Process payment with discount (Receptionist) - Supports partial payments
      */
     public function processPayment(Request $request, LabRequest $labRequest)
     {
@@ -316,35 +320,65 @@ class LabRequestController extends Controller
 
         $discount = $validated['discount'] ?? 0;
         $paidAmount = $validated['paid_amount'];
-        $expectedAmount = $labRequest->total_amount - $discount;
+        $amountAfterDiscount = $labRequest->total_amount - $discount;
+        $existingPaidAmount = $labRequest->paid_amount ?? 0;
+        $newPaidAmount = $existingPaidAmount + $paidAmount;
+        $remainingBalance = $amountAfterDiscount - $newPaidAmount;
 
-        // Validate paid amount matches (total - discount)
-        if (abs($paidAmount - $expectedAmount) > 0.01) {
-            return back()->withErrors(['paid_amount' => 'Paid amount must equal Total Amount - Discount'])->withInput();
+        // Validate paid amount is not negative or greater than amount due
+        if ($paidAmount < 0) {
+            return back()->withErrors(['paid_amount' => 'Paid amount cannot be negative.'])->withInput();
         }
 
-        $labRequest->update([
+        if ($paidAmount > $amountAfterDiscount) {
+            return back()->withErrors(['paid_amount' => 'Paid amount cannot exceed the total amount after discount.'])->withInput();
+        }
+
+        // Determine payment status
+        $paymentStatus = 'Unpaid';
+        if ($newPaidAmount >= $amountAfterDiscount - 0.01) {
+            // Fully paid (with small tolerance for rounding)
+            $paymentStatus = 'Paid';
+            $newPaidAmount = $amountAfterDiscount; // Set to exact amount
+            $remainingBalance = 0;
+        } elseif ($newPaidAmount > 0) {
+            // Partially paid
+            $paymentStatus = 'Partial';
+        }
+
+        // Update lab request
+        $updateData = [
             'discount' => $discount,
-            'paid_amount' => $paidAmount,
+            'paid_amount' => $newPaidAmount,
             'payment_method' => $validated['payment_method'],
             'payment_notes' => $validated['payment_notes'] ?? null,
-            'payment_status' => 'Paid',
-            'status' => LabRequest::STATUS_IN_PROGRESS,
-            'result_status' => 'Processing',
+            'payment_status' => $paymentStatus,
             'paid_at' => now(),
             'payment_date' => now(),
             'receptionist_id' => $labRequest->receptionist_id ?: auth()->id(),
             'payment_received_by' => auth()->id(),
-        ]);
+        ];
 
-        // Trigger notification to Lab Technicians
-        event(new LabRequestPaid($labRequest));
-        
-        // Also send direct notification to lab technicians
-        $this->notifyLabTechnicians($labRequest);
+        // Only update status to In Progress if fully paid
+        if ($paymentStatus === 'Paid') {
+            $updateData['status'] = LabRequest::STATUS_IN_PROGRESS;
+            $updateData['result_status'] = 'Processing';
+        }
+
+        $labRequest->update($updateData);
+
+        // Trigger notification to Lab Technicians only if fully paid
+        if ($paymentStatus === 'Paid') {
+            event(new LabRequestPaid($labRequest));
+            $this->notifyLabTechnicians($labRequest);
+        }
+
+        $message = $paymentStatus === 'Paid' 
+            ? 'Payment processed successfully! Amount paid: ₹' . number_format($paidAmount, 2)
+            : 'Partial payment recorded. Paid: ₹' . number_format($paidAmount, 2) . ', Remaining: ₹' . number_format($remainingBalance, 2);
 
         return redirect()->route('lab-tests.payments.index')
-            ->with('success', 'Payment processed successfully! Amount paid: ₹' . number_format($paidAmount, 2));
+            ->with('success', $message);
     }
 
     /**
@@ -417,6 +451,19 @@ class LabRequestController extends Controller
         $pdf = PDF::loadView('lab-requests.pdf', compact('labRequest'));
         
         return $pdf->stream('Lab_Request_' . $labRequest->id . '.pdf');
+    }
+
+    /**
+     * Generate Invoice PDF for Lab Request
+     */
+    public function generateInvoicePDF(LabRequest $labRequest)
+    {
+        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
+        
+        $pdf = PDF::loadView('lab-requests.invoice-pdf', compact('labRequest'))
+            ->setPaper('a4', 'portrait');
+        
+        return $pdf->download('Lab_Invoice_' . $labRequest->id . '.pdf');
     }
 
     /**
@@ -626,5 +673,101 @@ class LabRequestController extends Controller
                 priority: 'urgent'
             );
         }
+    }
+
+    /**
+     * Display all lab test payment history (Paid, Unpaid, Partial)
+     */
+    public function paymentsHistory(Request $request)
+    {
+        $user = auth()->user();
+        $filters = $request->only(['search', 'payment_status', 'payment_method', 'from_date', 'to_date']);
+        
+        $query = LabRequest::with(['patient', 'doctor', 'paymentReceiver']);
+
+        // Role-based filtering
+        if ($user->role === 'Doctor') {
+            $query->where('doctor_id', optional($user->doctor)->id);
+        }
+
+        // Filters
+        if ($request->filled('search')) {
+            $query->whereHas('patient', function($q) use ($request) {
+                $q->where('first_name', 'like', "%{$request->search}%")
+                  ->orWhere('last_name', 'like', "%{$request->search}%");
+            });
+        }
+
+        if ($request->filled('payment_status')) {
+            $query->where('payment_status', $request->payment_status);
+        }
+
+        if ($request->filled('payment_method')) {
+            $query->where('payment_method', $request->payment_method);
+        }
+
+        if ($request->filled('from_date')) {
+            $query->where(function($q) use ($request) {
+                $q->whereDate('payment_date', '>=', $request->from_date)
+                  ->orWhereDate('requested_at', '>=', $request->from_date);
+            });
+        }
+
+        if ($request->filled('to_date')) {
+            $query->where(function($q) use ($request) {
+                $q->whereDate('payment_date', '<=', $request->to_date)
+                  ->orWhereDate('requested_at', '<=', $request->to_date);
+            });
+        }
+
+        $requests = $query->orderBy('payment_date', 'desc')
+            ->orderBy('requested_at', 'desc')
+            ->paginate(15);
+
+        // Calculate statistics
+        $totalPaid = LabRequest::where('paid_amount', '>', 0)->sum('paid_amount');
+        
+        // Calculate filtered total - need to execute query to get sum
+        $totalPaidFilteredQuery = LabRequest::where(function($q) {
+                $q->where('paid_amount', '>', 0)
+                  ->orWhereNotNull('payment_date');
+            });
+        
+        if ($user->role === 'Doctor') {
+            $totalPaidFilteredQuery->where('doctor_id', optional($user->doctor)->id);
+        }
+        
+        if ($request->filled('search')) {
+            $totalPaidFilteredQuery->whereHas('patient', function($q) use ($request) {
+                $q->where('first_name', 'like', "%{$request->search}%")
+                  ->orWhere('last_name', 'like', "%{$request->search}%");
+            });
+        }
+        
+        if ($request->filled('payment_status')) {
+            if ($request->payment_status === 'Paid') {
+                $totalPaidFilteredQuery->where('payment_status', 'Paid');
+            } elseif ($request->payment_status === 'Partial') {
+                $totalPaidFilteredQuery->where('payment_status', 'Partial');
+            } elseif ($request->payment_status === 'Unpaid') {
+                $totalPaidFilteredQuery->where('payment_status', 'Unpaid');
+            }
+        }
+        
+        if ($request->filled('payment_method')) {
+            $totalPaidFilteredQuery->where('payment_method', $request->payment_method);
+        }
+        
+        if ($request->filled('from_date')) {
+            $totalPaidFilteredQuery->whereDate('payment_date', '>=', $request->from_date);
+        }
+        
+        if ($request->filled('to_date')) {
+            $totalPaidFilteredQuery->whereDate('payment_date', '<=', $request->to_date);
+        }
+        
+        $totalPaidFiltered = $totalPaidFilteredQuery->sum('paid_amount');
+
+        return view('lab-requests.payments-history', compact('requests', 'filters', 'totalPaid', 'totalPaidFiltered'));
     }
 }

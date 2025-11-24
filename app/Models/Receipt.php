@@ -96,3 +96,5 @@ class Receipt extends Model
 }
 
 
+
+

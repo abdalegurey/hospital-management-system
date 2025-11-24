@@ -62,3 +62,5 @@ The `User` model automatically syncs the `role` column to Spatie roles on:
 This means both systems stay in sync automatically!
 
 
+
+

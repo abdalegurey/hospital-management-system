@@ -105,6 +105,7 @@ class HRController extends Controller
             'department_id' => 'required_if:role,Doctor|nullable|exists:departments,id',
             'salary' => 'nullable|numeric|min:0',
             'full_name' => 'required|string|max:255',
+            'employment_type' => 'nullable|in:Salary,Volunteer',
         ]);
 
         DB::beginTransaction();
@@ -122,6 +123,9 @@ class HRController extends Controller
             
             $user->update($updateData);
 
+            // Set default employment_type if not provided
+            $employmentType = $validated['employment_type'] ?? 'Salary';
+
             // Check if HRStaff record already exists, update or create
             $hrStaff = HRStaff::where('user_id', $user->id)->first();
             if ($hrStaff) {
@@ -130,6 +134,7 @@ class HRController extends Controller
                     'role' => $validated['role'],
                     'department_id' => $validated['department_id'] ?? null,
                     'salary' => $validated['salary'] ?? 0,
+                    'employment_type' => $employmentType,
                     'status' => 'active',
                 ]);
             } else {
@@ -139,6 +144,7 @@ class HRController extends Controller
                     'role' => $validated['role'],
                     'department_id' => $validated['department_id'] ?? null,
                     'salary' => $validated['salary'] ?? 0,
+                    'employment_type' => $employmentType,
                     'hire_date' => now(),
                     'status' => 'active',
                 ]);
@@ -194,12 +200,18 @@ class HRController extends Controller
             'department_id' => 'required_if:role,Doctor|nullable|exists:departments,id',
             'salary' => 'nullable|numeric|min:0',
             'status' => 'required|in:active,inactive,terminated,on_leave',
+            'employment_type' => 'required|in:Salary,Volunteer',
             'phone' => 'nullable|string|max:20',
             'email' => 'nullable|email|max:255',
         ]);
 
         DB::beginTransaction();
         try {
+            // Ensure employment_type has a default value if not provided
+            if (empty($validated['employment_type'])) {
+                $validated['employment_type'] = 'Salary';
+            }
+            
             $staff->update($validated);
             
             // Also update user record if needed
@@ -222,6 +234,11 @@ class HRController extends Controller
                 ->with('success', 'Staff information updated successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
+            \Log::error('Error updating staff: ' . $e->getMessage(), [
+                'staff_id' => $staff->id,
+                'validated' => $validated,
+                'exception' => $e
+            ]);
             return back()->with('error', 'Error updating staff: ' . $e->getMessage())->withInput();
         }
     }
@@ -306,26 +323,47 @@ class HRController extends Controller
         
         $query = EmployeeAttendance::with(['user', 'hrStaff.department', 'markedBy']);
         
-        if ($filters['user_id'] ?? null) {
+        // Filter by user
+        if (!empty($filters['user_id'])) {
             $query->where('user_id', $filters['user_id']);
         }
         
-        if ($filters['date'] ?? null) {
-            $query->whereDate('attendance_date', $filters['date']);
-        } elseif ($filters['start_date'] ?? null && $filters['end_date'] ?? null) {
-            $query->whereBetween('attendance_date', [$filters['start_date'], $filters['end_date']]);
+        // Date filtering logic - prioritize specific date, then date range, then individual dates
+        // Only apply date filters if at least one is provided
+        $hasDateFilter = !empty($filters['date']) || !empty($filters['start_date']) || !empty($filters['end_date']);
+        
+        if ($hasDateFilter) {
+            if (!empty($filters['date'])) {
+                // Specific date filter takes priority
+                $query->whereDate('attendance_date', $filters['date']);
+            } elseif (!empty($filters['start_date']) && !empty($filters['end_date'])) {
+                // Date range filter (both dates provided)
+                $query->whereBetween('attendance_date', [$filters['start_date'], $filters['end_date']]);
+            } elseif (!empty($filters['start_date'])) {
+                // Only start date - show from start date onwards
+                $query->whereDate('attendance_date', '>=', $filters['start_date']);
+            } elseif (!empty($filters['end_date'])) {
+                // Only end date - show up to end date
+                $query->whereDate('attendance_date', '<=', $filters['end_date']);
+            }
         } else {
-            // Default to today if no date filter
+            // No date filter provided - default to showing today's records
             $query->whereDate('attendance_date', Carbon::today());
         }
         
-        if ($filters['status'] ?? null) {
+        // Filter by status
+        if (!empty($filters['status'])) {
             $query->where('status', $filters['status']);
         }
         
         $attendance = $query->orderByDesc('attendance_date')->orderByDesc('check_in')->paginate(20);
         
-        $staff = HRStaff::where('status', 'active')->with('user')->orderBy('full_name')->get();
+        // Get all users with roles (not just HRStaff)
+        $staff = User::whereNotNull('role')
+            ->where('role', '!=', 'Patient')
+            ->with(['hrStaff', 'doctor'])
+            ->orderBy('name')
+            ->get();
         
         // Statistics
         $today = Carbon::today();
@@ -449,7 +487,12 @@ class HRController extends Controller
         
         $leaves = $query->orderByDesc('created_at')->paginate(20);
         
-        $staff = HRStaff::where('status', 'active')->with('user')->orderBy('full_name')->get();
+        // Get all users with roles (not just HRStaff)
+        $staff = User::whereNotNull('role')
+            ->where('role', '!=', 'Patient')
+            ->with(['hrStaff', 'doctor'])
+            ->orderBy('name')
+            ->get();
         
         // Statistics
         $stats = [
@@ -469,6 +512,11 @@ class HRController extends Controller
      */
     public function processLeave(Request $request, EmployeeLeave $leave)
     {
+        // Only process if status is Pending
+        if ($leave->status !== 'Pending') {
+            return back()->with('error', 'This leave request has already been processed.');
+        }
+
         $validated = $request->validate([
             'action' => 'required|in:approve,reject',
             'rejection_reason' => 'required_if:action,reject|nullable|string|max:500',
@@ -507,7 +555,8 @@ class HRController extends Controller
                 
                 $leave->approve(Auth::id());
             } else {
-                $leave->reject(Auth::id(), $validated['rejection_reason'] ?? null);
+                // Reject the leave
+                $leave->reject(Auth::id(), $validated['rejection_reason'] ?? 'No reason provided');
             }
             
             DB::commit();
@@ -517,6 +566,11 @@ class HRController extends Controller
                 ->with('success', 'Leave request ' . $action . ' successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
+            \Log::error('Error processing leave: ' . $e->getMessage(), [
+                'leave_id' => $leave->id,
+                'action' => $validated['action'] ?? null,
+                'exception' => $e
+            ]);
             return back()->with('error', 'Error processing leave: ' . $e->getMessage());
         }
     }
@@ -546,7 +600,12 @@ class HRController extends Controller
         
         $payrolls = $query->orderByDesc('pay_period_start')->paginate(20);
         
-        $staff = HRStaff::where('status', 'active')->with('user')->orderBy('full_name')->get();
+        // Get all users with roles (not just HRStaff)
+        $staff = User::whereNotNull('role')
+            ->where('role', '!=', 'Patient')
+            ->with(['hrStaff', 'doctor'])
+            ->orderBy('name')
+            ->get();
         
         // Statistics
         $thisMonth = Carbon::now()->startOfMonth();
@@ -720,7 +779,12 @@ class HRController extends Controller
         
         $reviews = $query->orderByDesc('review_date')->paginate(20);
         
-        $staff = HRStaff::where('status', 'active')->with('user')->orderBy('full_name')->get();
+        // Get all users with roles (not just HRStaff)
+        $staff = User::whereNotNull('role')
+            ->where('role', '!=', 'Patient')
+            ->with(['hrStaff', 'doctor'])
+            ->orderBy('name')
+            ->get();
         
         // Statistics
         $stats = [

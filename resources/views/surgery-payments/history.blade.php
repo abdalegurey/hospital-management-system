@@ -6,19 +6,69 @@
         <div class="mb-6 flex items-center justify-between">
             <div>
                 <h1 class="text-3xl font-bold">📋 Surgery Payment History</h1>
-                <p class="text-gray-600 mt-1">View all completed surgery payments</p>
+                <p class="text-gray-600 mt-1">View all surgery payments (Paid, Unpaid, Partial)</p>
             </div>
-            <a href="{{ route('surgery-payments.index') }}" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
-                <i class="fas fa-arrow-left mr-2"></i>Back to Payments
-            </a>
+            <div class="flex gap-3">
+                <a href="{{ route('surgery-payments.index') }}" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                    <i class="fas fa-arrow-left mr-2"></i>Back to Payments
+                </a>
+            </div>
         </div>
+
+        <!-- Statistics Cards -->
+        @if(isset($totalRevenue) && isset($totalSurgeries))
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-600">Total Revenue</p>
+                        <p class="text-2xl font-bold text-green-600">${{ number_format($totalRevenue ?? 0, 2) }}</p>
+                    </div>
+                    <div class="bg-green-100 p-3 rounded-full">
+                        <i class="fas fa-dollar-sign text-green-600 text-xl"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-600">Total Surgeries</p>
+                        <p class="text-2xl font-bold text-blue-600">{{ $totalSurgeries ?? 0 }}</p>
+                    </div>
+                    <div class="bg-blue-100 p-3 rounded-full">
+                        <i class="fas fa-procedures text-blue-600 text-xl"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-600">Paid Surgeries</p>
+                        <p class="text-2xl font-bold text-purple-600">{{ $paidSurgeries ?? 0 }}</p>
+                    </div>
+                    <div class="bg-purple-100 p-3 rounded-full">
+                        <i class="fas fa-check-circle text-purple-600 text-xl"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        @endif
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <form method="GET" action="{{ route('surgery-payments.history') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+            <form method="GET" action="{{ route('surgery-payments.history') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>
                     <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" class="w-full px-4 py-2 border border-gray-300 rounded-md" placeholder="Surgery, patient...">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Payment Status</label>
+                    <select name="payment_status" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="">All Statuses</option>
+                        <option value="Paid" @selected(($filters['payment_status'] ?? '') === 'Paid')>Paid</option>
+                        <option value="Partial" @selected(($filters['payment_status'] ?? '') === 'Partial')>Partial</option>
+                        <option value="Unpaid" @selected(($filters['payment_status'] ?? '') === 'Unpaid')>Unpaid</option>
+                    </select>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Payment Method</label>
@@ -40,8 +90,11 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">To Date</label>
                     <input type="date" name="end_date" value="{{ $filters['end_date'] ?? '' }}" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                 </div>
-                <div class="flex items-end">
-                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Filter</button>
+                <div class="flex items-end gap-2">
+                    <button type="submit" class="flex-1 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                        <i class="fas fa-filter mr-2"></i>Filter
+                    </button>
+                    <a href="{{ route('surgery-payments.history') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">Reset</a>
                 </div>
             </form>
         </div>
@@ -57,7 +110,9 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Price</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Discount</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Final Amount</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Balance</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Method</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
@@ -82,10 +137,51 @@
                             <td class="px-6 py-4 text-right">
                                 <span class="font-bold text-green-600">${{ number_format($surgery->amount_paid ?? 0, 2) }}</span>
                             </td>
+                            <td class="px-6 py-4 text-right">
+                                @php
+                                    $surgeryCost = $surgery->surgery_cost ?? 0;
+                                    $discount = $surgery->discount ?? 0;
+                                    $amountPaid = $surgery->amount_paid ?? 0;
+                                    $finalAmount = $surgeryCost - $discount;
+                                    $balance = $finalAmount - $amountPaid;
+                                @endphp
+                                @if($balance > 0.01)
+                                    <span class="text-red-600 font-semibold">${{ number_format($balance, 2) }}</span>
+                                @else
+                                    <span class="text-gray-400">$0.00</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4">
+                                @php
+                                    $paymentStatus = 'Unpaid';
+                                    if ($amountPaid >= $finalAmount - 0.01 && $amountPaid > 0) {
+                                        $paymentStatus = 'Paid';
+                                    } elseif ($amountPaid > 0) {
+                                        $paymentStatus = 'Partial';
+                                    }
+                                @endphp
+                                @if($paymentStatus === 'Paid')
+                                    <span class="px-2 py-1 text-xs rounded-full bg-green-100 text-green-800 font-semibold">
+                                        <i class="fas fa-check-circle mr-1"></i>Paid
+                                    </span>
+                                @elseif($paymentStatus === 'Partial')
+                                    <span class="px-2 py-1 text-xs rounded-full bg-orange-100 text-orange-800 font-semibold">
+                                        <i class="fas fa-exclamation-circle mr-1"></i>Partial
+                                    </span>
+                                @else
+                                    <span class="px-2 py-1 text-xs rounded-full bg-red-100 text-red-800 font-semibold">
+                                        <i class="fas fa-times-circle mr-1"></i>Unpaid
+                                    </span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4">
+                                @if($surgery->payment_method)
                                 <span class="px-2 py-1 text-xs rounded bg-blue-100 text-blue-800">
-                                    {{ ucfirst(str_replace('_', ' ', $surgery->payment_method ?? 'N/A')) }}
+                                    {{ ucfirst(str_replace('_', ' ', $surgery->payment_method)) }}
                                 </span>
+                                @else
+                                <span class="text-gray-400">N/A</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-500">
                                 {{ $surgery->payment_date ? $surgery->payment_date->format('M d, Y') : 'N/A' }}

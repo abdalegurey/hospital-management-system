@@ -70,3 +70,5 @@ php artisan users:set-roles --id=4 --role=Pharmacist
 **Now the role column is ENUM type and you'll see a dropdown with all 9 roles in phpMyAdmin!** ✅
 
 
+
+

@@ -87,6 +87,19 @@
                 </select>
             </div>
             <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Employment Type *</label>
+                <div class="flex gap-4 mt-2">
+                    <label class="flex items-center">
+                        <input type="radio" name="employment_type" value="Salary" class="mr-2" checked>
+                        <span>Salary</span>
+                    </label>
+                    <label class="flex items-center">
+                        <input type="radio" name="employment_type" value="Volunteer" class="mr-2">
+                        <span>Volunteer</span>
+                    </label>
+                </div>
+            </div>
+            <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-2">Salary (Optional)</label>
                 <input type="number" name="salary" step="0.01" min="0" class="w-full px-4 py-2 border border-gray-300 rounded-md" placeholder="0.00">
             </div>

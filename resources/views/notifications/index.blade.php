@@ -158,6 +158,11 @@
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
                     'Content-Type': 'application/json',
                 },
+            }).then(response => {
+                if (response.ok) {
+                    // Reload the page to update the notification status
+                    window.location.reload();
+                }
             });
         }
     </script>

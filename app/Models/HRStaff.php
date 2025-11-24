@@ -38,6 +38,7 @@ class HRStaff extends Model
         'sick_leave_balance',
         'casual_leave_balance',
         'status',
+        'employment_type',
     ];
 
     protected $casts = [
@@ -67,6 +68,10 @@ class HRStaff extends Model
                     '0',
                     STR_PAD_LEFT
                 );
+            }
+            // Set default employment_type if not provided
+            if (empty($model->employment_type)) {
+                $model->employment_type = 'Salary';
             }
             // Set default leave balances
             if (!isset($model->annual_leave_balance)) {

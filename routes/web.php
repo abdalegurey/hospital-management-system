@@ -25,10 +25,17 @@ Route::middleware(['auth'])->group(function () {
 
     // Lab Requests Routes
     Route::get('lab-requests', [App\Http\Controllers\LabRequestController::class, 'index'])->name('lab-requests.index');
+    Route::get('lab-requests/payments/history', [App\Http\Controllers\LabRequestController::class, 'paymentsHistory'])->name('lab-test-payments.history');
     Route::get('lab-requests/create', [App\Http\Controllers\LabRequestController::class, 'create'])->name('lab-requests.create');
     Route::post('lab-requests', [App\Http\Controllers\LabRequestController::class, 'store'])->name('lab-requests.store');
     Route::get('lab-requests/my-requests', [App\Http\Controllers\LabRequestController::class, 'myRequests'])->name('lab-requests.my-requests'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/view-results', [App\Http\Controllers\LabRequestController::class, 'viewResults'])->name('lab-requests.view-results'); // Must be before wildcard route
+    Route::get('lab-requests/{labRequest}/request-pdf', [App\Http\Controllers\LabRequestController::class, 'generateRequestPDF'])->name('lab-requests.request-pdf'); // Must be before wildcard route
+    Route::get('lab-requests/{labRequest}/invoice-pdf', [App\Http\Controllers\LabRequestController::class, 'generateInvoicePDF'])->name('lab-requests.invoice-pdf'); // Must be before wildcard route
+    Route::get('lab-requests/{labRequest}/results-pdf', [App\Http\Controllers\LabRequestController::class, 'generateResultsPDF'])->name('lab-requests.results-pdf'); // Must be before wildcard route
+    Route::post('lab-requests/{labRequest}/status', [App\Http\Controllers\LabRequestController::class, 'updateStatus'])->name('lab-requests.status'); // Must be before wildcard route
+    Route::post('lab-requests/{labRequest}/mark-paid', [App\Http\Controllers\LabRequestController::class, 'markAsPaid'])->name('lab-requests.mark-paid'); // Must be before wildcard route
+    Route::post('lab-requests/{labRequest}/collect-payment', [App\Http\Controllers\LabRequestController::class, 'processPayment'])->name('lab-requests.collect-payment'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}', [App\Http\Controllers\LabRequestController::class, 'show'])->name('lab-requests.show');
     Route::get('lab-requests/{labRequest}/payment', [App\Http\Controllers\LabRequestController::class, 'payment'])->name('lab-requests.payment');
     Route::post('lab-requests/{labRequest}/payment', [App\Http\Controllers\LabRequestController::class, 'processPayment'])->name('lab-requests.payment.process');
@@ -68,6 +75,7 @@ Route::middleware(['auth'])->group(function () {
     // Surgery Routes
     Route::resource('surgeries', App\Http\Controllers\SurgeryController::class);
     Route::get('surgery-payments', [App\Http\Controllers\SurgeryPaymentController::class, 'index'])->name('surgery-payments.index');
+    Route::get('surgery-payments/history', [App\Http\Controllers\SurgeryPaymentController::class, 'paymentsHistory'])->name('surgery-payments.history');
     Route::post('surgery-payments/{surgery}', [App\Http\Controllers\SurgeryPaymentController::class, 'processPayment'])->name('surgery-payments.process');
 
     // Radiology Routes
@@ -233,7 +241,10 @@ Route::middleware(['auth'])->group(function () {
     // Notifications Routes
     Route::get('notifications', [App\Http\Controllers\NotificationController::class, 'index'])->name('notifications.index');
     Route::post('notifications/{notification}/read', [App\Http\Controllers\NotificationController::class, 'markAsRead'])->name('notifications.read');
+    Route::post('notifications/{notification}/mark-as-read', [App\Http\Controllers\NotificationController::class, 'markAsRead'])->name('notifications.mark-as-read'); // Alias
     Route::post('notifications/read-all', [App\Http\Controllers\NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');
+    Route::post('notifications/mark-all-as-read', [App\Http\Controllers\NotificationController::class, 'markAllAsRead'])->name('notifications.mark-all-as-read'); // Alias
+    Route::delete('notifications/{notification}', [App\Http\Controllers\NotificationController::class, 'destroy'])->name('notifications.destroy');
     
     // Reports & Analytics Routes
     Route::prefix('reports')->name('reports.')->group(function () {

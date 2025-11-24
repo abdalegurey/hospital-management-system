@@ -189,6 +189,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Name</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Role</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Department</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Salary</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
@@ -200,6 +201,13 @@
                             <td class="px-6 py-4 font-semibold">{{ $member->full_name }}</td>
                             <td class="px-6 py-4">{{ $member->role }}</td>
                             <td class="px-6 py-4">{{ $member->department->name ?? 'N/A' }}</td>
+                            <td class="px-6 py-4">
+                                @if(($member->employment_type ?? 'Salary') === 'Volunteer')
+                                    <span class="px-2 py-1 bg-purple-100 text-purple-800 rounded text-xs font-semibold">Volunteer</span>
+                                @else
+                                    <span class="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-semibold">Salary</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 text-right">${{ number_format($member->salary, 2) }}</td>
                             <td class="px-6 py-4">
                                 @php
@@ -224,7 +232,8 @@
                                     '{{ $member->status }}',
                                     '{{ $member->employee_id ?? '' }}',
                                     '{{ addslashes($member->phone ?? '') }}',
-                                    '{{ addslashes($member->email ?? '') }}'
+                                    '{{ addslashes($member->email ?? '') }}',
+                                    '{{ $member->employment_type ?? 'Salary' }}'
                                 )" class="text-blue-600 hover:text-blue-800" title="Edit">
                                     <i class="fas fa-edit"></i>
                                 </button>
@@ -277,8 +286,8 @@
         </div>
         <form method="POST" id="editStaffForm" action="">
             @csrf
-            @method('POST')
-            <input type="hidden" name="_method" value="POST">
+            @method('PUT')
+            <input type="hidden" name="_method" value="PUT">
             
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
@@ -310,6 +319,19 @@
                             <option value="{{ $dept->id }}">{{ $dept->name }}</option>
                         @endforeach
                     </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Employment Type *</label>
+                    <div class="flex gap-4 mt-2">
+                        <label class="flex items-center">
+                            <input type="radio" name="employment_type" value="Salary" id="edit_employment_type_salary" class="mr-2" required>
+                            <span>Salary</span>
+                        </label>
+                        <label class="flex items-center">
+                            <input type="radio" name="employment_type" value="Volunteer" id="edit_employment_type_volunteer" class="mr-2" required>
+                            <span>Volunteer</span>
+                        </label>
+                    </div>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Salary</label>
@@ -347,7 +369,7 @@
 </div>
 
 <script>
-function openEditModal(id, fullName, role, departmentId, salary, status, employeeId, phone, email) {
+function openEditModal(id, fullName, role, departmentId, salary, status, employeeId, phone, email, employmentType) {
     // Set form action
     document.getElementById('editStaffForm').action = '{{ route("hr.staff.update", ":id") }}'.replace(':id', id);
     
@@ -360,6 +382,13 @@ function openEditModal(id, fullName, role, departmentId, salary, status, employe
     document.getElementById('edit_status').value = status || 'active';
     document.getElementById('edit_phone').value = phone || '';
     document.getElementById('edit_email').value = email || '';
+    
+    // Set employment type
+    if (employmentType === 'Volunteer') {
+        document.getElementById('edit_employment_type_volunteer').checked = true;
+    } else {
+        document.getElementById('edit_employment_type_salary').checked = true;
+    }
     
     // Show modal
     document.getElementById('editStaffModal').classList.remove('hidden');

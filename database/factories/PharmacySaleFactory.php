@@ -40,3 +40,5 @@ class PharmacySaleFactory extends Factory
 }
 
 
+
+

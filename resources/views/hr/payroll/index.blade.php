@@ -46,9 +46,9 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Employee</label>
                     <select name="user_id" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Employees</option>
-                        @foreach($staff as $member)
-                            <option value="{{ $member->user_id }}" @selected(($filters['user_id'] ?? '') == $member->user_id)>
-                                {{ $member->full_name }}
+                        @foreach($staff as $user)
+                            <option value="{{ $user->id }}" @selected(($filters['user_id'] ?? '') == $user->id)>
+                                {{ $user->name }} ({{ $user->role }})
                             </option>
                         @endforeach
                     </select>
@@ -98,7 +98,7 @@
                             <td class="px-6 py-4 font-semibold">{{ $payroll->payroll_number }}</td>
                             <td class="px-6 py-4">
                                 <div class="font-semibold">{{ $payroll->user->name ?? 'N/A' }}</div>
-                                <div class="text-xs text-gray-500">{{ $payroll->hrStaff->full_name ?? '' }}</div>
+                                <div class="text-xs text-gray-500">{{ $payroll->user->role ?? 'N/A' }}</div>
                             </td>
                             <td class="px-6 py-4">
                                 <div>{{ $payroll->pay_period_start->format('M d') }} - {{ $payroll->pay_period_end->format('M d, Y') }}</div>

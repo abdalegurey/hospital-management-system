@@ -33,3 +33,5 @@ UPDATE users SET role = 'Doctor' WHERE id = 2;
 `database/migrations/2024_01_01_000012_add_role_to_users_table.php` - Line 13 contains the ENUM definition.
 
 
+
+

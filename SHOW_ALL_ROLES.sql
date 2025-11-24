@@ -38,3 +38,5 @@ UPDATE users SET role = 'Nurse' WHERE id = 9;
 SELECT DISTINCT role FROM users WHERE role IS NOT NULL;
 
 
+
+

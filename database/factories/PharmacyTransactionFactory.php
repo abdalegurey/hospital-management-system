@@ -32,3 +32,5 @@ class PharmacyTransactionFactory extends Factory
 }
 
 
+
+

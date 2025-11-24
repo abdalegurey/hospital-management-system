@@ -22,3 +22,5 @@ class MedicineCategoryFactory extends Factory
 }
 
 
+
+

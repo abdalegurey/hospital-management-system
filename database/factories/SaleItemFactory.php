@@ -28,3 +28,5 @@ class SaleItemFactory extends Factory
 }
 
 
+
+

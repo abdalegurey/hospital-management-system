@@ -141,16 +141,39 @@ class SurgeryPaymentController extends Controller
     }
 
     /**
-     * Display all completed surgery payments
+     * Display all surgery payment history (paid, unpaid, partial)
      */
     public function paymentsHistory(Request $request)
     {
-        $filters = $request->only(['search', 'payment_method', 'start_date', 'end_date']);
+        $filters = $request->only(['search', 'payment_method', 'payment_status', 'start_date', 'end_date']);
         
-        $surgeries = Surgery::with(['patient', 'doctor', 'paymentReceivedBy'])
-            ->where('status', 'completed')
-            ->where('amount_paid', '>', 0)
-            ->when($filters['search'] ?? null, function ($query) use ($filters) {
+        $query = Surgery::with(['patient', 'doctor', 'paymentReceivedBy']);
+
+        // Show all surgeries, not just completed ones
+        // Filter by payment status if provided
+        if ($request->filled('payment_status')) {
+            if ($request->payment_status === 'Paid') {
+                $query->where('amount_paid', '>', 0)
+                      ->whereRaw('amount_paid >= (surgery_cost - COALESCE(discount, 0))');
+            } elseif ($request->payment_status === 'Partial') {
+                $query->where('amount_paid', '>', 0)
+                      ->whereRaw('amount_paid < (surgery_cost - COALESCE(discount, 0))');
+            } elseif ($request->payment_status === 'Unpaid') {
+                $query->where(function($q) {
+                    $q->whereNull('amount_paid')
+                      ->orWhere('amount_paid', '<=', 0);
+                });
+            }
+        } else {
+            // Show all surgeries with any payment information
+            $query->where(function($q) {
+                $q->where('amount_paid', '>', 0)
+                  ->orWhereNotNull('payment_date')
+                  ->orWhere('status', 'awaiting_payment');
+            });
+        }
+
+        $query->when($filters['search'] ?? null, function ($query) use ($filters) {
                 $query->where('surgery_type', 'like', "%{$filters['search']}%")
                     ->orWhereHas('patient', function ($q) use ($filters) {
                         $q->where('first_name', 'like', "%{$filters['search']}%")
@@ -165,11 +188,20 @@ class SurgeryPaymentController extends Controller
             })
             ->when($filters['end_date'] ?? null, function ($query) use ($filters) {
                 $query->whereDate('payment_date', '<=', $filters['end_date']);
-            })
-            ->orderBy('payment_date', 'desc')
+            });
+
+        $surgeries = $query->orderBy('payment_date', 'desc')
+            ->orderBy('created_at', 'desc')
             ->paginate(15);
 
-        return view('surgery-payments.history', compact('surgeries', 'filters'));
+        // Calculate statistics
+        $totalRevenue = Surgery::where('amount_paid', '>', 0)->sum('amount_paid');
+        $totalSurgeries = Surgery::count();
+        $paidSurgeries = Surgery::where('amount_paid', '>', 0)
+            ->whereRaw('amount_paid >= (surgery_cost - COALESCE(discount, 0))')
+            ->count();
+
+        return view('surgery-payments.history', compact('surgeries', 'filters', 'totalRevenue', 'totalSurgeries', 'paidSurgeries'));
     }
 }
 

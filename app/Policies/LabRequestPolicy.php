@@ -50,8 +50,20 @@ class LabRequestPolicy
      */
     public function create(User $user): bool
     {
-        // Only doctors can create lab requests
-        return $user->role === 'Doctor' && $user->doctor !== null;
+        // Admin, Receptionist, and Doctors can create lab requests
+        if ($user->role === 'Admin') {
+            return true;
+        }
+        
+        if (in_array($user->role, ['Receptionist', 'Receptionalist'], true)) {
+            return true;
+        }
+        
+        if ($user->role === 'Doctor' && $user->doctor !== null) {
+            return true;
+        }
+        
+        return false;
     }
 
     /**

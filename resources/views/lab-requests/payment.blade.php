@@ -74,7 +74,7 @@
     </div>
 
     <!-- Payment Form -->
-    <form method="POST" action="{{ route('lab-requests.process-payment', $labRequest) }}" id="paymentForm">
+    <form method="POST" action="{{ route('lab-requests.payment.process', $labRequest) }}" id="paymentForm">
         @csrf
         
         <div class="bg-white rounded-lg shadow-lg p-6">

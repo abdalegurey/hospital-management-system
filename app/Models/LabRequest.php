@@ -226,6 +226,7 @@ class LabRequest extends Model
         return match($this->payment_status) {
             'Pending Payment' => 'yellow',
             'Paid' => 'green',
+            'Partial' => 'orange',
             'Unpaid' => 'red',
             default => 'gray',
         };

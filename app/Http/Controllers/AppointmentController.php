@@ -105,15 +105,19 @@ class AppointmentController extends Controller
             'appointment_date' => 'required|date|after_or_equal:today',
             'reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string',
-            'is_emergency' => 'boolean',
-            'is_free' => 'boolean',
+            'is_emergency' => 'nullable|boolean',
+            'is_free' => 'nullable|boolean',
             'consultation_fee' => 'nullable|numeric|min:0',
         ]);
+
+        // Handle checkbox values - if not present in request, set to false
+        $validated['is_emergency'] = $request->has('is_emergency') ? (bool)$request->input('is_emergency') : false;
+        $validated['is_free'] = $request->has('is_free') ? (bool)$request->input('is_free') : false;
 
         $doctor = Doctor::findOrFail($validated['doctor_id']);
         $validated['status'] = 'Scheduled';
         
-        if (isset($validated['is_free']) && $validated['is_free']) {
+        if ($validated['is_free']) {
             $validated['consultation_fee'] = 0;
         } elseif (isset($validated['consultation_fee'])) {
             $validated['consultation_fee'] = max(0, $validated['consultation_fee']);
@@ -176,14 +180,18 @@ class AppointmentController extends Controller
             'appointment_date' => 'required|date|after_or_equal:today',
             'reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string',
-            'is_emergency' => 'boolean',
-            'is_free' => 'boolean',
+            'is_emergency' => 'nullable|boolean',
+            'is_free' => 'nullable|boolean',
             'consultation_fee' => 'nullable|numeric|min:0',
         ]);
 
+        // Handle checkbox values - if not present in request, set to false
+        $validated['is_emergency'] = $request->has('is_emergency') ? (bool)$request->input('is_emergency') : false;
+        $validated['is_free'] = $request->has('is_free') ? (bool)$request->input('is_free') : false;
+
         $doctor = Doctor::findOrFail($validated['doctor_id']);
         
-        if (isset($validated['is_free']) && $validated['is_free']) {
+        if ($validated['is_free']) {
             $validated['consultation_fee'] = 0;
         } elseif (isset($validated['consultation_fee'])) {
             $validated['consultation_fee'] = max(0, $validated['consultation_fee']);

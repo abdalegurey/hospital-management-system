@@ -42,9 +42,9 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Employee</label>
                     <select name="user_id" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Employees</option>
-                        @foreach($staff as $member)
-                            <option value="{{ $member->user_id }}" @selected(($filters['user_id'] ?? '') == $member->user_id)>
-                                {{ $member->full_name }}
+                        @foreach($staff as $user)
+                            <option value="{{ $user->id }}" @selected(($filters['user_id'] ?? '') == $user->id)>
+                                {{ $user->name }} ({{ $user->role }})
                             </option>
                         @endforeach
                     </select>
@@ -94,7 +94,7 @@
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4">
                                 <div class="font-semibold">{{ $review->user->name ?? 'N/A' }}</div>
-                                <div class="text-xs text-gray-500">{{ $review->hrStaff->full_name ?? '' }}</div>
+                                <div class="text-xs text-gray-500">{{ $review->user->role ?? 'N/A' }}</div>
                             </td>
                             <td class="px-6 py-4">
                                 <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs font-semibold">

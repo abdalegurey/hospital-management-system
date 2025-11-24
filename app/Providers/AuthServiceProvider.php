@@ -206,6 +206,20 @@ class AuthServiceProvider extends ServiceProvider
         // LAB REQUEST PERMISSIONS (NEW SYSTEM)
         // ========================================
         Gate::define('create_lab_requests', fn($user) => in_array($user->role, ['Admin', 'Doctor']));
+        Gate::define('lab.requests.create', function($user) {
+            $role = $user->role ?? '';
+            // Allow Admin, Receptionist/Receptionalist, and Doctor roles
+            if ($role === 'Admin') {
+                return true;
+            }
+            if (in_array($role, ['Receptionist', 'Receptionalist'], true)) {
+                return true;
+            }
+            if ($role === 'Doctor' && $user->doctor !== null) {
+                return true;
+            }
+            return false;
+        });
         Gate::define('manage_lab_payments', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
         Gate::define('enter_lab_results', fn($user) => in_array($user->role, ['Admin', 'Lab Technician']));
         Gate::define('view_lab_results', fn($user) => in_array($user->role, ['Admin', 'Doctor', 'Lab Technician']));
