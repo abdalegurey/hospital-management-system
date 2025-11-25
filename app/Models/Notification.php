@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Log;
 
 class Notification extends Model
 {
@@ -98,6 +99,42 @@ class Notification extends Model
 
     public static function createNotification($userId, $type, $title, $message, $data = [], $labTestId = null, $actionUrl = null, $priority = 'normal')
     {
+        // Get user to check role-based validation
+        $user = User::find($userId);
+        
+        // Validate notification type matches user role
+        if ($user) {
+            $normalizedRole = strtolower(trim($user->role));
+            
+            // Lab Technician should ONLY receive lab_request_paid notifications
+            if (in_array($normalizedRole, ['lab_technician', 'lab technician', 'labtechnician'])) {
+                if ($type !== self::TYPE_LAB_REQUEST_PAID) {
+                    \Log::warning("Attempted to create non-lab-request notification for Lab Technician", [
+                        'user_id' => $userId,
+                        'role' => $user->role,
+                        'attempted_type' => $type,
+                        'title' => $title
+                    ]);
+                    // Don't create the notification - Lab Technician shouldn't see it
+                    return null;
+                }
+            }
+            
+            // Pharmacist should ONLY receive prescription notifications
+            if ($normalizedRole === 'pharmacist') {
+                if (!in_array($type, [self::TYPE_PRESCRIPTION, self::TYPE_PRESCRIPTION_CREATED, self::TYPE_PRESCRIPTION_UPDATED])) {
+                    \Log::warning("Attempted to create non-prescription notification for Pharmacist", [
+                        'user_id' => $userId,
+                        'role' => $user->role,
+                        'attempted_type' => $type,
+                        'title' => $title
+                    ]);
+                    // Don't create the notification - Pharmacist shouldn't see it
+                    return null;
+                }
+            }
+        }
+        
         return self::create([
             'user_id' => $userId,
             'type' => $type,
@@ -119,7 +156,64 @@ class Notification extends Model
     const TYPE_APPOINTMENT = 'appointment';
     const TYPE_APPOINTMENT_SCHEDULED = 'appointment_scheduled';
     const TYPE_PRESCRIPTION = 'prescription';
+    const TYPE_PRESCRIPTION_CREATED = 'prescription_created';
+    const TYPE_PRESCRIPTION_UPDATED = 'prescription_updated';
     const TYPE_ADMISSION = 'admission';
     const TYPE_SURGERY = 'surgery';
+    const TYPE_SURGERY_PAYMENT = 'surgery_payment';
     const TYPE_PAYMENT = 'payment';
+
+    /**
+     * Scope to filter notifications by role
+     * Pharmacist: Only prescription notifications
+     * Receptionist: Lab request payment and surgery payment notifications
+     * Lab Technician: Only lab request paid notifications (after payment confirmed)
+     */
+    public function scopeForRole($query, $role)
+    {
+        // Normalize role name (handle case variations and spaces)
+        $normalizedRole = strtolower(trim($role));
+        
+        switch ($normalizedRole) {
+            case 'pharmacist':
+                // Pharmacist ONLY sees prescription notifications
+                return $query->whereIn('type', [
+                    self::TYPE_PRESCRIPTION,
+                    self::TYPE_PRESCRIPTION_CREATED,
+                    self::TYPE_PRESCRIPTION_UPDATED,
+                ]);
+            
+            case 'receptionist':
+            case 'receptionalist':
+            case 'reception':
+                // Receptionist sees lab request payment and surgery payment notifications
+                return $query->whereIn('type', [
+                    self::TYPE_LAB_REQUEST_CREATED,
+                    self::TYPE_SURGERY_PAYMENT,
+                    self::TYPE_PAYMENT,
+                ]);
+            
+            case 'lab technician':
+            case 'lab_technician':
+            case 'labtechnician':
+                // Lab Technician ONLY sees paid lab requests (after payment confirmed)
+                // NO surgery, prescription, or other notifications
+                return $query->where('type', self::TYPE_LAB_REQUEST_PAID);
+            
+            default:
+                // Admin and other roles see all notifications
+                return $query;
+        }
+    }
+
+    /**
+     * Get unread count for a specific role
+     */
+    public static function unreadCountForRole($userId, $role)
+    {
+        return self::where('user_id', $userId)
+            ->where('is_read', false)
+            ->forRole($role)
+            ->count();
+    }
 }

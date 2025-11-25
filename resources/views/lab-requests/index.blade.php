@@ -54,6 +54,23 @@
             </div>
         @endif
 
+        @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']))
+            <div class="bg-green-50 border-l-4 border-green-500 p-4 mb-6 rounded-lg">
+                <div class="flex">
+                    <div class="flex-shrink-0">
+                        <i class="fas fa-info-circle text-green-500 text-xl"></i>
+                    </div>
+                    <div class="ml-3">
+                        <h3 class="text-sm font-medium text-green-800">Lab Technician View - Paid Requests Only</h3>
+                        <div class="mt-2 text-sm text-green-700">
+                            <p>You are viewing <strong>PAID lab requests only</strong>. Requests that have not been paid are hidden from this view.</p>
+                            <p class="mt-1">All requests shown here are ready for processing. You can perform the tests and submit results.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
+
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
             <form method="GET" action="{{ route('lab-requests.index') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">

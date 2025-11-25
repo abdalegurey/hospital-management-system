@@ -74,6 +74,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Surgery Routes
     Route::get('surgeries/{surgery}/pdf', [App\Http\Controllers\SurgeryController::class, 'pdf'])->name('surgeries.pdf');
+    Route::post('surgeries/{surgery}/confirm-payment', [App\Http\Controllers\SurgeryController::class, 'confirmPayment'])->name('surgeries.confirmPayment');
     Route::resource('surgeries', App\Http\Controllers\SurgeryController::class);
     Route::get('surgery-payments', [App\Http\Controllers\SurgeryPaymentController::class, 'index'])->name('surgery-payments.index');
     Route::get('surgery-payments/history', [App\Http\Controllers\SurgeryPaymentController::class, 'paymentsHistory'])->name('surgery-payments.history');
@@ -97,11 +98,14 @@ Route::middleware(['auth'])->group(function () {
 
     // Prescriptions Routes
     Route::resource('prescriptions', App\Http\Controllers\PrescriptionController::class);
+    Route::get('prescriptions/{prescription}/pdf', [App\Http\Controllers\PrescriptionController::class, 'generatePDF'])->name('prescriptions.pdf');
 
     // Pharmacy Routes
     Route::prefix('pharmacy')->name('pharmacist.')->group(function () {
         Route::get('dashboard', [App\Http\Controllers\PharmacistController::class, 'dashboard'])->name('dashboard');
         Route::get('prescriptions', [App\Http\Controllers\PharmacistController::class, 'prescriptions'])->name('prescriptions');
+        Route::get('prescriptions/{prescription}/complete', [App\Http\Controllers\PharmacistController::class, 'showCompletionForm'])->name('complete-prescription');
+        Route::post('prescriptions/{prescription}/complete', [App\Http\Controllers\PharmacistController::class, 'completePrescription'])->name('complete-prescription-submit');
         Route::post('prescriptions/{prescription}/dispense', [App\Http\Controllers\PharmacistController::class, 'dispense'])->name('prescriptions.dispense');
         
         // Purchases Routes
@@ -123,6 +127,10 @@ Route::middleware(['auth'])->group(function () {
         
         // Inventory Routes
         Route::get('inventory', [App\Http\Controllers\PharmacistController::class, 'inventory'])->name('inventory');
+        Route::get('inventory/{medicine}', [App\Http\Controllers\PharmacistController::class, 'viewMedicine'])->name('inventory.view');
+        Route::get('inventory/{medicine}/edit', [App\Http\Controllers\PharmacistController::class, 'editMedicine'])->name('inventory.edit');
+        Route::put('inventory/{medicine}', [App\Http\Controllers\PharmacistController::class, 'updateMedicine'])->name('inventory.update');
+        Route::delete('inventory/{medicine}', [App\Http\Controllers\PharmacistController::class, 'deleteMedicine'])->name('inventory.delete');
         Route::get('restock', [App\Http\Controllers\PharmacistController::class, 'showRestockForm'])->name('restock');
         Route::post('restock', [App\Http\Controllers\PharmacistController::class, 'processRestock'])->name('restock.process');
         

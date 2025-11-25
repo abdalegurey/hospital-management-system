@@ -109,30 +109,67 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
-                        @foreach($prescription->medicines as $medicine)
+                        @if($prescription->medicines_data && is_array($prescription->medicines_data) && count($prescription->medicines_data) > 0)
+                            @foreach($prescription->medicines_data as $medicine)
+                                <tr>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                                        {{ $medicine['name'] ?? 'N/A' }}
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                        {{ $medicine['dosage'] ?? '-' }}
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                        {{ $medicine['quantity'] ?? '-' }}
+                                    </td>
+                                    <td class="px-6 py-4 text-sm max-w-xs">
+                                        @if(!empty($medicine['instructions']))
+                                            {{ $medicine['instructions'] }}
+                                        @elseif(!empty($medicine['frequency']))
+                                            Frequency: {{ $medicine['frequency'] }}
+                                        @else
+                                            -
+                                        @endif
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <span class="px-2 py-1 text-xs font-semibold rounded-full bg-yellow-100 text-yellow-800">
+                                            Pending
+                                        </span>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        @elseif($prescription->medicines && $prescription->medicines->count() > 0)
+                            @foreach($prescription->medicines as $medicine)
+                                <tr>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                                        {{ $medicine->name }}
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                        {{ $medicine->pivot->dosage ?? '-' }}
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                        {{ $medicine->pivot->quantity ?? '-' }}
+                                    </td>
+                                    <td class="px-6 py-4 text-sm max-w-xs">
+                                        {{ $medicine->pivot->instructions ?? '-' }}
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <span class="px-2 py-1 text-xs font-semibold rounded-full
+                                            @if($medicine->pivot->status === 'Pending') bg-yellow-100 text-yellow-800
+                                            @elseif($medicine->pivot->status === 'Dispensed') bg-green-100 text-green-800
+                                            @else bg-blue-100 text-blue-800 @endif">
+                                            {{ $medicine->pivot->status ?? 'Pending' }}
+                                        </span>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        @else
                             <tr>
-                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                                    {{ $medicine->name }}
-                                </td>
-                                <td class="px-6 py-4 whitespace-nowrap text-sm">
-                                    {{ $medicine->pivot->dosage }}
-                                </td>
-                                <td class="px-6 py-4 whitespace-nowrap text-sm">
-                                    {{ $medicine->pivot->quantity }}
-                                </td>
-                                <td class="px-6 py-4 text-sm max-w-xs">
-                                    {{ $medicine->pivot->instructions ?? '-' }}
-                                </td>
-                                <td class="px-6 py-4 whitespace-nowrap">
-                                    <span class="px-2 py-1 text-xs font-semibold rounded-full
-                                        @if($medicine->pivot->status === 'Pending') bg-yellow-100 text-yellow-800
-                                        @elseif($medicine->pivot->status === 'Dispensed') bg-green-100 text-green-800
-                                        @else bg-blue-100 text-blue-800 @endif">
-                                        {{ $medicine->pivot->status }}
-                                    </span>
+                                <td colspan="5" class="px-6 py-8 text-center text-gray-500">
+                                    <i class="fas fa-pills text-gray-400 text-2xl mb-2"></i>
+                                    <p>No medicines prescribed yet.</p>
                                 </td>
                             </tr>
-                        @endforeach
+                        @endif
                     </tbody>
                 </table>
             </div>
@@ -157,28 +194,67 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach($prescription->medicines as $medicine)
-                                        <tr class="border-b border-gray-200">
-                                            <td class="px-4 py-2 text-sm">{{ $medicine->name }}</td>
-                                            <td class="px-4 py-2 text-sm">{{ $medicine->pivot->quantity }}</td>
-                                            <td class="px-4 py-2 text-sm">
-                                                <span class="font-semibold
-                                                    @if($medicine->stock_quantity < $medicine->pivot->quantity) text-red-600
-                                                    @else text-green-600 @endif">
-                                                    {{ $medicine->stock_quantity }}
-                                                </span>
-                                            </td>
-                                            <td class="px-4 py-2 text-sm">
-                                                <input type="hidden" name="medicines[{{ $loop->index }}][id]" value="{{ $medicine->id }}">
-                                                <input type="number" 
-                                                       name="medicines[{{ $loop->index }}][quantity_dispensed]" 
-                                                       min="0" 
-                                                       max="{{ $medicine->pivot->quantity }}"
-                                                       value="{{ $medicine->pivot->quantity }}"
-                                                       class="w-20 px-2 py-1 border border-gray-300 rounded">
+                                    @if($prescription->medicines_data && is_array($prescription->medicines_data) && count($prescription->medicines_data) > 0)
+                                        @foreach($prescription->medicines_data as $index => $medicine)
+                                            @php
+                                                // Try to find medicine in inventory by name
+                                                $medicineModel = \App\Models\Medicine::where('name', 'like', '%' . $medicine['name'] . '%')->first();
+                                            @endphp
+                                            <tr class="border-b border-gray-200">
+                                                <td class="px-4 py-2 text-sm">{{ $medicine['name'] ?? 'N/A' }}</td>
+                                                <td class="px-4 py-2 text-sm">{{ $medicine['quantity'] ?? '-' }}</td>
+                                                <td class="px-4 py-2 text-sm">
+                                                    @if($medicineModel)
+                                                        <span class="font-semibold
+                                                            @if($medicineModel->stock_quantity < ($medicine['quantity'] ?? 0)) text-red-600
+                                                            @else text-green-600 @endif">
+                                                            {{ $medicineModel->stock_quantity }}
+                                                        </span>
+                                                    @else
+                                                        <span class="text-gray-500">N/A</span>
+                                                    @endif
+                                                </td>
+                                                <td class="px-4 py-2 text-sm">
+                                                    <input type="hidden" name="medicines[{{ $index }}][name]" value="{{ $medicine['name'] ?? '' }}">
+                                                    <input type="number" 
+                                                           name="medicines[{{ $index }}][quantity_dispensed]" 
+                                                           min="0" 
+                                                           max="{{ $medicine['quantity'] ?? 0 }}"
+                                                           value="{{ $medicine['quantity'] ?? 0 }}"
+                                                           class="w-20 px-2 py-1 border border-gray-300 rounded">
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    @elseif($prescription->medicines && $prescription->medicines->count() > 0)
+                                        @foreach($prescription->medicines as $medicine)
+                                            <tr class="border-b border-gray-200">
+                                                <td class="px-4 py-2 text-sm">{{ $medicine->name }}</td>
+                                                <td class="px-4 py-2 text-sm">{{ $medicine->pivot->quantity ?? '-' }}</td>
+                                                <td class="px-4 py-2 text-sm">
+                                                    <span class="font-semibold
+                                                        @if($medicine->stock_quantity < ($medicine->pivot->quantity ?? 0)) text-red-600
+                                                        @else text-green-600 @endif">
+                                                        {{ $medicine->stock_quantity }}
+                                                    </span>
+                                                </td>
+                                                <td class="px-4 py-2 text-sm">
+                                                    <input type="hidden" name="medicines[{{ $loop->index }}][id]" value="{{ $medicine->id }}">
+                                                    <input type="number" 
+                                                           name="medicines[{{ $loop->index }}][quantity_dispensed]" 
+                                                           min="0" 
+                                                           max="{{ $medicine->pivot->quantity ?? 0 }}"
+                                                           value="{{ $medicine->pivot->quantity ?? 0 }}"
+                                                           class="w-20 px-2 py-1 border border-gray-300 rounded">
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    @else
+                                        <tr>
+                                            <td colspan="4" class="px-4 py-4 text-center text-gray-500">
+                                                No medicines to dispense.
                                             </td>
                                         </tr>
-                                    @endforeach
+                                    @endif
                                 </tbody>
                             </table>
                         </div>

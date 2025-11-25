@@ -179,6 +179,9 @@ class PrescriptionController extends Controller
             'notes' => $validated['notes'],
         ]);
 
+        // Dispatch event to notify pharmacist of prescription update
+        event(new \App\Events\PrescriptionUpdated($prescription));
+
         return redirect()->route('prescriptions.show', $prescription)
             ->with('success', 'Prescription updated successfully! The pharmacist will see the changes.');
     }

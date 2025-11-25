@@ -10,12 +10,14 @@ use App\Models\Surgery;
 class NotificationService
 {
     /**
-     * Notify receptionist about new lab request
+     * Notify receptionist about new lab request (Payment Required)
      */
     public static function notifyReceptionistLabRequest(LabTest $labTest)
     {
-        // Get all receptionists
-        $receptionists = User::where('role', 'receptionist')->get();
+        // Get all receptionists (multiple role name variations)
+        $receptionists = User::whereIn('role', [
+            'Receptionist', 'receptionist', 'Receptionalist', 'receptionalist', 'Reception'
+        ])->get();
         
         $patientName = $labTest->patient->full_name ?? ($labTest->patient->name ?? 'N/A');
         $doctorName = ($labTest->doctor->first_name ?? '') . ' ' . ($labTest->doctor->last_name ?? '');
@@ -24,9 +26,9 @@ class NotificationService
         foreach ($receptionists as $receptionist) {
             Notification::createNotification(
                 userId: $receptionist->id,
-                type: Notification::TYPE_LAB_REQUEST_CREATED,
+                type: Notification::TYPE_LAB_REQUEST_CREATED, // Receptionist sees this
                 title: '🧪 New Lab Request - Payment Required',
-                message: "Lab test requested for {$patientName} by Dr. {$doctorName}. Amount: \${$amount}",
+                message: "Lab test requested for {$patientName} by Dr. {$doctorName}. Amount: \${$amount}. Please collect payment from patient.",
                 data: [
                     'patient_id' => $labTest->patient_id,
                     'patient_name' => $patientName,
@@ -45,13 +47,18 @@ class NotificationService
 
     /**
      * Notify lab technician when payment is completed
+     * Lab technicians ONLY see notifications AFTER payment is confirmed
      */
     public static function notifyLabTechnicianPaymentComplete(LabTest $labTest)
     {
-        // Get all lab technicians (check for both 'lab_technician' and 'Lab Technician')
-        $labTechnicians = User::where('role', 'Lab Technician')
-            ->orWhere('role', 'lab_technician')
-            ->get();
+        // Get all lab technicians (multiple role name variations)
+        $labTechnicians = User::whereIn('role', [
+            'Lab_Technician', // Database enum value
+            'Lab Technician', 
+            'lab_technician', 
+            'LabTechnician', 
+            'lab technician'
+        ])->get();
         
         $patientName = $labTest->patient->full_name ?? ($labTest->patient->name ?? 'N/A');
         $doctorName = ($labTest->doctor->first_name ?? '') . ' ' . ($labTest->doctor->last_name ?? '');
@@ -59,9 +66,9 @@ class NotificationService
         foreach ($labTechnicians as $technician) {
             Notification::createNotification(
                 userId: $technician->id,
-                type: Notification::TYPE_LAB_REQUEST_PAID,
+                type: Notification::TYPE_LAB_REQUEST_PAID, // Lab Technician sees this ONLY after payment
                 title: '✅ Lab Test Paid - Ready for Processing',
-                message: "Payment confirmed for {$patientName}'s {$labTest->test_name}. Please proceed with testing.",
+                message: "Payment confirmed for {$patientName}'s {$labTest->test_name}. You can now start working on this test.",
                 data: [
                     'patient_id' => $labTest->patient_id,
                     'patient_name' => $patientName,
@@ -184,6 +191,11 @@ class NotificationService
      */
     public static function notifyReceptionistSurgeryAwaitingPayment(Surgery $surgery)
     {
+        // Load patient relationship if not already loaded
+        if (!$surgery->relationLoaded('patient')) {
+            $surgery->load('patient');
+        }
+        
         // Include both plain role column and Spatie roles if available
         $receptionists = User::whereIn('role', [
                 'Receptionist', 'receptionist', 'Receptionalist', 'receptionalist', 'Reception',
@@ -194,14 +206,14 @@ class NotificationService
             })->get();
             $receptionists = $receptionists->merge($spatieReceptionists)->unique('id');
         }
-        $patientName = $surgery->patient->first_name . ' ' . $surgery->patient->last_name;
+        $patientName = $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'Unknown Patient';
         $amount = $surgery->surgery_cost ?? $surgery->price ?? 0;
         foreach ($receptionists as $receptionist) {
             Notification::createNotification(
                 userId: $receptionist->id,
-                type: Notification::TYPE_PAYMENT,
+                type: Notification::TYPE_SURGERY_PAYMENT, // Receptionist sees this
                 title: '🩺 New Surgery - Payment Required',
-                message: "Collect payment for surgery {$surgery->surgery_type} (Patient: {$patientName}). Amount: $" . number_format($amount, 2),
+                message: "Collect payment for surgery {$surgery->surgery_type} (Patient: {$patientName}). Amount: $" . number_format($amount, 2) . ". Please collect payment from patient.",
                 data: [
                     'surgery_id' => $surgery->id,
                     'patient_id' => $surgery->patient_id,
@@ -229,7 +241,7 @@ class NotificationService
             $patientName = $surgery->patient->first_name . ' ' . $surgery->patient->last_name;
             Notification::createNotification(
                 userId: $doctorUser->id,
-                type: Notification::TYPE_LAB_REQUEST_PAID,
+                type: Notification::TYPE_SURGERY, // Use surgery type, not lab request
                 title: '✅ Surgery Payment Completed',
                 message: "Payment confirmed for surgery {$surgery->surgery_type}. You can now proceed with the operation.",
                 data: [
@@ -254,7 +266,7 @@ class NotificationService
         $patientName = $surgery->patient->first_name . ' ' . $surgery->patient->last_name;
         Notification::createNotification(
             userId: $receptionist->id,
-            type: Notification::TYPE_LAB_REQUEST_PAID,
+            type: Notification::TYPE_SURGERY_PAYMENT, // Use surgery payment type for receptionist
             title: '✅ Surgery Payment Recorded',
             message: "Surgery payment successfully recorded and revenue updated for {$patientName} - {$surgery->surgery_type}. Amount: $" . number_format($surgery->amount_paid ?? 0, 2),
             data: [

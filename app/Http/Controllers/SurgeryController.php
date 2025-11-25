@@ -118,10 +118,7 @@ class SurgeryController extends Controller
 
         $surgery = Surgery::create($validated);
 
-        // notify receptionist to collect payment
-        \App\Services\NotificationService::notifyReceptionistSurgeryAwaitingPayment($surgery);
-
-        // ✅ Dispatch event - Surgery Dashboard receives update in real-time
+        // ✅ Dispatch event - This will trigger listener to notify receptionist about payment
         SurgeryScheduled::dispatch($surgery);
 
         return redirect()->route('surgeries.show', $surgery)
@@ -192,6 +189,11 @@ class SurgeryController extends Controller
      */
     public function confirmPayment(Surgery $surgery)
     {
+        // Only Receptionist and Admin can confirm payments
+        if (!in_array(auth()->user()->role, ['Receptionist', 'Admin', 'admin'])) {
+            abort(403, 'Only Receptionists can confirm payments.');
+        }
+
         $surgery->update(['status' => 'completed']);
         // notify doctor
         \App\Services\NotificationService::notifyDoctorSurgeryPaid($surgery);

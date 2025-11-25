@@ -275,8 +275,13 @@ function viewMedicine(id) {
     document.getElementById('viewModal').classList.remove('hidden');
     document.getElementById('viewModalContent').innerHTML = '<div class="text-center py-4"><i class="fas fa-spinner fa-spin text-3xl text-blue-600"></i></div>';
     
-    fetch(`/pharmacist/inventory/${id}`)
-        .then(response => response.json())
+    fetch(`/pharmacy/inventory/${id}`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error('Network response was not ok');
+            }
+            return response.json();
+        })
         .then(data => {
             const html = `
                 <div class="grid grid-cols-2 gap-4">
@@ -325,7 +330,8 @@ function viewMedicine(id) {
             document.getElementById('viewModalContent').innerHTML = html;
         })
         .catch(error => {
-            document.getElementById('viewModalContent').innerHTML = '<p class="text-red-600">Error loading medicine details</p>';
+            console.error('Error loading medicine details:', error);
+            document.getElementById('viewModalContent').innerHTML = '<p class="text-red-600">Error loading medicine details. Please try again.</p>';
         });
 }
 
@@ -338,8 +344,13 @@ function editMedicine(id) {
     document.getElementById('editModal').classList.remove('hidden');
     document.getElementById('editModalContent').innerHTML = '<div class="text-center py-4"><i class="fas fa-spinner fa-spin text-3xl text-blue-600"></i></div>';
     
-    fetch(`/pharmacist/inventory/${id}/edit`)
-        .then(response => response.json())
+    fetch(`/pharmacy/inventory/${id}/edit`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error('Network response was not ok');
+            }
+            return response.json();
+        })
         .then(data => {
             const html = `
                 <form onsubmit="updateMedicine(event, ${id})" class="space-y-4">
@@ -390,7 +401,8 @@ function editMedicine(id) {
             document.getElementById('editModalContent').innerHTML = html;
         })
         .catch(error => {
-            document.getElementById('editModalContent').innerHTML = '<p class="text-red-600">Error loading medicine data</p>';
+            console.error('Error loading medicine data:', error);
+            document.getElementById('editModalContent').innerHTML = '<p class="text-red-600">Error loading medicine data. Please try again.</p>';
         });
 }
 
@@ -402,7 +414,7 @@ function updateMedicine(event, id) {
     event.preventDefault();
     const formData = new FormData(event.target);
     
-    fetch(`/pharmacist/inventory/${id}`, {
+    fetch(`/pharmacy/inventory/${id}`, {
         method: 'PUT',
         headers: {
             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
@@ -440,7 +452,7 @@ function closeDeleteModal() {
 function confirmDelete() {
     if (!medicineToDelete) return;
     
-    fetch(`/pharmacist/inventory/${medicineToDelete}`, {
+    fetch(`/pharmacy/inventory/${medicineToDelete}`, {
         method: 'DELETE',
         headers: {
             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,

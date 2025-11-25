@@ -9,7 +9,7 @@
             <p class="text-gray-600 mt-1">Manage prescriptions and pharmacy sales</p>
         </div>
         @php
-            $unreadCount = \App\Models\Notification::unreadCount(Auth::id());
+            $unreadCount = \App\Models\Notification::unreadCountForRole(Auth::id(), Auth::user()->role);
         @endphp
         @if($unreadCount > 0)
             <a href="{{ route('notifications.index') }}" 
@@ -22,8 +22,10 @@
 
     <!-- Notifications/Alerts -->
     @php
+        // Only show prescription notifications for pharmacists
         $unreadNotifications = \App\Models\Notification::where('user_id', Auth::id())
             ->where('is_read', false)
+            ->forRole(Auth::user()->role) // Filter by role - only prescriptions
             ->orderBy('created_at', 'desc')
             ->limit(3)
             ->get();

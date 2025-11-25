@@ -257,8 +257,8 @@ class LabRequestController extends Controller
             event(new LabRequestCreated($labRequest));
             $message = 'Lab request submitted to reception for payment.';
         } elseif ($marksPaid) {
+            // Event listener will handle notification to Lab Technicians
             event(new LabRequestPaid($labRequest));
-            $this->notifyLabTechnicians($labRequest);
             $message = 'Lab request created and marked as paid. Lab technicians have been notified.';
         } else {
             $message = 'Lab request recorded. Awaiting payment.';
@@ -368,9 +368,9 @@ class LabRequestController extends Controller
         $labRequest->update($updateData);
 
         // Trigger notification to Lab Technicians only if fully paid
+        // Event listener will handle notification creation
         if ($paymentStatus === 'Paid') {
             event(new LabRequestPaid($labRequest));
-            $this->notifyLabTechnicians($labRequest);
         }
 
         $message = $paymentStatus === 'Paid' 
@@ -401,11 +401,8 @@ class LabRequestController extends Controller
             'payment_received_by' => auth()->id(),
         ]);
 
-        // Trigger notification to Lab Technicians
+        // Event listener will handle notification to Lab Technicians
         event(new LabRequestPaid($labRequest));
-        
-        // Also send direct notification to lab technicians
-        $this->notifyLabTechnicians($labRequest);
 
         return redirect()->back()->with('success', 'Payment confirmed! Request is now processing and visible to Lab Technician.');
     }

@@ -81,6 +81,18 @@
                                                 <span class="px-2 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">
                                                     Results Ready
                                                 </span>
+                                            @elseif ($notification->type === 'prescription' || $notification->type === 'prescription_created' || $notification->type === 'prescription_updated')
+                                                <span class="px-2 py-1 text-xs font-semibold rounded-full bg-orange-100 text-orange-800">
+                                                    <i class="fas fa-pills mr-1"></i>Prescription
+                                                </span>
+                                            @elseif ($notification->type === 'surgery_payment' || $notification->type === 'surgery')
+                                                <span class="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">
+                                                    <i class="fas fa-stethoscope mr-1"></i>Surgery
+                                                </span>
+                                            @elseif ($notification->type === 'payment')
+                                                <span class="px-2 py-1 text-xs font-semibold rounded-full bg-yellow-100 text-yellow-800">
+                                                    <i class="fas fa-money-bill-wave mr-1"></i>Payment
+                                                </span>
                                             @endif
                                         </div>
 

@@ -13,7 +13,7 @@
             <button @click="open = !open" class="relative text-gray-700 hover:text-gray-900 focus:outline-none">
               <i class="fas fa-bell text-xl"></i>
               @php
-                $unreadCount = \App\Models\Notification::unreadCount(Auth::id());
+                $unreadCount = \App\Models\Notification::unreadCountForRole(Auth::id(), Auth::user()->role);
               @endphp
               <span class="notification-badge absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-bold {{ $unreadCount > 0 ? '' : 'hidden' }}">
                 {{ $unreadCount > 9 ? '9+' : $unreadCount }}
@@ -41,7 +41,9 @@
 
               <div class="max-h-96 overflow-y-auto">
                 @php
+                  // Filter notifications by role - each role only sees their relevant notifications
                   $recentNotifications = \App\Models\Notification::where('user_id', Auth::id())
+                    ->forRole(Auth::user()->role) // Apply role-based filtering
                     ->orderBy('created_at', 'desc')
                     ->limit(5)
                     ->get();
@@ -76,9 +78,17 @@
                             <div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
                               <i class="fas fa-file-medical text-blue-600 text-sm"></i>
                             </div>
-                          @elseif($notification->type === 'prescription')
+                          @elseif($notification->type === 'prescription' || $notification->type === 'prescription_created' || $notification->type === 'prescription_updated')
                             <div class="w-8 h-8 bg-orange-100 rounded-full flex items-center justify-center">
                               <i class="fas fa-pills text-orange-600 text-sm"></i>
+                            </div>
+                          @elseif($notification->type === 'surgery_payment' || $notification->type === 'surgery')
+                            <div class="w-8 h-8 bg-red-100 rounded-full flex items-center justify-center">
+                              <i class="fas fa-stethoscope text-red-600 text-sm"></i>
+                            </div>
+                          @elseif($notification->type === 'payment')
+                            <div class="w-8 h-8 bg-yellow-100 rounded-full flex items-center justify-center">
+                              <i class="fas fa-money-bill-wave text-yellow-600 text-sm"></i>
                             </div>
                           @endif
                         </div>

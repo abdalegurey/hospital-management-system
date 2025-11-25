@@ -205,7 +205,7 @@
         <div class="flex items-center justify-between mb-6">
             <h1 class="text-3xl font-bold">🔬 Lab Technician Dashboard</h1>
             @php
-                $unreadCount = \App\Models\Notification::unreadCount(Auth::id());
+                $unreadCount = \App\Models\Notification::unreadCountForRole(Auth::id(), Auth::user()->role);
             @endphp
             @if($unreadCount > 0)
                 <a href="{{ route('notifications.index') }}" 
@@ -218,8 +218,10 @@
         
         <!-- Notification Alerts -->
         @php
+            // Only show lab request paid notifications for lab technicians (after payment confirmed)
             $unreadNotifications = \App\Models\Notification::where('user_id', Auth::id())
                 ->where('is_read', false)
+                ->forRole(Auth::user()->role) // Filter by role - only paid lab requests
                 ->orderBy('created_at', 'desc')
                 ->limit(3)
                 ->get();

@@ -18,8 +18,13 @@ class SurgeryScheduled implements ShouldBroadcast
 
     public function __construct(Surgery $surgery)
     {
+        // Load relationships to avoid N+1 queries
+        $surgery->load(['patient', 'doctor']);
         $this->surgery = $surgery;
-        $this->message = "Surgery scheduled: {$surgery->surgery_type} for {$surgery->patient->first_name} on {$surgery->scheduled_date->format('M d, Y H:i')}";
+        
+        $patientName = $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'Unknown Patient';
+        $scheduledDate = $surgery->scheduled_date ? $surgery->scheduled_date->format('M d, Y H:i') : 'TBD';
+        $this->message = "Surgery scheduled: {$surgery->surgery_type} for {$patientName} on {$scheduledDate}";
     }
 
     public function broadcastOn(): array

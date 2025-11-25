@@ -995,7 +995,7 @@ class PharmacistController extends Controller
             'stock_quantity' => $medicine->stock_quantity,
             'min_stock_level' => $medicine->min_stock_level,
             'unit_price' => $medicine->unit_price,
-            'expiry_date' => $medicine->expiry_date,
+            'expiry_date' => $medicine->expiry_date ? $medicine->expiry_date->format('Y-m-d') : null,
             'description' => $medicine->description,
         ]);
     }

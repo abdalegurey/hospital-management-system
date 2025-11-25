@@ -6,7 +6,7 @@
         <div class="flex items-center justify-between mb-6">
             <h1 class="text-3xl font-bold">📋 Receptionist Dashboard</h1>
             @php
-                $unreadCount = \App\Models\Notification::unreadCount(Auth::id());
+                $unreadCount = \App\Models\Notification::unreadCountForRole(Auth::id(), Auth::user()->role);
             @endphp
             @if($unreadCount > 0)
                 <a href="{{ route('notifications.index') }}" 
@@ -19,8 +19,10 @@
         
         <!-- Notification Alerts -->
         @php
+            // Only show lab request payment and surgery payment notifications for receptionists
             $unreadNotifications = \App\Models\Notification::where('user_id', Auth::id())
                 ->where('is_read', false)
+                ->forRole(Auth::user()->role) // Filter by role - only payment notifications
                 ->orderBy('created_at', 'desc')
                 ->limit(3)
                 ->get();

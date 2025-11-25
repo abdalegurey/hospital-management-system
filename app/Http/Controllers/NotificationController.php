@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Auth;
 class NotificationController extends Controller
 {
     /**
-     * Display all notifications for the authenticated user
+     * Display all notifications for the authenticated user (role-filtered)
      */
     public function index(Request $request)
     {
@@ -18,6 +18,7 @@ class NotificationController extends Controller
 
         $query = Notification::where('user_id', $user->id)
             ->with('labTest')
+            ->forRole($user->role) // Filter by role
             ->orderBy('created_at', 'desc');
 
         if ($filter === 'unread') {
@@ -27,7 +28,7 @@ class NotificationController extends Controller
         }
 
         $notifications = $query->paginate(20);
-        $unreadCount = Notification::unreadCount($user->id);
+        $unreadCount = Notification::unreadCountForRole($user->id, $user->role);
 
         return view('notifications.index', compact('notifications', 'unreadCount', 'filter'));
     }
@@ -48,12 +49,14 @@ class NotificationController extends Controller
     }
 
     /**
-     * Mark all notifications as read
+     * Mark all notifications as read (role-filtered)
      */
     public function markAllAsRead()
     {
-        Notification::where('user_id', Auth::id())
+        $user = Auth::user();
+        Notification::where('user_id', $user->id)
             ->where('is_read', false)
+            ->forRole($user->role) // Only mark role-appropriate notifications as read
             ->update([
                 'is_read' => true,
                 'read_at' => now(),
@@ -78,21 +81,24 @@ class NotificationController extends Controller
     }
 
     /**
-     * Get unread notification count (for AJAX)
+     * Get unread notification count (for AJAX) - role-filtered
      */
     public function getUnreadCount()
     {
-        $count = Notification::unreadCount(Auth::id());
+        $user = Auth::user();
+        $count = Notification::unreadCountForRole($user->id, $user->role);
         return response()->json(['count' => $count]);
     }
 
     /**
-     * Get recent notifications (for dropdown)
+     * Get recent notifications (for dropdown) - role-filtered
      */
     public function getRecent()
     {
-        $notifications = Notification::where('user_id', Auth::id())
+        $user = Auth::user();
+        $notifications = Notification::where('user_id', $user->id)
             ->with('labTest')
+            ->forRole($user->role) // Filter by role
             ->orderBy('created_at', 'desc')
             ->limit(10)
             ->get()
@@ -112,7 +118,7 @@ class NotificationController extends Controller
 
         return response()->json([
             'notifications' => $notifications,
-            'unread_count' => Notification::unreadCount(Auth::id())
+            'unread_count' => Notification::unreadCountForRole($user->id, $user->role)
         ]);
     }
 }
