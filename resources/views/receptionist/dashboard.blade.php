@@ -6,7 +6,15 @@
         <div class="flex items-center justify-between mb-6">
             <h1 class="text-3xl font-bold">📋 Receptionist Dashboard</h1>
             @php
-                $unreadCount = \App\Models\Notification::unreadCountForRole(Auth::id(), Auth::user()->role);
+                // Direct query for receptionist notifications (bypass forRole to ensure it works)
+                $unreadCount = \App\Models\Notification::where('user_id', Auth::id())
+                    ->where('is_read', false)
+                    ->whereIn('type', [
+                        \App\Models\Notification::TYPE_LAB_REQUEST_CREATED,
+                        \App\Models\Notification::TYPE_SURGERY_PAYMENT,
+                        \App\Models\Notification::TYPE_PAYMENT,
+                    ])
+                    ->count();
             @endphp
             @if($unreadCount > 0)
                 <a href="{{ route('notifications.index') }}" 
@@ -20,11 +28,16 @@
         <!-- Notification Alerts -->
         @php
             // Only show lab request payment and surgery payment notifications for receptionists
+            // Direct query to ensure surgery_payment notifications are included
             $unreadNotifications = \App\Models\Notification::where('user_id', Auth::id())
                 ->where('is_read', false)
-                ->forRole(Auth::user()->role) // Filter by role - only payment notifications
+                ->whereIn('type', [
+                    \App\Models\Notification::TYPE_LAB_REQUEST_CREATED,
+                    \App\Models\Notification::TYPE_SURGERY_PAYMENT,
+                    \App\Models\Notification::TYPE_PAYMENT,
+                ])
                 ->orderBy('created_at', 'desc')
-                ->limit(3)
+                ->limit(5)
                 ->get();
         @endphp
         
@@ -32,30 +45,68 @@
             <div class="bg-yellow-50 border-l-4 border-yellow-500 p-4 mb-6 rounded-lg shadow">
                 <div class="flex items-start justify-between">
                     <div class="flex-1">
-                        <h3 class="text-lg font-semibold text-yellow-800 mb-2">
+                        <h3 class="text-lg font-semibold text-yellow-800 mb-3">
                             <i class="fas fa-bell mr-2"></i>New Payment Requests ({{ $unreadNotifications->count() }})
                         </h3>
-                        <div class="space-y-2">
+                        <div class="space-y-3">
                             @foreach($unreadNotifications as $notification)
-                                <div class="bg-white p-3 rounded shadow-sm">
-                                    <p class="text-sm text-gray-800">{{ $notification->message }}</p>
-                                    <p class="text-xs text-gray-500 mt-1">{{ $notification->created_at->diffForHumans() }}</p>
-                                    @if($notification->data && isset($notification->data['lab_request_id']))
-                                        <a href="{{ route('lab-requests.show', $notification->data['lab_request_id']) }}" 
-                                           class="text-xs text-blue-600 hover:text-blue-800 font-medium mt-1 inline-block">
-                                            <i class="fas fa-arrow-right mr-1"></i>Process Payment
-                                        </a>
-                                    @elseif($notification->data && isset($notification->data['surgery_id']))
-                                        <a href="{{ route('surgery-payments.show', $notification->data['surgery_id']) }}" 
-                                           class="text-xs text-blue-600 hover:text-blue-800 font-medium mt-1 inline-block">
-                                            <i class="fas fa-arrow-right mr-1"></i>Process Payment
-                                        </a>
-                                    @endif
+                                <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 {{ $notification->type === 'lab_request_created' ? 'border-purple-400' : 'border-red-400' }} hover:shadow-md transition">
+                                    <div class="flex items-start justify-between">
+                                        <div class="flex-1">
+                                            <div class="flex items-center gap-2 mb-2">
+                                                @if($notification->type === 'lab_request_created')
+                                                    <span class="px-2 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800">
+                                                        <i class="fas fa-flask mr-1"></i>Lab Request
+                                                    </span>
+                                                @elseif($notification->type === 'surgery_payment')
+                                                    <span class="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">
+                                                        <i class="fas fa-stethoscope mr-1"></i>Surgery Payment
+                                                    </span>
+                                                @endif
+                                                @if($notification->priority === 'high' || $notification->priority === 'urgent')
+                                                    <span class="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">
+                                                        <i class="fas fa-exclamation-circle"></i> {{ ucfirst($notification->priority) }}
+                                                    </span>
+                                                @endif
+                                            </div>
+                                            <h4 class="font-bold text-gray-900 mb-1">{{ $notification->title }}</h4>
+                                            <p class="text-sm text-gray-700 mb-2">{{ $notification->message }}</p>
+                                            <div class="flex items-center gap-4 text-xs text-gray-500">
+                                                <span><i class="far fa-clock mr-1"></i>{{ $notification->created_at->diffForHumans() }}</span>
+                                                @if($notification->data && isset($notification->data['patient_name']))
+                                                    <span><i class="fas fa-user mr-1"></i>{{ $notification->data['patient_name'] }}</span>
+                                                @endif
+                                                @if($notification->data && isset($notification->data['total_amount']))
+                                                    <span><i class="fas fa-dollar-sign mr-1"></i>${{ number_format($notification->data['total_amount'], 2) }}</span>
+                                                @elseif($notification->data && isset($notification->data['amount']))
+                                                    <span><i class="fas fa-dollar-sign mr-1"></i>${{ number_format($notification->data['amount'], 2) }}</span>
+                                                @endif
+                                            </div>
+                                        </div>
+                                        <div class="ml-4 flex flex-col gap-2">
+                                            @if($notification->data && isset($notification->data['lab_request_id']))
+                                                <a href="{{ route('lab-requests.show', $notification->data['lab_request_id']) }}" 
+                                                   class="bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold py-2 px-4 rounded transition">
+                                                    <i class="fas fa-arrow-right mr-1"></i>Process Payment
+                                                </a>
+                                            @elseif($notification->data && isset($notification->data['surgery_id']))
+                                                <a href="{{ route('surgery-payments.show', $notification->data['surgery_id']) }}" 
+                                                   class="bg-red-600 hover:bg-red-700 text-white text-sm font-bold py-2 px-4 rounded transition">
+                                                    <i class="fas fa-arrow-right mr-1"></i>Process Payment
+                                                </a>
+                                            @elseif($notification->action_url)
+                                                <a href="{{ $notification->action_url }}" 
+                                                   class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-2 px-4 rounded transition">
+                                                    <i class="fas fa-arrow-right mr-1"></i>View
+                                                </a>
+                                            @endif
+                                        </div>
+                                    </div>
                                 </div>
                             @endforeach
                         </div>
                     </div>
-                    <a href="{{ route('notifications.index') }}" class="ml-4 text-yellow-600 hover:text-yellow-800 font-medium">
+                    <a href="{{ route('notifications.index') }}" class="ml-4 text-yellow-600 hover:text-yellow-800 font-medium whitespace-nowrap">
                         View All <i class="fas fa-arrow-right ml-1"></i>
                     </a>
                 </div>

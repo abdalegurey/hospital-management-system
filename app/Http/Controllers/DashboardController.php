@@ -319,7 +319,8 @@ class DashboardController extends Controller
                 ->where('status', LabRequest::STATUS_IN_PROGRESS)
                 ->where('payment_status', 'Paid')
                 ->orderByDesc('requested_at')
-                ->paginate(10);
+                ->limit(10)
+                ->get();
 
             $recentResults = LabRequest::with(['patient', 'doctor', 'labResults'])
                 ->where('status', 'Completed')

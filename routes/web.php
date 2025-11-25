@@ -36,6 +36,9 @@ Route::middleware(['auth'])->group(function () {
     Route::post('lab-requests/{labRequest}/status', [App\Http\Controllers\LabRequestController::class, 'updateStatus'])->name('lab-requests.status'); // Must be before wildcard route
     Route::post('lab-requests/{labRequest}/mark-paid', [App\Http\Controllers\LabRequestController::class, 'markAsPaid'])->name('lab-requests.mark-paid'); // Must be before wildcard route
     Route::post('lab-requests/{labRequest}/collect-payment', [App\Http\Controllers\LabRequestController::class, 'processPayment'])->name('lab-requests.collect-payment'); // Must be before wildcard route
+    Route::get('lab-requests/{labRequest}/edit', [App\Http\Controllers\LabRequestController::class, 'edit'])->name('lab-requests.edit'); // Must be before wildcard route
+    Route::put('lab-requests/{labRequest}', [App\Http\Controllers\LabRequestController::class, 'update'])->name('lab-requests.update'); // Must be before wildcard route
+    Route::delete('lab-requests/{labRequest}', [App\Http\Controllers\LabRequestController::class, 'destroy'])->name('lab-requests.destroy'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}', [App\Http\Controllers\LabRequestController::class, 'show'])->name('lab-requests.show');
     Route::get('lab-requests/{labRequest}/payment', [App\Http\Controllers\LabRequestController::class, 'payment'])->name('lab-requests.payment');
     Route::post('lab-requests/{labRequest}/payment', [App\Http\Controllers\LabRequestController::class, 'processPayment'])->name('lab-requests.payment.process');

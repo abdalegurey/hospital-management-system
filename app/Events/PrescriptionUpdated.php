@@ -45,3 +45,5 @@ class PrescriptionUpdated implements ShouldBroadcast
     }
 }
 
+
+

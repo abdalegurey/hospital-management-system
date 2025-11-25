@@ -9,6 +9,20 @@
                 <p class="text-gray-500 mt-1">Track lab requests, results, and revenue at a glance.</p>
             </div>
             <div class="flex items-center gap-3">
+                @php
+                    // Direct query for lab technician notifications (bypass forRole to ensure it works)
+                    $unreadCount = \App\Models\Notification::where('user_id', Auth::id())
+                        ->where('type', 'lab_request_paid')
+                        ->where('is_read', false)
+                        ->count();
+                @endphp
+                @if($unreadCount > 0)
+                    <a href="{{ route('notifications.index') }}" 
+                       class="flex items-center bg-purple-600 hover:bg-purple-700 text-white px-6 py-3 rounded-lg shadow-lg transition">
+                        <i class="fas fa-bell mr-2 text-xl"></i>
+                        <span class="font-bold">{{ $unreadCount }} New Notification{{ $unreadCount > 1 ? 's' : '' }}</span>
+                    </a>
+                @endif
                 <a href="{{ route('lab-tests-management.index') }}" class="px-4 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700">
                     <i class="fas fa-database mr-2"></i>Manage Tests
                 </a>
@@ -17,6 +31,120 @@
                 </a>
             </div>
         </div>
+
+        <!-- Notification Alerts -->
+        @php
+            // Only show lab request paid notifications for lab technicians (after payment confirmed)
+            // First, get all lab_request_paid notifications for this user
+            $allNotifications = \App\Models\Notification::where('user_id', Auth::id())
+                ->where('type', 'lab_request_paid') // Directly filter by type
+                ->where('is_read', false) // Only unread
+                ->orderBy('created_at', 'desc')
+                ->get();
+            
+            // Group by lab_request_id to prevent duplicates for the same request
+            $uniqueNotifications = $allNotifications->unique(function ($notification) {
+                // Access data field safely - handle both array and JSON string
+                try {
+                    $data = [];
+                    if (is_array($notification->data)) {
+                        $data = $notification->data;
+                    } elseif (is_string($notification->data) && !empty($notification->data)) {
+                        $decoded = json_decode($notification->data, true);
+                        $data = is_array($decoded) ? $decoded : [];
+                    } elseif ($notification->data instanceof \stdClass) {
+                        $data = (array) $notification->data;
+                    }
+                    
+                    // Group by lab_request_id to prevent duplicates for the same lab request
+                    if (isset($data['lab_request_id'])) {
+                        return 'lab_request_paid_' . $data['lab_request_id'];
+                    }
+                    if (isset($data['booking_id'])) {
+                        return 'lab_request_paid_' . $data['booking_id'];
+                    }
+                    return $notification->id;
+                } catch (\Exception $e) {
+                    // If there's an error accessing data, just use notification ID
+                    return $notification->id;
+                }
+            });
+            
+            // Take top 5 unique notifications (increased from 3)
+            $unreadNotifications = $uniqueNotifications->take(5)->values();
+        @endphp
+        
+        {{-- Always show notification section if there are any unread notifications --}}
+        @if($allNotifications->count() > 0)
+            @php
+                // If unique filtering removed all notifications, show all notifications
+                $displayNotifications = $unreadNotifications->count() > 0 ? $unreadNotifications : $allNotifications->take(5);
+            @endphp
+            <div class="bg-purple-50 border-l-4 border-purple-500 p-4 mb-6 rounded-lg shadow">
+                <div class="flex items-start justify-between">
+                    <div class="flex-1">
+                        <h3 class="text-lg font-semibold text-purple-800 mb-3">
+                            <i class="fas fa-bell mr-2"></i>New Payment Completed Notifications ({{ $displayNotifications->count() }})
+                        </h3>
+                        <div class="space-y-3">
+                            @foreach($displayNotifications as $notification)
+                                <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-green-400 hover:shadow-md transition">
+                                    <div class="flex items-start justify-between">
+                                        <div class="flex-1">
+                                            <div class="flex items-center gap-2 mb-2">
+                                                <span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">
+                                                    <i class="fas fa-check-circle mr-1"></i>Payment Completed
+                                                </span>
+                                                @if($notification->priority === 'high' || $notification->priority === 'urgent')
+                                                    <span class="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">
+                                                        <i class="fas fa-exclamation-circle"></i> {{ ucfirst($notification->priority) }}
+                                                    </span>
+                                                @endif
+                                            </div>
+                                            <h4 class="font-bold text-gray-900 mb-1">{{ $notification->title }}</h4>
+                                            <p class="text-sm text-gray-700 mb-2">{{ $notification->message }}</p>
+                                            <div class="flex items-center gap-4 text-xs text-gray-500 flex-wrap">
+                                                <span><i class="far fa-clock mr-1"></i>{{ $notification->created_at->diffForHumans() }}</span>
+                                                @php
+                                                    $notificationData = is_array($notification->data) ? $notification->data : (is_string($notification->data) ? json_decode($notification->data, true) : []);
+                                                @endphp
+                                                @if(isset($notificationData['patient_name']))
+                                                    <span><i class="fas fa-user mr-1"></i>{{ $notificationData['patient_name'] }}</span>
+                                                @endif
+                                                @if(isset($notificationData['booking_id']))
+                                                    <span><i class="fas fa-hashtag mr-1"></i>Booking #{{ $notificationData['booking_id'] }}</span>
+                                                @elseif(isset($notificationData['lab_request_id']))
+                                                    <span><i class="fas fa-hashtag mr-1"></i>Request #{{ $notificationData['lab_request_id'] }}</span>
+                                                @endif
+                                                @if(isset($notificationData['amount_paid']))
+                                                    <span><i class="fas fa-dollar-sign mr-1"></i>₹{{ number_format($notificationData['amount_paid'], 2) }}</span>
+                                                @elseif(isset($notificationData['paid_amount']))
+                                                    <span><i class="fas fa-dollar-sign mr-1"></i>₹{{ number_format($notificationData['paid_amount'], 2) }}</span>
+                                                @endif
+                                                @if(isset($notificationData['payment_method']))
+                                                    <span><i class="fas fa-credit-card mr-1"></i>{{ $notificationData['payment_method'] }}</span>
+                                                @endif
+                                            </div>
+                                        </div>
+                                        <div class="ml-4 flex flex-col gap-2">
+                                            @if($notification->action_url)
+                                                <a href="{{ $notification->action_url }}" 
+                                                   class="bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold py-2 px-4 rounded transition">
+                                                    <i class="fas fa-arrow-right mr-1"></i>View Details
+                                                </a>
+                                            @endif
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                    <a href="{{ route('notifications.index') }}" class="ml-4 text-purple-600 hover:text-purple-800 font-medium whitespace-nowrap">
+                        View All <i class="fas fa-arrow-right ml-1"></i>
+                    </a>
+                </div>
+            </div>
+        @endif
 
         <!-- Summary Cards -->
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -105,9 +233,16 @@
                                     <div class="text-xs text-gray-500">Ref: {{ optional($request->doctor)->first_name ?? '—' }}</div>
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-600">
-                                    {{ $request->tests->pluck('test_name')->take(2)->implode(', ') ?: $request->custom_test_name }}
-                                    @if($request->tests->count() > 2)
-                                        <span class="text-xs text-indigo-500">+{{ $request->tests->count() - 2 }} more</span>
+                                    @php
+                                        $tests = $request->tests; // Uses accessor
+                                        $testNames = $tests->pluck('test_name')->take(2)->implode(', ');
+                                        if (empty($testNames) && $request->custom_test_name) {
+                                            $testNames = $request->custom_test_name;
+                                        }
+                                    @endphp
+                                    {{ $testNames ?: 'Custom Test' }}
+                                    @if($tests->count() > 2)
+                                        <span class="block text-xs text-indigo-500 mt-1">+{{ $tests->count() - 2 }} more</span>
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm text-green-600 font-semibold">
@@ -118,8 +253,8 @@
                                     <span class="block text-xs">{{ $request->requested_at->format('h:i A') }}</span>
                                 </td>
                                 <td class="px-6 py-4 text-center">
-                                    <a href="{{ route('lab-results.create', $request) }}" class="inline-flex items-center px-3 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-semibold">
-                                        <i class="fas fa-vial mr-2"></i>Enter Results
+                                    <a href="{{ route('lab-results.create', $request) }}" class="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium shadow transition">
+                                        <i class="fas fa-edit mr-2"></i>Enter Results
                                     </a>
                                 </td>
                             </tr>
@@ -133,9 +268,6 @@
                         @endforelse
                     </tbody>
                 </table>
-            </div>
-            <div class="px-6 py-4 border-t border-gray-100">
-                {{ $processingRequests->withQueryString()->links() }}
             </div>
         </div>
 
@@ -192,268 +324,6 @@
             </div>
             <div class="px-6 py-4 border-t border-gray-100">
                 {{ $recentResults->withQueryString()->links() }}
-            </div>
-        </div>
-    </div>
-</div>
-@endsection
-@extends('layouts.app')
-
-@section('content')
-<div class="py-6">
-    <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-        <div class="flex items-center justify-between mb-6">
-            <h1 class="text-3xl font-bold">🔬 Lab Technician Dashboard</h1>
-            @php
-                $unreadCount = \App\Models\Notification::unreadCountForRole(Auth::id(), Auth::user()->role);
-            @endphp
-            @if($unreadCount > 0)
-                <a href="{{ route('notifications.index') }}" 
-                   class="flex items-center bg-purple-600 hover:bg-purple-700 text-white px-6 py-3 rounded-lg shadow-lg transition">
-                    <i class="fas fa-bell mr-2 text-xl"></i>
-                    <span class="font-bold">{{ $unreadCount }} New Notification{{ $unreadCount > 1 ? 's' : '' }}</span>
-                </a>
-            @endif
-        </div>
-        
-        <!-- Notification Alerts -->
-        @php
-            // Only show lab request paid notifications for lab technicians (after payment confirmed)
-            $unreadNotifications = \App\Models\Notification::where('user_id', Auth::id())
-                ->where('is_read', false)
-                ->forRole(Auth::user()->role) // Filter by role - only paid lab requests
-                ->orderBy('created_at', 'desc')
-                ->limit(3)
-                ->get();
-        @endphp
-        
-        @if($unreadNotifications->count() > 0)
-            <div class="bg-purple-50 border-l-4 border-purple-500 p-4 mb-6 rounded-lg shadow">
-                <div class="flex items-start justify-between">
-                    <div class="flex-1">
-                        <h3 class="text-lg font-semibold text-purple-800 mb-2">
-                            <i class="fas fa-bell mr-2"></i>New Lab Requests ({{ $unreadNotifications->count() }})
-                        </h3>
-                        <div class="space-y-2">
-                            @foreach($unreadNotifications as $notification)
-                                <div class="bg-white p-3 rounded shadow-sm">
-                                    <p class="text-sm text-gray-800">{{ $notification->message }}</p>
-                                    <p class="text-xs text-gray-500 mt-1">{{ $notification->created_at->diffForHumans() }}</p>
-                                </div>
-                            @endforeach
-                        </div>
-                    </div>
-                    <a href="{{ route('notifications.index') }}" class="ml-4 text-purple-600 hover:text-purple-800 font-medium">
-                        View All <i class="fas fa-arrow-right ml-1"></i>
-                    </a>
-                </div>
-            </div>
-        @endif
-        
-        <!-- Quick Actions -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-            <a href="{{ route('lab-tests-management.index') }}" class="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white rounded-lg p-6 text-center transition shadow-lg transform hover:scale-105">
-                <i class="fas fa-database text-4xl mb-3"></i>
-                <h3 class="text-lg font-bold">Lab Test Data Entry</h3>
-                <p class="text-sm opacity-90 mt-1">Manage Test Catalog (CRUD)</p>
-            </a>
-            <a href="{{ route('lab-requests.index') }}" class="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white rounded-lg p-6 text-center transition shadow-lg transform hover:scale-105">
-                <i class="fas fa-clipboard-list text-4xl mb-3"></i>
-                <h3 class="text-lg font-bold">Processing Queue</h3>
-                <p class="text-sm opacity-90 mt-1">View Paid Lab Requests</p>
-            </a>
-            <a href="{{ route('lab-tests-management.create') }}" class="bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white rounded-lg p-6 text-center transition shadow-lg transform hover:scale-105">
-                <i class="fas fa-plus-circle text-4xl mb-3"></i>
-                <h3 class="text-lg font-bold">Add New Test</h3>
-                <p class="text-sm opacity-90 mt-1">Create New Lab Test Type</p>
-            </a>
-        </div>
-
-        <!-- Main Statistics -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-            <!-- Total Lab Tests -->
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-blue-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Total Lab Tests</p>
-                        <p class="text-4xl font-bold text-blue-600 mt-2">{{ $totalLabTests }}</p>
-                        <p class="text-xs text-gray-500 mt-1">{{ $activeLabTests }} Active</p>
-                    </div>
-                    <i class="fas fa-vials text-5xl text-blue-200"></i>
-                </div>
-            </div>
-
-            <!-- Pending Results -->
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-yellow-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Pending Results</p>
-                        <p class="text-4xl font-bold text-yellow-600 mt-2">{{ $pendingResults }}</p>
-                        <p class="text-xs text-gray-500 mt-1">Awaiting Input</p>
-                    </div>
-                    <i class="fas fa-hourglass-half text-5xl text-yellow-200"></i>
-                </div>
-            </div>
-
-            <!-- Completed Today -->
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-green-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Completed Today</p>
-                        <p class="text-4xl font-bold text-green-600 mt-2">{{ $completedToday }}</p>
-                        <p class="text-xs text-gray-500 mt-1">{{ $completedThisMonth }} This Month</p>
-                    </div>
-                    <i class="fas fa-check-circle text-5xl text-green-200"></i>
-                </div>
-            </div>
-
-            <!-- Total Completed -->
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-purple-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Total Completed</p>
-                        <p class="text-4xl font-bold text-purple-600 mt-2">{{ $totalCompleted }}</p>
-                        <p class="text-xs text-gray-500 mt-1">All Time</p>
-                    </div>
-                    <i class="fas fa-award text-5xl text-purple-200"></i>
-                </div>
-            </div>
-        </div>
-
-        <!-- Lab Test Categories & Revenue -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-            <!-- Test Categories -->
-            <div class="bg-gradient-to-r from-indigo-500 to-indigo-600 rounded-lg shadow-lg p-6">
-                <div class="flex items-center justify-between text-white">
-                    <div>
-                        <h3 class="text-xl font-bold mb-2">📊 Test Categories</h3>
-                        <p class="text-5xl font-bold">{{ $labTestCategories }}</p>
-                        <p class="text-sm opacity-90 mt-2">Unique test categories available</p>
-                    </div>
-                    <i class="fas fa-layer-group text-9xl opacity-20"></i>
-                </div>
-            </div>
-
-            <!-- Monthly Revenue Contribution -->
-            <div class="bg-gradient-to-r from-green-500 to-green-600 rounded-lg shadow-lg p-6">
-                <div class="flex items-center justify-between text-white">
-                    <div>
-                        <h3 class="text-xl font-bold mb-2">💰 Monthly Revenue</h3>
-                        <p class="text-5xl font-bold">₹{{ number_format($monthlyRevenue, 2) }}</p>
-                        <p class="text-sm opacity-90 mt-2">From completed tests this month</p>
-                    </div>
-                    <i class="fas fa-dollar-sign text-9xl opacity-20"></i>
-                </div>
-            </div>
-        </div>
-
-        <!-- Processing Queue -->
-        <div class="bg-white shadow-lg rounded-lg overflow-hidden mb-8">
-            <div class="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-purple-50">
-                <div class="flex justify-between items-center">
-                    <div>
-                        <h3 class="text-xl leading-6 font-bold text-gray-900">🧪 Processing Queue</h3>
-                        <p class="text-sm text-gray-600 mt-1">Paid lab requests awaiting results</p>
-                    </div>
-                    <span class="px-4 py-2 bg-blue-600 text-white rounded-full text-sm font-bold">
-                        {{ $processingRequests->count() }} Requests
-                    </span>
-                </div>
-            </div>
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200">
-                    <thead class="bg-gray-50">
-                        <tr>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Request ID</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Tests</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Amount</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Requested</th>
-                            <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody class="bg-white divide-y divide-gray-200">
-                        @forelse($processingRequests as $request)
-                        <tr class="hover:bg-blue-50 transition">
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                <span class="text-sm font-bold text-blue-600">#{{ $request->id }}</span>
-                            </td>
-                            <td class="px-6 py-4 text-sm">
-                                <div class="font-semibold text-gray-900">{{ $request->patient->first_name }} {{ $request->patient->last_name }}</div>
-                                <div class="text-xs text-gray-500">ID: #{{ $request->patient->id }}</div>
-                            </td>
-                            <td class="px-6 py-4 text-sm text-gray-700">
-                                @if($request->doctor)
-                                    Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}
-                                @else
-                                    <span class="text-gray-500 italic">No doctor assigned</span>
-                                @endif
-                            </td>
-                            <td class="px-6 py-4 text-sm">
-                                @php
-                                    $testNames = $request->tests->pluck('test_name')->take(2)->implode(', ');
-                                @endphp
-                                <span class="font-medium text-gray-800">{{ $testNames ?: $request->custom_test_name }}</span>
-                                @if($request->tests->count() > 2)
-                                    <span class="block text-xs text-blue-600 mt-1">+{{ $request->tests->count() - 2 }} more</span>
-                                @endif
-                            </td>
-                            <td class="px-6 py-4 text-sm font-semibold text-green-600">
-                                ₹{{ number_format($request->total_amount, 2) }}
-                            </td>
-                            <td class="px-6 py-4 text-sm text-gray-600">
-                                {{ $request->requested_at->format('M d, Y') }}
-                                <div class="text-xs">{{ $request->requested_at->format('h:i A') }}</div>
-                            </td>
-                            <td class="px-6 py-4 text-center">
-                                <a href="{{ route('lab-results.create', $request) }}" 
-                                   class="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium shadow transition">
-                                    <i class="fas fa-flask mr-2"></i>Enter Results
-                                </a>
-                            </td>
-                        </tr>
-                        @empty
-                        <tr>
-                            <td colspan="7" class="px-6 py-12 text-center">
-                                <div class="flex flex-col items-center">
-                                    <i class="fas fa-clipboard-check text-6xl text-gray-300 mb-4"></i>
-                                    <p class="text-gray-500 text-lg font-medium">No requests in processing queue</p>
-                                    <p class="text-gray-400 text-sm mt-2">All paid requests have been completed!</p>
-                                </div>
-                            </td>
-                        </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
-            @if($processingRequests->count() > 0)
-            <div class="px-6 py-4 bg-gray-50 border-t border-gray-200">
-                <a href="{{ route('lab-requests.index') }}" class="text-blue-600 hover:text-blue-900 font-medium">
-                    <i class="fas fa-arrow-right mr-2"></i>View All Lab Requests
-                </a>
-            </div>
-            @endif
-        </div>
-
-        <!-- Performance Summary -->
-        <div class="bg-gradient-to-r from-blue-500 to-purple-600 rounded-lg shadow-lg p-6">
-            <h3 class="text-white text-xl font-bold mb-4 flex items-center">
-                <i class="fas fa-chart-line mr-3"></i>Your Performance
-            </h3>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div class="bg-white bg-opacity-20 rounded-lg p-4">
-                    <p class="text-white text-sm opacity-90">Tests Completed This Month</p>
-                    <p class="text-white text-4xl font-bold mt-2">{{ $completedThisMonth }}</p>
-                </div>
-                <div class="bg-white bg-opacity-20 rounded-lg p-4">
-                    <p class="text-white text-sm opacity-90">Currently Pending</p>
-                    <p class="text-white text-4xl font-bold mt-2">{{ $pendingResults }}</p>
-                </div>
-                <div class="bg-white bg-opacity-20 rounded-lg p-4">
-                    <p class="text-white text-sm opacity-90">Available Test Types</p>
-                    <p class="text-white text-4xl font-bold mt-2">{{ $totalLabTests }}</p>
-                </div>
             </div>
         </div>
     </div>

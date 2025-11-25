@@ -169,39 +169,6 @@
             </div>
         @endif
 
-        <!-- Next Actions -->
-        @if($labRequest->labResults->isNotEmpty())
-            <div class="bg-gradient-to-r from-blue-50 to-purple-50 border-2 border-blue-300 rounded-lg shadow p-6 mt-6">
-                <h3 class="text-lg font-bold text-blue-900 mb-4 flex items-center">
-                    <i class="fas fa-tasks mr-2"></i>Next Actions
-                </h3>
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <a href="{{ route('prescriptions.create', ['patient_id' => $labRequest->patient_id]) }}" 
-                       class="bg-white border-2 border-blue-300 rounded-lg p-4 hover:bg-blue-50 hover:shadow-md transition text-center">
-                        <i class="fas fa-prescription text-3xl text-blue-600 mb-2"></i>
-                        <p class="font-bold text-gray-900">Prescribe Medicine</p>
-                    </a>
-
-                    <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id]) }}" 
-                       class="bg-white border-2 border-purple-300 rounded-lg p-4 hover:bg-purple-50 hover:shadow-md transition text-center">
-                        <i class="fas fa-flask text-3xl text-purple-600 mb-2"></i>
-                        <p class="font-bold text-gray-900">Request More Tests</p>
-                    </a>
-
-                    <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id]) }}" 
-                       class="bg-white border-2 border-red-300 rounded-lg p-4 hover:bg-red-50 hover:shadow-md transition text-center">
-                        <i class="fas fa-procedures text-3xl text-red-600 mb-2"></i>
-                        <p class="font-bold text-gray-900">Schedule Surgery</p>
-                    </a>
-
-                    <a href="{{ route('patients.show', $labRequest->patient_id) }}" 
-                       class="bg-white border-2 border-green-300 rounded-lg p-4 hover:bg-green-50 hover:shadow-md transition text-center">
-                        <i class="fas fa-user-injured text-3xl text-green-600 mb-2"></i>
-                        <p class="font-bold text-gray-900">View Patient</p>
-                    </a>
-                </div>
-            </div>
-        @endif
     </div>
 </div>
 @endsection

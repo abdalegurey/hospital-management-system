@@ -255,13 +255,13 @@ class LabRequestController extends Controller
 
         if ($isDoctor) {
             event(new LabRequestCreated($labRequest));
-            $message = 'Lab request submitted to reception for payment.';
+            $message = '✅ Lab request created successfully! The request has been sent to reception for payment processing.';
         } elseif ($marksPaid) {
             // Event listener will handle notification to Lab Technicians
             event(new LabRequestPaid($labRequest));
-            $message = 'Lab request created and marked as paid. Lab technicians have been notified.';
+            $message = '✅ Lab request created successfully! Payment confirmed. Lab technicians have been notified.';
         } else {
-            $message = 'Lab request recorded. Awaiting payment.';
+            $message = '✅ Lab request created successfully! Awaiting payment confirmation.';
         }
 
         return redirect()->route('lab-requests.show', $labRequest)
@@ -370,7 +370,18 @@ class LabRequestController extends Controller
         // Trigger notification to Lab Technicians only if fully paid
         // Event listener will handle notification creation
         if ($paymentStatus === 'Paid') {
+            // Refresh the model to ensure payment_status is updated
+            $labRequest->refresh();
+            
+            // Event listener will handle notification to Lab Technicians
             event(new LabRequestPaid($labRequest));
+            
+            // Log for debugging
+            \Log::info('LabRequestPaid event dispatched from processPayment', [
+                'lab_request_id' => $labRequest->id,
+                'payment_status' => $labRequest->payment_status,
+                'paid_amount' => $labRequest->paid_amount,
+            ]);
         }
 
         $message = $paymentStatus === 'Paid' 
@@ -401,8 +412,18 @@ class LabRequestController extends Controller
             'payment_received_by' => auth()->id(),
         ]);
 
+        // Refresh the model to ensure payment_status is updated
+        $labRequest->refresh();
+
         // Event listener will handle notification to Lab Technicians
         event(new LabRequestPaid($labRequest));
+        
+        // Log for debugging
+        \Log::info('LabRequestPaid event dispatched', [
+            'lab_request_id' => $labRequest->id,
+            'payment_status' => $labRequest->payment_status,
+            'paid_amount' => $labRequest->paid_amount,
+        ]);
 
         return redirect()->back()->with('success', 'Payment confirmed! Request is now processing and visible to Lab Technician.');
     }

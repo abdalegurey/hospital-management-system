@@ -35,19 +35,47 @@
         <div class="bg-orange-50 border-l-4 border-orange-500 p-4 mb-6 rounded-lg shadow">
             <div class="flex items-start justify-between">
                 <div class="flex-1">
-                    <h3 class="text-lg font-semibold text-orange-800 mb-2">
-                        <i class="fas fa-bell mr-2"></i>New Notifications ({{ $unreadNotifications->count() }})
+                    <h3 class="text-lg font-semibold text-orange-800 mb-3">
+                        <i class="fas fa-bell mr-2"></i>New Prescription Notifications ({{ $unreadNotifications->count() }})
                     </h3>
-                    <div class="space-y-2">
+                    <div class="space-y-3">
                         @foreach($unreadNotifications as $notification)
-                            <div class="bg-white p-3 rounded shadow-sm">
-                                <p class="text-sm text-gray-800">{{ $notification->message }}</p>
-                                <p class="text-xs text-gray-500 mt-1">{{ $notification->created_at->diffForHumans() }}</p>
+                            <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-orange-400 hover:shadow-md transition">
+                                <div class="flex items-start justify-between">
+                                    <div class="flex-1">
+                                        <div class="flex items-center gap-2 mb-2">
+                                            <span class="px-2 py-1 text-xs font-semibold rounded-full bg-orange-100 text-orange-800">
+                                                <i class="fas fa-pills mr-1"></i>Prescription
+                                            </span>
+                                            @if($notification->priority === 'high' || $notification->priority === 'urgent')
+                                                <span class="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">
+                                                    <i class="fas fa-exclamation-circle"></i> {{ ucfirst($notification->priority) }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                        <h4 class="font-bold text-gray-900 mb-1">{{ $notification->title }}</h4>
+                                        <p class="text-sm text-gray-700 mb-2">{{ $notification->message }}</p>
+                                        <div class="flex items-center gap-4 text-xs text-gray-500">
+                                            <span><i class="far fa-clock mr-1"></i>{{ $notification->created_at->diffForHumans() }}</span>
+                                            @if($notification->data && isset($notification->data['patient_name']))
+                                                <span><i class="fas fa-user mr-1"></i>{{ $notification->data['patient_name'] }}</span>
+                                            @endif
+                                        </div>
+                                    </div>
+                                    <div class="ml-4 flex flex-col gap-2">
+                                        @if($notification->action_url)
+                                            <a href="{{ $notification->action_url }}" 
+                                               class="bg-orange-600 hover:bg-orange-700 text-white text-sm font-bold py-2 px-4 rounded transition">
+                                                <i class="fas fa-arrow-right mr-1"></i>View
+                                            </a>
+                                        @endif
+                                    </div>
+                                </div>
                             </div>
                         @endforeach
                     </div>
                 </div>
-                <a href="{{ route('notifications.index') }}" class="ml-4 text-orange-600 hover:text-orange-800 font-medium">
+                <a href="{{ route('notifications.index') }}" class="ml-4 text-orange-600 hover:text-orange-800 font-medium whitespace-nowrap">
                     View All <i class="fas fa-arrow-right ml-1"></i>
                 </a>
             </div>

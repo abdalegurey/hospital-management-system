@@ -201,6 +201,10 @@ class Notification extends Model
                 return $query->where('type', self::TYPE_LAB_REQUEST_PAID);
             
             default:
+                // For any other role variation, check if it contains "lab" and "technician"
+                if (str_contains($normalizedRole, 'lab') && str_contains($normalizedRole, 'technician')) {
+                    return $query->where('type', self::TYPE_LAB_REQUEST_PAID);
+                }
                 // Admin and other roles see all notifications
                 return $query;
         }

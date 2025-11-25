@@ -94,3 +94,5 @@ If notifications aren't showing:
 5. `app/Listeners/NotifyPharmacistOfPrescription.php` - Better role matching
 6. Dashboard views - Role-based notification display
 
+
+

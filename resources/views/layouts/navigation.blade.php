@@ -42,16 +42,30 @@
               <div class="max-h-96 overflow-y-auto">
                 @php
                   // Filter notifications by role - each role only sees their relevant notifications
+                  // Group by lab_request_id to prevent duplicates for the same request
                   $recentNotifications = \App\Models\Notification::where('user_id', Auth::id())
                     ->forRole(Auth::user()->role) // Apply role-based filtering
                     ->orderBy('created_at', 'desc')
-                    ->limit(5)
-                    ->get();
+                    ->get()
+                    ->unique(function ($notification) {
+                        // For lab_request_paid notifications, group by lab_request_id
+                        if ($notification->type === 'lab_request_paid' && isset($notification->data['lab_request_id'])) {
+                            return $notification->type . '_' . $notification->data['lab_request_id'];
+                        }
+                        // For other notifications, use id to ensure uniqueness
+                        return $notification->id;
+                    })
+                    ->take(5)
+                    ->values();
                 @endphp
 
                 @if($recentNotifications->count() > 0)
                   @foreach($recentNotifications as $notification)
-                    <div class="p-4 border-b border-gray-100 hover:bg-gray-50 {{ !$notification->is_read ? 'bg-blue-50' : '' }}">
+                    @if($notification->action_url)
+                      <a href="{{ $notification->action_url }}" class="block p-4 border-b border-gray-100 hover:bg-gray-50 {{ !$notification->is_read ? 'bg-blue-50' : '' }} transition">
+                    @else
+                      <div class="p-4 border-b border-gray-100 hover:bg-gray-50 {{ !$notification->is_read ? 'bg-blue-50' : '' }}">
+                    @endif
                       <div class="flex items-start space-x-3">
                         <div class="flex-shrink-0">
                           @if($notification->type === 'lab_request_created')
@@ -106,7 +120,11 @@
                           </p>
                         </div>
                       </div>
-                    </div>
+                    @if($notification->action_url)
+                      </a>
+                    @else
+                      </div>
+                    @endif
                   @endforeach
                 @else
                   <div class="p-8 text-center text-gray-500">

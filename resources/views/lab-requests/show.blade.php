@@ -22,8 +22,21 @@
         </div>
 
         @if(session('success'))
-            <div class="bg-green-100 border-l-4 border-green-500 text-green-700 px-4 py-3 rounded mb-6">
-                <i class="fas fa-check-circle mr-2"></i>{{ session('success') }}
+            <div x-data="{ show: true }" 
+                 x-show="show" 
+                 x-init="setTimeout(() => show = false, 8000)"
+                 class="bg-green-100 border-l-4 border-green-500 text-green-700 px-6 py-4 rounded-lg mb-6 shadow-lg flex items-start justify-between"
+                 role="alert">
+                <div class="flex items-center flex-1">
+                    <i class="fas fa-check-circle text-2xl mr-3 text-green-600"></i>
+                    <div>
+                        <p class="font-bold text-lg mb-1">✅ Success!</p>
+                        <p class="text-sm">{{ session('success') }}</p>
+                    </div>
+                </div>
+                <button @click="show = false" class="text-green-700 hover:text-green-900 ml-4">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
             </div>
         @endif
 
@@ -359,52 +372,6 @@
                 @endif
             </div>
         @endif
-
-        <!-- Actions -->
-        <div class="bg-white rounded-lg shadow-lg p-6">
-            <h2 class="font-bold text-xl mb-4 text-gray-800">Actions</h2>
-            <div class="flex flex-wrap gap-3">
-                @if(auth()->user()->role === 'Receptionist' && $labRequest->status === 'Pending Payment')
-                    <form method="POST" action="{{ route('lab-requests.mark-paid', $labRequest) }}" class="inline">
-                        @csrf
-                        <button type="submit" 
-                                class="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 font-bold shadow-lg"
-                                onclick="return confirm('Confirm payment received for this lab request?')">
-                            <i class="fas fa-check-circle mr-2"></i>Mark as Paid
-                        </button>
-                    </form>
-                @endif
-                
-                @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']) && $labRequest->status === \App\Models\LabRequest::STATUS_IN_PROGRESS)
-                    <a href="{{ route('lab-results.create', $labRequest) }}" 
-                       class="bg-purple-600 text-white px-6 py-3 rounded-lg hover:bg-purple-700 font-bold shadow-lg inline-block">
-                        <i class="fas fa-flask mr-2"></i>Enter Test Results
-                    </a>
-                @endif
-                
-                @if($labRequest->status === 'Completed')
-                    <a href="{{ route('lab-requests.results-pdf', $labRequest) }}" target="_blank"
-                       class="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 font-bold shadow-lg inline-block">
-                        <i class="fas fa-file-medical mr-2"></i>View Results PDF
-                    </a>
-                @endif
-
-                @can('lab_request.update_status')
-                    <form method="POST" action="{{ route('lab-requests.status', $labRequest) }}" class="w-full md:w-auto mt-4 md:mt-0 md:ml-auto flex flex-col md:flex-row md:items-center gap-2">
-                        @csrf
-                        <label for="lab-request-status" class="text-sm font-semibold text-gray-700">Update Status</label>
-                        <select name="status" id="lab-request-status" class="px-3 py-2 border border-gray-300 rounded-md">
-                            @foreach(\App\Models\LabRequest::statusOptionsForSelect() as $value => $label)
-                                <option value="{{ $value }}" @selected($labRequest->status === $value)>{{ $label }}</option>
-                            @endforeach
-                        </select>
-                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700 font-semibold">
-                            Save
-                        </button>
-                    </form>
-                @endcan
-            </div>
-        </div>
 
         <!-- Doctor's Medical Decisions (After Lab Results Completed) -->
         @if(auth()->user()->role === 'Doctor' && $labRequest->status === 'Completed')

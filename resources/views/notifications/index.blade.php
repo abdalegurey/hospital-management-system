@@ -101,15 +101,29 @@
                                         </h3>
                                         <p class="text-gray-700 mb-2">{{ $notification->message }}</p>
 
-                                        <div class="flex items-center gap-4 text-sm text-gray-500">
+                                        <div class="flex items-center gap-4 text-sm text-gray-500 flex-wrap">
                                             <span><i class="far fa-clock mr-1"></i>{{ $notification->created_at->diffForHumans() }}</span>
                                             
                                             @if ($notification->data && isset($notification->data['patient_name']))
                                                 <span><i class="fas fa-user mr-1"></i>{{ $notification->data['patient_name'] }}</span>
                                             @endif
                                             
-                                            @if ($notification->data && isset($notification->data['amount']))
-                                                <span><i class="fas fa-dollar-sign mr-1"></i>${{ number_format($notification->data['amount'], 2) }}</span>
+                                            @if ($notification->data && isset($notification->data['booking_id']))
+                                                <span><i class="fas fa-hashtag mr-1"></i>Booking #{{ $notification->data['booking_id'] }}</span>
+                                            @elseif ($notification->data && isset($notification->data['lab_request_id']))
+                                                <span><i class="fas fa-hashtag mr-1"></i>Request #{{ $notification->data['lab_request_id'] }}</span>
+                                            @endif
+                                            
+                                            @if ($notification->data && isset($notification->data['amount_paid']))
+                                                <span><i class="fas fa-dollar-sign mr-1"></i>₹{{ number_format($notification->data['amount_paid'], 2) }}</span>
+                                            @elseif ($notification->data && isset($notification->data['paid_amount']))
+                                                <span><i class="fas fa-dollar-sign mr-1"></i>₹{{ number_format($notification->data['paid_amount'], 2) }}</span>
+                                            @elseif ($notification->data && isset($notification->data['amount']))
+                                                <span><i class="fas fa-dollar-sign mr-1"></i>₹{{ number_format($notification->data['amount'], 2) }}</span>
+                                            @endif
+                                            
+                                            @if ($notification->data && isset($notification->data['payment_method']))
+                                                <span><i class="fas fa-credit-card mr-1"></i>{{ $notification->data['payment_method'] }}</span>
                                             @endif
                                         </div>
                                     </div>

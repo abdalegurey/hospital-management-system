@@ -77,7 +77,7 @@ class CreatePrescriptionNotifications extends Command
                             'status' => $prescription->status,
                         ],
                         labTestId: null,
-                        actionUrl: route('pharmacist.prescriptions'),
+                        actionUrl: route('pharmacist.prescriptions', ['status' => 'Pending']),
                         priority: 'high'
                     );
                     $createdCount++;
@@ -89,4 +89,6 @@ class CreatePrescriptionNotifications extends Command
         return 0;
     }
 }
+
+
 

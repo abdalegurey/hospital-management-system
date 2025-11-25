@@ -42,7 +42,7 @@ class NotifyPharmacistOfPrescription
                     'status' => $prescription->status,
                 ],
                 labTestId: null,
-                actionUrl: route('pharmacist.prescriptions'),
+                actionUrl: route('pharmacist.prescriptions', ['status' => 'Pending']),
                 priority: 'high'
             );
         }

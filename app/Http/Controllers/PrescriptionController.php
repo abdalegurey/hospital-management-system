@@ -110,7 +110,7 @@ class PrescriptionController extends Controller
         event(new PrescriptionCreated($prescription));
 
         return redirect()->route('prescriptions.show', $prescription)
-            ->with('success', 'Prescription created successfully and sent to pharmacy! Pharmacist will be notified.');
+            ->with('success', '✅ Prescription created successfully! Data entry completed. The prescription has been sent to pharmacy.');
     }
 
     /**
