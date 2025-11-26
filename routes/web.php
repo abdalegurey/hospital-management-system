@@ -99,6 +99,14 @@ Route::middleware(['auth'])->group(function () {
     Route::post('invoices/{invoice}/payments', [App\Http\Controllers\InvoiceController::class, 'addPayment'])->name('invoices.pay');
     Route::get('invoices/{invoice}/pdf', [App\Http\Controllers\InvoiceController::class, 'pdf'])->name('invoices.pdf');
 
+    // Redirect old pharmacist invoice payment URL to correct route (GET)
+    Route::get('pharmacist/invoice/{invoice}/pay', function ($invoice) {
+        return redirect()->route('pharmacist.invoice', $invoice)->with('info', 'Please use the payment button on the invoice page to make a payment.');
+    });
+    
+    // Handle old pharmacist invoice payment URL (POST) - forward to correct controller
+    Route::post('pharmacist/invoice/{invoice}/pay', [App\Http\Controllers\PharmacistController::class, 'processInvoicePayment'])->name('pharmacist.invoice.pay.old');
+
     // Prescriptions Routes
     Route::resource('prescriptions', App\Http\Controllers\PrescriptionController::class);
     Route::get('prescriptions/{prescription}/pdf', [App\Http\Controllers\PrescriptionController::class, 'generatePDF'])->name('prescriptions.pdf');
@@ -147,8 +155,12 @@ Route::middleware(['auth'])->group(function () {
         Route::get('invoices', [App\Http\Controllers\PharmacistController::class, 'invoices'])->name('invoices');
         Route::get('invoices/{invoice}', [App\Http\Controllers\PharmacistController::class, 'viewInvoice'])->name('invoice');
         Route::get('invoices/{invoice}/pdf', [App\Http\Controllers\PharmacistController::class, 'downloadInvoicePDF'])->name('invoice-pdf');
-        Route::post('invoices/{invoice}/payment', [App\Http\Controllers\PharmacistController::class, 'processInvoicePayment'])->name('invoice.payment');
         Route::get('invoices/{invoice}/payment-history', [App\Http\Controllers\PharmacistController::class, 'viewPaymentHistory'])->name('invoice.payment-history');
+        // Handle GET requests to payment route (redirect to invoice view)
+        Route::get('invoices/{invoice}/payment', function ($invoice) {
+            return redirect()->route('pharmacist.invoice', $invoice)->with('info', 'Please use the payment button on the invoice page to make a payment.');
+        });
+        Route::post('invoices/{invoice}/payment', [App\Http\Controllers\PharmacistController::class, 'processInvoicePayment'])->name('invoice.payment');
         Route::delete('invoices/{invoice}', [App\Http\Controllers\PharmacistController::class, 'deleteInvoice'])->name('invoice.delete');
         
         // Invoice Sales Routes
@@ -162,9 +174,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('walk-in-sale', [App\Http\Controllers\PharmacistController::class, 'walkInSalesList'])->name('walk-in-sale');
         Route::get('walk-in-sale/create', [App\Http\Controllers\PharmacistController::class, 'createWalkInSale'])->name('walk-in-sale.create');
         Route::post('walk-in-sale', [App\Http\Controllers\PharmacistController::class, 'processWalkInSale'])->name('walk-in-sale.store');
+        Route::get('walk-in-sale/receipt', [App\Http\Controllers\PharmacistController::class, 'walkInReceipt'])->name('walk-in-receipt');
         Route::get('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'viewWalkInSale'])->name('walk-in-sale.view');
         Route::delete('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'deleteWalkInSale'])->name('walk-in-sale.delete');
-        Route::get('walk-in-sale/receipt', [App\Http\Controllers\PharmacistController::class, 'walkInReceipt'])->name('walk-in-receipt');
         
         // Sales Report Routes
         Route::get('sales-report', [App\Http\Controllers\PharmacistController::class, 'salesReport'])->name('sales-report');

@@ -355,7 +355,7 @@ function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0,
     // Hide error message
     document.getElementById('amount_error').classList.add('hidden');
     
-    document.getElementById('paymentForm').action = `/pharmacist/invoice/${invoiceId}/pay`;
+    document.getElementById('paymentForm').action = `/pharmacy/invoices/${invoiceId}/payment`;
     document.getElementById('paymentModal').classList.remove('hidden');
 }
 

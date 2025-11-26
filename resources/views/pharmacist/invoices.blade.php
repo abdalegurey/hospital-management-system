@@ -491,7 +491,7 @@ function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0,
     // Hide error message
     document.getElementById('amount_error').classList.add('hidden');
     
-    document.getElementById('paymentForm').action = `/pharmacist/invoice/${invoiceId}/pay`;
+    document.getElementById('paymentForm').action = `/pharmacy/invoices/${invoiceId}/payment`;
     document.getElementById('paymentModal').classList.remove('hidden');
 }
 
@@ -696,7 +696,7 @@ function closePaymentModal() {
 }
 
 function viewPaymentHistory(invoiceId) {
-    fetch(`/pharmacist/invoice/${invoiceId}/payment-history`)
+    fetch(`/pharmacy/invoices/${invoiceId}/payment-history`)
         .then(response => response.json())
         .then(data => {
             let html = `
