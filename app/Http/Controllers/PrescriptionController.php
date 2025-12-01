@@ -79,6 +79,7 @@ class PrescriptionController extends Controller
             'notes' => 'nullable|string',
             'medicines' => 'required|array|min:1',
             'medicines.*.name' => 'required|string|max:255',
+            'medicines.*.type' => 'required|string|in:syrup,injection,iv_fluid,tablet',
             'medicines.*.dosage' => 'required|string|max:100',
             'medicines.*.quantity' => 'required|integer|min:1',
             'medicines.*.frequency' => 'required|string|max:100',
@@ -89,6 +90,7 @@ class PrescriptionController extends Controller
         $medicinesData = array_map(function($medicine) {
             return [
                 'name' => $medicine['name'],
+                'type' => $medicine['type'],
                 'quantity' => $medicine['quantity'],
                 'dosage' => $medicine['dosage'],
                 'frequency' => $medicine['frequency'],
@@ -155,6 +157,7 @@ class PrescriptionController extends Controller
             'notes' => 'nullable|string',
             'medicines' => 'required|array|min:1',
             'medicines.*.name' => 'required|string|max:255',
+            'medicines.*.type' => 'required|string|in:syrup,injection,iv_fluid,tablet',
             'medicines.*.dosage' => 'required|string|max:100',
             'medicines.*.quantity' => 'required|integer|min:1',
             'medicines.*.frequency' => 'required|string|max:100',
@@ -165,6 +168,7 @@ class PrescriptionController extends Controller
         $medicinesData = array_map(function($medicine) {
             return [
                 'name' => $medicine['name'],
+                'type' => $medicine['type'],
                 'quantity' => $medicine['quantity'],
                 'dosage' => $medicine['dosage'],
                 'frequency' => $medicine['frequency'],

@@ -77,6 +77,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Surgery Routes
     Route::get('surgeries/{surgery}/pdf', [App\Http\Controllers\SurgeryController::class, 'pdf'])->name('surgeries.pdf');
+    Route::get('surgeries/{surgery}/invoice-pdf', [App\Http\Controllers\SurgeryController::class, 'generateInvoicePDF'])->name('surgeries.invoice-pdf');
     Route::post('surgeries/{surgery}/confirm-payment', [App\Http\Controllers\SurgeryController::class, 'confirmPayment'])->name('surgeries.confirmPayment');
     Route::resource('surgeries', App\Http\Controllers\SurgeryController::class);
     Route::get('surgery-payments', [App\Http\Controllers\SurgeryPaymentController::class, 'index'])->name('surgery-payments.index');

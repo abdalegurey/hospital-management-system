@@ -35,16 +35,30 @@ class SurgeryPaymentController extends Controller
      */
     public function index(Request $request)
     {
-        $filters = $request->only(['search', 'status', 'start_date', 'end_date']);
+        $filters = $request->only(['search', 'status', 'start_date', 'end_date', 'payment_status']);
+        $statusFilter = $filters['status'] ?? 'awaiting_payment';
         
         $surgeries = Surgery::with(['patient', 'doctor', 'paymentReceivedBy'])
-            ->where('status', 'awaiting_payment')
+            ->where(function($query) {
+                // Show surgeries that are awaiting payment OR partially paid
+                $query->where('status', 'awaiting_payment')
+                      ->orWhere('payment_status', 'partially_paid')
+                      ->orWhere('payment_status', 'pending');
+            })
+            ->when($statusFilter && $statusFilter !== 'all', function ($query) use ($statusFilter) {
+                if ($statusFilter !== 'awaiting_payment') {
+                    $query->where('status', $statusFilter);
+                }
+            })
             ->when($filters['search'] ?? null, function ($query) use ($filters) {
                 $query->where('surgery_type', 'like', "%{$filters['search']}%")
                     ->orWhereHas('patient', function ($q) use ($filters) {
                         $q->where('first_name', 'like', "%{$filters['search']}%")
                           ->orWhere('last_name', 'like', "%{$filters['search']}%");
                     });
+            })
+            ->when($filters['payment_status'] ?? null, function ($query) use ($filters) {
+                $query->where('payment_status', $filters['payment_status']);
             })
             ->when($filters['start_date'] ?? null, function ($query) use ($filters) {
                 $query->whereDate('created_at', '>=', $filters['start_date']);
@@ -55,7 +69,7 @@ class SurgeryPaymentController extends Controller
             ->orderBy('created_at', 'desc')
             ->paginate(15);
 
-        return view('surgery-payments.index', compact('surgeries', 'filters'));
+        return view('surgery-payments.index', compact('surgeries', 'filters', 'statusFilter'));
     }
 
     /**
@@ -63,9 +77,10 @@ class SurgeryPaymentController extends Controller
      */
     public function show(Surgery $surgery)
     {
-        if ($surgery->status !== 'awaiting_payment') {
+        // Allow access if surgery is awaiting payment OR partially paid
+        if ($surgery->payment_status === 'paid') {
             return redirect()->route('surgery-payments.index')
-                ->with('error', 'This surgery is not awaiting payment.');
+                ->with('info', 'This surgery has already been fully paid.');
         }
 
         $surgery->load(['patient', 'doctor']);
@@ -77,8 +92,9 @@ class SurgeryPaymentController extends Controller
      */
     public function processPayment(Request $request, Surgery $surgery)
     {
-        if ($surgery->status !== 'awaiting_payment') {
-            return back()->with('error', 'This surgery is not awaiting payment.');
+        // Allow payment processing if surgery is awaiting payment OR partially paid
+        if ($surgery->payment_status === 'paid') {
+            return back()->with('error', 'This surgery has already been fully paid.');
         }
 
         // Get surgery cost (use surgery_cost, fallback to price for backward compatibility)
@@ -94,12 +110,26 @@ class SurgeryPaymentController extends Controller
         // Calculate final amount after discount
         $discount = $validated['discount'] ?? 0;
         $finalAmount = max(0, $surgeryCost - $discount);
+        $existingPaid = $surgery->amount_paid ?? 0;
+        $newPayment = $validated['amount_paid'];
+        $newPaidTotal = $existingPaid + $newPayment;
 
-        // Validate that amount_paid matches final amount (or is less if partial payment allowed)
-        if ($validated['amount_paid'] > $finalAmount) {
+        // Validate that cumulative payments do not exceed final amount
+        if ($newPaidTotal - $finalAmount > 0.01) {
             return back()
-                ->withErrors(['amount_paid' => "Amount paid cannot exceed the final amount after discount ($" . number_format($finalAmount, 2) . ")."])
+                ->withErrors(['amount_paid' => "Amount paid cannot exceed the final amount after discount (₹" . number_format($finalAmount, 2) . ")."])
                 ->withInput();
+        }
+
+        if ($newPaidTotal > $finalAmount - 0.01 && $newPaidTotal > 0) {
+            $newPaidTotal = $finalAmount;
+        }
+
+        $paymentStatus = 'pending';
+        if ($newPaidTotal >= $finalAmount - 0.01 && $newPaidTotal > 0) {
+            $paymentStatus = 'paid';
+        } elseif ($newPaidTotal > 0) {
+            $paymentStatus = 'partially_paid';
         }
 
         DB::beginTransaction();
@@ -107,18 +137,21 @@ class SurgeryPaymentController extends Controller
             // Update surgery with payment details
             $surgery->update([
                 'discount' => $discount,
-                'amount_paid' => $validated['amount_paid'],
+                'amount_paid' => $newPaidTotal,
                 'payment_method' => $validated['payment_method'],
+                'payment_status' => $paymentStatus,
                 'payment_received_by' => Auth::id(),
                 'payment_date' => now(),
-                'status' => 'completed',
+                'status' => $paymentStatus === 'paid' ? 'completed' : 'awaiting_payment',
+                'receptionist_id' => Auth::id(),
+                'notes' => $validated['payment_notes'] ?? $surgery->notes,
             ]);
 
             // Create revenue record
             Revenue::create([
                 'receptionist_id' => Auth::id(),
                 'source_type' => 'surgery',
-                'amount' => $validated['amount_paid'],
+                'amount' => $newPayment,
                 'date' => now()->toDateString(),
                 'reference_type' => 'Surgery',
                 'reference_id' => $surgery->id,
@@ -126,13 +159,18 @@ class SurgeryPaymentController extends Controller
             ]);
 
             // Send notifications
-            NotificationService::notifyDoctorSurgeryPaid($surgery);
+            if ($paymentStatus === 'paid') {
+                NotificationService::notifyDoctorSurgeryPaid($surgery);
+                NotificationService::notifySurgeryTeamPaymentConfirmed($surgery);
+            }
             NotificationService::notifyReceptionistSurgeryPaymentConfirmed($surgery, Auth::user());
 
             DB::commit();
 
             return redirect()->route('surgery-payments.index')
-                ->with('success', 'Payment confirmed successfully. Revenue updated and doctor notified.');
+                ->with('success', $paymentStatus === 'paid'
+                    ? 'Payment confirmed successfully. Surgery team has been notified.'
+                    : 'Partial payment recorded successfully.');
 
         } catch (\Exception $e) {
             DB::rollBack();

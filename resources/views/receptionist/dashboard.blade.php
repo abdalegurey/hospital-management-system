@@ -4,451 +4,260 @@
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         <div class="flex items-center justify-between mb-6">
-            <h1 class="text-3xl font-bold">📋 Receptionist Dashboard</h1>
+            <div>
+                <h1 class="text-3xl font-bold text-gray-900">Receptionist Payment Center</h1>
+                <p class="text-gray-500 mt-1">Review and manage lab and surgery payments by status.</p>
+            </div>
             @php
-                // Direct query for receptionist notifications (bypass forRole to ensure it works)
                 $unreadCount = \App\Models\Notification::where('user_id', Auth::id())
                     ->where('is_read', false)
                     ->whereIn('type', [
                         \App\Models\Notification::TYPE_LAB_REQUEST_CREATED,
                         \App\Models\Notification::TYPE_SURGERY_PAYMENT,
                         \App\Models\Notification::TYPE_PAYMENT,
-                    ])
-                    ->count();
+                    ])->count();
             @endphp
             @if($unreadCount > 0)
-                <a href="{{ route('notifications.index') }}" 
-                   class="flex items-center bg-yellow-600 hover:bg-yellow-700 text-white px-6 py-3 rounded-lg shadow-lg transition">
-                    <i class="fas fa-bell mr-2 text-xl"></i>
-                    <span class="font-bold">{{ $unreadCount }} New Notification{{ $unreadCount > 1 ? 's' : '' }}</span>
+                <a href="{{ route('notifications.index') }}"
+                   class="inline-flex items-center px-5 py-3 bg-yellow-600 text-white rounded-lg font-semibold shadow hover:bg-yellow-700 transition">
+                    <i class="fas fa-bell mr-2"></i>{{ $unreadCount }} new alert{{ $unreadCount > 1 ? 's' : '' }}
                 </a>
             @endif
         </div>
-        
-        <!-- Notification Alerts -->
-        @php
-            // Only show lab request payment and surgery payment notifications for receptionists
-            // Direct query to ensure surgery_payment notifications are included
-            $unreadNotifications = \App\Models\Notification::where('user_id', Auth::id())
-                ->where('is_read', false)
-                ->whereIn('type', [
-                    \App\Models\Notification::TYPE_LAB_REQUEST_CREATED,
-                    \App\Models\Notification::TYPE_SURGERY_PAYMENT,
-                    \App\Models\Notification::TYPE_PAYMENT,
-                ])
-                ->orderBy('created_at', 'desc')
-                ->limit(5)
-                ->get();
-        @endphp
-        
-        @if($unreadNotifications->count() > 0)
-            <div class="bg-yellow-50 border-l-4 border-yellow-500 p-4 mb-6 rounded-lg shadow">
-                <div class="flex items-start justify-between">
-                    <div class="flex-1">
-                        <h3 class="text-lg font-semibold text-yellow-800 mb-3">
-                            <i class="fas fa-bell mr-2"></i>New Payment Requests ({{ $unreadNotifications->count() }})
-                        </h3>
-                        <div class="space-y-3">
-                            @foreach($unreadNotifications as $notification)
-                                <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 {{ $notification->type === 'lab_request_created' ? 'border-purple-400' : 'border-red-400' }} hover:shadow-md transition">
-                                    <div class="flex items-start justify-between">
-                                        <div class="flex-1">
-                                            <div class="flex items-center gap-2 mb-2">
-                                                @if($notification->type === 'lab_request_created')
-                                                    <span class="px-2 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800">
-                                                        <i class="fas fa-flask mr-1"></i>Lab Request
-                                                    </span>
-                                                @elseif($notification->type === 'surgery_payment')
-                                                    <span class="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">
-                                                        <i class="fas fa-stethoscope mr-1"></i>Surgery Payment
-                                                    </span>
-                                                @endif
-                                                @if($notification->priority === 'high' || $notification->priority === 'urgent')
-                                                    <span class="px-2 py-1 text-xs font-semibold rounded-full bg-red-100 text-red-800">
-                                                        <i class="fas fa-exclamation-circle"></i> {{ ucfirst($notification->priority) }}
-                                                    </span>
-                                                @endif
-                                            </div>
-                                            <h4 class="font-bold text-gray-900 mb-1">{{ $notification->title }}</h4>
-                                            <p class="text-sm text-gray-700 mb-2">{{ $notification->message }}</p>
-                                            <div class="flex items-center gap-4 text-xs text-gray-500">
-                                                <span><i class="far fa-clock mr-1"></i>{{ $notification->created_at->diffForHumans() }}</span>
-                                                @if($notification->data && isset($notification->data['patient_name']))
-                                                    <span><i class="fas fa-user mr-1"></i>{{ $notification->data['patient_name'] }}</span>
-                                                @endif
-                                                @if($notification->data && isset($notification->data['total_amount']))
-                                                    <span><i class="fas fa-dollar-sign mr-1"></i>${{ number_format($notification->data['total_amount'], 2) }}</span>
-                                                @elseif($notification->data && isset($notification->data['amount']))
-                                                    <span><i class="fas fa-dollar-sign mr-1"></i>${{ number_format($notification->data['amount'], 2) }}</span>
-                                                @endif
-                                            </div>
-                                        </div>
-                                        <div class="ml-4 flex flex-col gap-2">
-                                            @if($notification->data && isset($notification->data['lab_request_id']))
-                                                <a href="{{ route('lab-requests.show', $notification->data['lab_request_id']) }}" 
-                                                   class="bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold py-2 px-4 rounded transition">
-                                                    <i class="fas fa-arrow-right mr-1"></i>Process Payment
-                                                </a>
-                                            @elseif($notification->data && isset($notification->data['surgery_id']))
-                                                <a href="{{ route('surgery-payments.show', $notification->data['surgery_id']) }}" 
-                                                   class="bg-red-600 hover:bg-red-700 text-white text-sm font-bold py-2 px-4 rounded transition">
-                                                    <i class="fas fa-arrow-right mr-1"></i>Process Payment
-                                                </a>
-                                            @elseif($notification->action_url)
-                                                <a href="{{ $notification->action_url }}" 
-                                                   class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-2 px-4 rounded transition">
-                                                    <i class="fas fa-arrow-right mr-1"></i>View
-                                                </a>
-                                            @endif
-                                        </div>
-                                    </div>
-                                </div>
-                            @endforeach
-                        </div>
-                    </div>
-                    <a href="{{ route('notifications.index') }}" class="ml-4 text-yellow-600 hover:text-yellow-800 font-medium whitespace-nowrap">
-                        View All <i class="fas fa-arrow-right ml-1"></i>
+
+        <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
+            <form method="GET" action="{{ route('dashboard') }}"
+                  class="p-4 flex flex-col md:flex-row md:items-end md:space-x-4 space-y-4 md:space-y-0">
+                <div class="flex-1">
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Payment Type</label>
+                    <select name="payment_type" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        <option value="all" @selected(($paymentTypeFilter ?? 'all') === 'all')>Lab & Surgery</option>
+                        <option value="lab" @selected(($paymentTypeFilter ?? 'all') === 'lab')>Lab Payments</option>
+                        <option value="surgery" @selected(($paymentTypeFilter ?? 'all') === 'surgery')>Surgery Payments</option>
+                    </select>
+                </div>
+                <div class="flex-1">
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Payment Status</label>
+                    <select name="payment_status" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        <option value="all" @selected(($paymentStatusFilter ?? 'all') === 'all')>All Statuses</option>
+                        <option value="paid" @selected(($paymentStatusFilter ?? 'all') === 'paid')>Paid</option>
+                        <option value="partial" @selected(($paymentStatusFilter ?? 'all') === 'partial')>Partial</option>
+                        <option value="unpaid" @selected(($paymentStatusFilter ?? 'all') === 'unpaid')>Unpaid</option>
+                    </select>
+                </div>
+                <div class="flex space-x-2">
+                    <button type="submit"
+                            class="px-6 py-2 bg-blue-600 text-white rounded-lg font-semibold shadow hover:bg-blue-700 transition">
+                        <i class="fas fa-filter mr-2"></i>Apply
+                    </button>
+                    <a href="{{ route('dashboard') }}"
+                       class="px-6 py-2 bg-gray-200 text-gray-700 rounded-lg font-semibold shadow hover:bg-gray-300 transition">
+                        Reset
                     </a>
                 </div>
-            </div>
-        @endif
-        
-        <!-- Quick Actions -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-            <a href="{{ route('patients.index') }}" class="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white rounded-lg p-6 text-center transition shadow-lg transform hover:scale-105">
-                <i class="fas fa-user-injured text-4xl mb-3"></i>
-                <h3 class="text-lg font-bold">Manage Patients</h3>
-                <p class="text-sm opacity-90 mt-1">Create, Edit, View, Delete</p>
-            </a>
-            <a href="{{ route('appointments.index') }}" class="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white rounded-lg p-6 text-center transition shadow-lg transform hover:scale-105">
-                <i class="fas fa-calendar-check text-4xl mb-3"></i>
-                <h3 class="text-lg font-bold">Appointments</h3>
-                <p class="text-sm opacity-90 mt-1">Schedule & Manage</p>
-            </a>
-            <a href="{{ route('lab-requests.index') }}" class="bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white rounded-lg p-6 text-center transition shadow-lg transform hover:scale-105">
-                <i class="fas fa-flask text-4xl mb-3"></i>
-                <h3 class="text-lg font-bold">Lab Payments</h3>
-                <p class="text-sm opacity-90 mt-1">Process Lab Test Payments</p>
-            </a>
-            <a href="{{ route('patients.create') }}" class="bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white rounded-lg p-6 text-center transition shadow-lg transform hover:scale-105">
-                <i class="fas fa-plus-circle text-4xl mb-3"></i>
-                <h3 class="text-lg font-bold">New Patient</h3>
-                <p class="text-sm opacity-90 mt-1">Register New Patient</p>
-            </a>
-        </div>
-        
-        <!-- Stats -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-blue-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Today's Patients</p>
-                        <p class="text-4xl font-bold text-blue-600 mt-2">{{ $todayPatients }}</p>
-                    </div>
-                    <i class="fas fa-users text-5xl text-blue-200"></i>
-                </div>
-            </div>
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-green-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Today's Appointments</p>
-                        <p class="text-4xl font-bold text-green-600 mt-2">{{ $todayAppointments }}</p>
-                    </div>
-                    <i class="fas fa-calendar-day text-5xl text-green-200"></i>
-                </div>
-            </div>
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-yellow-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Pending Lab Payments</p>
-                        <p class="text-4xl font-bold text-yellow-600 mt-2">{{ $pendingLabPayments ?? 0 }}</p>
-                    </div>
-                    <i class="fas fa-clock text-5xl text-yellow-200"></i>
-                </div>
-            </div>
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-purple-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Today's Lab Revenue</p>
-                        <p class="text-3xl font-bold text-purple-600 mt-2">${{ number_format($todayLabRevenue ?? 0, 2) }}</p>
-                    </div>
-                    <i class="fas fa-dollar-sign text-5xl text-purple-200"></i>
-                </div>
-            </div>
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-pink-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Pending Surgery Payments</p>
-                        <p class="text-4xl font-bold text-pink-600 mt-2">{{ $pendingSurgeryPayments ?? 0 }}</p>
-                    </div>
-                    <i class="fas fa-procedures text-5xl text-pink-200"></i>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Additional Stats Row -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-            <div class="bg-white shadow-lg rounded-lg p-6 border-l-4 border-blue-500">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm text-gray-600 font-medium">Today's Surgery Revenue</p>
-                        <p class="text-3xl font-bold text-blue-600 mt-2">${{ number_format($todaySurgeryRevenue ?? 0, 2) }}</p>
-                    </div>
-                    <i class="fas fa-hospital text-5xl text-blue-200"></i>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Revenue Filter & Summary -->
-        <div class="bg-white rounded-lg shadow-lg p-6 mb-8">
-            <div class="mb-6">
-                <h2 class="text-2xl font-bold text-gray-900 mb-4">📊 Revenue Summary</h2>
-                
-                <!-- Filters Form -->
-                <form method="GET" action="{{ route('dashboard') }}" class="bg-gray-50 p-4 rounded-lg space-y-4">
-                    <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
-                        <!-- Date Range Filter -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Date Range</label>
-                            <select name="date_range" id="date_range" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500" onchange="toggleCustomDates()">
-                                <option value="daily" {{ ($dateRange ?? 'monthly') === 'daily' ? 'selected' : '' }}>Today</option>
-                                <option value="monthly" {{ ($dateRange ?? 'monthly') === 'monthly' ? 'selected' : '' }}>Monthly</option>
-                                <option value="yearly" {{ ($dateRange ?? 'monthly') === 'yearly' ? 'selected' : '' }}>Yearly</option>
-                                <option value="custom" {{ ($dateRange ?? 'monthly') === 'custom' ? 'selected' : '' }}>Custom Range</option>
-                            </select>
-                        </div>
-                        
-                        <!-- Month (shown when monthly selected) -->
-                        <div id="month_filter" style="display: {{ ($dateRange ?? 'monthly') === 'monthly' ? 'block' : 'none' }};">
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Month</label>
-                            <select name="month" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
-                                @for($m = 1; $m <= 12; $m++)
-                                    <option value="{{ $m }}" {{ ($selectedMonth ?? now()->month) == $m ? 'selected' : '' }}>
-                                        {{ \Carbon\Carbon::create(null, $m, 1)->format('F') }}
-                                    </option>
-                                @endfor
-                            </select>
-                        </div>
-                        
-                        <!-- Year -->
-                        <div id="year_filter" style="display: {{ in_array($dateRange ?? 'monthly', ['monthly', 'yearly']) ? 'block' : 'none' }};">
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Year</label>
-                            <select name="year" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
-                                @for($y = 2023; $y <= \Carbon\Carbon::now()->year + 1; $y++)
-                                    <option value="{{ $y }}" {{ ($selectedYear ?? now()->year) == $y ? 'selected' : '' }}>{{ $y }}</option>
-                                @endfor
-                            </select>
-                        </div>
-                        
-                        <!-- Custom Date Range (shown when custom selected) -->
-                        <div id="custom_dates" style="display: {{ ($dateRange ?? 'monthly') === 'custom' ? 'block' : 'none' }};">
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-                            <input type="date" name="start_date" value="{{ $startDate ?? '' }}" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
-                        </div>
-                        <div id="custom_dates_end" style="display: {{ ($dateRange ?? 'monthly') === 'custom' ? 'block' : 'none' }};">
-                            <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-                            <input type="date" name="end_date" value="{{ $endDate ?? '' }}" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
-                        </div>
-                        
-                        <!-- Status Filter -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Filter By</label>
-                            <select name="status_filter" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
-                                <option value="all" {{ ($statusFilter ?? 'all') === 'all' ? 'selected' : '' }}>All Sources</option>
-                                <option value="patient" {{ ($statusFilter ?? 'all') === 'patient' ? 'selected' : '' }}>Patient Income</option>
-                                <option value="lab" {{ ($statusFilter ?? 'all') === 'lab' ? 'selected' : '' }}>Lab Request</option>
-                                <option value="surgery" {{ ($statusFilter ?? 'all') === 'surgery' ? 'selected' : '' }}>Surgery Payment</option>
-                            </select>
-                        </div>
-                    </div>
-                    
-                    <div class="flex gap-2">
-                        <button type="submit" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-bold shadow-lg">
-                            <i class="fas fa-search mr-2"></i>Apply Filters
-                        </button>
-                        <a href="{{ route('dashboard') }}" class="bg-gray-600 text-white px-6 py-2 rounded-lg hover:bg-gray-700 transition font-bold shadow-lg">
-                            <i class="fas fa-redo mr-2"></i>Reset
-                        </a>
-                    </div>
-                </form>
-            </div>
-
-            <!-- Revenue Cards -->
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
-                <!-- Patient Income -->
-                @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'patient')
-                <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-lg shadow-lg p-6">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p class="text-purple-100 text-sm font-medium">💼 Patient Income</p>
-                            <p class="text-4xl font-bold mt-2">${{ number_format($monthlyPatientRevenue ?? 0, 2) }}</p>
-                            <p class="text-xs mt-2 text-purple-200">
-                                <i class="fas fa-user mr-1"></i>{{ $monthlyPatientCount ?? 0 }} consultations
-                            </p>
-                        </div>
-                        <div class="bg-white bg-opacity-20 rounded-full p-4">
-                            <i class="fas fa-user-md text-3xl"></i>
-                        </div>
-                    </div>
-                </div>
-                @endif
-
-                <!-- Lab Income -->
-                @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'lab')
-                <div class="bg-gradient-to-br from-orange-500 to-orange-600 text-white rounded-lg shadow-lg p-6">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p class="text-orange-100 text-sm font-medium">🔬 Lab Test Income</p>
-                            <p class="text-4xl font-bold mt-2">${{ number_format($monthlyLabRevenue ?? 0, 2) }}</p>
-                            <p class="text-xs mt-2 text-orange-200">
-                                <i class="fas fa-flask mr-1"></i>{{ $monthlyLabCount ?? 0 }} paid tests
-                            </p>
-                        </div>
-                        <div class="bg-white bg-opacity-20 rounded-full p-4">
-                            <i class="fas fa-vial text-3xl"></i>
-                        </div>
-                    </div>
-                </div>
-                @endif
-
-                <!-- Surgery Income -->
-                @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'surgery')
-                <div class="bg-gradient-to-br from-pink-500 to-pink-600 text-white rounded-lg shadow-lg p-6">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p class="text-pink-100 text-sm font-medium">🩺 Surgery Income</p>
-                            <p class="text-4xl font-bold mt-2">${{ number_format($monthlySurgeryRevenue ?? 0, 2) }}</p>
-                            <p class="text-xs mt-2 text-pink-200">
-                                <i class="fas fa-procedures mr-1"></i>{{ $monthlySurgeryCount ?? 0 }} surgeries paid
-                            </p>
-                        </div>
-                        <div class="bg-white bg-opacity-20 rounded-full p-4">
-                            <i class="fas fa-hospital text-3xl"></i>
-                        </div>
-                    </div>
-                </div>
-                @endif
-
-                <!-- Total Revenue -->
-                <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow-lg p-6">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p class="text-green-100 text-sm font-medium">💰 Total Revenue</p>
-                            <p class="text-4xl font-bold mt-2">${{ number_format($monthlyTotalRevenue ?? 0, 2) }}</p>
-                            @if(($revenueGrowth ?? 0) != 0)
-                                <p class="text-xs mt-2 {{ ($revenueGrowth ?? 0) > 0 ? 'text-green-200' : 'text-red-200' }}">
-                                    <i class="fas fa-{{ ($revenueGrowth ?? 0) > 0 ? 'arrow-up' : 'arrow-down' }} mr-1"></i>
-                                    {{ abs($revenueGrowth ?? 0) }}% vs previous period
-                                </p>
-                            @else
-                                <p class="text-xs mt-2 text-green-200">No previous data</p>
-                            @endif
-                        </div>
-                        <div class="bg-white bg-opacity-20 rounded-full p-4">
-                            <i class="fas fa-money-bill-wave text-3xl"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Revenue Breakdown Text -->
-            <div class="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
-                <h3 class="text-lg font-bold text-blue-900 mb-2">
-                    @php
-                        $periodLabel = 'Revenue Summary';
-                        if(($dateRange ?? 'monthly') === 'daily') {
-                            $periodLabel = today()->format('F d, Y') . ' Revenue Summary';
-                        } elseif(($dateRange ?? 'monthly') === 'monthly') {
-                            $periodLabel = \Carbon\Carbon::create($selectedYear ?? now()->year, $selectedMonth ?? now()->month, 1)->format('F Y') . ' Revenue Summary';
-                        } elseif(($dateRange ?? 'monthly') === 'yearly') {
-                            $periodLabel = ($selectedYear ?? now()->year) . ' Revenue Summary';
-                        } else {
-                            $periodLabel = 'Custom Period Revenue Summary';
-                        }
-                    @endphp
-                    {{ $periodLabel }}
-                </h3>
-                <div class="text-sm text-blue-800 space-y-1">
-                    @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'patient')
-                    <p><strong>Patient Income:</strong> ${{ number_format($monthlyPatientRevenue ?? 0, 2) }} ({{ $monthlyPatientCount ?? 0 }} appointments)</p>
-                    @endif
-                    @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'lab')
-                    <p><strong>Lab Income:</strong> ${{ number_format($monthlyLabRevenue ?? 0, 2) }} ({{ $monthlyLabCount ?? 0 }} tests)</p>
-                    @endif
-                    @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'surgery')
-                    <p><strong>Surgery Income:</strong> ${{ number_format($monthlySurgeryRevenue ?? 0, 2) }} ({{ $monthlySurgeryCount ?? 0 }} surgeries)</p>
-                    @endif
-                    <hr class="my-2 border-blue-300">
-                    <p class="text-lg font-bold"><strong>Total Revenue:</strong> ${{ number_format($monthlyTotalRevenue ?? 0, 2) }}</p>
-            </div>
-            </div>
+            </form>
         </div>
 
-        <!-- Pending Appointments -->
-        <div class="bg-white shadow rounded-lg overflow-hidden">
-            <div class="px-4 py-5 sm:px-6 border-b border-gray-200">
-                <h3 class="text-lg leading-6 font-medium text-gray-900">Pending Appointments</h3>
+        @php
+            $paymentType = $paymentTypeFilter ?? 'all';
+            $statusFilterValue = $paymentStatusFilter ?? 'all';
+            $statusLabel = [
+                'all' => 'All Payments',
+                'paid' => 'Paid',
+                'partial' => 'Partial',
+                'unpaid' => 'Unpaid',
+            ][$statusFilterValue] ?? 'All Payments';
+        @endphp
+
+        @if($paymentType === 'all' || $paymentType === 'lab')
+        <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">Lab Payments</h2>
+                    <p class="text-sm text-gray-500">Showing {{ $statusLabel }} lab requests</p>
+                </div>
+                <a href="{{ route('lab-requests.index') }}" class="text-blue-600 hover:text-blue-800 font-semibold text-sm">
+                    Manage all lab requests →
+                </a>
             </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">
-                    <thead class="bg-gray-50">
+                    <thead class="bg-gray-50 text-xs font-semibold uppercase text-gray-500">
                         <tr>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Patient</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Doctor</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                            <th class="px-4 py-3 text-left">Request</th>
+                            <th class="px-4 py-3 text-left">Patient & Tests</th>
+                            <th class="px-4 py-3 text-left">Amount</th>
+                            <th class="px-4 py-3 text-left">Payment Status</th>
+                            <th class="px-4 py-3 text-center">Actions</th>
                         </tr>
                     </thead>
-                    <tbody class="bg-white divide-y divide-gray-200">
-                        @forelse($pendingAppointments as $appointment)
-                        <tr>
-                            <td class="px-6 py-4 text-sm">{{ $appointment->patient->first_name }} {{ $appointment->patient->last_name }}</td>
-                            <td class="px-6 py-4 text-sm">Dr. {{ $appointment->doctor->first_name }} {{ $appointment->doctor->last_name }}</td>
-                            <td class="px-6 py-4 text-sm">{{ $appointment->appointment_date->format('M d, Y H:i') }}</td>
-                        </tr>
+                    <tbody class="bg-white divide-y divide-gray-100 text-sm">
+                        @forelse($labRequestsForReceptionist as $labRequest)
+                            @php
+                                $totalAmount = $labRequest->total_amount ?? 0;
+                                $discount = $labRequest->discount ?? 0;
+                                $paidAmount = $labRequest->paid_amount ?? 0;
+                                $amountDue = max(0, ($totalAmount - $discount) - $paidAmount);
+                                $statusKey = \Illuminate\Support\Str::of($labRequest->payment_status ?? 'Unpaid')->lower()->replace(' ', '_');
+                                $statusKey = match ($statusKey) {
+                                    'paid' => 'paid',
+                                    'partial' => 'partial',
+                                    default => 'unpaid',
+                                };
+                                $badge = [
+                                    'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
+                                    'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
+                                    'unpaid' => ['bg-red-100 text-red-800', 'fa-exclamation-circle', 'Unpaid'],
+                                ][$statusKey];
+                                $testNames = collect($labRequest->tests ?? [])->pluck('test_name')->filter()->take(2)->implode(', ');
+                                $extraTests = max(0, collect($labRequest->tests ?? [])->count() - 2);
+                            @endphp
+                            <tr class="hover:bg-gray-50 transition">
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">#{{ $labRequest->id }}</div>
+                                    <div class="text-xs text-gray-500">{{ optional($labRequest->requested_at)->format('M d, Y h:i A') }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">{{ optional($labRequest->patient)->first_name }} {{ optional($labRequest->patient)->last_name }}</div>
+                                    <div class="text-xs text-gray-500">
+                                        {{ $testNames ?: ($labRequest->custom_test_name ?? 'N/A') }}
+                                        @if($extraTests > 0)
+                                            <span class="text-blue-600 font-semibold">+{{ $extraTests }}</span>
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">₹{{ number_format($totalAmount - $discount, 2) }}</div>
+                                    <div class="text-xs text-green-600">Paid: ₹{{ number_format($paidAmount, 2) }}</div>
+                                    @if($amountDue > 0)
+                                        <div class="text-xs text-red-600">Due: ₹{{ number_format($amountDue, 2) }}</div>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-4">
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold {{ $badge[0] }}">
+                                        <i class="fas {{ $badge[1] }} mr-1"></i>{{ $badge[2] }}
+                                    </span>
+                                </td>
+                                <td class="px-4 py-4 text-center space-y-2">
+                                    <div class="flex items-center justify-center gap-2">
+                                        <a href="{{ route('lab-requests.show', $labRequest) }}" class="text-blue-600 hover:text-blue-800 font-semibold text-xs">View</a>
+                                        <a href="{{ route('lab-requests.invoice-pdf', $labRequest) }}" target="_blank"
+                                           class="text-red-600 hover:text-red-800 font-semibold text-xs flex items-center gap-1">
+                                            <i class="fas fa-file-pdf"></i> PDF
+                                        </a>
+                                    </div>
+                                    @if($statusKey !== 'paid')
+                                        <a href="{{ route('lab-requests.show', $labRequest) }}"
+                                           class="inline-flex items-center justify-center px-3 py-1 text-xs font-semibold bg-purple-600 text-white rounded hover:bg-purple-700 transition">
+                                            <i class="fas fa-credit-card mr-1"></i>Collect Payment
+                                        </a>
+                                    @endif
+                                </td>
+                            </tr>
                         @empty
-                        <tr><td colspan="3" class="px-6 py-4 text-center">No pending appointments</td></tr>
+                            <tr>
+                                <td colspan="5" class="px-6 py-10 text-center text-gray-500">
+                                    <i class="fas fa-inbox text-3xl mb-2"></i>
+                                    <p>No lab requests match this filter.</p>
+                                </td>
+                            </tr>
                         @endforelse
                     </tbody>
                 </table>
             </div>
         </div>
+        @endif
+
+        @if($paymentType === 'all' || $paymentType === 'surgery')
+        <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">Surgery Payments</h2>
+                    <p class="text-sm text-gray-500">Showing {{ $statusLabel }} surgery records</p>
+                </div>
+                <a href="{{ route('surgery-payments.index') }}" class="text-blue-600 hover:text-blue-800 font-semibold text-sm">
+                    Manage all surgeries →
+                </a>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                        <tr>
+                            <th class="px-4 py-3 text-left">Surgery</th>
+                            <th class="px-4 py-3 text-left">Patient & Doctor</th>
+                            <th class="px-4 py-3 text-left">Amount</th>
+                            <th class="px-4 py-3 text-left">Payment Status</th>
+                            <th class="px-4 py-3 text-center">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-100 text-sm">
+                        @forelse($surgeryPaymentsForReceptionist as $surgery)
+                            @php
+                                $finalAmount = $surgery->final_amount ?? ($surgery->surgery_cost ?? 0);
+                                $paidAmount = $surgery->amount_paid ?? 0;
+                                $balance = max(0, $finalAmount - $paidAmount);
+                                $statusKey = match ($surgery->payment_status ?? 'pending') {
+                                    'paid' => 'paid',
+                                    'partially_paid' => 'partial',
+                                    default => 'unpaid',
+                                };
+                                $badge = [
+                                    'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
+                                    'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
+                                    'unpaid' => ['bg-red-100 text-red-800', 'fa-exclamation-circle', 'Unpaid'],
+                                ][$statusKey];
+                            @endphp
+                            <tr class="hover:bg-gray-50 transition">
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">{{ $surgery->surgery_type }}</div>
+                                    <div class="text-xs text-gray-500">{{ optional($surgery->created_at)->format('M d, Y') }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">{{ optional($surgery->patient)->first_name }} {{ optional($surgery->patient)->last_name }}</div>
+                                    <div class="text-xs text-gray-500">Dr. {{ optional($surgery->doctor)->first_name }} {{ optional($surgery->doctor)->last_name }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">₹{{ number_format($finalAmount, 2) }}</div>
+                                    <div class="text-xs text-green-600">Paid: ₹{{ number_format($paidAmount, 2) }}</div>
+                                    @if($balance > 0)
+                                        <div class="text-xs text-red-600">Due: ₹{{ number_format($balance, 2) }}</div>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-4">
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold {{ $badge[0] }}">
+                                        <i class="fas {{ $badge[1] }} mr-1"></i>{{ $badge[2] }}
+                                    </span>
+                                </td>
+                                <td class="px-4 py-4 text-center space-y-2">
+                                    <div class="flex items-center justify-center gap-2">
+                                        <a href="{{ route('surgery-payments.show', $surgery) }}" class="text-blue-600 hover:text-blue-800 font-semibold text-xs">View</a>
+                                        <a href="{{ route('surgeries.invoice-pdf', $surgery) }}" target="_blank"
+                                           class="text-red-600 hover:text-red-800 font-semibold text-xs flex items-center gap-1">
+                                            <i class="fas fa-file-pdf"></i> Invoice PDF
+                                        </a>
+                                    </div>
+                                    @if($statusKey !== 'paid')
+                                        <a href="{{ route('surgery-payments.show', $surgery) }}"
+                                           class="inline-flex items-center justify-center px-3 py-1 text-xs font-semibold bg-blue-600 text-white rounded hover:bg-blue-700 transition">
+                                            <i class="fas fa-credit-card mr-1"></i>Collect Payment
+                                        </a>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="px-6 py-10 text-center text-gray-500">
+                                    <i class="fas fa-clipboard text-3xl mb-2"></i>
+                                    <p>No surgery payments match this filter.</p>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        @endif
     </div>
 </div>
-
-<script>
-    function toggleCustomDates() {
-        const dateRange = document.getElementById('date_range').value;
-        const monthFilter = document.getElementById('month_filter');
-        const yearFilter = document.getElementById('year_filter');
-        const customDates = document.getElementById('custom_dates');
-        const customDatesEnd = document.getElementById('custom_dates_end');
-        
-        if (dateRange === 'custom') {
-            monthFilter.style.display = 'none';
-            yearFilter.style.display = 'none';
-            customDates.style.display = 'block';
-            customDatesEnd.style.display = 'block';
-        } else if (dateRange === 'yearly') {
-            monthFilter.style.display = 'none';
-            yearFilter.style.display = 'block';
-            customDates.style.display = 'none';
-            customDatesEnd.style.display = 'none';
-        } else if (dateRange === 'monthly') {
-            monthFilter.style.display = 'block';
-            yearFilter.style.display = 'block';
-            customDates.style.display = 'none';
-            customDatesEnd.style.display = 'none';
-        } else {
-            monthFilter.style.display = 'none';
-            yearFilter.style.display = 'none';
-            customDates.style.display = 'none';
-            customDatesEnd.style.display = 'none';
-        }
-    }
-    
-    // Initialize on page load
-    document.addEventListener('DOMContentLoaded', function() {
-        toggleCustomDates();
-    });
-</script>
 @endsection
+

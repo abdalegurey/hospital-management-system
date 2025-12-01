@@ -139,11 +139,9 @@
                             </td>
                             <td class="px-6 py-4 text-right">
                                 @php
-                                    $surgeryCost = $surgery->surgery_cost ?? 0;
-                                    $discount = $surgery->discount ?? 0;
+                                    $finalAmount = $surgery->final_amount;
                                     $amountPaid = $surgery->amount_paid ?? 0;
-                                    $finalAmount = $surgeryCost - $discount;
-                                    $balance = $finalAmount - $amountPaid;
+                                    $balance = max(0, $finalAmount - $amountPaid);
                                 @endphp
                                 @if($balance > 0.01)
                                     <span class="text-red-600 font-semibold">${{ number_format($balance, 2) }}</span>
@@ -153,26 +151,17 @@
                             </td>
                             <td class="px-6 py-4">
                                 @php
-                                    $paymentStatus = 'Unpaid';
-                                    if ($amountPaid >= $finalAmount - 0.01 && $amountPaid > 0) {
-                                        $paymentStatus = 'Paid';
-                                    } elseif ($amountPaid > 0) {
-                                        $paymentStatus = 'Partial';
-                                    }
+                                    $badgeMap = [
+                                        'paid' => ['label' => 'Paid', 'class' => 'bg-green-100 text-green-800', 'icon' => 'fa-check-circle'],
+                                        'partially_paid' => ['label' => 'Partial', 'class' => 'bg-orange-100 text-orange-800', 'icon' => 'fa-exclamation-circle'],
+                                        'pending' => ['label' => 'Unpaid', 'class' => 'bg-red-100 text-red-800', 'icon' => 'fa-times-circle'],
+                                    ];
+                                    $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
+                                    $badge = $badgeMap[$paymentStatus] ?? ['label' => ucfirst($paymentStatus), 'class' => 'bg-gray-100 text-gray-800', 'icon' => 'fa-info-circle'];
                                 @endphp
-                                @if($paymentStatus === 'Paid')
-                                    <span class="px-2 py-1 text-xs rounded-full bg-green-100 text-green-800 font-semibold">
-                                        <i class="fas fa-check-circle mr-1"></i>Paid
-                                    </span>
-                                @elseif($paymentStatus === 'Partial')
-                                    <span class="px-2 py-1 text-xs rounded-full bg-orange-100 text-orange-800 font-semibold">
-                                        <i class="fas fa-exclamation-circle mr-1"></i>Partial
-                                    </span>
-                                @else
-                                    <span class="px-2 py-1 text-xs rounded-full bg-red-100 text-red-800 font-semibold">
-                                        <i class="fas fa-times-circle mr-1"></i>Unpaid
-                                    </span>
-                                @endif
+                                <span class="px-2 py-1 text-xs rounded-full font-semibold {{ $badge['class'] }}">
+                                    <i class="fas {{ $badge['icon'] }} mr-1"></i>{{ $badge['label'] }}
+                                </span>
                             </td>
                             <td class="px-6 py-4">
                                 @if($surgery->payment_method)
@@ -191,7 +180,7 @@
                                     <a href="{{ route('surgeries.show', $surgery) }}" class="text-blue-600 hover:text-blue-800" title="View">
                                         <i class="fas fa-eye"></i>
                                     </a>
-                                    <a href="{{ route('surgeries.pdf', $surgery) }}" class="text-red-600 hover:text-red-800" title="PDF Receipt">
+                                    <a href="{{ route('surgeries.invoice-pdf', $surgery) }}" target="_blank" class="text-red-600 hover:text-red-800" title="Invoice PDF">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
                                 </div>

@@ -172,7 +172,9 @@ class DashboardController extends Controller
             $selectedYear = request()->input('year', now()->year);
             $startDate = request()->input('start_date');
             $endDate = request()->input('end_date');
-            $statusFilter = request()->input('status_filter', 'all'); // all, patient, lab, surgery
+            $statusFilter = request()->input('status_filter', 'all'); // legacy filter
+            $paymentTypeFilter = request()->input('payment_type', 'all'); // all, lab, surgery
+            $paymentStatusFilter = request()->input('payment_status', 'all'); // all, paid, partial, unpaid
             
             // Calculate date range based on filter
             if ($dateRange === 'daily') {
@@ -257,6 +259,44 @@ class DashboardController extends Controller
             
             // Pending surgery payments
             $pendingSurgeryPayments = Surgery::where('status', 'awaiting_payment')->count();
+
+            $labPaymentStatusMap = [
+                'paid' => ['Paid'],
+                'partial' => ['Partial'],
+                'unpaid' => ['Unpaid', 'Pending Payment'],
+            ];
+
+            $surgeryPaymentStatusMap = [
+                'paid' => ['paid'],
+                'partial' => ['partially_paid'],
+                'unpaid' => ['pending'],
+            ];
+
+            $labRequestsForReceptionist = collect();
+            if (in_array($paymentTypeFilter, ['all', 'lab'], true)) {
+                $labRequestsForReceptionist = LabRequest::with(['patient', 'doctor', 'tests'])
+                    ->when($paymentStatusFilter !== 'all', function ($query) use ($paymentStatusFilter, $labPaymentStatusMap) {
+                        if (isset($labPaymentStatusMap[$paymentStatusFilter])) {
+                            $query->whereIn('payment_status', $labPaymentStatusMap[$paymentStatusFilter]);
+                        }
+                    })
+                    ->orderByDesc('requested_at')
+                    ->limit(10)
+                    ->get();
+            }
+
+            $surgeryPaymentsForReceptionist = collect();
+            if (in_array($paymentTypeFilter, ['all', 'surgery'], true)) {
+                $surgeryPaymentsForReceptionist = Surgery::with(['patient', 'doctor'])
+                    ->when($paymentStatusFilter !== 'all', function ($query) use ($paymentStatusFilter, $surgeryPaymentStatusMap) {
+                        if (isset($surgeryPaymentStatusMap[$paymentStatusFilter])) {
+                            $query->whereIn('payment_status', $surgeryPaymentStatusMap[$paymentStatusFilter]);
+                        }
+                    })
+                    ->orderByDesc('created_at')
+                    ->limit(10)
+                    ->get();
+            }
             
             return view('receptionist.dashboard', compact(
                 'todayPatients',
@@ -281,7 +321,11 @@ class DashboardController extends Controller
                 'endDate',
                 'statusFilter',
                 'filterStartDate',
-                'filterEndDate'
+                'filterEndDate',
+                'labRequestsForReceptionist',
+                'surgeryPaymentsForReceptionist',
+                'paymentStatusFilter',
+                'paymentTypeFilter'
             ));
         }
         

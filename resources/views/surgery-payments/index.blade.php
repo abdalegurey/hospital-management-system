@@ -25,7 +25,7 @@
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <form method="GET" action="{{ route('surgery-payments.index') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <form method="GET" action="{{ route('surgery-payments.index') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>
                     <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" class="w-full px-4 py-2 border border-gray-300 rounded-md" placeholder="Surgery, patient...">
@@ -37,6 +37,15 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">To Date</label>
                     <input type="date" name="end_date" value="{{ $filters['end_date'] ?? '' }}" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Payment Status</label>
+                    <select name="payment_status" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="">All</option>
+                        <option value="pending" @selected(($filters['payment_status'] ?? '') === 'pending')>Unpaid</option>
+                        <option value="partially_paid" @selected(($filters['payment_status'] ?? '') === 'partially_paid')>Partial</option>
+                        <option value="paid" @selected(($filters['payment_status'] ?? '') === 'paid')>Paid</option>
+                    </select>
                 </div>
                 <div class="flex items-end">
                     <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Filter</button>
@@ -53,13 +62,25 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Surgery</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Price</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Created</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse($surgeries as $surgery)
+                        @php
+                            $finalAmount = ($surgery->surgery_cost ?? $surgery->price ?? 0) - ($surgery->discount ?? 0);
+                            $amountPaid = $surgery->amount_paid ?? 0;
+                            $balanceDue = max(0, $finalAmount - $amountPaid);
+                            $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
+                            $statusBadge = match($paymentStatus) {
+                                'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
+                                'partially_paid' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
+                                default => ['bg-red-100 text-red-800', 'fa-exclamation-circle', 'Unpaid'],
+                            };
+                        @endphp
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4">
                                 <div class="font-semibold">{{ $surgery->surgery_type }}</div>
@@ -70,18 +91,29 @@
                             <td class="px-6 py-4">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</td>
                             <td class="px-6 py-4">Dr. {{ $surgery->doctor->first_name ?? '' }} {{ $surgery->doctor->last_name ?? '' }}</td>
                             <td class="px-6 py-4 text-right">
-                                <div class="font-bold text-green-600">${{ number_format($surgery->surgery_cost ?? 0, 2) }}</div>
+                                <div class="font-bold text-gray-900">Total: ${{ number_format($finalAmount, 2) }}</div>
+                                @if($amountPaid > 0)
+                                    <div class="text-sm text-green-600 font-semibold">Paid: ${{ number_format($amountPaid, 2) }}</div>
+                                @endif
+                                @if($balanceDue > 0.01)
+                                    <div class="text-sm text-red-600 font-semibold">Due: ${{ number_format($balanceDue, 2) }}</div>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4">
+                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold {{ $statusBadge[0] }}">
+                                    <i class="fas {{ $statusBadge[1] }} mr-1"></i>{{ $statusBadge[2] }}
+                                </span>
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-500">{{ $surgery->created_at->format('M d, Y') }}</td>
                             <td class="px-6 py-4 text-center">
                                 <a href="{{ route('surgery-payments.show', $surgery) }}" class="inline-block px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
-                                    <i class="fas fa-money-bill-wave mr-1"></i>Collect Payment
+                                    <i class="fas fa-money-bill-wave mr-1"></i>{{ $paymentStatus === 'paid' ? 'View' : 'Collect Payment' }}
                                 </a>
                             </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="6" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="7" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-check-circle text-4xl mb-2 text-green-500"></i>
                                 <div>No surgeries awaiting payment</div>
                             </td>

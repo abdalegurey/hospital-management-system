@@ -213,6 +213,19 @@ class SurgeryController extends Controller
     }
 
     /**
+     * Generate Invoice PDF for Surgery
+     */
+    public function generateInvoicePDF(Surgery $surgery)
+    {
+        $surgery->load(['patient', 'doctor', 'paymentReceivedBy']);
+        
+        $pdf = \PDF::loadView('surgeries.invoice-pdf', compact('surgery'))
+            ->setPaper('a4', 'portrait');
+        
+        return $pdf->download('Surgery_Invoice_' . $surgery->id . '.pdf');
+    }
+
+    /**
      * Update surgery status
      */
     public function updateStatus(Request $request, Surgery $surgery)

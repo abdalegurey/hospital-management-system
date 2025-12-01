@@ -65,9 +65,17 @@
                 <!-- Medicines Section -->
                 <div class="mb-6">
                     <div class="flex justify-between items-center mb-4">
-                        <label class="block text-sm font-medium text-gray-700">
-                            Medicines <span class="text-red-500">*</span>
-                        </label>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">
+                                Medicines <span class="text-red-500">*</span>
+                            </label>
+                            <p class="text-xs text-gray-500 mt-1">
+                                Select medicine type: <span class="font-semibold">Syrup (Sharoobo)</span>,
+                                <span class="font-semibold">Injection (Irbado)</span>,
+                                <span class="font-semibold">IV Fluid / Drip (Faleembo)</span>,
+                                <span class="font-semibold">Tablet / Pills (Kaniiniyaal)</span>.
+                            </p>
+                        </div>
                         <button type="button" id="add-medicine" class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition">
                             <i class="fas fa-plus mr-2"></i>Add Medicine
                         </button>
@@ -75,7 +83,7 @@
 
                     <div id="medicines-container" class="space-y-4">
                         <div class="medicine-row border border-gray-200 p-4 rounded-lg bg-gray-50">
-                            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
                                 <!-- Medicine Name (Text Input) -->
                                 <div>
                                     <label class="block text-xs font-medium text-gray-700 mb-1">Medicine</label>
@@ -83,6 +91,19 @@
                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
                                            placeholder="e.g., Paracetamol"
                                            value="{{ old('medicines.0.name') }}">
+                                </div>
+
+                                <!-- Type -->
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Type</label>
+                                    <select name="medicines[0][type]" required
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
+                                        <option value="">Select type</option>
+                                        <option value="syrup" @selected(old('medicines.0.type') === 'syrup')>Syrup (Sharoobo)</option>
+                                        <option value="injection" @selected(old('medicines.0.type') === 'injection')>Injection (Irbado)</option>
+                                        <option value="iv_fluid" @selected(old('medicines.0.type') === 'iv_fluid')>IV Fluid / Drip (Faleembo)</option>
+                                        <option value="tablet" @selected(old('medicines.0.type') === 'tablet')>Tablet / Pills (Kaniiniyaal)</option>
+                                    </select>
                                 </div>
 
                                 <!-- Quantity -->
@@ -168,13 +189,24 @@ document.addEventListener('DOMContentLoaded', function() {
     addBtn.addEventListener('click', function() {
         const medicineRow = `
             <div class="medicine-row border border-gray-200 p-4 rounded-lg bg-gray-50">
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Medicine</label>
                         <input type="text" name="medicines[${medicineCount}][name]" required 
                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
                                placeholder="e.g., Paracetamol">
                     </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Type</label>
+                                    <select name="medicines[${medicineCount}][type]" required
+                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
+                                        <option value=\"\">Select type</option>
+                                        <option value=\"syrup\">Syrup (Sharoobo)</option>
+                                        <option value=\"injection\">Injection (Irbado)</option>
+                                        <option value=\"iv_fluid\">IV Fluid / Drip (Faleembo)</option>
+                                        <option value=\"tablet\">Tablet / Pills (Kaniiniyaal)</option>
+                                    </select>
+                                </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Quantity</label>
                         <input type="number" name="medicines[${medicineCount}][quantity]" min="1" required 

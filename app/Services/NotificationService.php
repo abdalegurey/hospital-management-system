@@ -280,5 +280,44 @@ class NotificationService
             priority: 'normal'
         );
     }
+
+    /**
+     * Notify surgery team members when payment is confirmed
+     */
+    public static function notifySurgeryTeamPaymentConfirmed(Surgery $surgery)
+    {
+        $roles = ['Surgery Team', 'surgery team', 'Surgery', 'surgery', 'Surgery Coordinator', 'surgery_coordinator'];
+        $teamMembers = User::whereIn('role', $roles)->get();
+
+        if (class_exists(\Spatie\Permission\Models\Role::class)) {
+            $spatieMembers = User::whereHas('roles', function ($query) {
+                $query->whereIn('name', ['Surgery Team', 'Surgery', 'Surgery Coordinator']);
+            })->get();
+            $teamMembers = $teamMembers->merge($spatieMembers)->unique('id');
+        }
+
+        if ($teamMembers->isEmpty()) {
+            return;
+        }
+
+        $patientName = $surgery->patient->first_name . ' ' . $surgery->patient->last_name;
+        foreach ($teamMembers as $member) {
+            Notification::createNotification(
+                userId: $member->id,
+                type: Notification::TYPE_SURGERY_PAYMENT,
+                title: '🛠️ Surgery Payment Received',
+                message: "Payment confirmed for {$patientName}'s {$surgery->surgery_type}. Please prepare scheduling and theatre setup.",
+                data: [
+                    'surgery_id' => $surgery->id,
+                    'patient_id' => $surgery->patient_id,
+                    'amount_paid' => $surgery->amount_paid,
+                    'payment_status' => $surgery->payment_status,
+                ],
+                labTestId: null,
+                actionUrl: route('surgeries.show', $surgery),
+                priority: 'high'
+            );
+        }
+    }
 }
 
