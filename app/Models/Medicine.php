@@ -13,6 +13,7 @@ class Medicine extends Model
         'name',
         'sku',
         'generic_name',
+        'medicine_type',
         'batch_no',
         'manufacturer',
         'stock_quantity',

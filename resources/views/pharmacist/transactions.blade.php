@@ -16,7 +16,7 @@
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <form method="GET" action="{{ route('pharmacist.transactions') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+            <form method="GET" action="{{ route('pharmacist.transactions') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Transaction Type</label>
                     <select name="type" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
@@ -49,6 +49,17 @@
                 </div>
 
                 <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Medicine Type</label>
+                    <select name="medicine_type" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                        <option value="">All Types</option>
+                        <option value="syrup" {{ request('medicine_type') === 'syrup' ? 'selected' : '' }}>Syrup / Sharoobo</option>
+                        <option value="tablet" {{ request('medicine_type') === 'tablet' ? 'selected' : '' }}>Tablet / Pills / Kaniiniyaal</option>
+                        <option value="injection" {{ request('medicine_type') === 'injection' ? 'selected' : '' }}>Injection / Irbado</option>
+                        <option value="iv_fluid" {{ request('medicine_type') === 'iv_fluid' ? 'selected' : '' }}>IV Fluid / Drip / Faleembo</option>
+                    </select>
+                </div>
+
+                <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">From Date</label>
                     <input type="date" name="from_date" value="{{ request('from_date') }}"
                            class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
@@ -66,7 +77,7 @@
                 </div>
             </form>
 
-            @if(request()->anyFilled(['type', 'sale_type', 'medicine_id', 'from_date', 'to_date']))
+            @if(request()->anyFilled(['type', 'sale_type', 'medicine_id', 'medicine_type', 'from_date', 'to_date']))
                 <div class="mt-4 text-center">
                     <a href="{{ route('pharmacist.transactions') }}" class="text-blue-600 hover:text-blue-800 text-sm font-medium">
                         <i class="fas fa-redo mr-1"></i>Clear Filters
@@ -84,6 +95,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date & Time</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Medicine</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Med. Form</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Batch Number</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Quantity</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Unit Price</th>
@@ -115,6 +127,19 @@
                             <td class="px-6 py-4">
                                 <div class="font-semibold text-gray-900">{{ $transaction->medicine->name }}</div>
                                 <div class="text-xs text-gray-500">{{ $transaction->medicine->sku ?? 'N/A' }}</div>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                @php
+                                    $type = $transaction->medicine->medicine_type ?? null;
+                                    $typeLabel = match($type) {
+                                        'syrup' => 'Syrup / Sharoobo',
+                                        'tablet' => 'Tablet / Pills / Kaniiniyaal',
+                                        'injection' => 'Injection / Irbado',
+                                        'iv_fluid' => 'IV Fluid / Drip / Faleembo',
+                                        default => '—',
+                                    };
+                                @endphp
+                                {{ $typeLabel }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                 {{ $transaction->batch_number ?? 'N/A' }}

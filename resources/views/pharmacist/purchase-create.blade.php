@@ -135,6 +135,19 @@
                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
                             </div>
                             <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Medicine Type / Dosage Form <span class="text-red-500">*</span>
+                                </label>
+                                <select name="new_medicine_type" id="new_medicine_type"
+                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
+                                    <option value="">Select type</option>
+                                    <option value="syrup">Syrup / Sharoobo</option>
+                                    <option value="tablet">Tablet / Pills / Kaniiniyaal</option>
+                                    <option value="injection">Injection / Irbado</option>
+                                    <option value="iv_fluid">IV Fluid / Drip / Faleembo</option>
+                                </select>
+                            </div>
+                            <div>
                                 <label class="block text-sm font-medium text-gray-700 mb-2">Generic Name</label>
                                 <input type="text" name="new_generic_name"
                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">

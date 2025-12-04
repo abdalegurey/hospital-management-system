@@ -112,6 +112,7 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Medicine</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">SKU</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Category</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Current Stock</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Min Level</th>
@@ -131,6 +132,18 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{{ $medicine->sku ?? 'N/A' }}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                @php
+                                    $typeLabel = match($medicine->medicine_type) {
+                                        'syrup' => 'Syrup / Sharoobo',
+                                        'tablet' => 'Tablet / Pills / Kaniiniyaal',
+                                        'injection' => 'Injection / Irbado',
+                                        'iv_fluid' => 'IV Fluid / Drip / Faleembo',
+                                        default => '—',
+                                    };
+                                @endphp
+                                {{ $typeLabel }}
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                 {{ $medicine->category->name ?? 'Uncategorized' }}
                             </td>
@@ -352,6 +365,7 @@ function editMedicine(id) {
             return response.json();
         })
         .then(data => {
+            const currentType = data.medicine_type || '';
             const html = `
                 <form onsubmit="updateMedicine(event, ${id})" class="space-y-4">
                     <div class="grid grid-cols-2 gap-4">
@@ -364,6 +378,16 @@ function editMedicine(id) {
                             <label class="block text-sm font-medium text-gray-700 mb-1">Generic Name</label>
                             <input type="text" name="generic_name" value="${data.generic_name || ''}"
                                    class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Medicine Type / Dosage Form</label>
+                            <select name="medicine_type" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                <option value="" ${!currentType ? 'selected' : ''}>Select type</option>
+                                <option value="syrup" ${currentType === 'syrup' ? 'selected' : ''}>Syrup / Sharoobo</option>
+                                <option value="tablet" ${currentType === 'tablet' ? 'selected' : ''}>Tablet / Pills / Kaniiniyaal</option>
+                                <option value="injection" ${currentType === 'injection' ? 'selected' : ''}>Injection / Irbado</option>
+                                <option value="iv_fluid" ${currentType === 'iv_fluid' ? 'selected' : ''}>IV Fluid / Drip / Faleembo</option>
+                            </select>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Manufacturer</label>

@@ -990,6 +990,7 @@ class PharmacistController extends Controller
             'id' => $medicine->id,
             'name' => $medicine->name,
             'generic_name' => $medicine->generic_name,
+            'medicine_type' => $medicine->medicine_type,
             'sku' => $medicine->sku,
             'manufacturer' => $medicine->manufacturer,
             'stock_quantity' => $medicine->stock_quantity,
@@ -1009,6 +1010,7 @@ class PharmacistController extends Controller
             'id' => $medicine->id,
             'name' => $medicine->name,
             'generic_name' => $medicine->generic_name,
+            'medicine_type' => $medicine->medicine_type,
             'manufacturer' => $medicine->manufacturer,
             'unit_price' => $medicine->unit_price,
             'min_stock_level' => $medicine->min_stock_level,
@@ -1024,6 +1026,7 @@ class PharmacistController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'generic_name' => 'nullable|string|max:255',
+            'medicine_type' => 'nullable|in:syrup,tablet,injection,iv_fluid',
             'manufacturer' => 'nullable|string|max:255',
             'unit_price' => 'required|numeric|min:0',
             'min_stock_level' => 'required|integer|min:0',
@@ -1668,6 +1671,13 @@ class PharmacistController extends Controller
             $query->where('supplier_id', $request->supplier_id);
         }
 
+        if ($request->filled('medicine_type')) {
+            $type = $request->medicine_type;
+            $query->whereHas('medicine', function ($mq) use ($type) {
+                $mq->where('medicine_type', $type);
+            });
+        }
+
         if ($request->filled('from_date') && $request->filled('to_date')) {
             $query->byDateRange($request->from_date, $request->to_date);
         }
@@ -1722,6 +1732,7 @@ class PharmacistController extends Controller
             // Validate for new medicine
             $validated = $request->validate([
                 'new_medicine_name' => 'required|string|max:255',
+                'new_medicine_type' => 'required|in:syrup,tablet,injection,iv_fluid',
                 'new_generic_name' => 'nullable|string|max:255',
                 'new_manufacturer' => 'nullable|string|max:255',
                 'new_unit_price' => 'required|numeric|min:0.01',
@@ -1762,6 +1773,7 @@ class PharmacistController extends Controller
                 // Create new medicine
                 $medicine = Medicine::create([
                     'name' => $validated['new_medicine_name'],
+                    'medicine_type' => $validated['new_medicine_type'],
                     'generic_name' => $validated['new_generic_name'] ?? null,
                     'manufacturer' => $validated['new_manufacturer'] ?? null,
                     'unit_price' => $validated['new_unit_price'],

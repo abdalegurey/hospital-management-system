@@ -77,7 +77,7 @@
 
     <!-- Search and Filters -->
     <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-        <form method="GET" action="{{ route('pharmacist.purchases') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <form method="GET" action="{{ route('pharmacist.purchases') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">Search</label>
                 <input type="text" name="search" value="{{ request('search') }}" 
@@ -109,7 +109,18 @@
                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
             </div>
 
-            <div class="md:col-span-4 flex items-end gap-2">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Medicine Type</label>
+                <select name="medicine_type" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    <option value="">All Types</option>
+                    <option value="syrup" {{ request('medicine_type') === 'syrup' ? 'selected' : '' }}>Syrup / Sharoobo</option>
+                    <option value="tablet" {{ request('medicine_type') === 'tablet' ? 'selected' : '' }}>Tablet / Pills / Kaniiniyaal</option>
+                    <option value="injection" {{ request('medicine_type') === 'injection' ? 'selected' : '' }}>Injection / Irbado</option>
+                    <option value="iv_fluid" {{ request('medicine_type') === 'iv_fluid' ? 'selected' : '' }}>IV Fluid / Drip / Faleembo</option>
+                </select>
+            </div>
+
+            <div class="md:col-span-5 flex items-end gap-2">
                 <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg transition flex-1">
                     <i class="fas fa-search mr-2"></i>Filter
                 </button>
@@ -136,6 +147,7 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Invoice</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Medicine</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit Price</th>
@@ -157,6 +169,19 @@
                                             <p class="text-xs text-gray-500">Batch: {{ $purchase->batch_number }}</p>
                                         @endif
                                     </div>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                    @php
+                                        $type = $purchase->medicine->medicine_type ?? null;
+                                        $typeLabel = match($type) {
+                                            'syrup' => 'Syrup / Sharoobo',
+                                            'tablet' => 'Tablet / Pills / Kaniiniyaal',
+                                            'injection' => 'Injection / Irbado',
+                                            'iv_fluid' => 'IV Fluid / Drip / Faleembo',
+                                            default => '—',
+                                        };
+                                    @endphp
+                                    {{ $typeLabel }}
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-600">
                                     {{ $purchase->supplier ? $purchase->supplier->name : '-' }}
