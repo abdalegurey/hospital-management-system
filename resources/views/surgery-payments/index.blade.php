@@ -106,9 +106,18 @@
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-500">{{ $surgery->created_at->format('M d, Y') }}</td>
                             <td class="px-6 py-4 text-center">
-                                <a href="{{ route('surgery-payments.show', $surgery) }}" class="inline-block px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
-                                    <i class="fas fa-money-bill-wave mr-1"></i>{{ $paymentStatus === 'paid' ? 'View' : 'Collect Payment' }}
-                                </a>
+                                <div class="inline-flex items-center gap-2 justify-center">
+                                    <a href="{{ route('surgery-payments.show', $surgery) }}" 
+                                       class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                                        <i class="fas fa-money-bill-wave mr-1"></i>{{ $paymentStatus === 'paid' ? 'View' : 'Collect Payment' }}
+                                    </a>
+                                    <a href="{{ route('surgeries.invoice-pdf', $surgery) }}" 
+                                       target="_blank"
+                                       class="px-3 py-2 bg-red-600 text-white rounded hover:bg-red-700"
+                                       title="Download / Print Invoice PDF">
+                                        <i class="fas fa-file-pdf"></i>
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                         @empty
