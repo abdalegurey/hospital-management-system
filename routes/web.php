@@ -113,6 +113,8 @@ Route::middleware(['auth'])->group(function () {
 
     // Prescriptions Routes
     Route::resource('prescriptions', App\Http\Controllers\PrescriptionController::class);
+    Route::post('prescriptions/{prescription}/mark-dispensed', [App\Http\Controllers\PrescriptionController::class, 'markDispensed'])
+        ->name('prescriptions.markDispensed');
     Route::get('prescriptions/{prescription}/pdf', [App\Http\Controllers\PrescriptionController::class, 'generatePDF'])->name('prescriptions.pdf');
 
     // Pharmacy Routes
