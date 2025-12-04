@@ -9,6 +9,9 @@ Route::get('/', function () {
 Route::middleware(['auth'])->group(function () {
     // Main Dashboard
     Route::get('/dashboard', [App\Http\Controllers\DashboardController::class, 'index'])->name('dashboard');
+    
+    // Receptionist Financial Report
+    Route::get('/receptionist/financial-report', [App\Http\Controllers\ReceptionistReportController::class, 'generateFinancialReport'])->name('receptionist.financial-report');
 
     // Patients Routes
     Route::resource('patients', App\Http\Controllers\PatientController::class);

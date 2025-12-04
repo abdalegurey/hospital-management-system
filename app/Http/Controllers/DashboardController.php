@@ -203,26 +203,103 @@ class DashboardController extends Controller
                 ->limit(10)
                 ->get();
             
-            // Patient Income (Appointments consultation fees)
+            // Patient Income (Appointments consultation fees) - Include all paid appointments
             $appointmentQuery = Appointment::whereBetween('appointment_date', [$filterStartDate, $filterEndDate]);
             $monthlyPatientRevenue = (clone $appointmentQuery)->sum('consultation_fee');
             $monthlyPatientCount = (clone $appointmentQuery)->count();
             
-            // Lab Income
-            $labQuery = LabRequest::where('payment_status', 'Paid')
+            // Lab Income - Include all payments (Paid and Partial)
+            $labQuery = LabRequest::where('paid_amount', '>', 0)
                 ->whereBetween('paid_at', [$filterStartDate, $filterEndDate]);
             $monthlyLabRevenue = $labQuery->sum('paid_amount');
             $monthlyLabCount = $labQuery->count();
             
-            // Surgery Income
-            $surgeryQuery = Surgery::where('status', 'completed')
-                ->where('amount_paid', '>', 0)
+            // Surgery Income - Include all payments (paid and partially_paid)
+            $surgeryQuery = Surgery::where('amount_paid', '>', 0)
                 ->whereBetween('payment_date', [$filterStartDate, $filterEndDate]);
             $monthlySurgeryRevenue = $surgeryQuery->sum('amount_paid');
             $monthlySurgeryCount = $surgeryQuery->count();
             
             // Total Revenue (Lab + Patient + Surgery)
             $monthlyTotalRevenue = $monthlyPatientRevenue + $monthlyLabRevenue + $monthlySurgeryRevenue;
+            
+            // Daily, Monthly, Yearly Statistics
+            $todayStart = now()->startOfDay();
+            $todayEnd = now()->endOfDay();
+            $currentMonthStart = now()->startOfMonth();
+            $currentMonthEnd = now()->endOfMonth();
+            $currentYearStart = now()->startOfYear();
+            $currentYearEnd = now()->endOfYear();
+            
+            // Daily Revenue
+            $dailyPatientRevenue = Appointment::whereBetween('appointment_date', [$todayStart, $todayEnd])->sum('consultation_fee');
+            $dailyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$todayStart, $todayEnd])->sum('paid_amount');
+            $dailySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
+            $dailyTotalRevenue = $dailyPatientRevenue + $dailyLabRevenue + $dailySurgeryRevenue;
+            
+            // Monthly Revenue (Current Month)
+            $monthlyPatientRevenueCurrent = Appointment::whereBetween('appointment_date', [$currentMonthStart, $currentMonthEnd])->sum('consultation_fee');
+            $monthlyLabRevenueCurrent = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentMonthStart, $currentMonthEnd])->sum('paid_amount');
+            $monthlySurgeryRevenueCurrent = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
+            $monthlyTotalRevenueCurrent = $monthlyPatientRevenueCurrent + $monthlyLabRevenueCurrent + $monthlySurgeryRevenueCurrent;
+            
+            // Yearly Revenue (Current Year)
+            $yearlyPatientRevenue = Appointment::whereBetween('appointment_date', [$currentYearStart, $currentYearEnd])->sum('consultation_fee');
+            $yearlyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentYearStart, $currentYearEnd])->sum('paid_amount');
+            $yearlySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
+            $yearlyTotalRevenue = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue;
+            
+            // Monthly Breakdown (Last 12 months)
+            $monthlyBreakdown = [];
+            for ($i = 11; $i >= 0; $i--) {
+                $monthStart = now()->subMonths($i)->startOfMonth();
+                $monthEnd = now()->subMonths($i)->endOfMonth();
+                $monthName = $monthStart->format('M Y');
+                
+                $monthPatientRevenue = Appointment::whereBetween('appointment_date', [$monthStart, $monthEnd])->sum('consultation_fee');
+                $monthLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$monthStart, $monthEnd])->sum('paid_amount');
+                $monthSurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
+                $monthTotal = $monthPatientRevenue + $monthLabRevenue + $monthSurgeryRevenue;
+                
+                $monthlyBreakdown[] = [
+                    'month' => $monthName,
+                    'patient_revenue' => $monthPatientRevenue,
+                    'lab_revenue' => $monthLabRevenue,
+                    'surgery_revenue' => $monthSurgeryRevenue,
+                    'total_revenue' => $monthTotal,
+                ];
+            }
+            
+            // Transaction details for selected month
+            $selectedMonthStart = \Carbon\Carbon::create($selectedYear, $selectedMonth, 1)->startOfMonth();
+            $selectedMonthEnd = \Carbon\Carbon::create($selectedYear, $selectedMonth, 1)->endOfMonth();
+            
+            // Appointment Transactions
+            $appointmentTransactions = Appointment::with(['patient', 'doctor', 'department'])
+                ->whereBetween('appointment_date', [$selectedMonthStart, $selectedMonthEnd])
+                ->where('consultation_fee', '>', 0)
+                ->orderBy('appointment_date', 'desc')
+                ->get();
+            
+            // Lab Request Payment Transactions
+            $labTransactions = LabRequest::with(['patient', 'doctor'])
+                ->where('paid_amount', '>', 0)
+                ->whereBetween('paid_at', [$selectedMonthStart, $selectedMonthEnd])
+                ->orderBy('paid_at', 'desc')
+                ->get();
+            
+            // Surgery Payment Transactions
+            $surgeryTransactions = Surgery::with(['patient', 'doctor'])
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$selectedMonthStart, $selectedMonthEnd])
+                ->orderBy('payment_date', 'desc')
+                ->get();
+            
+            // Calculate totals for selected month
+            $selectedMonthPatientRevenue = $appointmentTransactions->sum('consultation_fee');
+            $selectedMonthLabRevenue = $labTransactions->sum('paid_amount');
+            $selectedMonthSurgeryRevenue = $surgeryTransactions->sum('amount_paid');
+            $selectedMonthTotalRevenue = $selectedMonthPatientRevenue + $selectedMonthLabRevenue + $selectedMonthSurgeryRevenue;
             
             // Previous period comparison
             $prevStartDate = $filterStartDate->copy()->subMonth();
@@ -274,27 +351,57 @@ class DashboardController extends Controller
 
             $labRequestsForReceptionist = collect();
             if (in_array($paymentTypeFilter, ['all', 'lab'], true)) {
-                $labRequestsForReceptionist = LabRequest::with(['patient', 'doctor', 'tests'])
-                    ->when($paymentStatusFilter !== 'all', function ($query) use ($paymentStatusFilter, $labPaymentStatusMap) {
-                        if (isset($labPaymentStatusMap[$paymentStatusFilter])) {
-                            $query->whereIn('payment_status', $labPaymentStatusMap[$paymentStatusFilter]);
-                        }
-                    })
-                    ->orderByDesc('requested_at')
-                    ->limit(10)
+                $query = LabRequest::with(['patient', 'doctor']);
+                
+                // Filter by payment status - we need to calculate it based on amounts
+                if ($paymentStatusFilter !== 'all') {
+                    if ($paymentStatusFilter === 'paid') {
+                        // Fully paid: paid_amount >= (total_amount - discount)
+                        $query->whereRaw('paid_amount >= (total_amount - COALESCE(discount, 0)) - 0.01')
+                              ->where('paid_amount', '>', 0);
+                    } elseif ($paymentStatusFilter === 'partial') {
+                        // Partially paid: paid_amount > 0 AND paid_amount < (total_amount - discount)
+                        $query->where('paid_amount', '>', 0)
+                              ->whereRaw('paid_amount < (total_amount - COALESCE(discount, 0)) - 0.01');
+                    } elseif ($paymentStatusFilter === 'unpaid') {
+                        // Unpaid: paid_amount is 0 or null
+                        $query->where(function($q) {
+                            $q->whereNull('paid_amount')
+                              ->orWhere('paid_amount', '<=', 0);
+                        });
+                    }
+                }
+                
+                $labRequestsForReceptionist = $query->orderByDesc('requested_at')
+                    ->limit(50)
                     ->get();
             }
 
             $surgeryPaymentsForReceptionist = collect();
             if (in_array($paymentTypeFilter, ['all', 'surgery'], true)) {
-                $surgeryPaymentsForReceptionist = Surgery::with(['patient', 'doctor'])
-                    ->when($paymentStatusFilter !== 'all', function ($query) use ($paymentStatusFilter, $surgeryPaymentStatusMap) {
-                        if (isset($surgeryPaymentStatusMap[$paymentStatusFilter])) {
-                            $query->whereIn('payment_status', $surgeryPaymentStatusMap[$paymentStatusFilter]);
-                        }
-                    })
-                    ->orderByDesc('created_at')
-                    ->limit(10)
+                $query = Surgery::with(['patient', 'doctor']);
+                
+                // Filter by payment status - we need to calculate it based on amounts
+                if ($paymentStatusFilter !== 'all') {
+                    if ($paymentStatusFilter === 'paid') {
+                        // Fully paid: amount_paid >= (surgery_cost - discount)
+                        $query->whereRaw('amount_paid >= ((COALESCE(surgery_cost, price, 0)) - COALESCE(discount, 0)) - 0.01')
+                              ->where('amount_paid', '>', 0);
+                    } elseif ($paymentStatusFilter === 'partial') {
+                        // Partially paid: amount_paid > 0 AND amount_paid < (surgery_cost - discount)
+                        $query->where('amount_paid', '>', 0)
+                              ->whereRaw('amount_paid < ((COALESCE(surgery_cost, price, 0)) - COALESCE(discount, 0)) - 0.01');
+                    } elseif ($paymentStatusFilter === 'unpaid') {
+                        // Unpaid: amount_paid is 0 or null
+                        $query->where(function($q) {
+                            $q->whereNull('amount_paid')
+                              ->orWhere('amount_paid', '<=', 0);
+                        });
+                    }
+                }
+                
+                $surgeryPaymentsForReceptionist = $query->orderByDesc('created_at')
+                    ->limit(50)
                     ->get();
             }
             
@@ -325,7 +432,33 @@ class DashboardController extends Controller
                 'labRequestsForReceptionist',
                 'surgeryPaymentsForReceptionist',
                 'paymentStatusFilter',
-                'paymentTypeFilter'
+                'paymentTypeFilter',
+                'dailyPatientRevenue',
+                'dailyLabRevenue',
+                'dailySurgeryRevenue',
+                'dailyTotalRevenue',
+                'monthlyPatientRevenueCurrent',
+                'monthlyLabRevenueCurrent',
+                'monthlySurgeryRevenueCurrent',
+                'monthlyTotalRevenueCurrent',
+                'yearlyPatientRevenue',
+                'yearlyLabRevenue',
+                'yearlySurgeryRevenue',
+                'yearlyTotalRevenue',
+                'monthlyBreakdown',
+                'labRequestsForReceptionist',
+                'surgeryPaymentsForReceptionist',
+                'paymentStatusFilter',
+                'paymentTypeFilter',
+                'selectedMonthStart',
+                'selectedMonthEnd',
+                'appointmentTransactions',
+                'labTransactions',
+                'surgeryTransactions',
+                'selectedMonthPatientRevenue',
+                'selectedMonthLabRevenue',
+                'selectedMonthSurgeryRevenue',
+                'selectedMonthTotalRevenue'
             ));
         }
         

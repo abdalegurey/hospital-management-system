@@ -25,10 +25,29 @@
             @endif
         </div>
 
+        <!-- Month Selector and Filters -->
         <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
             <form method="GET" action="{{ route('dashboard') }}"
-                  class="p-4 flex flex-col md:flex-row md:items-end md:space-x-4 space-y-4 md:space-y-0">
-                <div class="flex-1">
+                  class="p-4 grid grid-cols-1 md:grid-cols-5 gap-4">
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Select Month</label>
+                    <select name="month" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        @for($m = 1; $m <= 12; $m++)
+                            <option value="{{ $m }}" @selected(($selectedMonth ?? now()->month) == $m)>
+                                {{ \Carbon\Carbon::create(null, $m, 1)->format('F') }}
+                            </option>
+                        @endfor
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Year</label>
+                    <select name="year" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        @for($y = now()->year; $y >= now()->year - 2; $y--)
+                            <option value="{{ $y }}" @selected(($selectedYear ?? now()->year) == $y)>{{ $y }}</option>
+                        @endfor
+                    </select>
+                </div>
+                <div>
                     <label class="block text-sm font-semibold text-gray-700 mb-1">Payment Type</label>
                     <select name="payment_type" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
                         <option value="all" @selected(($paymentTypeFilter ?? 'all') === 'all')>Lab & Surgery</option>
@@ -36,7 +55,7 @@
                         <option value="surgery" @selected(($paymentTypeFilter ?? 'all') === 'surgery')>Surgery Payments</option>
                     </select>
                 </div>
-                <div class="flex-1">
+                <div>
                     <label class="block text-sm font-semibold text-gray-700 mb-1">Payment Status</label>
                     <select name="payment_status" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
                         <option value="all" @selected(($paymentStatusFilter ?? 'all') === 'all')>All Statuses</option>
@@ -45,17 +64,442 @@
                         <option value="unpaid" @selected(($paymentStatusFilter ?? 'all') === 'unpaid')>Unpaid</option>
                     </select>
                 </div>
-                <div class="flex space-x-2">
+                <div class="flex items-end space-x-2">
                     <button type="submit"
-                            class="px-6 py-2 bg-blue-600 text-white rounded-lg font-semibold shadow hover:bg-blue-700 transition">
+                            class="flex-1 px-6 py-2 bg-blue-600 text-white rounded-lg font-semibold shadow hover:bg-blue-700 transition">
                         <i class="fas fa-filter mr-2"></i>Apply
                     </button>
                     <a href="{{ route('dashboard') }}"
-                       class="px-6 py-2 bg-gray-200 text-gray-700 rounded-lg font-semibold shadow hover:bg-gray-300 transition">
+                       class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg font-semibold shadow hover:bg-gray-300 transition">
                         Reset
                     </a>
                 </div>
             </form>
+        </div>
+
+        <!-- Financial Statistics Section -->
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-8">
+            <!-- Daily Revenue Card -->
+            <div class="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg shadow-lg p-6 text-white">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-bold">Daily Revenue</h3>
+                    <i class="fas fa-calendar-day text-2xl opacity-80"></i>
+                </div>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Appointments:</span>
+                        <span class="font-bold">₹{{ number_format($dailyPatientRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Lab Payments:</span>
+                        <span class="font-bold">₹{{ number_format($dailyLabRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Surgery Payments:</span>
+                        <span class="font-bold">₹{{ number_format($dailySurgeryRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="border-t border-blue-400 pt-2 mt-2">
+                        <div class="flex justify-between text-lg font-bold">
+                            <span>Total:</span>
+                            <span>₹{{ number_format($dailyTotalRevenue ?? 0, 2) }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Monthly Revenue Card -->
+            <div class="bg-gradient-to-br from-green-500 to-green-600 rounded-lg shadow-lg p-6 text-white">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-bold">Monthly Revenue</h3>
+                    <i class="fas fa-calendar-alt text-2xl opacity-80"></i>
+                </div>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Appointments:</span>
+                        <span class="font-bold">₹{{ number_format($monthlyPatientRevenueCurrent ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Lab Payments:</span>
+                        <span class="font-bold">₹{{ number_format($monthlyLabRevenueCurrent ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Surgery Payments:</span>
+                        <span class="font-bold">₹{{ number_format($monthlySurgeryRevenueCurrent ?? 0, 2) }}</span>
+                    </div>
+                    <div class="border-t border-green-400 pt-2 mt-2">
+                        <div class="flex justify-between text-lg font-bold">
+                            <span>Total:</span>
+                            <span>₹{{ number_format($monthlyTotalRevenueCurrent ?? 0, 2) }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Yearly Revenue Card -->
+            <div class="bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg shadow-lg p-6 text-white">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-bold">Yearly Revenue</h3>
+                    <i class="fas fa-calendar text-2xl opacity-80"></i>
+                </div>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Appointments:</span>
+                        <span class="font-bold">₹{{ number_format($yearlyPatientRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Lab Payments:</span>
+                        <span class="font-bold">₹{{ number_format($yearlyLabRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Surgery Payments:</span>
+                        <span class="font-bold">₹{{ number_format($yearlySurgeryRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="border-t border-purple-400 pt-2 mt-2">
+                        <div class="flex justify-between text-lg font-bold">
+                            <span>Total:</span>
+                            <span>₹{{ number_format($yearlyTotalRevenue ?? 0, 2) }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Actions Card -->
+            <div class="bg-gradient-to-br from-orange-500 to-orange-600 rounded-lg shadow-lg p-6 text-white">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-bold">Actions</h3>
+                    <i class="fas fa-file-pdf text-2xl opacity-80"></i>
+                </div>
+                <div class="space-y-3">
+                    <a href="{{ route('receptionist.financial-report', ['month' => $selectedMonth ?? now()->month, 'year' => $selectedYear ?? now()->year, 'date_range' => 'monthly']) }}" 
+                       class="block w-full bg-white text-orange-600 px-4 py-2 rounded font-semibold hover:bg-orange-50 transition text-center">
+                        <i class="fas fa-download mr-2"></i>Selected Month PDF
+                    </a>
+                    <a href="{{ route('receptionist.financial-report', ['date_range' => 'daily']) }}" 
+                       class="block w-full bg-white text-orange-600 px-4 py-2 rounded font-semibold hover:bg-orange-50 transition text-center">
+                        <i class="fas fa-download mr-2"></i>Daily Report PDF
+                    </a>
+                    <a href="{{ route('receptionist.financial-report', ['date_range' => 'yearly']) }}" 
+                       class="block w-full bg-white text-orange-600 px-4 py-2 rounded font-semibold hover:bg-orange-50 transition text-center">
+                        <i class="fas fa-download mr-2"></i>Yearly Report PDF
+                    </a>
+                    <button onclick="window.print()" 
+                            class="block w-full bg-white text-orange-600 px-4 py-2 rounded font-semibold hover:bg-orange-50 transition">
+                        <i class="fas fa-print mr-2"></i>Print Report
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Selected Month Summary -->
+        @php
+            $selectedMonthName = \Carbon\Carbon::create($selectedYear ?? now()->year, $selectedMonth ?? now()->month, 1)->format('F Y');
+        @endphp
+        <div class="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-lg shadow-lg p-6 mb-8 text-white">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-2xl font-bold mb-2">Revenue for {{ $selectedMonthName }}</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mt-4">
+                        <div>
+                            <p class="text-sm opacity-90">Appointments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthPatientRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Lab Payments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthLabRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Surgery Payments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthSurgeryRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div class="border-l-2 border-white pl-4">
+                            <p class="text-sm opacity-90">Total Revenue</p>
+                            <p class="text-2xl font-bold">₹{{ number_format($selectedMonthTotalRevenue ?? 0, 2) }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Monthly Breakdown Table -->
+        @if(isset($monthlyBreakdown) && count($monthlyBreakdown) > 0)
+        <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">Monthly Revenue Breakdown</h2>
+                    <p class="text-sm text-gray-500">Last 12 months financial overview</p>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Month</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Appointments</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Lab Payments</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Surgery Payments</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Total Revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @foreach($monthlyBreakdown as $month)
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-6 py-4 font-semibold text-gray-900">{{ $month['month'] }}</td>
+                            <td class="px-6 py-4 text-right text-gray-900">₹{{ number_format($month['patient_revenue'], 2) }}</td>
+                            <td class="px-6 py-4 text-right text-green-600">₹{{ number_format($month['lab_revenue'], 2) }}</td>
+                            <td class="px-6 py-4 text-right text-blue-600">₹{{ number_format($month['surgery_revenue'], 2) }}</td>
+                            <td class="px-6 py-4 text-right font-bold text-gray-900">₹{{ number_format($month['total_revenue'], 2) }}</td>
+                        </tr>
+                        @endforeach
+                    </tbody>
+                    <tfoot class="bg-gray-50">
+                        <tr>
+                            <td class="px-6 py-4 font-bold text-gray-900">Grand Total</td>
+                            <td class="px-6 py-4 text-right font-bold text-gray-900">
+                                ₹{{ number_format(collect($monthlyBreakdown)->sum('patient_revenue'), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-right font-bold text-green-600">
+                                ₹{{ number_format(collect($monthlyBreakdown)->sum('lab_revenue'), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-right font-bold text-blue-600">
+                                ₹{{ number_format(collect($monthlyBreakdown)->sum('surgery_revenue'), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-right font-bold text-gray-900 text-lg">
+                                ₹{{ number_format(collect($monthlyBreakdown)->sum('total_revenue'), 2) }}
+                            </td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+        @endif
+
+        <!-- Selected Month Summary -->
+        @php
+            $selectedMonthName = \Carbon\Carbon::create($selectedYear ?? now()->year, $selectedMonth ?? now()->month, 1)->format('F Y');
+        @endphp
+        <div class="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-lg shadow-lg p-6 mb-8 text-white">
+            <div class="flex items-center justify-between">
+                <div class="w-full">
+                    <h2 class="text-2xl font-bold mb-4">Revenue for {{ $selectedMonthName }}</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div>
+                            <p class="text-sm opacity-90">Appointments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthPatientRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Lab Payments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthLabRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Surgery Payments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthSurgeryRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div class="border-l-2 border-white pl-4">
+                            <p class="text-sm opacity-90">Total Revenue</p>
+                            <p class="text-2xl font-bold">₹{{ number_format($selectedMonthTotalRevenue ?? 0, 2) }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Selected Month Transactions -->
+        <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">Transactions for {{ $selectedMonthName }}</h2>
+                    <p class="text-sm text-gray-500">Detailed transaction list for {{ $selectedMonthName }}</p>
+                </div>
+                <div class="flex gap-2">
+                    <a href="{{ route('receptionist.financial-report', ['month' => $selectedMonth ?? now()->month, 'year' => $selectedYear ?? now()->year, 'date_range' => 'monthly']) }}" 
+                       class="px-4 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 transition">
+                        <i class="fas fa-file-pdf mr-2"></i>Generate PDF
+                    </a>
+                    <button onclick="window.print()" 
+                            class="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition">
+                        <i class="fas fa-print mr-2"></i>Print
+                    </button>
+                </div>
+            </div>
+            <div class="p-6">
+                <!-- Appointment Transactions -->
+                <div class="mb-8">
+                    <h3 class="text-lg font-bold text-gray-900 mb-4 flex items-center">
+                        <i class="fas fa-calendar-check text-blue-600 mr-2"></i>
+                        Appointment Transactions ({{ count($appointmentTransactions ?? []) }})
+                        <span class="ml-auto text-green-600 font-semibold">Total: ₹{{ number_format($selectedMonthPatientRevenue ?? 0, 2) }}</span>
+                    </h3>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Department</th>
+                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Consultation Fee</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                @forelse($appointmentTransactions ?? [] as $appointment)
+                                <tr class="hover:bg-gray-50">
+                                    <td class="px-4 py-3 text-sm">
+                                        {{ $appointment->appointment_date->format('M d, Y') }}
+                                        <div class="text-xs text-gray-500">{{ $appointment->appointment_date->format('h:i A') }}</div>
+                                    </td>
+                                    <td class="px-4 py-3 text-sm font-semibold">{{ $appointment->patient->first_name }} {{ $appointment->patient->last_name }}</td>
+                                    <td class="px-4 py-3 text-sm">Dr. {{ $appointment->doctor->first_name ?? '' }} {{ $appointment->doctor->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-600">{{ $appointment->department->name ?? 'N/A' }}</td>
+                                    <td class="px-4 py-3 text-sm text-right font-bold text-green-600">₹{{ number_format($appointment->consultation_fee ?? 0, 2) }}</td>
+                                </tr>
+                                @empty
+                                <tr>
+                                    <td colspan="5" class="px-6 py-8 text-center text-gray-500">
+                                        <i class="fas fa-calendar-times text-3xl mb-2"></i>
+                                        <p>No appointment transactions for {{ $selectedMonthName }}</p>
+                                    </td>
+                                </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Lab Payment Transactions -->
+                <div class="mb-8">
+                    <h3 class="text-lg font-bold text-gray-900 mb-4 flex items-center">
+                        <i class="fas fa-vial text-green-600 mr-2"></i>
+                        Lab Payment Transactions ({{ count($labTransactions ?? []) }})
+                        <span class="ml-auto text-green-600 font-semibold">Total: ₹{{ number_format($selectedMonthLabRevenue ?? 0, 2) }}</span>
+                    </h3>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Date</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Request ID</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Tests</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
+                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                @forelse($labTransactions ?? [] as $lab)
+                                @php
+                                    $finalAmount = ($lab->total_amount ?? 0) - ($lab->discount ?? 0);
+                                    $paidAmount = $lab->paid_amount ?? 0;
+                                    $balanceDue = max(0, $finalAmount - $paidAmount);
+                                    $statusKey = $paidAmount >= $finalAmount - 0.01 && $paidAmount > 0 ? 'paid' : ($paidAmount > 0 ? 'partial' : 'unpaid');
+                                    $statusBadge = match($statusKey) {
+                                        'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
+                                        'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
+                                        default => ['bg-red-100 text-red-800', 'fa-exclamation-circle', 'Unpaid'],
+                                    };
+                                    $testNames = collect($lab->tests ?? [])->pluck('test_name')->take(2)->implode(', ');
+                                @endphp
+                                <tr class="hover:bg-gray-50">
+                                    <td class="px-4 py-3 text-sm">
+                                        {{ $lab->paid_at ? $lab->paid_at->format('M d, Y') : 'N/A' }}
+                                        <div class="text-xs text-gray-500">{{ $lab->paid_at ? $lab->paid_at->format('h:i A') : '' }}</div>
+                                    </td>
+                                    <td class="px-4 py-3 text-sm font-semibold">#{{ $lab->id }}</td>
+                                    <td class="px-4 py-3 text-sm font-semibold">{{ $lab->patient->first_name ?? '' }} {{ $lab->patient->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-600">{{ $testNames ?: ($lab->custom_test_name ?? 'N/A') }}</td>
+                                    <td class="px-4 py-3">
+                                        <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold {{ $statusBadge[0] }}">
+                                            <i class="fas {{ $statusBadge[1] }} mr-1"></i>{{ $statusBadge[2] }}
+                                        </span>
+                                    </td>
+                                    <td class="px-4 py-3 text-sm text-right font-bold text-green-600">
+                                        ₹{{ number_format($paidAmount, 2) }}
+                                        @if($balanceDue > 0.01)
+                                            <div class="text-xs text-red-600">Balance: ₹{{ number_format($balanceDue, 2) }}</div>
+                                        @endif
+                                    </td>
+                                </tr>
+                                @empty
+                                <tr>
+                                    <td colspan="6" class="px-6 py-8 text-center text-gray-500">
+                                        <i class="fas fa-vial text-3xl mb-2"></i>
+                                        <p>No lab payment transactions for {{ $selectedMonthName }}</p>
+                                    </td>
+                                </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Surgery Payment Transactions -->
+                <div class="mb-8">
+                    <h3 class="text-lg font-bold text-gray-900 mb-4 flex items-center">
+                        <i class="fas fa-procedures text-purple-600 mr-2"></i>
+                        Surgery Payment Transactions ({{ count($surgeryTransactions ?? []) }})
+                        <span class="ml-auto text-green-600 font-semibold">Total: ₹{{ number_format($selectedMonthSurgeryRevenue ?? 0, 2) }}</span>
+                    </h3>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Date</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Surgery ID</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Surgery Type</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
+                                    <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                @forelse($surgeryTransactions ?? [] as $surgery)
+                                @php
+                                    $baseCost = $surgery->surgery_cost ?? $surgery->price ?? 0;
+                                    $discount = $surgery->discount ?? 0;
+                                    $finalAmount = max(0, $baseCost - $discount);
+                                    $paidAmount = $surgery->amount_paid ?? 0;
+                                    $balanceDue = max(0, $finalAmount - $paidAmount);
+                                    $statusKey = $paidAmount >= $finalAmount - 0.01 && $paidAmount > 0 ? 'paid' : ($paidAmount > 0 ? 'partial' : 'unpaid');
+                                    $statusBadge = match($statusKey) {
+                                        'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
+                                        'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
+                                        default => ['bg-red-100 text-red-800', 'fa-exclamation-circle', 'Unpaid'],
+                                    };
+                                @endphp
+                                <tr class="hover:bg-gray-50">
+                                    <td class="px-4 py-3 text-sm">
+                                        {{ $surgery->payment_date ? $surgery->payment_date->format('M d, Y') : 'N/A' }}
+                                        <div class="text-xs text-gray-500">{{ $surgery->payment_date ? $surgery->payment_date->format('h:i A') : '' }}</div>
+                                    </td>
+                                    <td class="px-4 py-3 text-sm font-semibold">#{{ $surgery->id }}</td>
+                                    <td class="px-4 py-3 text-sm font-semibold">{{ $surgery->patient->first_name ?? '' }} {{ $surgery->patient->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-600">{{ $surgery->surgery_type }}</td>
+                                    <td class="px-4 py-3 text-sm">Dr. {{ $surgery->doctor->first_name ?? '' }} {{ $surgery->doctor->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3">
+                                        <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold {{ $statusBadge[0] }}">
+                                            <i class="fas {{ $statusBadge[1] }} mr-1"></i>{{ $statusBadge[2] }}
+                                        </span>
+                                    </td>
+                                    <td class="px-4 py-3 text-sm text-right font-bold text-green-600">
+                                        ₹{{ number_format($paidAmount, 2) }}
+                                        @if($balanceDue > 0.01)
+                                            <div class="text-xs text-red-600">Balance: ₹{{ number_format($balanceDue, 2) }}</div>
+                                        @endif
+                                    </td>
+                                </tr>
+                                @empty
+                                <tr>
+                                    <td colspan="7" class="px-6 py-8 text-center text-gray-500">
+                                        <i class="fas fa-procedures text-3xl mb-2"></i>
+                                        <p>No surgery payment transactions for {{ $selectedMonthName }}</p>
+                                    </td>
+                                </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
         </div>
 
         @php
@@ -97,13 +541,21 @@
                                 $totalAmount = $labRequest->total_amount ?? 0;
                                 $discount = $labRequest->discount ?? 0;
                                 $paidAmount = $labRequest->paid_amount ?? 0;
-                                $amountDue = max(0, ($totalAmount - $discount) - $paidAmount);
-                                $statusKey = \Illuminate\Support\Str::of($labRequest->payment_status ?? 'Unpaid')->lower()->replace(' ', '_');
-                                $statusKey = match ($statusKey) {
-                                    'paid' => 'paid',
-                                    'partial' => 'partial',
-                                    default => 'unpaid',
-                                };
+                                $finalAmount = $totalAmount - $discount;
+                                $amountDue = max(0, $finalAmount - $paidAmount);
+                                
+                                // Calculate payment status based on actual amounts (more reliable than database field)
+                                if ($paidAmount >= $finalAmount - 0.01 && $paidAmount > 0) {
+                                    // Fully paid (with small tolerance for rounding)
+                                    $statusKey = 'paid';
+                                } elseif ($paidAmount > 0 && $paidAmount < $finalAmount) {
+                                    // Partially paid
+                                    $statusKey = 'partial';
+                                } else {
+                                    // Unpaid
+                                    $statusKey = 'unpaid';
+                                }
+                                
                                 $badge = [
                                     'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
                                     'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
@@ -193,14 +645,24 @@
                     <tbody class="bg-white divide-y divide-gray-100 text-sm">
                         @forelse($surgeryPaymentsForReceptionist as $surgery)
                             @php
-                                $finalAmount = $surgery->final_amount ?? ($surgery->surgery_cost ?? 0);
+                                $baseCost = $surgery->surgery_cost ?? $surgery->price ?? 0;
+                                $discount = $surgery->discount ?? 0;
+                                $finalAmount = max(0, $baseCost - $discount);
                                 $paidAmount = $surgery->amount_paid ?? 0;
                                 $balance = max(0, $finalAmount - $paidAmount);
-                                $statusKey = match ($surgery->payment_status ?? 'pending') {
-                                    'paid' => 'paid',
-                                    'partially_paid' => 'partial',
-                                    default => 'unpaid',
-                                };
+                                
+                                // Calculate payment status based on actual amounts (more reliable than database field)
+                                if ($paidAmount >= $finalAmount - 0.01 && $paidAmount > 0) {
+                                    // Fully paid (with small tolerance for rounding)
+                                    $statusKey = 'paid';
+                                } elseif ($paidAmount > 0 && $paidAmount < $finalAmount) {
+                                    // Partially paid
+                                    $statusKey = 'partial';
+                                } else {
+                                    // Unpaid
+                                    $statusKey = 'unpaid';
+                                }
+                                
                                 $badge = [
                                     'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
                                     'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
