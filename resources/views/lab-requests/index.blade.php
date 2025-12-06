@@ -188,23 +188,30 @@
                                 <td class="px-6 py-4 text-sm">
                                     <div class="font-semibold text-gray-900">{{ $request->patient->first_name }} {{ $request->patient->last_name }}</div>
                                     <div class="text-xs text-gray-500">ID: #{{ $request->patient->id }}</div>
+                                    @if($request->patient->phone)
+                                        <div class="text-xs text-blue-600 mt-1">
+                                            <i class="fas fa-phone mr-1"></i>{{ $request->patient->phone }}
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm">
-                                    @if($request->doctor)
-                                        Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}
-                                    @elseif($request->doctor_name)
-                                        Dr. {{ $request->doctor_name }}
+                                    {{-- Display doctor name if doctor_id is not null --}}
+                                    @if($request->doctor_id && $request->doctor)
+                                        <div class="font-semibold text-gray-900">Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}</div>
+                                        <div class="text-xs text-gray-500">{{ $request->doctor->specialization ?? 'Doctor' }}</div>
+                                    @elseif($request->doctor_id && $request->doctor_name)
+                                        <div class="font-semibold text-gray-900">Dr. {{ $request->doctor_name }}</div>
+                                        <div class="text-xs text-gray-500">Doctor</div>
                                     @else
                                         <span class="text-gray-500">—</span>
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm">
-                                    @if($request->receptionist_name)
+                                    {{-- Display receptionist name if receptionist_id is not null --}}
+                                    @if($request->receptionist_id && $request->receptionist)
+                                        <div class="font-semibold text-gray-900">{{ $request->receptionist->name }}</div>
+                                    @elseif($request->receptionist_id && $request->receptionist_name)
                                         <div class="font-semibold text-gray-900">{{ $request->receptionist_name }}</div>
-                                        <div class="text-xs text-gray-500">{{ $request->receptionist_role ?? 'Receptionist' }}</div>
-                                    @elseif($request->receptionist)
-                                        <div class="font-semibold text-gray-900">{{ $request->receptionist->first_name }} {{ $request->receptionist->last_name }}</div>
-                                        <div class="text-xs text-gray-500">Receptionist</div>
                                     @else
                                         <span class="text-gray-500">—</span>
                                     @endif
@@ -369,7 +376,7 @@
                                                 class="text-blue-600 hover:text-blue-900 font-medium mr-2">
                                             <i class="fas fa-money-bill-wave"></i> Collect Payment
                                         </button>
-                                        <a href="{{ route('lab-requests.invoice-pdf', $request) }}" target="_blank"
+                                        <a href="{{ route('lab-requests.invoice-print', $request) }}" target="_blank"
                                            class="text-red-600 hover:text-red-900 font-medium">
                                             <i class="fas fa-file-pdf"></i> Invoice PDF
                                         </a>

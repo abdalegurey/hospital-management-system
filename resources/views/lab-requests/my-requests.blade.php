@@ -191,12 +191,28 @@
                                 {{ $request->requested_at->format('M d, Y') }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                                <div class="flex items-center gap-2">
+                                <div class="flex items-center gap-2 flex-wrap">
                                     <!-- View -->
                                     <a href="{{ route('lab-requests.show', $request) }}" 
                                        class="bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700 transition" 
                                        title="View Details">
                                         <i class="fas fa-eye"></i>
+                                    </a>
+
+                                    <!-- PDF Download - Lab Request Data -->
+                                    <a href="{{ route('lab-requests.request-pdf', $request) }}" 
+                                       target="_blank"
+                                       class="bg-red-600 text-white px-3 py-1 rounded hover:bg-red-700 transition" 
+                                       title="Download Lab Request PDF">
+                                        <i class="fas fa-file-pdf"></i>
+                                    </a>
+
+                                    <!-- Print -->
+                                    <a href="{{ route('lab-requests.request-pdf', $request) }}" 
+                                       target="_blank"
+                                       class="bg-indigo-600 text-white px-3 py-1 rounded hover:bg-indigo-700 transition" 
+                                       title="Print Lab Request">
+                                        <i class="fas fa-print"></i>
                                     </a>
 
                                     <!-- Edit (only if not paid/completed) -->

@@ -61,6 +61,7 @@ class PrescriptionController extends Controller
             'appointment_id' => $request->get('appointment_id'),
             'patient_id' => $request->get('patient_id'),
             'doctor_id' => $request->get('doctor_id'),
+            'returned_lab_result_id' => $request->get('returned_lab_result_id'),
         ];
 
         return view('prescriptions.create', compact('patients', 'doctors', 'medicines', 'prefill'));
@@ -75,6 +76,7 @@ class PrescriptionController extends Controller
             'appointment_id' => 'nullable|exists:appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
+            'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
             'diagnosis' => 'required|string|max:500',
             'notes' => 'nullable|string',
             'medicines' => 'required|array|min:1',
@@ -102,6 +104,7 @@ class PrescriptionController extends Controller
             'appointment_id' => $validated['appointment_id'] ?? null,
             'patient_id' => $validated['patient_id'],
             'doctor_id' => $validated['doctor_id'],
+            'returned_lab_result_id' => $validated['returned_lab_result_id'] ?? null,
             'diagnosis' => $validated['diagnosis'],
             'medicines_data' => $medicinesData,
             'notes' => $validated['notes'],
@@ -111,8 +114,13 @@ class PrescriptionController extends Controller
         // ✅ Dispatch event - Pharmacy Dashboard receives update in real-time
         event(new PrescriptionCreated($prescription));
 
+        $message = '✅ Prescription created successfully! Data entry completed. The prescription has been sent to pharmacy.';
+        if ($prescription->returned_lab_result_id) {
+            $message .= ' This prescription is linked to lab result #' . $prescription->returned_lab_result_id;
+        }
+
         return redirect()->route('prescriptions.show', $prescription)
-            ->with('success', '✅ Prescription created successfully! Data entry completed. The prescription has been sent to pharmacy.');
+            ->with('success', $message);
     }
 
     /**

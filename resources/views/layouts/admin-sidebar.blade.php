@@ -239,6 +239,59 @@
             <span>Surgery</span>
           </a>
         </li>
+
+        <!-- Lab Results & Actions Section -->
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Lab Results & Actions</li>
+        
+        <!-- All Returned Lab Results -->
+        <li class="relative">
+          <a href="{{ route('doctor.returned-labs') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-microscope text-xl mr-4"></i>
+            <span>All Returned Lab Results</span>
+            @php
+              $processedCount = \App\Models\LabRequest::where('doctor_id', auth()->user()->doctor->id ?? 0)
+                  ->where('lab_status', 'processed')
+                  ->count();
+            @endphp
+            @if($processedCount > 0)
+              <span class="ml-auto bg-green-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+                {{ $processedCount }}
+              </span>
+            @endif
+          </a>
+        </li>
+
+        <!-- Prescribed Medicines -->
+        <li class="relative">
+          <a href="{{ route('doctor.prescribed-medicines') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-prescription-bottle text-xl mr-4"></i>
+            <span>Prescribed Medicines</span>
+          </a>
+        </li>
+
+        <!-- Surgeries Ordered -->
+        <li class="relative">
+          <a href="{{ route('doctor.surgeries-ordered') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-procedures text-xl mr-4"></i>
+            <span>Surgeries Ordered</span>
+          </a>
+        </li>
+
+        <!-- Additional Lab Requests -->
+        <li class="relative">
+          <a href="{{ route('doctor.additional-labs') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-flask text-xl mr-4"></i>
+            <span>Additional Lab Requests</span>
+          </a>
+        </li>
+
+        <!-- Admissions Created -->
+        <li class="relative">
+          <a href="{{ route('doctor.admissions-created') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-hospital-user text-xl mr-4"></i>
+            <span>Admissions Created</span>
+          </a>
+        </li>
       @endif
 
       @if(auth()->user()->role === 'Admin')

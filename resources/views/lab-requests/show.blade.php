@@ -14,7 +14,7 @@
                    class="bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700 shadow">
                     <i class="fas fa-arrow-left mr-2"></i>Back
                 </a>
-                <a href="{{ route('lab-requests.request-pdf', $labRequest) }}" target="_blank"
+                <a href="{{ route('lab-requests.complete-pdf', $labRequest) }}" target="_blank"
                    class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
                     <i class="fas fa-file-pdf mr-2"></i>Download PDF
                 </a>
@@ -136,7 +136,8 @@
                 </div>
             </div>
 
-            <!-- Doctor Card -->
+            <!-- Doctor Card (only show if doctor_id is not null) -->
+            @if($labRequest->doctor_id)
             <div class="bg-white rounded-lg shadow-lg p-6">
                 <h2 class="font-bold text-xl mb-4 text-green-600 flex items-center">
                     <i class="fas fa-user-md mr-2"></i>Doctor Information
@@ -176,8 +177,10 @@
                     @endif
                 </div>
             </div>
+            @endif
 
-            <!-- Receptionist Card -->
+            <!-- Receptionist Card (only show if receptionist_id is not null) -->
+            @if($labRequest->receptionist_id)
             <div class="bg-white rounded-lg shadow-lg p-6">
                 <h2 class="font-bold text-xl mb-4 text-purple-600 flex items-center">
                     <i class="fas fa-user-tie mr-2"></i>Receptionist Information
@@ -186,18 +189,14 @@
                     <div class="flex justify-between border-b pb-2">
                         <span class="text-gray-600 font-medium">Name:</span>
                         <span class="font-bold">
-                            @if($labRequest->receptionist_name)
+                            @if($labRequest->receptionist)
+                                {{ $labRequest->receptionist->name }}
+                            @elseif($labRequest->receptionist_name)
                                 {{ $labRequest->receptionist_name }}
-                            @elseif($labRequest->receptionist)
-                                {{ $labRequest->receptionist->first_name }} {{ $labRequest->receptionist->last_name }}
                             @else
                                 —
                             @endif
                         </span>
-                    </div>
-                    <div class="flex justify-between border-b pb-2">
-                        <span class="text-gray-600 font-medium">Role:</span>
-                        <span class="font-bold">{{ $labRequest->receptionist_role ?? 'Receptionist' }}</span>
                     </div>
                     @if($labRequest->submitted_at)
                     <div class="flex justify-between border-b pb-2">
@@ -211,6 +210,7 @@
                     </div>
                 </div>
             </div>
+            @endif
         </div>
 
         <!-- Clinical Notes -->
@@ -382,9 +382,19 @@
         @if($labRequest->status === 'Completed' && $labRequest->labResults->count() > 0)
             <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
                 <div class="flex justify-between items-center mb-4">
-                    <h2 class="font-bold text-xl text-green-600 flex items-center">
-                        <i class="fas fa-microscope mr-2"></i>Lab Results
-                    </h2>
+                    <div>
+                        <h2 class="font-bold text-xl text-green-600 flex items-center">
+                            <i class="fas fa-microscope mr-2"></i>Lab Results
+                        </h2>
+                        @if($labRequest->isProcessed() && $labRequest->labTechnician)
+                            <p class="text-sm text-gray-600 mt-1">
+                                <i class="fas fa-user-cog mr-1"></i>Processed by: <strong>{{ $labRequest->labTechnician->name }}</strong>
+                                @if($labRequest->processed_date)
+                                    on {{ $labRequest->processed_date->format('M d, Y h:i A') }}
+                                @endif
+                            </p>
+                        @endif
+                    </div>
                     <a href="{{ route('lab-requests.results-pdf', $labRequest) }}" target="_blank"
                        class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 shadow text-sm">
                         <i class="fas fa-file-pdf mr-2"></i>Download Results PDF
@@ -435,6 +445,16 @@
                     </div>
                 @endforeach
             </div>
+        @elseif(auth()->user()->role === 'Doctor' && $labRequest->isLabPending())
+            <div class="bg-yellow-50 border-l-4 border-yellow-400 p-6 mb-6 rounded-lg">
+                <div class="flex items-center">
+                    <i class="fas fa-clock text-2xl text-yellow-600 mr-3"></i>
+                    <div>
+                        <h3 class="font-bold text-lg text-yellow-800">Lab Result Not Processed Yet</h3>
+                        <p class="text-sm text-yellow-700 mt-1">The laboratory technician is still processing the test results. Please check back later.</p>
+                    </div>
+                </div>
+            </div>
         @endif
 
         @if($labRequest->result_summary || $labRequest->result_file_path)
@@ -461,20 +481,20 @@
             </div>
         @endif
 
-        <!-- Doctor's Medical Decisions (After Lab Results Completed) -->
-        @if(auth()->user()->role === 'Doctor' && $labRequest->status === 'Completed')
+        <!-- Doctor's Medical Decisions (After Lab Results Processed) -->
+        @if(auth()->user()->role === 'Doctor' && $labRequest->isProcessed())
             <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg shadow-lg p-6 border-2 border-blue-200">
                 <div class="flex items-center mb-4">
                     <i class="fas fa-stethoscope text-3xl text-blue-600 mr-3"></i>
                     <div>
-                        <h2 class="font-bold text-xl text-gray-900">Medical Decisions</h2>
-                        <p class="text-sm text-gray-600">Based on lab results, take the next medical action</p>
+                        <h2 class="font-bold text-xl text-gray-900">Returned Lab Results - Medical Actions</h2>
+                        <p class="text-sm text-gray-600">Lab results have been processed. Take the next medical action based on the results.</p>
                     </div>
                 </div>
                 
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                     <!-- Write Prescription -->
-                    <a href="{{ route('prescriptions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
+                    <a href="{{ route('prescriptions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-purple-600 hover:bg-purple-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-prescription-bottle text-3xl mb-2"></i>
                         <p class="font-bold">Write Prescription</p>
@@ -482,7 +502,7 @@
                     </a>
                     
                     <!-- Request Another Lab Test -->
-                    <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id]) }}" 
+                    <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-green-600 hover:bg-green-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-flask text-3xl mb-2"></i>
                         <p class="font-bold">Request Lab Test</p>
@@ -490,7 +510,7 @@
                     </a>
                     
                     <!-- Schedule Surgery -->
-                    <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
+                    <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-red-600 hover:bg-red-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-procedures text-3xl mb-2"></i>
                         <p class="font-bold">Schedule Surgery</p>
@@ -498,7 +518,7 @@
                     </a>
                     
                     <!-- Admit Patient -->
-                    <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
+                    <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-orange-600 hover:bg-orange-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-hospital-user text-3xl mb-2"></i>
                         <p class="font-bold">Admit Patient</p>

@@ -23,6 +23,10 @@
             <form method="POST" action="{{ route('admissions.store') }}" class="p-6">
                 @csrf
 
+                @if(!empty($prefill['returned_lab_result_id']))
+                    <input type="hidden" name="returned_lab_result_id" value="{{ $prefill['returned_lab_result_id'] }}">
+                @endif
+
                 <!-- Patient Selection -->
                 <div class="mb-6">
                     <label for="patient_id" class="block text-sm font-medium text-gray-700 mb-2">

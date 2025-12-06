@@ -9,6 +9,7 @@ use App\Models\Appointment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class DoctorController extends Controller
 {
@@ -194,5 +195,618 @@ class DoctorController extends Controller
             ->paginate(15);
 
         return view('doctor.prescriptions', compact('prescriptions'));
+    }
+
+    /**
+     * Display all returned lab results (processed)
+     */
+    public function returnedLabs(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            abort(403, 'Access denied. Only doctors can view returned lab results.');
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'patient_id']);
+        
+        $query = \App\Models\LabRequest::where('doctor_id', $user->doctor->id)
+            ->where('lab_status', 'processed')
+            ->with(['patient', 'labTechnician', 'labResults.labTest', 'labResults.technician'])
+            ->orderBy('processed_date', 'desc');
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->whereHas('patient', function ($q) use ($searchTerm) {
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('phone', 'like', "%{$searchTerm}%");
+                })
+                ->orWhereHas('labTechnician', function ($q) use ($searchTerm) {
+                    $q->where('name', 'like', "%{$searchTerm}%");
+                });
+            });
+        }
+
+        // Date filters
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('processed_date', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('processed_date', '<=', $filters['to_date']);
+        }
+
+        // Patient filter
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $labRequests = $query->paginate(15)->withQueryString();
+
+        return view('doctor.returned-labs', compact('labRequests', 'filters'));
+    }
+
+    /**
+     * Display prescribed medicines
+     */
+    public function prescribedMedicines(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            abort(403, 'Access denied. Only doctors can view prescribed medicines.');
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'patient_id']);
+        
+        $query = \App\Models\Prescription::where('doctor_id', $user->doctor->id)
+            ->whereNotNull('returned_lab_result_id')
+            ->with(['patient', 'medicines', 'returnedLabResult'])
+            ->orderBy('created_at', 'desc');
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->whereHas('patient', function ($q) use ($searchTerm) {
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                })
+                ->orWhereHas('medicines', function ($q) use ($searchTerm) {
+                    $q->where('name', 'like', "%{$searchTerm}%");
+                });
+            });
+        }
+
+        // Date filters
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('created_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('created_at', '<=', $filters['to_date']);
+        }
+
+        // Patient filter
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $prescriptions = $query->paginate(15)->withQueryString();
+
+        return view('doctor.prescribed-medicines', compact('prescriptions', 'filters'));
+    }
+
+    /**
+     * Display surgeries ordered by doctor
+     */
+    public function surgeriesOrdered(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            abort(403, 'Access denied. Only doctors can view surgeries ordered.');
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'status', 'patient_id']);
+        
+        $query = \App\Models\Surgery::where('doctor_id', $user->doctor->id)
+            ->whereNotNull('returned_lab_result_id')
+            ->with(['patient', 'returnedLabResult'])
+            ->orderBy('created_at', 'desc');
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->where('surgery_type', 'like', "%{$searchTerm}%")
+                  ->orWhere('description', 'like', "%{$searchTerm}%")
+                  ->orWhereHas('patient', function ($q) use ($searchTerm) {
+                      $q->where('first_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                  });
+            });
+        }
+
+        // Status filter
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        // Date filters
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('created_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('created_at', '<=', $filters['to_date']);
+        }
+
+        // Patient filter
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $surgeries = $query->paginate(15)->withQueryString();
+
+        return view('doctor.surgeries-ordered', compact('surgeries', 'filters'));
+    }
+
+    /**
+     * Display additional lab requests (created after a result was returned)
+     */
+    public function additionalLabs(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            abort(403, 'Access denied. Only doctors can view additional lab requests.');
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'patient_id']);
+        
+        // Get additional lab requests (created after viewing a processed result)
+        // Only show lab requests that have returned_lab_result_id (linked to a processed result)
+        $query = \App\Models\LabRequest::where('doctor_id', $user->doctor->id)
+            ->whereNotNull('returned_lab_result_id')
+            ->with(['patient', 'labResults.labTest', 'returnedLabResult'])
+            ->orderBy('created_at', 'desc');
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->whereHas('patient', function ($q) use ($searchTerm) {
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                });
+            });
+        }
+
+        // Date filters
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('created_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('created_at', '<=', $filters['to_date']);
+        }
+
+        // Patient filter
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $labRequests = $query->paginate(15)->withQueryString();
+
+        return view('doctor.additional-labs', compact('labRequests', 'filters'));
+    }
+
+    /**
+     * Display admissions created by doctor
+     */
+    public function admissionsCreated(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            abort(403, 'Access denied. Only doctors can view admissions created.');
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'status', 'patient_id']);
+        
+        $query = \App\Models\Admission::where('doctor_id', $user->doctor->id)
+            ->whereNotNull('returned_lab_result_id')
+            ->with(['patient', 'ward', 'returnedLabResult'])
+            ->orderBy('admission_date', 'desc');
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->where('reason_for_admission', 'like', "%{$searchTerm}%")
+                  ->orWhereHas('patient', function ($q) use ($searchTerm) {
+                      $q->where('first_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                  })
+                  ->orWhereHas('ward', function ($q) use ($searchTerm) {
+                      $q->where('name', 'like', "%{$searchTerm}%");
+                  });
+            });
+        }
+
+        // Status filter
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        // Date filters
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('admission_date', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('admission_date', '<=', $filters['to_date']);
+        }
+
+        // Patient filter
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $admissions = $query->paginate(15)->withQueryString();
+
+        return view('doctor.admissions-created', compact('admissions', 'filters'));
+    }
+
+    /**
+     * API: Get returned lab results (JSON)
+     */
+    public function returnedLabsApi(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            return response()->json(['error' => 'Access denied. Only doctors can view returned lab results.'], 403);
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'patient_id']);
+        
+        $query = \App\Models\LabRequest::where('doctor_id', $user->doctor->id)
+            ->where('lab_status', 'processed')
+            ->with(['patient', 'labTechnician', 'labResults.labTest', 'labResults.technician'])
+            ->orderBy('processed_date', 'desc');
+
+        // Apply filters (same as returnedLabs method)
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->whereHas('patient', function ($q) use ($searchTerm) {
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('phone', 'like', "%{$searchTerm}%");
+                })
+                ->orWhereHas('labTechnician', function ($q) use ($searchTerm) {
+                    $q->where('name', 'like', "%{$searchTerm}%");
+                });
+            });
+        }
+
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('processed_date', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('processed_date', '<=', $filters['to_date']);
+        }
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $labRequests = $query->paginate(15)->withQueryString();
+
+        return response()->json([
+            'lab_status' => 'processed',
+            'results' => $labRequests->map(function ($labRequest) {
+                return [
+                    'id' => $labRequest->id,
+                    'patient' => [
+                        'id' => $labRequest->patient_id,
+                        'name' => $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name,
+                        'phone' => $labRequest->patient->phone,
+                    ],
+                    'result_data' => $labRequest->labResults->map(function ($result) {
+                        return [
+                            'test_name' => $result->labTest->test_name ?? 'N/A',
+                            'result_value' => $result->result_value,
+                            'normal_range' => $result->normal_range,
+                            'status' => $result->status,
+                            'notes' => $result->notes,
+                        ];
+                    }),
+                    'processed_by' => $labRequest->labTechnician ? $labRequest->labTechnician->name : null,
+                    'processed_date' => $labRequest->processed_date ? $labRequest->processed_date->format('Y-m-d H:i:s') : null,
+                    'actions_available' => $labRequest->getAvailableDoctorActions(),
+                ];
+            }),
+            'pagination' => [
+                'current_page' => $labRequests->currentPage(),
+                'last_page' => $labRequests->lastPage(),
+                'per_page' => $labRequests->perPage(),
+                'total' => $labRequests->total(),
+            ],
+        ]);
+    }
+
+    /**
+     * API: Get prescribed medicines (JSON)
+     */
+    public function prescribedMedicinesApi(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            return response()->json(['error' => 'Access denied.'], 403);
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'patient_id']);
+        
+        $query = \App\Models\Prescription::where('doctor_id', $user->doctor->id)
+            ->whereNotNull('returned_lab_result_id')
+            ->with(['patient', 'medicines', 'returnedLabResult'])
+            ->orderBy('created_at', 'desc');
+
+        // Apply filters
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->whereHas('patient', function ($q) use ($searchTerm) {
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                })
+                ->orWhereHas('medicines', function ($q) use ($searchTerm) {
+                    $q->where('name', 'like', "%{$searchTerm}%");
+                });
+            });
+        }
+
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('created_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('created_at', '<=', $filters['to_date']);
+        }
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $prescriptions = $query->paginate(15)->withQueryString();
+
+        return response()->json([
+            'prescriptions' => $prescriptions->map(function ($prescription) {
+                return [
+                    'id' => $prescription->id,
+                    'patient' => [
+                        'id' => $prescription->patient_id,
+                        'name' => $prescription->patient->first_name . ' ' . $prescription->patient->last_name,
+                    ],
+                    'medicines' => $prescription->medicines->map(function ($medicine) {
+                        return [
+                            'name' => $medicine->name,
+                            'quantity' => $medicine->pivot->quantity ?? null,
+                        ];
+                    }),
+                    'prescription_date' => $prescription->created_at->format('Y-m-d H:i:s'),
+                    'status' => $prescription->status ?? 'Active',
+                ];
+            }),
+            'pagination' => [
+                'current_page' => $prescriptions->currentPage(),
+                'last_page' => $prescriptions->lastPage(),
+                'per_page' => $prescriptions->perPage(),
+                'total' => $prescriptions->total(),
+            ],
+        ]);
+    }
+
+    /**
+     * API: Get surgeries ordered (JSON)
+     */
+    public function surgeriesOrderedApi(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            return response()->json(['error' => 'Access denied.'], 403);
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'status', 'patient_id']);
+        
+        $query = \App\Models\Surgery::where('doctor_id', $user->doctor->id)
+            ->whereNotNull('returned_lab_result_id')
+            ->with(['patient', 'returnedLabResult'])
+            ->orderBy('created_at', 'desc');
+
+        // Apply filters (same as surgeriesOrdered method)
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->where('surgery_type', 'like', "%{$searchTerm}%")
+                  ->orWhereHas('patient', function ($q) use ($searchTerm) {
+                      $q->where('first_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                  });
+            });
+        }
+
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('created_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('created_at', '<=', $filters['to_date']);
+        }
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $surgeries = $query->paginate(15)->withQueryString();
+
+        return response()->json([
+            'surgeries' => $surgeries->map(function ($surgery) {
+                return [
+                    'id' => $surgery->id,
+                    'patient' => [
+                        'id' => $surgery->patient_id,
+                        'name' => $surgery->patient->first_name . ' ' . $surgery->patient->last_name,
+                    ],
+                    'surgery_type' => $surgery->surgery_type,
+                    'status' => $surgery->status,
+                    'date' => $surgery->created_at->format('Y-m-d H:i:s'),
+                ];
+            }),
+            'pagination' => [
+                'current_page' => $surgeries->currentPage(),
+                'last_page' => $surgeries->lastPage(),
+                'per_page' => $surgeries->perPage(),
+                'total' => $surgeries->total(),
+            ],
+        ]);
+    }
+
+    /**
+     * API: Get additional lab requests (JSON)
+     */
+    public function additionalLabsApi(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            return response()->json(['error' => 'Access denied.'], 403);
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'patient_id']);
+        
+        $query = \App\Models\LabRequest::where('doctor_id', $user->doctor->id)
+            ->whereNotNull('returned_lab_result_id')
+            ->with(['patient', 'labResults.labTest', 'returnedLabResult'])
+            ->orderBy('created_at', 'desc');
+
+        // Apply filters
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->whereHas('patient', function ($q) use ($searchTerm) {
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                });
+            });
+        }
+
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('created_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('created_at', '<=', $filters['to_date']);
+        }
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $labRequests = $query->paginate(15)->withQueryString();
+
+        return response()->json([
+            'lab_requests' => $labRequests->map(function ($labRequest) {
+                return [
+                    'id' => $labRequest->id,
+                    'patient' => [
+                        'id' => $labRequest->patient_id,
+                        'name' => $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name,
+                    ],
+                    'tests' => $labRequest->tests->map(function ($test) {
+                        return $test->test_name ?? 'N/A';
+                    }),
+                    'status' => $labRequest->status,
+                    'lab_status' => $labRequest->lab_status,
+                    'created_at' => $labRequest->created_at->format('Y-m-d H:i:s'),
+                ];
+            }),
+            'pagination' => [
+                'current_page' => $labRequests->currentPage(),
+                'last_page' => $labRequests->lastPage(),
+                'per_page' => $labRequests->perPage(),
+                'total' => $labRequests->total(),
+            ],
+        ]);
+    }
+
+    /**
+     * API: Get admissions created (JSON)
+     */
+    public function admissionsCreatedApi(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            return response()->json(['error' => 'Access denied.'], 403);
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'status', 'patient_id']);
+        
+        $query = \App\Models\Admission::where('doctor_id', $user->doctor->id)
+            ->whereNotNull('returned_lab_result_id')
+            ->with(['patient', 'ward', 'returnedLabResult'])
+            ->orderBy('admission_date', 'desc');
+
+        // Apply filters (same as admissionsCreated method)
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->where('reason_for_admission', 'like', "%{$searchTerm}%")
+                  ->orWhereHas('patient', function ($q) use ($searchTerm) {
+                      $q->where('first_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                  })
+                  ->orWhereHas('ward', function ($q) use ($searchTerm) {
+                      $q->where('name', 'like', "%{$searchTerm}%");
+                  });
+            });
+        }
+
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('admission_date', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('admission_date', '<=', $filters['to_date']);
+        }
+        if (!empty($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        $admissions = $query->paginate(15)->withQueryString();
+
+        return response()->json([
+            'admissions' => $admissions->map(function ($admission) {
+                return [
+                    'id' => $admission->id,
+                    'patient' => [
+                        'id' => $admission->patient_id,
+                        'name' => $admission->patient->first_name . ' ' . $admission->patient->last_name,
+                    ],
+                    'ward' => $admission->ward ? $admission->ward->name : null,
+                    'bed_number' => $admission->bed_number,
+                    'admission_date' => $admission->admission_date ? $admission->admission_date->format('Y-m-d H:i:s') : null,
+                    'status' => $admission->status,
+                ];
+            }),
+            'pagination' => [
+                'current_page' => $admissions->currentPage(),
+                'last_page' => $admissions->lastPage(),
+                'per_page' => $admissions->perPage(),
+                'total' => $admissions->total(),
+            ],
+        ]);
     }
 }

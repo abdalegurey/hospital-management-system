@@ -31,6 +31,10 @@
         <form method="POST" action="{{ route('lab-requests.store') }}" id="lab-request-form">
             @csrf
             
+            @if(!empty($prefill['returned_lab_result_id']))
+                <input type="hidden" name="returned_lab_result_id" value="{{ $prefill['returned_lab_result_id'] }}">
+            @endif
+            
             <!-- Patient Selection -->
             <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
                 <h2 class="text-xl font-bold mb-4 text-blue-600">Patient Information</h2>
@@ -159,49 +163,6 @@
             </div> -->
             @endif
 
-            <!-- Approval Status and Request Details -->
-            @if($userRole === 'Receptionist')
-            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-                <h2 class="text-xl font-bold mb-4 text-blue-600">Request Approval Information</h2>
-                
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                    <div>
-                        <label class="block text-sm font-bold text-gray-700 mb-2">Approval Status <span class="text-red-500">*</span></label>
-                        <select name="approval_status" id="approval_status" required 
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                            <option value="Pending" @selected(old('approval_status', 'Pending') === 'Pending')>Pending</option>
-                            <option value="Approved" @selected(old('approval_status') === 'Approved')>Approved</option>
-                            <option value="Rejected" @selected(old('approval_status') === 'Rejected')>Rejected</option>
-                        </select>
-                        @error('approval_status') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                    </div>
-
-                    <div id="doctor_selection_field" style="display: none;">
-                        <label class="block text-sm font-bold text-gray-700 mb-2">Assign Doctor <span class="text-red-500" id="doctor_required">*</span></label>
-                        <select name="doctor_id" id="doctor_id" 
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                            <option value="">-- Select Doctor --</option>
-                            @foreach($doctors ?? [] as $doctor)
-                                <option value="{{ $doctor->id }}" @selected(old('doctor_id') == $doctor->id)>
-                                    Dr. {{ $doctor->first_name }} {{ $doctor->last_name }} 
-                                    @if($doctor->specialization) - {{ $doctor->specialization }} @endif
-                                </option>
-                            @endforeach
-                        </select>
-                        @error('doctor_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                        <p class="text-xs text-gray-500 mt-1" id="doctor_help">Required when status is Approved</p>
-                    </div>
-                </div>
-
-                <div>
-                    <label class="block text-sm font-bold text-gray-700 mb-2">Request Description</label>
-                    <textarea name="request_description" id="request_description" rows="3" 
-                              class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                              placeholder="Enter description or reason for this request...">{{ old('request_description') }}</textarea>
-                    @error('request_description') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-            </div>
-            @endif
 
             <!-- Clinical Notes & Summary -->
             <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
@@ -263,38 +224,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const paidAmountInput = document.getElementById('paid_amount');
     const userRole = "{{ $userRole }}";
     
-    // Approval status handling
-    const approvalStatusSelect = document.getElementById('approval_status');
-    const doctorSelectionField = document.getElementById('doctor_selection_field');
-    const doctorSelect = document.getElementById('doctor_id');
-    const doctorRequired = document.getElementById('doctor_required');
-    
-    if (approvalStatusSelect) {
-        function toggleDoctorField() {
-            const status = approvalStatusSelect.value;
-            if (status === 'Approved') {
-                doctorSelectionField.style.display = 'block';
-                if (doctorSelect) {
-                    doctorSelect.setAttribute('required', 'required');
-                }
-                if (doctorRequired) {
-                    doctorRequired.style.display = 'inline';
-                }
-            } else {
-                doctorSelectionField.style.display = 'none';
-                if (doctorSelect) {
-                    doctorSelect.removeAttribute('required');
-                    doctorSelect.value = '';
-                }
-                if (doctorRequired) {
-                    doctorRequired.style.display = 'none';
-                }
-            }
-        }
-        
-        approvalStatusSelect.addEventListener('change', toggleDoctorField);
-        toggleDoctorField(); // Initial call
-    }
 
     checkboxes.forEach(checkbox => {
         checkbox.addEventListener('change', updateSummary);

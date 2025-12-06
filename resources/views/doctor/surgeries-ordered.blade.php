@@ -1,0 +1,172 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="py-6">
+    <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <div class="flex items-center justify-between mb-6">
+            <div>
+                <h1 class="text-3xl font-bold text-gray-900">Surgeries Ordered</h1>
+                <p class="text-gray-600 mt-1">View all surgery requests you have created</p>
+            </div>
+            <div>
+                <a href="{{ route('dashboard') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
+                    <i class="fas fa-arrow-left mr-2"></i>Back to Dashboard
+                </a>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <form action="{{ route('doctor.surgeries-ordered') }}" method="GET" class="bg-white shadow rounded-lg p-4 mb-6">
+            <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>
+                    <input type="text" 
+                           name="search" 
+                           value="{{ $filters['search'] ?? '' }}" 
+                           placeholder="Patient name, surgery type..." 
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                    <select name="status" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        <option value="">All Statuses</option>
+                        <option value="scheduled" {{ ($filters['status'] ?? '') === 'scheduled' ? 'selected' : '' }}>Scheduled</option>
+                        <option value="in_progress" {{ ($filters['status'] ?? '') === 'in_progress' ? 'selected' : '' }}>In Progress</option>
+                        <option value="completed" {{ ($filters['status'] ?? '') === 'completed' ? 'selected' : '' }}>Completed</option>
+                        <option value="cancelled" {{ ($filters['status'] ?? '') === 'cancelled' ? 'selected' : '' }}>Cancelled</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">From Date</label>
+                    <input type="date" 
+                           name="from_date" 
+                           value="{{ $filters['from_date'] ?? '' }}" 
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">To Date</label>
+                    <input type="date" 
+                           name="to_date" 
+                           value="{{ $filters['to_date'] ?? '' }}" 
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md" />
+                </div>
+                <div class="flex items-end">
+                    <button type="submit" class="w-full px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition">
+                        <i class="fas fa-filter mr-1"></i>Filter
+                    </button>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 mt-4">
+                <a href="{{ route('doctor.surgeries-ordered') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
+                    <i class="fas fa-redo mr-1"></i>Reset
+                </a>
+            </div>
+        </form>
+
+        <!-- Surgeries Table -->
+        <div class="bg-white rounded-lg shadow overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Surgery ID</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Surgery Type</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Scheduled Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
+                            <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @forelse($surgeries as $surgery)
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <span class="font-semibold text-gray-900">#{{ $surgery->id }}</span>
+                            </td>
+                            <td class="px-6 py-4">
+                                <div class="font-semibold text-gray-900">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</div>
+                                <div class="text-xs text-gray-500">ID: #{{ $surgery->patient_id }}</div>
+                                <div class="text-xs text-blue-600 mt-1">
+                                    <i class="fas fa-phone-alt mr-1"></i>{{ $surgery->patient->phone }}
+                                </div>
+                            </td>
+                            <td class="px-6 py-4">
+                                <div class="font-medium text-gray-900">{{ $surgery->surgery_type ?? 'N/A' }}</div>
+                                @if($surgery->description)
+                                    <div class="text-xs text-gray-500 mt-1">{{ Str::limit($surgery->description, 40) }}</div>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                @if($surgery->scheduled_date)
+                                    <div>{{ $surgery->scheduled_date->format('M d, Y') }}</div>
+                                    <div class="text-xs">{{ $surgery->scheduled_date->format('h:i A') }}</div>
+                                @else
+                                    <span class="text-gray-400">Not scheduled</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4">
+                                @php
+                                    $statusClass = match(strtolower($surgery->status ?? '')) {
+                                        'scheduled' => 'bg-blue-100 text-blue-800',
+                                        'in_progress' => 'bg-yellow-100 text-yellow-800',
+                                        'completed' => 'bg-green-100 text-green-800',
+                                        'cancelled' => 'bg-red-100 text-red-800',
+                                        default => 'bg-gray-100 text-gray-800',
+                                    };
+                                @endphp
+                                <span class="px-2 py-1 rounded-full text-xs font-bold {{ $statusClass }}">
+                                    {{ ucfirst(str_replace('_', ' ', $surgery->status ?? 'N/A')) }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4">
+                                @php
+                                    $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
+                                    $paymentClass = match($paymentStatus) {
+                                        'paid' => 'bg-green-100 text-green-800',
+                                        'partially_paid' => 'bg-orange-100 text-orange-800',
+                                        default => 'bg-red-100 text-red-800',
+                                    };
+                                    $paymentLabel = match($paymentStatus) {
+                                        'paid' => 'Paid',
+                                        'partially_paid' => 'Partial',
+                                        default => 'Unpaid',
+                                    };
+                                @endphp
+                                <span class="px-2 py-1 rounded-full text-xs font-bold {{ $paymentClass }}">
+                                    {{ $paymentLabel }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 text-center">
+                                <div class="inline-flex gap-2">
+                                    <a href="{{ route('surgeries.show', $surgery) }}" 
+                                       class="text-blue-600 hover:text-blue-900 font-medium" title="View Details">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+                                    <a href="{{ route('surgeries.letter-print', $surgery) }}" 
+                                       target="_blank"
+                                       class="text-indigo-600 hover:text-indigo-900 font-medium" title="Print Letter">
+                                        <i class="fas fa-file-alt"></i>
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                        @empty
+                        <tr>
+                            <td colspan="7" class="px-6 py-12 text-center text-gray-500">
+                                <i class="fas fa-procedures text-4xl mb-2 text-gray-400"></i>
+                                <div>No surgeries found</div>
+                            </td>
+                        </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            @if($surgeries->hasPages())
+                <div class="px-6 py-4 border-t border-gray-200">{{ $surgeries->appends($filters)->links() }}</div>
+            @endif
+        </div>
+    </div>
+</div>
+@endsection
+

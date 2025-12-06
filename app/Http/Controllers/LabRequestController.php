@@ -132,6 +132,7 @@ class LabRequestController extends Controller
         
         $prefill = [
             'patient_id' => $request->get('patient_id'),
+            'returned_lab_result_id' => $request->get('returned_lab_result_id'),
         ];
 
         return view('lab-requests.create', [
@@ -174,16 +175,6 @@ class LabRequestController extends Controller
             $rules['paid_amount'] = 'nullable|numeric|min:0';
             $rules['payment_method'] = 'nullable|string|max:100';
             $rules['payment_notes'] = 'nullable|string|max:500';
-            $rules['approval_status'] = 'nullable|in:Pending,Approved,Rejected';
-            
-            // Dynamic validation: If approval_status is Approved, doctor_id is required
-            $approvalStatus = $request->input('approval_status', 'Pending');
-            if ($approvalStatus === 'Approved') {
-                $rules['doctor_id'] = 'required|exists:doctors,id';
-            }
-        } else {
-            // For non-receptionists, approval_status is not needed
-            $rules['approval_status'] = 'nullable|in:Pending,Approved,Rejected';
         }
 
         $validated = $request->validate($rules);
@@ -206,15 +197,35 @@ class LabRequestController extends Controller
         $selectedTestIds = $hasSelectedTests ? $validated['selected_tests'] : [];
         $marksPaid = $isReceptionist && $request->boolean('mark_paid');
 
+        // Business Logic: Only one of doctor_id or receptionist_id should be filled
+        // When doctor creates: doctor_id filled, receptionist_id = NULL
+        // When receptionist creates: receptionist_id filled, doctor_id = NULL
         $doctorId = null;
+        $receptionistId = null;
+        
         if ($isDoctor) {
+            // When doctor creates: set doctor_id, receptionist_id = NULL
             $doctorId = optional($user->doctor)->id;
             if (!$doctorId) {
                 return back()->withErrors(['patient_id' => 'Doctor profile not found.'])->withInput();
             }
+            $receptionistId = null; // Explicitly set to null
+        } elseif ($isReceptionist) {
+            // When receptionist creates: set receptionist_id, doctor_id = NULL
+            $receptionistId = $user->id;
+            $doctorId = null; // Explicitly set to null for receptionist-created requests
+            // Note: doctor_name can still be stored separately for approval cases, but doctor_id remains null
+        }
+        
+        // Validation: Ensure only one is filled
+        if ($doctorId && $receptionistId) {
+            return back()->withErrors(['doctor_id' => 'Only one of doctor_id or receptionist_id can be set.'])->withInput();
+        }
+        if (!$doctorId && !$receptionistId) {
+            return back()->withErrors(['patient_id' => 'Either doctor_id or receptionist_id must be set.'])->withInput();
         }
 
-        $labRequest = DB::transaction(function () use ($validated, $selectedTestIds, $hasSelectedTests, $hasCustomTest, $marksPaid, $user, $doctorId, $isDoctor, $isReceptionist) {
+        $labRequest = DB::transaction(function () use ($validated, $selectedTestIds, $hasSelectedTests, $hasCustomTest, $marksPaid, $user, $doctorId, $receptionistId, $isDoctor, $isReceptionist) {
             $selectedIds = array_values($selectedTestIds);
             $tests = collect();
             $customTestName = null;
@@ -280,31 +291,33 @@ class LabRequestController extends Controller
                 $paymentReceivedBy = $user->id;
             }
 
-            // Get doctor name if doctor_id is provided
+            // Get doctor name if doctor_id is provided (for doctor-created requests)
+            // OR if approval_status is Approved (for receptionist-created requests with doctor approval)
             $doctorName = null;
             if ($doctorId) {
                 $doctor = \App\Models\Doctor::find($doctorId);
                 $doctorName = $doctor ? ($doctor->first_name . ' ' . $doctor->last_name) : null;
-            } elseif (isset($validated['doctor_id']) && $validated['doctor_id']) {
+            } elseif ($isReceptionist && isset($validated['doctor_id']) && $validated['doctor_id']) {
+                // For receptionist-created requests with approval, store doctor_name but keep doctor_id = null
                 $doctor = \App\Models\Doctor::find($validated['doctor_id']);
                 $doctorName = $doctor ? ($doctor->first_name . ' ' . $doctor->last_name) : null;
             }
 
             // Receptionist information
-            $receptionistName = $isReceptionist ? ($user->first_name . ' ' . $user->last_name) : null;
-            $receptionistRole = $isReceptionist ? 'Receptionist' : null;
+            $receptionistName = $isReceptionist ? $user->name : null;
 
-            // Approval status
-            $approvalStatus = $validated['approval_status'] ?? LabRequest::APPROVAL_PENDING;
+            // Approval status - default to Pending since approval section is removed
+            $approvalStatus = LabRequest::APPROVAL_PENDING;
             $submittedAt = $isReceptionist ? now() : null;
-            $approvedAt = ($approvalStatus === LabRequest::APPROVAL_APPROVED) ? now() : null;
-            $approvedBy = ($approvalStatus === LabRequest::APPROVAL_APPROVED) ? $user->id : null;
+            $approvedAt = null;
+            $approvedBy = null;
 
             return LabRequest::create([
                 'patient_id' => $validated['patient_id'],
-                'doctor_id' => $doctorId ?? ($validated['doctor_id'] ?? null),
-                'receptionist_id' => $isReceptionist ? $user->id : null,
+                'doctor_id' => $doctorId,
+                'receptionist_id' => $receptionistId,
                 'created_by' => $user->id,
+                'returned_lab_result_id' => $validated['returned_lab_result_id'] ?? null,
                 'selected_tests' => $selectedIds,
                 'custom_test_name' => $customTestName,
                 'total_amount' => $totalAmount,
@@ -316,7 +329,6 @@ class LabRequestController extends Controller
                 'status' => $status,
                 'approval_status' => $approvalStatus,
                 'receptionist_name' => $receptionistName,
-                'receptionist_role' => $receptionistRole,
                 'doctor_name' => $doctorName,
                 'doctor_role' => $doctorName ? 'Doctor' : null,
                 'request_description' => $validated['request_description'] ?? null,
@@ -352,15 +364,28 @@ class LabRequestController extends Controller
      */
     public function show(LabRequest $labRequest)
     {
+        // Check if user is Doctor - enforce permission
+        $user = auth()->user();
+        if ($user->role === 'Doctor') {
+            // Only doctors can view returned lab results
+            // Additional check: doctor should own this request or be assigned to it
+            if ($labRequest->doctor_id && $labRequest->doctor_id !== $user->doctor->id) {
+                abort(403, 'You do not have permission to view this lab request.');
+            }
+        } elseif (in_array($user->role, ['Receptionist', 'Lab Technician'])) {
+            // Receptionists and Lab Technicians cannot access returned lab results workflow
+            // They have their own workflows
+        }
+
         $labRequest->load([
             'receptionist',
             'patient',
             'doctor',
-            'receptionist',
             'labResults.labTest',
             'labResults.technician',
             'creator',
             'paymentReceiver',
+            'labTechnician',
         ]);
         
         return view('lab-requests.show', compact('labRequest'));
@@ -613,6 +638,8 @@ class LabRequestController extends Controller
             $doctorName = $doctor ? ($doctor->first_name . ' ' . $doctor->last_name) : null;
         }
 
+        // Business Logic: If receptionist_id is filled, doctor_id must remain null
+        // Only update doctor_name for display purposes, not doctor_id
         $updateData = [
             'approval_status' => $newApprovalStatus,
             'approved_at' => ($newApprovalStatus === LabRequest::APPROVAL_APPROVED) ? now() : null,
@@ -620,9 +647,18 @@ class LabRequestController extends Controller
         ];
 
         if ($newApprovalStatus === LabRequest::APPROVAL_APPROVED && $doctorId) {
-            $updateData['doctor_id'] = $doctorId;
-            $updateData['doctor_name'] = $doctorName;
-            $updateData['doctor_role'] = 'Doctor';
+            // Only update doctor_name, NOT doctor_id (to maintain business rule)
+            // If this is a receptionist-created request, doctor_id must remain null
+            if ($labRequest->receptionist_id) {
+                // Receptionist-created: only update doctor_name, keep doctor_id as null
+                $updateData['doctor_name'] = $doctorName;
+                $updateData['doctor_role'] = 'Doctor';
+            } else {
+                // Doctor-created: can update doctor_id if needed
+                $updateData['doctor_id'] = $doctorId;
+                $updateData['doctor_name'] = $doctorName;
+                $updateData['doctor_role'] = 'Doctor';
+            }
         }
 
         $labRequest->update($updateData);
@@ -641,12 +677,33 @@ class LabRequestController extends Controller
      */
     public function generateRequestPDF(LabRequest $labRequest)
     {
-        // Load relationships only (testDetails is accessed via method, not relationship)
-        $labRequest->load(['patient', 'doctor']);
+        // Load all necessary relationships for lab request data
+        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
         
-        $pdf = PDF::loadView('lab-requests.pdf', compact('labRequest'));
+        // Check if print parameter is set for direct printing
+        if (request()->has('print')) {
+            $pdf = PDF::loadView('lab-requests.pdf', compact('labRequest'))
+                ->setPaper('a4', 'portrait')
+                ->setOption('enable-javascript', true)
+                ->setOption('javascript-delay', 1000);
+            
+            return $pdf->stream('Lab_Request_' . $labRequest->id . '.pdf');
+        }
+        
+        $pdf = PDF::loadView('lab-requests.pdf', compact('labRequest'))
+            ->setPaper('a4', 'portrait');
         
         return $pdf->stream('Lab_Request_' . $labRequest->id . '.pdf');
+    }
+
+    /**
+     * Display Complete Lab Request View for Printing (with results)
+     */
+    public function viewCompletePDF(LabRequest $labRequest)
+    {
+        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'labResults.labTest', 'labResults.technician']);
+        
+        return view('lab-requests.pdf-complete-print', compact('labRequest'));
     }
 
     /**
@@ -660,6 +717,16 @@ class LabRequestController extends Controller
             ->setPaper('a4', 'portrait');
         
         return $pdf->download('Lab_Invoice_' . $labRequest->id . '.pdf');
+    }
+
+    /**
+     * Display Invoice View for Printing
+     */
+    public function viewInvoice(LabRequest $labRequest)
+    {
+        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
+        
+        return view('lab-requests.invoice-print', compact('labRequest'));
     }
 
     /**
@@ -879,7 +946,7 @@ class LabRequestController extends Controller
         $user = auth()->user();
         $filters = $request->only(['search', 'payment_status', 'payment_method', 'from_date', 'to_date']);
         
-        $query = LabRequest::with(['patient', 'doctor', 'paymentReceiver']);
+        $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
 
         // Role-based filtering
         if ($user->role === 'Doctor') {

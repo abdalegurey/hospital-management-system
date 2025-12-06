@@ -124,7 +124,12 @@
                             <td class="px-6 py-4">
                                 <div class="font-semibold">{{ $surgery->surgery_type }}</div>
                             </td>
-                            <td class="px-6 py-4">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</td>
+                            <td class="px-6 py-4">
+                                <div class="font-semibold text-gray-900">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</div>
+                                <div class="text-xs text-blue-600 mt-1">
+                                    <i class="fas fa-phone-alt mr-1"></i>{{ $surgery->patient->phone }}
+                                </div>
+                            </td>
                             <td class="px-6 py-4">Dr. {{ $surgery->doctor->first_name ?? '' }} {{ $surgery->doctor->last_name ?? '' }}</td>
                             <td class="px-6 py-4 text-right">${{ number_format($surgery->surgery_cost ?? 0, 2) }}</td>
                             <td class="px-6 py-4 text-right">
@@ -180,7 +185,10 @@
                                     <a href="{{ route('surgeries.show', $surgery) }}" class="text-blue-600 hover:text-blue-800" title="View">
                                         <i class="fas fa-eye"></i>
                                     </a>
-                                    <a href="{{ route('surgeries.invoice-pdf', $surgery) }}" target="_blank" class="text-red-600 hover:text-red-800" title="Invoice PDF">
+                                    <a href="{{ route('surgeries.letter-print', $surgery) }}" target="_blank" class="text-indigo-600 hover:text-indigo-800" title="Print Letter">
+                                        <i class="fas fa-file-alt"></i>
+                                    </a>
+                                    <a href="{{ route('surgeries.invoice-print', $surgery) }}" target="_blank" class="text-red-600 hover:text-red-800" title="View / Print Invoice">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
                                 </div>

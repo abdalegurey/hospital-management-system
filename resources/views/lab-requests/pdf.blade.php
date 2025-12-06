@@ -4,11 +4,25 @@
     <meta charset="utf-8">
     <title>Lab Request #{{ $labRequest->id }}</title>
     <style>
+        @media print {
+            body {
+                margin: 0;
+                padding: 20px;
+            }
+            .no-print {
+                display: none;
+            }
+            @page {
+                margin: 1cm;
+            }
+        }
         body {
             font-family: Arial, sans-serif;
             font-size: 12px;
             color: #333;
             line-height: 1.6;
+            margin: 0;
+            padding: 20px;
         }
         .header {
             text-align: center;
@@ -152,33 +166,12 @@
         </p>
     </div>
 
-    <div class="document-title">LABORATORY TEST REQUEST</div>
+    <div class="document-title">LABORATORY TEST REQUEST FORM</div>
+    <p style="text-align: center; color: #6B7280; font-size: 11px; margin-bottom: 20px; font-style: italic;">
+        This is an official laboratory test request document. Please present this form to the laboratory department 
+        for processing. The laboratory staff will perform the requested tests and provide results upon completion.
+    </p>
 
-    <div class="info-section">
-        <table style="width: 100%; margin-bottom: 15px;">
-            <tr>
-                <td style="width: 70%;">
-                    <span class="info-label">Request ID:</span> 
-                    <span class="info-value"><strong>#{{ $labRequest->id }}</strong></span>
-                </td>
-                <td style="width: 30%; text-align: right;">
-                    <span class="info-label">Date:</span> 
-                    <span class="info-value">{{ $labRequest->requested_at->format('M d, Y') }}</span>
-                </td>
-            </tr>
-            <tr>
-                <td colspan="2">
-                    <span class="info-label">Status:</span>
-                    <span class="status-badge 
-                        @if($labRequest->status === 'Pending Payment') status-pending
-                        @elseif($labRequest->status === 'In Progress') status-processing
-                        @else status-completed @endif">
-                        {{ strtoupper($labRequest->status) }}
-                    </span>
-                </td>
-            </tr>
-        </table>
-    </div>
 
     <div class="info-section">
         <h3 style="color: #4F46E5; margin-bottom: 10px;">Patient Information</h3>
@@ -207,35 +200,68 @@
     </div>
 
     <div class="info-section">
-        <h3 style="color: #4F46E5; margin-bottom: 10px;">Requesting Physician</h3>
+        <h3 style="color: #4F46E5; margin-bottom: 10px;">Request Information</h3>
         <div class="info-grid">
+            @if($labRequest->doctor_id && $labRequest->doctor)
             <div class="info-row">
                 <div class="info-cell">
-                    <div class="info-label">Doctor Name:</div>
+                    <div class="info-label">Requesting Doctor:</div>
                     <div class="info-value">Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}</div>
                 </div>
                 <div class="info-cell">
                     <div class="info-label">Specialization:</div>
-                    <div class="info-value">{{ $labRequest->doctor->specialization }}</div>
+                    <div class="info-value">{{ $labRequest->doctor->specialization ?? 'N/A' }}</div>
                 </div>
             </div>
+            @elseif($labRequest->doctor_name)
+            <div class="info-row">
+                <div class="info-cell">
+                    <div class="info-label">Requesting Doctor:</div>
+                    <div class="info-value">Dr. {{ $labRequest->doctor_name }}</div>
+                </div>
+                <div class="info-cell">
+                    <div class="info-label">Specialization:</div>
+                    <div class="info-value">N/A</div>
+                </div>
+            </div>
+            @endif
+            @if($labRequest->receptionist_id && $labRequest->receptionist)
+            <div class="info-row">
+                <div class="info-cell">
+                    <div class="info-label">Created By Receptionist:</div>
+                    <div class="info-value">{{ $labRequest->receptionist->name }}</div>
+                </div>
+                <div class="info-cell">
+                    <div class="info-label">Request Date:</div>
+                    <div class="info-value">{{ $labRequest->requested_at->format('M d, Y h:i A') }}</div>
+                </div>
+            </div>
+            @else
             <div class="info-row">
                 <div class="info-cell">
                     <div class="info-label">Request Date:</div>
                     <div class="info-value">{{ $labRequest->requested_at->format('M d, Y h:i A') }}</div>
                 </div>
                 <div class="info-cell">
-                    <div class="info-label">Payment Status:</div>
-                    <div class="info-value">{{ $labRequest->payment_status }}</div>
+                    <div class="info-label">Request ID:</div>
+                    <div class="info-value">#{{ $labRequest->id }}</div>
                 </div>
             </div>
+            @endif
         </div>
     </div>
 
     @if($labRequest->doctor_notes)
     <div class="notes-section">
         <div class="notes-title">Clinical Notes / Reason for Tests:</div>
-        <div>{{ $labRequest->doctor_notes }}</div>
+        <div style="line-height: 1.8;">{{ $labRequest->doctor_notes }}</div>
+    </div>
+    @endif
+
+    @if($labRequest->request_description)
+    <div class="notes-section">
+        <div class="notes-title">Request Description:</div>
+        <div style="line-height: 1.8;">{{ $labRequest->request_description }}</div>
     </div>
     @endif
 
@@ -244,28 +270,22 @@
         <thead>
             <tr>
                 <th style="width: 10%;">#</th>
-                <th style="width: 45%;">Test Name</th>
-                <th style="width: 25%;">Category</th>
-                <th style="width: 20%; text-align: right;">Price</th>
+                <th style="width: 60%;">Test Name</th>
+                <th style="width: 30%;">Category</th>
             </tr>
         </thead>
         <tbody>
             @forelse($labRequest->tests as $index => $test)
             <tr>
                 <td>{{ $index + 1 }}</td>
-                <td>{{ $test->test_name }}</td>
-                <td>{{ $test->category ?? 'Custom' }}</td>
-                <td style="text-align: right;">₹{{ number_format($test->price ?? $labRequest->total_amount, 2) }}</td>
+                <td><strong>{{ $test->test_name }}</strong></td>
+                <td>{{ $test->category ?? 'General' }}</td>
             </tr>
             @empty
             <tr>
-                <td colspan="4">Custom Test: {{ $labRequest->custom_test_name }}</td>
+                <td colspan="3"><strong>Custom Test:</strong> {{ $labRequest->custom_test_name }}</td>
             </tr>
             @endforelse
-            <tr class="total-row">
-                <td colspan="3" style="text-align: right; padding-right: 15px;">TOTAL AMOUNT:</td>
-                <td style="text-align: right; color: #10B981; font-size: 16px;">₹{{ number_format($labRequest->total_amount, 2) }}</td>
-            </tr>
         </tbody>
     </table>
 
@@ -273,7 +293,13 @@
         <div class="signature-box">
             <div class="signature-line">
                 <strong>Requesting Doctor's Signature</strong><br>
-                Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                @if($labRequest->doctor_id && $labRequest->doctor)
+                    Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                @elseif($labRequest->doctor_name)
+                    Dr. {{ $labRequest->doctor_name }}
+                @else
+                    N/A
+                @endif
             </div>
         </div>
         <div class="signature-box">
@@ -284,9 +310,21 @@
         </div>
     </div>
 
+    <div style="margin-top: 30px; padding: 15px; background-color: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 5px;">
+        <p style="margin: 0; font-size: 11px; color: #374151; line-height: 1.8;">
+            <strong style="color: #4F46E5;">Important Instructions:</strong><br>
+            • Please present this document to the laboratory department reception desk.<br>
+            • The laboratory staff will process your request and schedule the tests accordingly.<br>
+            • Test results will be provided upon completion of all requested laboratory tests.<br>
+            • For any inquiries or concerns, please contact the laboratory department directly.<br>
+            • Please keep this document safe as it may be required for reference.
+        </p>
+    </div>
+
     <div class="footer">
-        Generated on {{ now()->format('M d, Y h:i A') }} | Lab Request #{{ $labRequest->id }}<br>
-        This is a computer-generated document. No signature is required for validity.
+        <strong style="color: #374151;">Document Information:</strong><br>
+        Generated on {{ now()->format('M d, Y h:i A') }} | Lab Request ID: #{{ $labRequest->id }}<br>
+        This is an official laboratory test request document generated by the Hospital Management System.
     </div>
 </body>
 </html>

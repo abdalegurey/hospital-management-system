@@ -14,6 +14,7 @@ class Surgery extends Model
         'appointment_id',
         'patient_id',
         'doctor_id',
+        'returned_lab_result_id',
         'receptionist_id',
         'surgery_type',
         'surgery_description',
@@ -124,6 +125,14 @@ class Surgery extends Model
     public function receptionist()
     {
         return $this->belongsTo(User::class, 'receptionist_id');
+    }
+
+    /**
+     * Get the returned lab result that triggered this surgery
+     */
+    public function returnedLabResult()
+    {
+        return $this->belongsTo(LabRequest::class, 'returned_lab_result_id');
     }
 
     /**

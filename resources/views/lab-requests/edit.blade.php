@@ -87,7 +87,7 @@
                                            @checked(in_array($test->id, $selectedTests))>
                                     <span class="ml-3 flex-1">
                                         <span class="font-medium text-gray-900 block">{{ $test->test_name }}</span>
-                                        <span class="text-green-600 font-bold text-lg">${{ number_format($test->price, 2) }}</span>
+                                        <!-- <span class="text-green-600 font-bold text-lg">${{ number_format($test->price, 2) }}</span> -->
                                     </span>
                                 </label>
                             @endforeach
@@ -117,10 +117,10 @@
                             <p class="text-gray-700">Selected Tests: <span id="test-count" class="font-bold text-blue-600 text-xl">0</span></p>
                             <div id="test-list" class="mt-2 text-sm text-gray-600"></div>
                         </div>
-                        <div class="text-right">
+                        <!-- <div class="text-right">
                             <p class="text-gray-700 mb-2">Total Amount:</p>
                             <p class="text-4xl font-bold text-green-600">$<span id="total-amount">0.00</span></p>
-                        </div>
+                        </div> -->
                     </div>
                 </div>
             </div>

@@ -25,6 +25,22 @@ Route::middleware(['auth'])->group(function () {
     // Doctor Routes
     Route::get('doctor/appointments', [App\Http\Controllers\DoctorController::class, 'appointments'])->name('doctor.appointments');
     Route::get('doctor/prescriptions', [App\Http\Controllers\DoctorController::class, 'prescriptions'])->name('doctor.prescriptions');
+    
+    // Doctor Lab Results & Actions Routes
+    Route::middleware(['auth'])->prefix('doctor')->name('doctor.')->group(function () {
+        Route::get('returned-labs', [App\Http\Controllers\DoctorController::class, 'returnedLabs'])->name('returned-labs');
+        Route::get('prescribed-medicines', [App\Http\Controllers\DoctorController::class, 'prescribedMedicines'])->name('prescribed-medicines');
+        Route::get('surgeries-ordered', [App\Http\Controllers\DoctorController::class, 'surgeriesOrdered'])->name('surgeries-ordered');
+        Route::get('additional-labs', [App\Http\Controllers\DoctorController::class, 'additionalLabs'])->name('additional-labs');
+        Route::get('admissions-created', [App\Http\Controllers\DoctorController::class, 'admissionsCreated'])->name('admissions-created');
+        
+        // API Routes for JSON responses
+        Route::get('api/returned-labs', [App\Http\Controllers\DoctorController::class, 'returnedLabsApi'])->name('api.returned-labs');
+        Route::get('api/prescribed-medicines', [App\Http\Controllers\DoctorController::class, 'prescribedMedicinesApi'])->name('api.prescribed-medicines');
+        Route::get('api/surgeries-ordered', [App\Http\Controllers\DoctorController::class, 'surgeriesOrderedApi'])->name('api.surgeries-ordered');
+        Route::get('api/additional-labs', [App\Http\Controllers\DoctorController::class, 'additionalLabsApi'])->name('api.additional-labs');
+        Route::get('api/admissions-created', [App\Http\Controllers\DoctorController::class, 'admissionsCreatedApi'])->name('api.admissions-created');
+    });
 
     // Lab Requests Routes
     Route::get('lab-requests', [App\Http\Controllers\LabRequestController::class, 'index'])->name('lab-requests.index');
@@ -34,7 +50,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('lab-requests/my-requests', [App\Http\Controllers\LabRequestController::class, 'myRequests'])->name('lab-requests.my-requests'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/view-results', [App\Http\Controllers\LabRequestController::class, 'viewResults'])->name('lab-requests.view-results'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/request-pdf', [App\Http\Controllers\LabRequestController::class, 'generateRequestPDF'])->name('lab-requests.request-pdf'); // Must be before wildcard route
+    Route::get('lab-requests/{labRequest}/complete-pdf', [App\Http\Controllers\LabRequestController::class, 'viewCompletePDF'])->name('lab-requests.complete-pdf'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/invoice-pdf', [App\Http\Controllers\LabRequestController::class, 'generateInvoicePDF'])->name('lab-requests.invoice-pdf'); // Must be before wildcard route
+    Route::get('lab-requests/{labRequest}/invoice-print', [App\Http\Controllers\LabRequestController::class, 'viewInvoice'])->name('lab-requests.invoice-print'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/results-pdf', [App\Http\Controllers\LabRequestController::class, 'generateResultsPDF'])->name('lab-requests.results-pdf'); // Must be before wildcard route
     Route::post('lab-requests/{labRequest}/status', [App\Http\Controllers\LabRequestController::class, 'updateStatus'])->name('lab-requests.status'); // Must be before wildcard route
     Route::post('lab-requests/{labRequest}/approval-status', [App\Http\Controllers\LabRequestController::class, 'updateApprovalStatus'])->name('lab-requests.approval-status'); // Must be before wildcard route
@@ -82,6 +100,8 @@ Route::middleware(['auth'])->group(function () {
     // Surgery Routes
     Route::get('surgeries/{surgery}/pdf', [App\Http\Controllers\SurgeryController::class, 'pdf'])->name('surgeries.pdf');
     Route::get('surgeries/{surgery}/invoice-pdf', [App\Http\Controllers\SurgeryController::class, 'generateInvoicePDF'])->name('surgeries.invoice-pdf');
+    Route::get('surgeries/{surgery}/invoice-print', [App\Http\Controllers\SurgeryController::class, 'viewInvoice'])->name('surgeries.invoice-print');
+    Route::get('surgeries/{surgery}/letter-print', [App\Http\Controllers\SurgeryController::class, 'viewLetter'])->name('surgeries.letter-print');
     Route::post('surgeries/{surgery}/confirm-payment', [App\Http\Controllers\SurgeryController::class, 'confirmPayment'])->name('surgeries.confirmPayment');
     Route::resource('surgeries', App\Http\Controllers\SurgeryController::class);
     Route::get('surgery-payments', [App\Http\Controllers\SurgeryPaymentController::class, 'index'])->name('surgery-payments.index');

@@ -40,6 +40,7 @@ class LabRequest extends Model
         'doctor_id',
         'receptionist_id',
         'created_by',
+        'returned_lab_result_id',
         'selected_tests',
         'custom_test_name',
         'total_amount',
@@ -52,7 +53,6 @@ class LabRequest extends Model
         'status',
         'approval_status',
         'receptionist_name',
-        'receptionist_role',
         'doctor_name',
         'doctor_role',
         'request_description',
@@ -69,6 +69,9 @@ class LabRequest extends Model
         'payment_date',
         'completed_at',
         'payment_received_by',
+        'lab_status',
+        'lab_technician_id',
+        'processed_date',
     ];
 
     protected $casts = [
@@ -84,6 +87,7 @@ class LabRequest extends Model
         'payment_date' => 'datetime',
         'completed_at' => 'datetime',
         'result_uploaded_at' => 'datetime',
+        'processed_date' => 'datetime',
     ];
 
     public function creator()
@@ -122,6 +126,54 @@ class LabRequest extends Model
     public function labResults()
     {
         return $this->hasMany(LabResult::class);
+    }
+
+    /**
+     * Get the lab technician who processed the results
+     */
+    public function labTechnician()
+    {
+        return $this->belongsTo(User::class, 'lab_technician_id');
+    }
+
+    /**
+     * Get the returned lab result that triggered this additional lab request
+     */
+    public function returnedLabResult()
+    {
+        return $this->belongsTo(LabRequest::class, 'returned_lab_result_id');
+    }
+
+    /**
+     * Get additional lab requests created from this processed result
+     */
+    public function additionalLabRequests()
+    {
+        return $this->hasMany(LabRequest::class, 'returned_lab_result_id');
+    }
+
+    /**
+     * Get prescriptions created from this processed result
+     */
+    public function prescriptions()
+    {
+        return $this->hasMany(Prescription::class, 'returned_lab_result_id');
+    }
+
+    /**
+     * Get surgeries created from this processed result
+     */
+    public function surgeries()
+    {
+        return $this->hasMany(Surgery::class, 'returned_lab_result_id');
+    }
+
+    /**
+     * Get admissions created from this processed result
+     */
+    public function admissions()
+    {
+        return $this->hasMany(Admission::class, 'returned_lab_result_id');
     }
 
     public function statusChangeLogs()
@@ -279,5 +331,87 @@ class LabRequest extends Model
     public static function statusOptionsForSelect(): array
     {
         return array_combine(self::STATUS_OPTIONS, self::STATUS_OPTIONS);
+    }
+
+    /**
+     * Get the creator name (doctor or receptionist)
+     * Returns doctor name if doctor_id is set, otherwise receptionist name
+     */
+    public function getCreatorNameAttribute(): ?string
+    {
+        if ($this->doctor_id && $this->doctor) {
+            return 'Dr. ' . $this->doctor->first_name . ' ' . $this->doctor->last_name;
+        } elseif ($this->doctor_name) {
+            return 'Dr. ' . $this->doctor_name;
+        } elseif ($this->receptionist_id && $this->receptionist) {
+            return $this->receptionist->first_name . ' ' . $this->receptionist->last_name;
+        } elseif ($this->receptionist_name) {
+            return $this->receptionist_name;
+        }
+        
+        return null;
+    }
+
+    /**
+     * Get the creator role (Doctor or Receptionist)
+     */
+    public function getCreatorRoleAttribute(): ?string
+    {
+        if ($this->doctor_id) {
+            return 'Doctor';
+        } elseif ($this->receptionist_id) {
+            return 'Receptionist';
+        }
+        
+        return null;
+    }
+
+    /**
+     * Check if created by doctor
+     */
+    public function isCreatedByDoctor(): bool
+    {
+        return !is_null($this->doctor_id);
+    }
+
+    /**
+     * Check if created by receptionist
+     */
+    public function isCreatedByReceptionist(): bool
+    {
+        return !is_null($this->receptionist_id);
+    }
+
+    /**
+     * Check if lab results are processed
+     */
+    public function isProcessed(): bool
+    {
+        return $this->lab_status === 'processed';
+    }
+
+    /**
+     * Check if lab results are pending
+     */
+    public function isLabPending(): bool
+    {
+        return $this->lab_status === 'pending' || is_null($this->lab_status);
+    }
+
+    /**
+     * Get available doctor actions for processed results
+     */
+    public function getAvailableDoctorActions(): array
+    {
+        if (!$this->isProcessed()) {
+            return [];
+        }
+
+        return [
+            'prescribe_medicine',
+            'another_lab_request',
+            'surgery',
+            'admission',
+        ];
     }
 }

@@ -12,6 +12,7 @@ class Admission extends Model
 	protected $fillable = [
 		'patient_id',
 		'doctor_id',
+		'returned_lab_result_id',
 		'ward_id',
 		'bed_number',
 		'admission_date',
@@ -36,6 +37,14 @@ class Admission extends Model
 	public function doctor()
 	{
 		return $this->belongsTo(Doctor::class);
+	}
+
+	/**
+	 * Get the returned lab result that triggered this admission
+	 */
+	public function returnedLabResult()
+	{
+		return $this->belongsTo(LabRequest::class, 'returned_lab_result_id');
 	}
 
 	public function ward()

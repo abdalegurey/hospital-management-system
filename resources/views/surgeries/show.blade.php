@@ -5,7 +5,14 @@
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
         <div class="flex justify-between items-center mb-6">
             <h1 class="text-3xl font-bold">Surgery Details</h1>
-            <a href="{{ route('surgeries.index') }}" class="text-blue-600 hover:text-blue-900">← Back to Surgeries</a>
+            <div class="flex gap-2">
+                <a href="{{ route('surgeries.letter-print', $surgery) }}" target="_blank" class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700">
+                    <i class="fas fa-file-alt mr-2"></i>Print Letter
+                </a>
+                <a href="{{ route('surgeries.index') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
+                    <i class="fas fa-arrow-left mr-2"></i>Back to Surgeries
+                </a>
+            </div>
         </div>
 
         <div class="bg-white rounded-lg shadow p-6">

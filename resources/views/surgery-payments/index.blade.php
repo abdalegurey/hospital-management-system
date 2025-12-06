@@ -88,7 +88,12 @@
                                     <div class="text-sm text-gray-500">{{ Str::limit($surgery->description, 40) }}</div>
                                 @endif
                             </td>
-                            <td class="px-6 py-4">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</td>
+                            <td class="px-6 py-4">
+                                <div class="font-semibold text-gray-900">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</div>
+                                <div class="text-xs text-blue-600 mt-1">
+                                    <i class="fas fa-phone-alt mr-1"></i>{{ $surgery->patient->phone }}
+                                </div>
+                            </td>
                             <td class="px-6 py-4">Dr. {{ $surgery->doctor->first_name ?? '' }} {{ $surgery->doctor->last_name ?? '' }}</td>
                             <td class="px-6 py-4 text-right">
                                 <div class="font-bold text-gray-900">Total: ${{ number_format($finalAmount, 2) }}</div>
@@ -111,10 +116,16 @@
                                        class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
                                         <i class="fas fa-money-bill-wave mr-1"></i>{{ $paymentStatus === 'paid' ? 'View' : 'Collect Payment' }}
                                     </a>
-                                    <a href="{{ route('surgeries.invoice-pdf', $surgery) }}" 
+                                    <a href="{{ route('surgeries.letter-print', $surgery) }}" 
+                                       target="_blank"
+                                       class="px-3 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700"
+                                       title="Print Letter">
+                                        <i class="fas fa-file-alt"></i>
+                                    </a>
+                                    <a href="{{ route('surgeries.invoice-print', $surgery) }}" 
                                        target="_blank"
                                        class="px-3 py-2 bg-red-600 text-white rounded hover:bg-red-700"
-                                       title="Download / Print Invoice PDF">
+                                       title="View / Print Invoice">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
                                 </div>

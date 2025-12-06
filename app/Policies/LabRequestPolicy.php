@@ -172,4 +172,44 @@ class LabRequestPolicy
 
         return false;
     }
+
+    /**
+     * Determine whether the user can view processed lab results and take actions.
+     * Only DOCTOR role can access returned lab results workflow.
+     */
+    public function viewProcessedResults(User $user, LabRequest $labRequest): bool
+    {
+        // Only Doctor role can view processed results
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            return false;
+        }
+
+        // Check if doctor owns this request
+        if ($labRequest->doctor_id !== $user->doctor->id) {
+            return false;
+        }
+
+        // Check if results are processed
+        return $labRequest->isProcessed();
+    }
+
+    /**
+     * Determine whether the user can take actions on processed results.
+     * Only DOCTOR role can take actions.
+     */
+    public function takeActionOnResults(User $user, LabRequest $labRequest): bool
+    {
+        // Only Doctor role can take actions
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            return false;
+        }
+
+        // Check if doctor owns this request
+        if ($labRequest->doctor_id !== $user->doctor->id) {
+            return false;
+        }
+
+        // Check if results are processed
+        return $labRequest->isProcessed();
+    }
 }

@@ -121,6 +121,7 @@
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">ID</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Patient</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Doctor</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Receptionist</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Tests</th>
                             <th class="px-6 py-4 text-right text-xs font-bold text-white uppercase">Total Amount</th>
                             <th class="px-6 py-4 text-right text-xs font-bold text-white uppercase">Discount</th>
@@ -139,10 +140,27 @@
                             <td class="px-6 py-4 text-sm">
                                 <div class="font-semibold text-gray-900">{{ $request->patient->first_name }} {{ $request->patient->last_name }}</div>
                                 <div class="text-xs text-gray-500">ID: #{{ $request->patient->id }}</div>
+                                @if($request->patient->phone)
+                                    <div class="text-xs text-blue-600 mt-1">
+                                        <i class="fas fa-phone mr-1"></i>{{ $request->patient->phone }}
+                                    </div>
+                                @endif
                             </td>
                             <td class="px-6 py-4 text-sm">
-                                @if($request->doctor)
+                                @if($request->doctor_id && $request->doctor)
                                     Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}
+                                @elseif($request->doctor_id && $request->doctor_name)
+                                    Dr. {{ $request->doctor_name }}
+                                @else
+                                    <span class="text-gray-500">—</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 text-sm">
+                                {{-- Display receptionist name if receptionist_id is not null --}}
+                                @if($request->receptionist_id && $request->receptionist)
+                                    <div class="font-semibold text-gray-900">{{ $request->receptionist->name }}</div>
+                                @elseif($request->receptionist_id && $request->receptionist_name)
+                                    <div class="font-semibold text-gray-900">{{ $request->receptionist_name }}</div>
                                 @else
                                     <span class="text-gray-500">—</span>
                                 @endif
@@ -233,7 +251,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="12" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="13" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-4 block"></i>
                                 <p class="text-lg">No payment history found</p>
                             </td>

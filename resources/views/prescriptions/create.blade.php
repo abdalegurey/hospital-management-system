@@ -6,6 +6,14 @@
         <div class="mb-6">
             <h1 class="text-3xl font-bold">Create Prescription</h1>
             <p class="text-gray-600 mt-2">Prescribe medicines to your patient</p>
+            @if(!empty($prefill['returned_lab_result_id']))
+                <div class="mt-3 bg-blue-50 border border-blue-200 rounded-lg p-3">
+                    <p class="text-sm text-blue-800">
+                        <i class="fas fa-info-circle mr-2"></i>
+                        This prescription will be linked to Lab Result #{{ $prefill['returned_lab_result_id'] }}
+                    </p>
+                </div>
+            @endif
         </div>
 
         @if ($errors->any())
@@ -22,6 +30,10 @@
         <div class="bg-white rounded-lg shadow">
             <form method="POST" action="{{ route('prescriptions.store') }}" class="p-6">
                 @csrf
+
+                @if(!empty($prefill['returned_lab_result_id']))
+                    <input type="hidden" name="returned_lab_result_id" value="{{ $prefill['returned_lab_result_id'] }}">
+                @endif
 
                 <!-- Patient Selection -->
                 <div class="mb-6">

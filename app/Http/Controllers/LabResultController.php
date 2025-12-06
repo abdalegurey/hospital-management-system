@@ -111,6 +111,9 @@ class LabResultController extends Controller
                 'status' => 'Completed',
                 'result_status' => 'completed',
                 'completed_at' => now(),
+                'lab_status' => 'processed',
+                'lab_technician_id' => auth()->id(),
+                'processed_date' => now(),
             ]);
             
             // Trigger notification to the doctor who created the request

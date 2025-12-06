@@ -57,7 +57,7 @@ class SurgeryController extends Controller
     /**
      * Show form to schedule surgery
      */
-    public function create()
+    public function create(Request $request)
     {
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::orderBy('first_name')->get();
@@ -66,7 +66,13 @@ class SurgeryController extends Controller
             ->orderBy('appointment_date', 'desc')
             ->get();
 
-        return view('surgeries.create', compact('patients', 'doctors', 'appointments'));
+        $prefill = [
+            'patient_id' => $request->get('patient_id'),
+            'doctor_id' => $request->get('doctor_id'),
+            'returned_lab_result_id' => $request->get('returned_lab_result_id'),
+        ];
+
+        return view('surgeries.create', compact('patients', 'doctors', 'appointments', 'prefill'));
     }
 
     /**
@@ -78,6 +84,7 @@ class SurgeryController extends Controller
             'appointment_id' => 'nullable|exists:appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
+            'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
             'surgery_type' => 'required|string|max:255',
             'surgery_description' => 'nullable|string',
             'description' => 'nullable|string', // Keep for backward compatibility
@@ -223,6 +230,26 @@ class SurgeryController extends Controller
             ->setPaper('a4', 'portrait');
         
         return $pdf->download('Surgery_Invoice_' . $surgery->id . '.pdf');
+    }
+
+    /**
+     * Display Invoice View for Printing
+     */
+    public function viewInvoice(Surgery $surgery)
+    {
+        $surgery->load(['patient', 'doctor', 'paymentReceivedBy', 'receptionist']);
+        
+        return view('surgeries.invoice-print', compact('surgery'));
+    }
+
+    /**
+     * Display Surgery Letter for Printing
+     */
+    public function viewLetter(Surgery $surgery)
+    {
+        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy']);
+        
+        return view('surgeries.letter-print', compact('surgery'));
     }
 
     /**

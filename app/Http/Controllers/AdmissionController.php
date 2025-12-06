@@ -35,13 +35,19 @@ class AdmissionController extends Controller
     /**
      * Show the form for creating a new resource.
      */
-    public function create()
+    public function create(Request $request)
     {
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::orderBy('first_name')->get();
         $wards = Ward::where('is_active', true)->orderBy('name')->get();
 
-        return view('admissions.create', compact('patients', 'doctors', 'wards'));
+        $prefill = [
+            'patient_id' => $request->get('patient_id'),
+            'doctor_id' => $request->get('doctor_id'),
+            'returned_lab_result_id' => $request->get('returned_lab_result_id'),
+        ];
+
+        return view('admissions.create', compact('patients', 'doctors', 'wards', 'prefill'));
     }
 
     /**
@@ -52,6 +58,7 @@ class AdmissionController extends Controller
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
+            'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
             'ward_id' => 'required|exists:wards,id',
             'bed_number' => 'nullable|string|max:50',
             'admission_date' => 'nullable|date',

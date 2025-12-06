@@ -23,6 +23,10 @@
             <form method="POST" action="{{ route('surgeries.store') }}" class="p-6">
                 @csrf
 
+                @if(!empty($prefill['returned_lab_result_id']))
+                    <input type="hidden" name="returned_lab_result_id" value="{{ $prefill['returned_lab_result_id'] }}">
+                @endif
+
                 <!-- Patient & Doctor Selection -->
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                     <div>

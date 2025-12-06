@@ -14,6 +14,7 @@ class Prescription extends Model
         'appointment_id',
         'patient_id',
         'doctor_id',
+        'returned_lab_result_id',
         'diagnosis',
         'medicines_data',
         'notes',
@@ -40,6 +41,14 @@ class Prescription extends Model
     public function doctor()
     {
         return $this->belongsTo(Doctor::class);
+    }
+
+    /**
+     * Get the returned lab result that triggered this prescription
+     */
+    public function returnedLabResult()
+    {
+        return $this->belongsTo(LabRequest::class, 'returned_lab_result_id');
     }
 
     public function medicines()

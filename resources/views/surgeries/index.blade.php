@@ -115,7 +115,8 @@
                             <td class="px-6 py-4 text-center">
                                 <div class="inline-flex gap-2">
                                     <a href="{{ route('surgeries.edit', $surgery) }}" class="text-green-600 hover:text-green-800" title="Edit"><i class="fas fa-edit"></i></a>
-                                    <a href="{{ route('surgeries.pdf', $surgery) }}" class="text-red-600 hover:text-red-800" title="PDF"><i class="fas fa-file-pdf"></i></a>
+                                    <a href="{{ route('surgeries.letter-print', $surgery) }}" target="_blank" class="text-indigo-600 hover:text-indigo-800" title="Print Letter"><i class="fas fa-file-alt"></i></a>
+                                    <a href="{{ route('surgeries.invoice-print', $surgery) }}" target="_blank" class="text-red-600 hover:text-red-800" title="Invoice PDF"><i class="fas fa-file-pdf"></i></a>
                                     @if($surgery->status !== 'completed')
                                         <form method="POST" action="{{ route('surgeries.confirmPayment', $surgery) }}">
                                             @csrf
