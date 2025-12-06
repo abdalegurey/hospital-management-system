@@ -30,15 +30,18 @@ class LabRequestController extends Controller
     public function index(Request $request)
     {
         $user = auth()->user();
-        $query = LabRequest::with(['patient', 'doctor', 'labResults']);
+        $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'labResults']);
 
         // Role-based filtering
         if ($user->role === 'Doctor') {
             $query->where('doctor_id', optional($user->doctor)->id);
         } elseif (in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)) {
-            $query->where('payment_status', 'Paid');
+            // Lab Technicians can see Paid, Partial, and Unpaid Allowed requests
+            $query->whereIn('payment_status', ['Paid', 'Partial', 'Unpaid Allowed']);
+        } elseif (in_array($user->role, ['Receptionist', 'Admin'], true)) {
+            // Receptionist and Admin: Exclude Paid records, show only Unpaid, Partial, and Unpaid Allowed
+            $query->whereIn('payment_status', ['Unpaid', 'Partial', 'Unpaid Allowed', 'Pending Payment']);
         }
-        // Receptionist and Admin can see all records - no filtering
 
         // Filters
         if ($request->filled('search')) {
@@ -48,12 +51,42 @@ class LabRequestController extends Controller
             });
         }
 
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
+        // Status filter - but always include important payment statuses for Receptionists
+        if ($request->filled('status') && $request->status !== '') {
+            if (in_array($user->role, ['Receptionist', 'Admin'])) {
+                // For Receptionist/Admin: Show records matching status OR important payment statuses
+                // Always show: Unpaid Allowed (approved), Unpaid (unapproved), and Partial (NOT Paid)
+                $query->where(function($q) use ($request) {
+                    $q->where('status', $request->status)
+                      ->orWhere(function($q2) {
+                          // Show Unpaid Allowed (approved unpaid) regardless of status
+                          $q2->where('payment_status', 'Unpaid Allowed')
+                             ->where('approved_unpaid', true);
+                      })
+                      ->orWhere(function($q3) {
+                          // Show Unpaid (unapproved) regardless of status
+                          $q3->where('payment_status', 'Unpaid')
+                             ->where(function($q4) {
+                                 $q4->where('approved_unpaid', false)
+                                    ->orWhereNull('approved_unpaid');
+                             });
+                      })
+                      ->orWhere(function($q5) {
+                          // Show Partial payments regardless of status
+                          $q5->where('payment_status', 'Partial');
+                      })
+                      ->orWhere(function($q6) {
+                          // Show Pending Payment regardless of status
+                          $q6->where('payment_status', 'Pending Payment');
+                      });
+                });
+            } else {
+                $query->where('status', $request->status);
+            }
         }
 
         // Payment status filter
-        if ($request->filled('payment_status')) {
+        if ($request->filled('payment_status') && $request->payment_status !== '') {
             $query->where('payment_status', $request->payment_status);
         }
 
@@ -92,6 +125,10 @@ class LabRequestController extends Controller
             ->orderBy('test_name')
             ->get()
             ->groupBy('category');
+
+        $doctors = \App\Models\Doctor::orderBy('first_name')
+            ->orderBy('last_name')
+            ->get(['id', 'first_name', 'last_name', 'specialization']);
         
         $prefill = [
             'patient_id' => $request->get('patient_id'),
@@ -100,6 +137,7 @@ class LabRequestController extends Controller
         return view('lab-requests.create', [
             'patients' => $patients,
             'tests' => $tests,
+            'doctors' => $doctors,
             'prefill' => $prefill,
             'userRole' => $user->role,
         ]);
@@ -127,6 +165,8 @@ class LabRequestController extends Controller
             'custom_test_name' => 'nullable|string|max:255',
             'total_amount' => 'nullable|numeric|min:0',
             'doctor_notes' => 'nullable|string',
+            'request_description' => 'nullable|string|max:1000',
+            'doctor_id' => 'nullable|exists:doctors,id',
         ];
 
         if ($isReceptionist) {
@@ -134,6 +174,16 @@ class LabRequestController extends Controller
             $rules['paid_amount'] = 'nullable|numeric|min:0';
             $rules['payment_method'] = 'nullable|string|max:100';
             $rules['payment_notes'] = 'nullable|string|max:500';
+            $rules['approval_status'] = 'nullable|in:Pending,Approved,Rejected';
+            
+            // Dynamic validation: If approval_status is Approved, doctor_id is required
+            $approvalStatus = $request->input('approval_status', 'Pending');
+            if ($approvalStatus === 'Approved') {
+                $rules['doctor_id'] = 'required|exists:doctors,id';
+            }
+        } else {
+            // For non-receptionists, approval_status is not needed
+            $rules['approval_status'] = 'nullable|in:Pending,Approved,Rejected';
         }
 
         $validated = $request->validate($rules);
@@ -230,9 +280,29 @@ class LabRequestController extends Controller
                 $paymentReceivedBy = $user->id;
             }
 
+            // Get doctor name if doctor_id is provided
+            $doctorName = null;
+            if ($doctorId) {
+                $doctor = \App\Models\Doctor::find($doctorId);
+                $doctorName = $doctor ? ($doctor->first_name . ' ' . $doctor->last_name) : null;
+            } elseif (isset($validated['doctor_id']) && $validated['doctor_id']) {
+                $doctor = \App\Models\Doctor::find($validated['doctor_id']);
+                $doctorName = $doctor ? ($doctor->first_name . ' ' . $doctor->last_name) : null;
+            }
+
+            // Receptionist information
+            $receptionistName = $isReceptionist ? ($user->first_name . ' ' . $user->last_name) : null;
+            $receptionistRole = $isReceptionist ? 'Receptionist' : null;
+
+            // Approval status
+            $approvalStatus = $validated['approval_status'] ?? LabRequest::APPROVAL_PENDING;
+            $submittedAt = $isReceptionist ? now() : null;
+            $approvedAt = ($approvalStatus === LabRequest::APPROVAL_APPROVED) ? now() : null;
+            $approvedBy = ($approvalStatus === LabRequest::APPROVAL_APPROVED) ? $user->id : null;
+
             return LabRequest::create([
                 'patient_id' => $validated['patient_id'],
-                'doctor_id' => $doctorId,
+                'doctor_id' => $doctorId ?? ($validated['doctor_id'] ?? null),
                 'receptionist_id' => $isReceptionist ? $user->id : null,
                 'created_by' => $user->id,
                 'selected_tests' => $selectedIds,
@@ -244,9 +314,18 @@ class LabRequestController extends Controller
                 'payment_method' => $paymentMethod,
                 'payment_notes' => $marksPaid ? ($validated['payment_notes'] ?? null) : null,
                 'status' => $status,
+                'approval_status' => $approvalStatus,
+                'receptionist_name' => $receptionistName,
+                'receptionist_role' => $receptionistRole,
+                'doctor_name' => $doctorName,
+                'doctor_role' => $doctorName ? 'Doctor' : null,
+                'request_description' => $validated['request_description'] ?? null,
                 'result_status' => 'Pending',
                 'doctor_notes' => $validated['doctor_notes'] ?? null,
                 'requested_at' => now(),
+                'submitted_at' => $submittedAt,
+                'approved_at' => $approvedAt,
+                'approved_by' => $approvedBy,
                 'paid_at' => $paidAt,
                 'payment_date' => $paymentDate,
                 'payment_received_by' => $paymentReceivedBy,
@@ -255,13 +334,13 @@ class LabRequestController extends Controller
 
         if ($isDoctor) {
             event(new LabRequestCreated($labRequest));
-            $message = '✅ Lab request created successfully! The request has been sent to reception for payment processing.';
+            $message = 'Lab request created successfully! The request has been sent to reception for payment processing. Request ID: #' . $labRequest->id;
         } elseif ($marksPaid) {
             // Event listener will handle notification to Lab Technicians
             event(new LabRequestPaid($labRequest));
-            $message = '✅ Lab request created successfully! Payment confirmed. Lab technicians have been notified.';
+            $message = 'Lab request created successfully! Payment confirmed. Lab technicians have been notified. Request ID: #' . $labRequest->id;
         } else {
-            $message = '✅ Lab request created successfully! Awaiting payment confirmation.';
+            $message = 'Lab request created successfully! Awaiting payment confirmation. Request ID: #' . $labRequest->id;
         }
 
         return redirect()->route('lab-requests.show', $labRequest)
@@ -274,6 +353,7 @@ class LabRequestController extends Controller
     public function show(LabRequest $labRequest)
     {
         $labRequest->load([
+            'receptionist',
             'patient',
             'doctor',
             'receptionist',
@@ -314,9 +394,18 @@ class LabRequestController extends Controller
         $validated = $request->validate([
             'discount' => 'nullable|numeric|min:0|max:' . $labRequest->total_amount,
             'paid_amount' => 'required|numeric|min:0',
-            'payment_method' => 'required|string',
+            'payment_method' => 'nullable|string',
             'payment_notes' => 'nullable|string|max:500',
+            'allow_service_without_payment' => 'nullable|boolean',
         ]);
+        
+        // Payment method is required only if there's actual payment
+        $allowServiceWithoutPayment = $request->boolean('allow_service_without_payment');
+        $paidAmount = $validated['paid_amount'] ?? 0;
+        
+        if ($paidAmount > 0 && empty($validated['payment_method'])) {
+            return back()->withErrors(['payment_method' => 'Payment method is required when payment amount is greater than 0.'])->withInput();
+        }
 
         $discount = $validated['discount'] ?? 0;
         $paidAmount = $validated['paid_amount'];
@@ -336,40 +425,67 @@ class LabRequestController extends Controller
 
         // Determine payment status
         $paymentStatus = 'Unpaid';
+        $approvedUnpaid = false;
+        
         if ($newPaidAmount >= $amountAfterDiscount - 0.01) {
             // Fully paid (with small tolerance for rounding)
             $paymentStatus = 'Paid';
             $newPaidAmount = $amountAfterDiscount; // Set to exact amount
             $remainingBalance = 0;
+            $approvedUnpaid = false;
         } elseif ($newPaidAmount > 0) {
             // Partially paid
             $paymentStatus = 'Partial';
+            $approvedUnpaid = false;
+        } elseif ($allowServiceWithoutPayment && $newPaidAmount < 0.01) {
+            // Unpaid but approved by receptionist - this becomes debt
+            $paymentStatus = 'Unpaid Allowed';
+            $approvedUnpaid = true;
+            $newPaidAmount = 0; // Ensure paid_amount is 0 for unpaid allowed
+            $remainingBalance = $amountAfterDiscount; // Full balance remains
+        } else {
+            // Regular unpaid - not approved
+            $paymentStatus = 'Unpaid';
+            $approvedUnpaid = false;
         }
 
         // Update lab request
         $updateData = [
             'discount' => $discount,
             'paid_amount' => $newPaidAmount,
-            'payment_method' => $validated['payment_method'],
+            'payment_method' => $validated['payment_method'] ?? null,
             'payment_notes' => $validated['payment_notes'] ?? null,
             'payment_status' => $paymentStatus,
-            'paid_at' => now(),
-            'payment_date' => now(),
+            'approved_unpaid' => $approvedUnpaid,
             'receptionist_id' => $labRequest->receptionist_id ?: auth()->id(),
             'payment_received_by' => auth()->id(),
         ];
 
-        // Only update status to In Progress if fully paid
-        if ($paymentStatus === 'Paid') {
+        // Only set payment dates if there's actual payment
+        if ($newPaidAmount > 0) {
+            $updateData['paid_at'] = now();
+            $updateData['payment_date'] = now();
+        } else {
+            // Clear payment dates for unpaid cases
+            $updateData['paid_at'] = null;
+            $updateData['payment_date'] = null;
+        }
+
+        // Update status to In Progress if fully paid OR unpaid but approved
+        if ($paymentStatus === 'Paid' || $paymentStatus === 'Unpaid Allowed') {
+            $updateData['status'] = LabRequest::STATUS_IN_PROGRESS;
+            $updateData['result_status'] = 'Processing';
+        } elseif ($paymentStatus === 'Partial') {
+            // For partial payments, also allow processing
             $updateData['status'] = LabRequest::STATUS_IN_PROGRESS;
             $updateData['result_status'] = 'Processing';
         }
 
         $labRequest->update($updateData);
 
-        // Trigger notification to Lab Technicians only if fully paid
+        // Trigger notification to Lab Technicians if paid, partial, or unpaid_allowed
         // Event listener will handle notification creation
-        if ($paymentStatus === 'Paid') {
+        if (in_array($paymentStatus, ['Paid', 'Partial', 'Unpaid Allowed'])) {
             // Refresh the model to ensure payment_status is updated
             $labRequest->refresh();
             
@@ -384,9 +500,16 @@ class LabRequestController extends Controller
             ]);
         }
 
-        $message = $paymentStatus === 'Paid' 
-            ? 'Payment processed successfully! Amount paid: ₹' . number_format($paidAmount, 2)
-            : 'Partial payment recorded. Paid: ₹' . number_format($paidAmount, 2) . ', Remaining: ₹' . number_format($remainingBalance, 2);
+        // Generate appropriate success message
+        if ($paymentStatus === 'Paid') {
+            $message = 'Payment processed successfully! Amount paid: ₹' . number_format($paidAmount, 2);
+        } elseif ($paymentStatus === 'Partial') {
+            $message = 'Partial payment recorded. Paid: ₹' . number_format($paidAmount, 2) . ', Remaining: ₹' . number_format($remainingBalance, 2) . '. Lab Technician can proceed.';
+        } elseif ($paymentStatus === 'Unpaid Allowed') {
+            $message = 'Service approved without payment. Lab Technician has been notified to proceed.';
+        } else {
+            $message = 'Payment status updated to Unpaid. Service not approved.';
+        }
 
         return redirect()->route('lab-tests.payments.index')
             ->with('success', $message);
@@ -456,6 +579,61 @@ class LabRequestController extends Controller
         ]);
 
         return back()->with('success', 'Lab request status updated to ' . $newStatus . '.');
+    }
+
+    /**
+     * Update approval status of a lab request
+     */
+    public function updateApprovalStatus(Request $request, LabRequest $labRequest)
+    {
+        $user = auth()->user();
+        
+        // Only Admin or Doctor can approve/reject requests
+        if (!in_array($user->role, ['Admin', 'Doctor'])) {
+            abort(403, 'You do not have permission to update approval status.');
+        }
+
+        $validated = $request->validate([
+            'approval_status' => ['required', Rule::in(LabRequest::APPROVAL_STATUS_OPTIONS)],
+            'doctor_id' => 'required_if:approval_status,Approved|exists:doctors,id',
+        ]);
+
+        $newApprovalStatus = $validated['approval_status'];
+        $doctorId = $validated['doctor_id'] ?? null;
+
+        // If status is Approved, doctor_id is required
+        if ($newApprovalStatus === LabRequest::APPROVAL_APPROVED && !$doctorId) {
+            return back()->withErrors(['doctor_id' => 'Doctor is required when approving a request.'])->withInput();
+        }
+
+        // Get doctor name
+        $doctorName = null;
+        if ($doctorId) {
+            $doctor = \App\Models\Doctor::find($doctorId);
+            $doctorName = $doctor ? ($doctor->first_name . ' ' . $doctor->last_name) : null;
+        }
+
+        $updateData = [
+            'approval_status' => $newApprovalStatus,
+            'approved_at' => ($newApprovalStatus === LabRequest::APPROVAL_APPROVED) ? now() : null,
+            'approved_by' => ($newApprovalStatus === LabRequest::APPROVAL_APPROVED) ? $user->id : null,
+        ];
+
+        if ($newApprovalStatus === LabRequest::APPROVAL_APPROVED && $doctorId) {
+            $updateData['doctor_id'] = $doctorId;
+            $updateData['doctor_name'] = $doctorName;
+            $updateData['doctor_role'] = 'Doctor';
+        }
+
+        $labRequest->update($updateData);
+
+        $statusMessage = match($newApprovalStatus) {
+            LabRequest::APPROVAL_APPROVED => 'Lab request has been approved and assigned to doctor.',
+            LabRequest::APPROVAL_REJECTED => 'Lab request has been rejected.',
+            default => 'Lab request approval status updated.',
+        };
+
+        return back()->with('success', $statusMessage);
     }
 
     /**

@@ -25,8 +25,13 @@ class LabResultController extends Controller
             abort(403, 'Only Lab Technicians can enter results');
         }
 
-        if ($labRequest->status !== LabRequest::STATUS_IN_PROGRESS) {
-            return back()->with('error', 'This request is not ready for result entry. Status must be "In Progress".');
+        // Allow result entry for In Progress status OR approved payment statuses (Paid, Partial, Unpaid Allowed)
+        $allowedStatuses = [LabRequest::STATUS_IN_PROGRESS];
+        $allowedPaymentStatuses = ['Paid', 'Partial', 'Unpaid Allowed'];
+        
+        if (!in_array($labRequest->status, $allowedStatuses) && 
+            !in_array($labRequest->payment_status, $allowedPaymentStatuses)) {
+            return back()->with('error', 'This request is not ready for result entry. Payment must be approved (Paid, Partial, or Unpaid Allowed).');
         }
 
         // Load relationships (not testDetails as it's a method, not a relationship)

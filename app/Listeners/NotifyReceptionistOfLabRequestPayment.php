@@ -22,7 +22,16 @@ class NotifyReceptionistOfLabRequestPayment
         ])->get();
         
         $patientName = $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name;
-        $doctorName = 'Dr. ' . $labRequest->doctor->first_name . ' ' . $labRequest->doctor->last_name;
+        
+        // Get doctor name - handle null doctor (when created by Receptionist)
+        if ($labRequest->doctor) {
+            $doctorName = 'Dr. ' . $labRequest->doctor->first_name . ' ' . $labRequest->doctor->last_name;
+        } elseif ($labRequest->doctor_name) {
+            $doctorName = 'Dr. ' . $labRequest->doctor_name;
+        } else {
+            $doctorName = 'No Doctor Assigned';
+        }
+        
         $amount = number_format($labRequest->total_amount ?? 0, 2);
         
         // Get test names

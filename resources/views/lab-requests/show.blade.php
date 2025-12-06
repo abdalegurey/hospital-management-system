@@ -109,8 +109,8 @@
             @endif
         </div>
 
-        <!-- Patient & Doctor Info -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <!-- Patient, Doctor & Receptionist Info -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
             <!-- Patient Card -->
             <div class="bg-white rounded-lg shadow-lg p-6">
                 <h2 class="font-bold text-xl mb-4 text-blue-600 flex items-center">
@@ -147,6 +147,8 @@
                         <span class="font-bold">
                             @if($labRequest->doctor)
                                 Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                            @elseif($labRequest->doctor_name)
+                                Dr. {{ $labRequest->doctor_name }}
                             @else
                                 —
                             @endif
@@ -172,6 +174,41 @@
                             <span class="font-bold text-green-600">{{ $labRequest->completed_at->format('M d, Y h:i A') }}</span>
                         </div>
                     @endif
+                </div>
+            </div>
+
+            <!-- Receptionist Card -->
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="font-bold text-xl mb-4 text-purple-600 flex items-center">
+                    <i class="fas fa-user-tie mr-2"></i>Receptionist Information
+                </h2>
+                <div class="space-y-3">
+                    <div class="flex justify-between border-b pb-2">
+                        <span class="text-gray-600 font-medium">Name:</span>
+                        <span class="font-bold">
+                            @if($labRequest->receptionist_name)
+                                {{ $labRequest->receptionist_name }}
+                            @elseif($labRequest->receptionist)
+                                {{ $labRequest->receptionist->first_name }} {{ $labRequest->receptionist->last_name }}
+                            @else
+                                —
+                            @endif
+                        </span>
+                    </div>
+                    <div class="flex justify-between border-b pb-2">
+                        <span class="text-gray-600 font-medium">Role:</span>
+                        <span class="font-bold">{{ $labRequest->receptionist_role ?? 'Receptionist' }}</span>
+                    </div>
+                    @if($labRequest->submitted_at)
+                    <div class="flex justify-between border-b pb-2">
+                        <span class="text-gray-600 font-medium">Submitted At:</span>
+                        <span class="font-bold text-sm">{{ $labRequest->submitted_at->format('M d, Y h:i A') }}</span>
+                    </div>
+                    @endif
+                    <div class="flex justify-between border-b pb-2">
+                        <span class="text-gray-600 font-medium">Requested On:</span>
+                        <span class="font-bold text-sm">{{ $labRequest->requested_at->format('M d, Y h:i A') }}</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -259,9 +296,32 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div class="bg-orange-50 p-4 rounded-lg">
                         <p class="text-sm font-medium text-orange-900">Payment Status</p>
-                        <p class="text-lg font-bold {{ $labRequest->payment_status === 'Paid' ? 'text-green-600' : 'text-yellow-600' }}">
-                            {{ $labRequest->payment_status === 'Paid' ? 'Paid' : 'Pending' }}
+                        @php
+                            $paymentStatusColors = [
+                                'Paid' => 'text-green-600',
+                                'Partial' => 'text-orange-600',
+                                'Unpaid' => 'text-red-600',
+                                'Unpaid Allowed' => 'text-purple-600',
+                                'Pending Payment' => 'text-yellow-600',
+                            ];
+                            $paymentStatusColor = $paymentStatusColors[$labRequest->payment_status] ?? 'text-gray-600';
+                            $paymentStatusLabels = [
+                                'Paid' => 'Paid',
+                                'Partial' => 'Partial Payment',
+                                'Unpaid' => 'Unpaid',
+                                'Unpaid Allowed' => 'Unpaid Allowed (Debt Approved)',
+                                'Pending Payment' => 'Pending Payment',
+                            ];
+                            $paymentStatusLabel = $paymentStatusLabels[$labRequest->payment_status] ?? $labRequest->payment_status;
+                        @endphp
+                        <p class="text-lg font-bold {{ $paymentStatusColor }}">
+                            {{ $paymentStatusLabel }}
                         </p>
+                        @if($labRequest->approved_unpaid)
+                            <p class="text-xs text-purple-700 mt-2 font-semibold">
+                                <i class="fas fa-check-circle"></i> Approved by Receptionist - Invoice Open
+                            </p>
+                        @endif
                         @if($labRequest->paid_at)
                             <p class="text-xs text-orange-700 mt-2">Paid on {{ $labRequest->paid_at->format('M d, Y h:i A') }}</p>
                         @endif
@@ -276,10 +336,38 @@
                         @endif
                     </div>
                     <div class="bg-gray-50 p-4 rounded-lg">
-                        <p class="text-sm font-medium text-gray-700">Amount Paid</p>
-                        <p class="text-lg font-bold text-green-600">₹{{ number_format($labRequest->paid_amount, 2) }}</p>
+                        <p class="text-sm font-medium text-gray-700">Total Amount</p>
+                        <p class="text-lg font-bold text-gray-900">₹{{ number_format($labRequest->total_amount, 2) }}</p>
                         @if($labRequest->discount > 0)
-                            <p class="text-xs text-gray-500 mt-2">Discount applied: ₹{{ number_format($labRequest->discount, 2) }}</p>
+                            <p class="text-xs text-gray-500 mt-1">Discount: ₹{{ number_format($labRequest->discount, 2) }}</p>
+                            @php
+                                $finalAmount = $labRequest->total_amount - $labRequest->discount;
+                            @endphp
+                            <p class="text-xs text-gray-700 mt-1 font-semibold">After Discount: ₹{{ number_format($finalAmount, 2) }}</p>
+                        @endif
+                    </div>
+                    <div class="bg-gray-50 p-4 rounded-lg">
+                        <p class="text-sm font-medium text-gray-700">Amount Paid</p>
+                        <p class="text-lg font-bold text-green-600">₹{{ number_format($labRequest->paid_amount ?? 0, 2) }}</p>
+                        @php
+                            $finalAmount = $labRequest->total_amount - ($labRequest->discount ?? 0);
+                            $amountPaid = $labRequest->paid_amount ?? 0;
+                            $remainingBalance = max(0, $finalAmount - $amountPaid);
+                        @endphp
+                        @if($remainingBalance > 0.01)
+                            @if($labRequest->payment_status === 'Partial')
+                                <p class="text-xs text-orange-600 mt-2 font-semibold">Balance: ₹{{ number_format($remainingBalance, 2) }}</p>
+                            @elseif($labRequest->payment_status === 'Unpaid Allowed')
+                                <p class="text-xs text-purple-600 mt-2 font-semibold">Debt: ₹{{ number_format($remainingBalance, 2) }}</p>
+                                <p class="text-xs text-purple-500 mt-1 italic">Invoice Open - To be collected</p>
+                            @elseif($labRequest->payment_status === 'Unpaid')
+                                <p class="text-xs text-red-600 mt-2 font-semibold">Due: ₹{{ number_format($remainingBalance, 2) }}</p>
+                                <p class="text-xs text-red-500 mt-1 italic">Not Approved</p>
+                            @else
+                                <p class="text-xs text-red-600 mt-2 font-semibold">Due: ₹{{ number_format($remainingBalance, 2) }}</p>
+                            @endif
+                        @else
+                            <p class="text-xs text-green-600 mt-2 font-semibold">✓ Fully Paid</p>
                         @endif
                     </div>
                     <div class="bg-gray-50 p-4 rounded-lg">

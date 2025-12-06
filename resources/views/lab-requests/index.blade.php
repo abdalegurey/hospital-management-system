@@ -61,9 +61,15 @@
                         <i class="fas fa-info-circle text-green-500 text-xl"></i>
                     </div>
                     <div class="ml-3">
-                        <h3 class="text-sm font-medium text-green-800">Lab Technician View - Paid Requests Only</h3>
+                        <h3 class="text-sm font-medium text-green-800">Lab Technician View - Ready for Processing</h3>
                         <div class="mt-2 text-sm text-green-700">
-                            <p>You are viewing <strong>PAID lab requests only</strong>. Requests that have not been paid are hidden from this view.</p>
+                            <p>You are viewing <strong>ONLY approved requests</strong> that are ready for processing:</p>
+                            <ul class="list-disc list-inside mt-1 space-y-1">
+                                <li><strong>✔ Paid:</strong> Fully Paid – Proceed</li>
+                                <li><strong>✔ Partial:</strong> Partial Paid – Balance shown – Proceed</li>
+                                <li><strong>✔ Unpaid Allowed (Debt Approved):</strong> Approved Unpaid – Allowed by Receptionist – Proceed</li>
+                            </ul>
+                            <p class="mt-2 font-semibold text-red-700">❌ Regular "Unpaid" requests (without approval) are NOT visible to you and should NOT be processed.</p>
                             <p class="mt-1">All requests shown here are ready for processing. You can perform the tests and submit results.</p>
                         </div>
                     </div>
@@ -96,6 +102,7 @@
                         <option value="Paid" @selected(($filters['payment_status'] ?? '') === 'Paid')>Paid</option>
                         <option value="Partial" @selected(($filters['payment_status'] ?? '') === 'Partial')>Partial</option>
                         <option value="Unpaid" @selected(($filters['payment_status'] ?? '') === 'Unpaid')>Unpaid</option>
+                        <option value="Unpaid Allowed" @selected(($filters['payment_status'] ?? '') === 'Unpaid Allowed')>Unpaid Allowed (Debt Approved)</option>
                         <option value="Pending Payment" @selected(($filters['payment_status'] ?? '') === 'Pending Payment')>Pending Payment</option>
                     </select>
                 </div>
@@ -113,7 +120,9 @@
                     <button type="submit" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 shadow">
                         <i class="fas fa-filter mr-2"></i>Filter
                     </button>
-                    <a href="{{ route('lab-requests.index') }}" class="flex-1 text-center bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700 shadow">Reset</a>
+                    <a href="{{ route('lab-requests.index') }}" class="flex-1 text-center bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700 shadow">
+                        <i class="fas fa-redo mr-2"></i>Reset / Show All
+                    </a>
                 </div>
             </form>
         </div>
@@ -127,6 +136,7 @@
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">ID</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Patient</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Doctor</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Receptionist</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Tests</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Total</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Requested</th>
@@ -136,8 +146,45 @@
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse($requests as $request)
-                            <tr class="hover:bg-blue-50 transition">
-                                <td class="px-6 py-4 whitespace-nowrap text-sm font-bold">#{{ $request->id }}</td>
+                            @php
+                                $rowBgClass = '';
+                                if ($request->payment_status === 'Unpaid Allowed') {
+                                    $rowBgClass = 'bg-purple-50';
+                                } elseif ($request->payment_status === 'Partial') {
+                                    $rowBgClass = 'bg-orange-50';
+                                } elseif ($request->payment_status === 'Unpaid' || $request->payment_status === 'Pending Payment') {
+                                    $rowBgClass = 'bg-red-50';
+                                }
+                            @endphp
+                            <tr class="hover:bg-blue-50 transition {{ $rowBgClass }}">
+                                <td class="px-6 py-4 whitespace-nowrap text-sm font-bold">
+                                    #{{ $request->id }}
+                                    @if($request->payment_status === 'Unpaid Allowed' && $request->approved_unpaid)
+                                        <div class="mt-1">
+                                            <span class="px-2 py-0.5 rounded text-xs font-bold bg-purple-600 text-white">
+                                                <i class="fas fa-check"></i> APPROVED
+                                            </span>
+                                        </div>
+                                    @elseif($request->payment_status === 'Partial')
+                                        <div class="mt-1">
+                                            <span class="px-2 py-0.5 rounded text-xs font-bold bg-orange-600 text-white">
+                                                <i class="fas fa-exclamation"></i> PARTIAL
+                                            </span>
+                                        </div>
+                                    @elseif($request->payment_status === 'Unpaid')
+                                        <div class="mt-1">
+                                            <span class="px-2 py-0.5 rounded text-xs font-bold bg-red-600 text-white">
+                                                <i class="fas fa-times"></i> NOT APPROVED
+                                            </span>
+                                        </div>
+                                    @elseif($request->payment_status === 'Pending Payment')
+                                        <div class="mt-1">
+                                            <span class="px-2 py-0.5 rounded text-xs font-bold bg-red-600 text-white">
+                                                <i class="fas fa-times"></i> UNPAID
+                                            </span>
+                                        </div>
+                                    @endif
+                                </td>
                                 <td class="px-6 py-4 text-sm">
                                     <div class="font-semibold text-gray-900">{{ $request->patient->first_name }} {{ $request->patient->last_name }}</div>
                                     <div class="text-xs text-gray-500">ID: #{{ $request->patient->id }}</div>
@@ -145,6 +192,19 @@
                                 <td class="px-6 py-4 text-sm">
                                     @if($request->doctor)
                                         Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}
+                                    @elseif($request->doctor_name)
+                                        Dr. {{ $request->doctor_name }}
+                                    @else
+                                        <span class="text-gray-500">—</span>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 text-sm">
+                                    @if($request->receptionist_name)
+                                        <div class="font-semibold text-gray-900">{{ $request->receptionist_name }}</div>
+                                        <div class="text-xs text-gray-500">{{ $request->receptionist_role ?? 'Receptionist' }}</div>
+                                    @elseif($request->receptionist)
+                                        <div class="font-semibold text-gray-900">{{ $request->receptionist->first_name }} {{ $request->receptionist->last_name }}</div>
+                                        <div class="text-xs text-gray-500">Receptionist</div>
                                     @else
                                         <span class="text-gray-500">—</span>
                                     @endif
@@ -167,10 +227,39 @@
                                         <div class="text-xs text-gray-600 mt-1">Discount: ₹{{ number_format($request->discount, 2) }}</div>
                                     @endif
                                     @php
-                                        $remainingBalance = $request->total_amount - ($request->paid_amount ?? 0) - ($request->discount ?? 0);
+                                        $finalAmount = $request->total_amount - ($request->discount ?? 0);
+                                        $amountPaid = $request->paid_amount ?? 0;
+                                        $remainingBalance = max(0, $finalAmount - $amountPaid);
                                     @endphp
-                                    @if($remainingBalance > 0.01 && $request->payment_status !== 'Unpaid')
-                                        <div class="text-xs text-red-600 mt-1">Due: ₹{{ number_format($remainingBalance, 2) }}</div>
+                                    @if($remainingBalance > 0.01 && !in_array($request->payment_status, ['Unpaid', 'Unpaid Allowed', 'Pending Payment']))
+                                        <div class="text-xs text-red-600 mt-1 font-semibold">Due: ₹{{ number_format($remainingBalance, 2) }}</div>
+                                    @endif
+                                    @if($request->payment_status === 'Partial')
+                                        <div class="text-xs text-orange-600 mt-1 font-semibold">Balance: ₹{{ number_format($remainingBalance, 2) }}</div>
+                                    @endif
+                                    @if($request->payment_status === 'Unpaid Allowed')
+                                        <div class="text-xs text-purple-600 mt-1 font-semibold">Debt: ₹{{ number_format($remainingBalance, 2) }}</div>
+                                        <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-purple-200 text-purple-900 border border-purple-400">
+                                            <i class="fas fa-check-circle"></i> ✓ APPROVED - Invoice Open
+                                        </div>
+                                    @endif
+                                    @if($request->payment_status === 'Unpaid')
+                                        <div class="text-xs text-red-600 mt-1 font-semibold">Due: ₹{{ number_format($remainingBalance, 2) }}</div>
+                                        <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-red-200 text-red-900 border border-red-400">
+                                            <i class="fas fa-times-circle"></i> NOT APPROVED
+                                        </div>
+                                    @endif
+                                    @if($request->payment_status === 'Pending Payment' && $remainingBalance > 0.01)
+                                        <div class="text-xs text-red-600 mt-1 font-semibold">Due: ₹{{ number_format($remainingBalance, 2) }}</div>
+                                        <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-red-200 text-red-900 border border-red-400">
+                                            <i class="fas fa-times-circle"></i> UNPAID
+                                        </div>
+                                    @endif
+                                    @if($request->payment_status === 'Partial')
+                                        <div class="text-xs text-orange-600 mt-1 font-semibold">Balance: ₹{{ number_format($remainingBalance, 2) }}</div>
+                                        <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-orange-200 text-orange-900 border border-orange-400">
+                                            <i class="fas fa-exclamation-circle"></i> PARTIAL PAYMENT
+                                        </div>
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
@@ -202,16 +291,36 @@
                                             'Paid' => 'bg-green-100 text-green-800',
                                             'Partial' => 'bg-orange-100 text-orange-800',
                                             'Unpaid' => 'bg-red-100 text-red-800',
+                                            'Unpaid Allowed' => 'bg-purple-100 text-purple-800',
                                             'Pending Payment' => 'bg-yellow-100 text-yellow-800',
                                         ];
                                         $paymentStatusIcons = [
                                             'Paid' => 'fa-check-circle',
                                             'Partial' => 'fa-exclamation-circle',
                                             'Unpaid' => 'fa-times-circle',
+                                            'Unpaid Allowed' => 'fa-check-circle',
                                             'Pending Payment' => 'fa-clock',
                                         ];
                                         $paymentStatusClass = $paymentStatusClasses[$request->payment_status] ?? 'bg-gray-100 text-gray-800';
                                         $paymentStatusIcon = $paymentStatusIcons[$request->payment_status] ?? 'fa-circle';
+                                        
+                                        // Lab Technician specific status messages
+                                        $labTechMessage = '';
+                                        if (in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician'], true)) {
+                                            $finalAmount = $request->total_amount - ($request->discount ?? 0);
+                                            $amountPaid = $request->paid_amount ?? 0;
+                                            $balance = max(0, $finalAmount - $amountPaid);
+                                            
+                                            if ($request->payment_status === 'Paid') {
+                                                $labTechMessage = 'Fully Paid – Proceed';
+                                            } elseif ($request->payment_status === 'Partial') {
+                                                $labTechMessage = 'Partial Paid – Balance: ₹' . number_format($balance, 2) . ' – Proceed';
+                                            } elseif ($request->payment_status === 'Unpaid Allowed') {
+                                                $labTechMessage = 'Approved Unpaid – Allowed by Receptionist – Proceed';
+                                            } elseif ($request->payment_status === 'Unpaid') {
+                                                $labTechMessage = 'Not Paid – Do Not Proceed';
+                                            }
+                                        }
                                     @endphp
                                     <div class="space-y-1">
                                         <span class="px-3 py-1 rounded-full text-xs font-semibold {{ $statusClass }}">
@@ -221,6 +330,31 @@
                                             <span class="px-2 py-1 rounded-full text-xs font-semibold {{ $paymentStatusClass }}">
                                                 <i class="fas {{ $paymentStatusIcon }}"></i> {{ $request->payment_status }}
                                             </span>
+                                            @if($request->payment_status === 'Unpaid Allowed' && $request->approved_unpaid)
+                                                <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-purple-200 text-purple-900 border border-purple-400">
+                                                    <i class="fas fa-check-circle"></i> ✓ APPROVED BY RECEPTIONIST
+                                                </div>
+                                            @endif
+                                            @if($request->payment_status === 'Unpaid')
+                                                <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-red-200 text-red-900 border border-red-400">
+                                                    <i class="fas fa-times-circle"></i> NOT APPROVED
+                                                </div>
+                                            @endif
+                                            @if($request->payment_status === 'Pending Payment')
+                                                <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-red-200 text-red-900 border border-red-400">
+                                                    <i class="fas fa-times-circle"></i> UNPAID
+                                                </div>
+                                            @endif
+                                            @if($request->payment_status === 'Partial')
+                                                <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-orange-200 text-orange-900 border border-orange-400">
+                                                    <i class="fas fa-exclamation-circle"></i> PARTIAL PAYMENT
+                                                </div>
+                                            @endif
+                                            @if($labTechMessage)
+                                                <div class="mt-1 text-xs font-semibold {{ $paymentStatusClass }} px-2 py-1 rounded">
+                                                    {{ $labTechMessage }}
+                                                </div>
+                                            @endif
                                         </div>
                                     </div>
                                 </td>
@@ -230,7 +364,7 @@
                                         <i class="fas fa-eye"></i> View
                                     </a>
                                     
-                                    @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && in_array($request->payment_status, ['Unpaid', 'Pending Payment', 'Partial']))
+                                    @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && in_array($request->payment_status, ['Unpaid', 'Pending Payment', 'Partial', 'Unpaid Allowed']))
                                         <button onclick="openPaymentModal({{ $request->id }}, {{ $request->total_amount }}, {{ $request->paid_amount ?? 0 }}, {{ $request->discount ?? 0 }})" 
                                                 class="text-blue-600 hover:text-blue-900 font-medium mr-2">
                                             <i class="fas fa-money-bill-wave"></i> Collect Payment
@@ -241,7 +375,9 @@
                                         </a>
                                     @endif
                                     
-                                    @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']) && $request->status === \App\Models\LabRequest::STATUS_IN_PROGRESS)
+                                    @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']) && 
+                                        ($request->status === \App\Models\LabRequest::STATUS_IN_PROGRESS || 
+                                         in_array($request->payment_status, ['Paid', 'Partial', 'Unpaid Allowed'])))
                                         <a href="{{ route('lab-results.create', $request) }}" 
                                            class="text-purple-600 hover:text-purple-900 font-medium">
                                             <i class="fas fa-flask"></i> Add Results
@@ -362,17 +498,42 @@
                                oninput="checkPaymentAmount()">
                     </div>
                     <p class="text-xs text-gray-500 mt-1">Enter the amount being paid now (partial payments allowed)</p>
+                    <p class="text-xs text-blue-600 mt-1 font-semibold" id="modalApprovalHint" style="display: none;">
+                        <i class="fas fa-info-circle"></i> Set amount to <strong>0</strong> to see the approval checkbox below
+                    </p>
+                </div>
+
+                <!-- Allow Service Without Payment (Only shown when amount is 0) -->
+                <div class="mb-4 p-3 bg-red-50 border-2 border-red-200 rounded-lg" id="modalUnpaidApprovalSection" style="display: none;">
+                    <div class="flex items-start">
+                        <div class="flex items-center h-5">
+                            <input type="checkbox" 
+                                   name="allow_service_without_payment" 
+                                   id="modal_allow_service_without_payment" 
+                                   value="1"
+                                   class="w-4 h-4 text-red-600 border-gray-300 rounded focus:ring-red-500"
+                                   onchange="toggleModalUnpaidApproval()">
+                        </div>
+                        <div class="ml-3">
+                            <label for="modal_allow_service_without_payment" class="text-sm font-medium text-red-900 cursor-pointer">
+                                Allow this unpaid patient to receive laboratory service (approve unpaid)
+                            </label>
+                            <p class="text-xs text-red-700 mt-1">
+                                <strong>⚠️ Debt Approval:</strong> Check this to allow Lab Technician to proceed without payment. 
+                                Status will be <strong>"Unpaid Allowed"</strong> (debt approved). Invoice remains OPEN.
+                            </p>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Payment Method -->
-                <div class="mb-4">
+                <div class="mb-4" id="modalPaymentMethodSection">
                     <label for="modal_payment_method" class="block text-sm font-medium text-gray-700 mb-1">
-                        Payment Method <span class="text-red-500">*</span>
+                        Payment Method <span class="text-red-500" id="modalPaymentMethodRequired">*</span>
                     </label>
                     <select name="payment_method" 
                             id="modal_payment_method" 
-                            class="w-full border border-gray-300 rounded-md px-3 py-2 focus:ring-2 focus:ring-blue-500"
-                            required>
+                            class="w-full border border-gray-300 rounded-md px-3 py-2 focus:ring-2 focus:ring-blue-500">
                         <option value="">Select Payment Method</option>
                         <option value="Cash">Cash</option>
                         <option value="Card">Credit/Debit Card</option>
@@ -380,6 +541,7 @@
                         <option value="Bank Transfer">Bank Transfer</option>
                         <option value="Insurance">Insurance</option>
                     </select>
+                    <p class="text-xs text-gray-500 mt-1" id="modalPaymentMethodNote">Required when payment amount is greater than 0.</p>
                 </div>
 
                 <!-- Payment Notes -->
@@ -429,10 +591,16 @@ function openPaymentModal(requestId, totalAmount, paidAmount, discount) {
     document.getElementById('modal_paid_amount_input').value = currentBalanceDue.toFixed(2);
     document.getElementById('modal_payment_method').value = '';
     document.getElementById('modal_payment_notes').value = '';
+    document.getElementById('modal_allow_service_without_payment').checked = false;
 
     // Set form action
     const formAction = '{{ url("lab-requests") }}/' + requestId + '/payment';
     document.getElementById('paymentForm').action = formAction;
+
+    // Update unpaid approval section visibility (check if balance is 0)
+    setTimeout(() => {
+        updateModalUnpaidApproval();
+    }, 100);
 
     document.getElementById('paymentModal').classList.remove('hidden');
 }
@@ -463,6 +631,50 @@ function checkPaymentAmount() {
     
     if (paidAmountInput < 0) {
         document.getElementById('modal_paid_amount_input').value = '0.00';
+    }
+    
+    // Show/hide unpaid approval section
+    updateModalUnpaidApproval();
+}
+
+function updateModalUnpaidApproval() {
+    const paidAmountInput = parseFloat(document.getElementById('modal_paid_amount_input').value) || 0;
+    const unpaidApprovalSection = document.getElementById('modalUnpaidApprovalSection');
+    const paymentMethodSection = document.getElementById('modalPaymentMethodSection');
+    const paymentMethodRequired = document.getElementById('modalPaymentMethodRequired');
+    const paymentMethodNote = document.getElementById('modalPaymentMethodNote');
+    const paymentMethod = document.getElementById('modal_payment_method');
+    const allowUnpaidCheckbox = document.getElementById('modal_allow_service_without_payment');
+    const approvalHint = document.getElementById('modalApprovalHint');
+    
+    if (paidAmountInput < 0.01) {
+        // Show unpaid approval section when amount is 0
+        unpaidApprovalSection.style.display = 'block';
+        approvalHint.style.display = 'none'; // Hide hint when checkbox is visible
+        paymentMethodSection.style.opacity = '0.5';
+        paymentMethodRequired.style.display = 'none';
+        paymentMethodNote.textContent = 'Not required for unpaid approved service.';
+        paymentMethod.removeAttribute('required');
+    } else {
+        // Hide unpaid approval section when amount > 0
+        unpaidApprovalSection.style.display = 'none';
+        approvalHint.style.display = 'block'; // Show hint when checkbox is hidden
+        allowUnpaidCheckbox.checked = false;
+        paymentMethodSection.style.opacity = '1';
+        paymentMethodRequired.style.display = 'inline';
+        paymentMethodNote.textContent = 'Required when payment amount is greater than 0.';
+        paymentMethod.setAttribute('required', 'required');
+    }
+}
+
+function toggleModalUnpaidApproval() {
+    const checkbox = document.getElementById('modal_allow_service_without_payment');
+    const paidAmountInput = document.getElementById('modal_paid_amount_input');
+    
+    if (checkbox.checked) {
+        // Ensure paid_amount is 0 when allowing service without payment
+        paidAmountInput.value = '0';
+        updateModalUnpaidApproval();
     }
 }
 

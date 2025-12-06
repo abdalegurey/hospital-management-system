@@ -47,7 +47,15 @@ class NotifyLabTechnicianOfPaymentConfirmation
         $labRequest->load(['patient', 'doctor', 'paymentReceiver']);
         
         $patientName = $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name;
-        $doctorName = 'Dr. ' . $labRequest->doctor->first_name . ' ' . $labRequest->doctor->last_name;
+        
+        // Get doctor name - handle null doctor (when created by Receptionist)
+        if ($labRequest->doctor) {
+            $doctorName = 'Dr. ' . $labRequest->doctor->first_name . ' ' . $labRequest->doctor->last_name;
+        } elseif ($labRequest->doctor_name) {
+            $doctorName = 'Dr. ' . $labRequest->doctor_name;
+        } else {
+            $doctorName = 'No Doctor Assigned';
+        }
         
         // Get test names
         $testNames = collect($labRequest->tests)->pluck('test_name')->join(', ') ?: $labRequest->custom_test_name ?? 'Custom Test';

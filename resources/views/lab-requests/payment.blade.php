@@ -18,7 +18,20 @@
 @else
 <div class="container mx-auto px-4 py-6 max-w-4xl">
     <div class="flex items-center justify-between mb-6">
-        <h1 class="text-3xl font-bold text-gray-900">💰 Process Lab Payment</h1>
+        <div>
+            <h1 class="text-3xl font-bold text-gray-900">💰 Process Lab Payment</h1>
+            <p class="text-sm text-gray-600 mt-1">
+                @if($labRequest->payment_status === 'Unpaid Allowed')
+                    <span class="px-3 py-1 rounded-full text-xs font-bold bg-purple-200 text-purple-900">
+                        <i class="fas fa-check-circle"></i> This request is already APPROVED (Unpaid Allowed)
+                    </span>
+                @elseif($labRequest->payment_status === 'Unpaid')
+                    <span class="px-3 py-1 rounded-full text-xs font-bold bg-red-200 text-red-900">
+                        <i class="fas fa-times-circle"></i> Currently Unpaid - Not Approved
+                    </span>
+                @endif
+            </p>
+        </div>
         <a href="{{ route('lab-tests.payments.index') }}" class="text-blue-600 hover:text-blue-800">
             <i class="fas fa-arrow-left mr-2"></i>Back to Payments
         </a>
@@ -112,30 +125,60 @@
                 @enderror
             </div>
 
-            <!-- Calculated Total (After Discount) -->
+            <!-- Amount After Discount (Read-only) -->
             <div class="mb-6 p-4 bg-green-50 border-2 border-green-200 rounded-lg">
-                <label class="block text-sm font-medium text-green-900 mb-2">Amount to Pay (Total - Discount)</label>
-                <input type="number" 
-                       name="paid_amount" 
-                       id="paid_amount" 
-                       step="0.01" 
-                       value="{{ old('paid_amount', $labRequest->total_amount) }}"
-                       class="w-full text-2xl font-bold text-green-700 bg-transparent border-0 focus:ring-0 @error('paid_amount') border-red-500 @enderror" 
+                <label class="block text-sm font-medium text-green-900 mb-2">Amount After Discount</label>
+                <input type="text" 
+                       id="amount_after_discount" 
+                       value="₹{{ number_format($labRequest->total_amount, 2) }}" 
+                       class="w-full text-xl font-bold text-green-700 bg-transparent border-0 focus:ring-0" 
                        readonly>
+            </div>
+
+            <!-- Amount Paid (Editable for Partial Payments) -->
+            <div class="mb-6">
+                <label for="paid_amount" class="block text-sm font-medium text-gray-700 mb-2">
+                    Amount Paid <span class="text-red-500">*</span>
+                    <span class="text-xs text-gray-500 font-normal">(Enter partial or full amount)</span>
+                </label>
+                <div class="relative">
+                    <span class="absolute left-3 top-3 text-gray-500">₹</span>
+                    <input type="number" 
+                           name="paid_amount" 
+                           id="paid_amount" 
+                           step="0.01" 
+                           min="0"
+                           value="{{ old('paid_amount', $labRequest->paid_amount ?? 0) }}"
+                           class="w-full pl-8 border border-gray-300 rounded-lg px-4 py-3 text-lg focus:ring-2 focus:ring-green-500 @error('paid_amount') border-red-500 @enderror"
+                           placeholder="0.00"
+                    onchange="calculateBalance(); updatePaymentMethodRequirement();"
+                    oninput="calculateBalance(); updatePaymentMethodRequirement();"
+                    required>
+                </div>
                 @error('paid_amount')
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
+                <p class="mt-1 text-xs text-gray-500">Enter the amount the patient is paying now. Leave as 0 for unpaid.</p>
             </div>
 
-            <!-- Payment Method -->
-            <div class="mb-6">
+            <!-- Balance Display -->
+            <div class="mb-6 p-4 bg-yellow-50 border-2 border-yellow-200 rounded-lg" id="balanceSection" style="display: none;">
+                <label class="block text-sm font-medium text-yellow-900 mb-2">Remaining Balance</label>
+                <input type="text" 
+                       id="balance_display" 
+                       value="₹0.00" 
+                       class="w-full text-xl font-bold text-yellow-700 bg-transparent border-0 focus:ring-0" 
+                       readonly>
+            </div>
+
+            <!-- Payment Method (Required only if payment > 0) -->
+            <div class="mb-6" id="paymentMethodSection">
                 <label for="payment_method" class="block text-sm font-medium text-gray-700 mb-2">
-                    Payment Method <span class="text-red-500">*</span>
+                    Payment Method <span class="text-red-500" id="paymentMethodRequired">*</span>
                 </label>
                 <select name="payment_method" 
                         id="payment_method" 
-                        class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 @error('payment_method') border-red-500 @enderror"
-                        required>
+                        class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 @error('payment_method') border-red-500 @enderror">
                     <option value="">Select Payment Method</option>
                     <option value="Cash" {{ old('payment_method') === 'Cash' ? 'selected' : '' }}>Cash</option>
                     <option value="Card" {{ old('payment_method') === 'Card' ? 'selected' : '' }}>Credit/Debit Card</option>
@@ -146,6 +189,31 @@
                 @error('payment_method')
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
+                <p class="mt-1 text-xs text-gray-500" id="paymentMethodNote">Required when payment amount is greater than 0.</p>
+            </div>
+
+            <!-- Allow Service Without Payment (Only shown when unpaid) -->
+            <div class="mb-6 p-4 bg-red-50 border-2 border-red-200 rounded-lg" id="unpaidApprovalSection" style="display: none;">
+                <div class="flex items-start">
+                    <div class="flex items-center h-5">
+                        <input type="checkbox" 
+                               name="allow_service_without_payment" 
+                               id="allow_service_without_payment" 
+                               value="1"
+                               class="w-4 h-4 text-red-600 border-gray-300 rounded focus:ring-red-500"
+                               onchange="toggleUnpaidApproval()">
+                    </div>
+                    <div class="ml-3">
+                        <label for="allow_service_without_payment" class="text-sm font-medium text-red-900 cursor-pointer">
+                            Allow this unpaid patient to receive laboratory service (approve unpaid)
+                        </label>
+                        <p class="text-xs text-red-700 mt-1">
+                            <strong>⚠️ Debt Approval:</strong> Check this box to allow the Lab Technician to proceed with the test even though payment is not received. 
+                            The patient will be marked as <strong>"Unpaid Allowed"</strong> (debt approved). Invoice will remain OPEN for later collection. 
+                            <strong>Only approved unpaid cases will be visible to Lab Technician.</strong>
+                        </p>
+                    </div>
+                </div>
             </div>
 
             <!-- Payment Notes -->
@@ -182,14 +250,97 @@
 function calculateTotal() {
     const totalAmount = {{ $labRequest->total_amount }};
     const discount = parseFloat(document.getElementById('discount').value) || 0;
-    const paidAmount = totalAmount - discount;
+    const amountAfterDiscount = totalAmount - discount;
     
-    document.getElementById('paid_amount').value = paidAmount.toFixed(2);
+    document.getElementById('amount_after_discount').value = '₹' + amountAfterDiscount.toFixed(2);
+    
+    // Update max value for paid_amount
+    document.getElementById('paid_amount').setAttribute('max', amountAfterDiscount.toFixed(2));
+    
+    // Recalculate balance
+    calculateBalance();
+}
+
+function calculateBalance() {
+    const totalAmount = {{ $labRequest->total_amount }};
+    const discount = parseFloat(document.getElementById('discount').value) || 0;
+    const amountAfterDiscount = totalAmount - discount;
+    const paidAmount = parseFloat(document.getElementById('paid_amount').value) || 0;
+    const balance = Math.max(0, amountAfterDiscount - paidAmount);
+    
+    const balanceSection = document.getElementById('balanceSection');
+    const unpaidApprovalSection = document.getElementById('unpaidApprovalSection');
+    
+    if (balance > 0.01) {
+        balanceSection.style.display = 'block';
+        document.getElementById('balance_display').value = '₹' + balance.toFixed(2);
+        
+        // Show unpaid approval section only if paid_amount is 0 or very small
+        if (paidAmount < 0.01) {
+            unpaidApprovalSection.style.display = 'block';
+        } else {
+            unpaidApprovalSection.style.display = 'none';
+            document.getElementById('allow_service_without_payment').checked = false;
+        }
+    } else {
+        balanceSection.style.display = 'none';
+        unpaidApprovalSection.style.display = 'none';
+        document.getElementById('allow_service_without_payment').checked = false;
+    }
+}
+
+function toggleUnpaidApproval() {
+    const checkbox = document.getElementById('allow_service_without_payment');
+    const paymentMethodSection = document.getElementById('paymentMethodSection');
+    const paymentMethodRequired = document.getElementById('paymentMethodRequired');
+    const paymentMethodNote = document.getElementById('paymentMethodNote');
+    const paymentMethod = document.getElementById('payment_method');
+    
+    if (checkbox.checked) {
+        // Ensure paid_amount is 0 when allowing service without payment
+        document.getElementById('paid_amount').value = '0';
+        calculateBalance();
+        
+        // Hide payment method requirement for unpaid approved
+        paymentMethodSection.style.opacity = '0.5';
+        paymentMethodRequired.style.display = 'none';
+        paymentMethodNote.textContent = 'Not required for unpaid approved service.';
+        paymentMethod.removeAttribute('required');
+    } else {
+        // Show payment method requirement
+        paymentMethodSection.style.opacity = '1';
+        paymentMethodRequired.style.display = 'inline';
+        paymentMethodNote.textContent = 'Required when payment amount is greater than 0.';
+        paymentMethod.setAttribute('required', 'required');
+    }
+}
+
+function updatePaymentMethodRequirement() {
+    const paidAmount = parseFloat(document.getElementById('paid_amount').value) || 0;
+    const paymentMethodSection = document.getElementById('paymentMethodSection');
+    const paymentMethodRequired = document.getElementById('paymentMethodRequired');
+    const paymentMethodNote = document.getElementById('paymentMethodNote');
+    const paymentMethod = document.getElementById('payment_method');
+    const allowUnpaidCheckbox = document.getElementById('allow_service_without_payment');
+    
+    if (paidAmount > 0 && !allowUnpaidCheckbox.checked) {
+        paymentMethodSection.style.opacity = '1';
+        paymentMethodRequired.style.display = 'inline';
+        paymentMethodNote.textContent = 'Required when payment amount is greater than 0.';
+        paymentMethod.setAttribute('required', 'required');
+    } else if (paidAmount === 0 && allowUnpaidCheckbox.checked) {
+        paymentMethodSection.style.opacity = '0.5';
+        paymentMethodRequired.style.display = 'none';
+        paymentMethodNote.textContent = 'Not required for unpaid approved service.';
+        paymentMethod.removeAttribute('required');
+    }
 }
 
 // Calculate on page load
 document.addEventListener('DOMContentLoaded', function() {
     calculateTotal();
+    calculateBalance();
+    updatePaymentMethodRequirement();
 });
 </script>
 @endsection

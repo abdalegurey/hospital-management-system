@@ -24,6 +24,17 @@ class LabRequest extends Model
         self::STATUS_CANCELLED,
     ];
 
+    // Approval Status Constants
+    public const APPROVAL_PENDING = 'Pending';
+    public const APPROVAL_APPROVED = 'Approved';
+    public const APPROVAL_REJECTED = 'Rejected';
+
+    public const APPROVAL_STATUS_OPTIONS = [
+        self::APPROVAL_PENDING,
+        self::APPROVAL_APPROVED,
+        self::APPROVAL_REJECTED,
+    ];
+
     protected $fillable = [
         'patient_id',
         'doctor_id',
@@ -35,15 +46,25 @@ class LabRequest extends Model
         'discount',
         'paid_amount',
         'payment_status',
+        'approved_unpaid',
         'payment_method',
         'payment_notes',
         'status',
+        'approval_status',
+        'receptionist_name',
+        'receptionist_role',
+        'doctor_name',
+        'doctor_role',
+        'request_description',
         'result_status',
         'result_summary',
         'result_file_path',
         'result_uploaded_at',
         'doctor_notes',
         'requested_at',
+        'submitted_at',
+        'approved_at',
+        'approved_by',
         'paid_at',
         'payment_date',
         'completed_at',
@@ -55,7 +76,10 @@ class LabRequest extends Model
         'total_amount' => 'decimal:2',
         'discount' => 'decimal:2',
         'paid_amount' => 'decimal:2',
+        'approved_unpaid' => 'boolean',
         'requested_at' => 'datetime',
+        'submitted_at' => 'datetime',
+        'approved_at' => 'datetime',
         'paid_at' => 'datetime',
         'payment_date' => 'datetime',
         'completed_at' => 'datetime',
@@ -80,6 +104,11 @@ class LabRequest extends Model
     public function paymentReceiver()
     {
         return $this->belongsTo(User::class, 'payment_received_by');
+    }
+
+    public function approvedBy()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
     }
 
     public function patient()
@@ -228,6 +257,7 @@ class LabRequest extends Model
             'Paid' => 'green',
             'Partial' => 'orange',
             'Unpaid' => 'red',
+            'Unpaid Allowed' => 'purple',
             default => 'gray',
         };
     }
