@@ -111,12 +111,21 @@ class PrescriptionController extends Controller
             'status' => 'Pending',
         ]);
 
+        // ✅ Automatically mark the lab result as "served" if this prescription is linked to a processed lab result
+        if ($prescription->returned_lab_result_id) {
+            $labResult = \App\Models\LabRequest::find($prescription->returned_lab_result_id);
+            if ($labResult && $labResult->isProcessed()) {
+                // The status is automatically "served" now since a prescription exists
+                // This ensures the lab result will show as "served" in the UI
+            }
+        }
+
         // ✅ Dispatch event - Pharmacy Dashboard receives update in real-time
         event(new PrescriptionCreated($prescription));
 
         $message = '✅ Prescription created successfully! Data entry completed. The prescription has been sent to pharmacy.';
         if ($prescription->returned_lab_result_id) {
-            $message .= ' This prescription is linked to lab result #' . $prescription->returned_lab_result_id;
+            $message .= ' This prescription is linked to lab result #' . $prescription->returned_lab_result_id . '. Lab result status updated to "Served".';
         }
 
         return redirect()->route('prescriptions.show', $prescription)

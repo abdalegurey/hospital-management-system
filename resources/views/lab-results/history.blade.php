@@ -169,6 +169,12 @@
                                            class="inline-flex items-center px-3 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-xs font-semibold">
                                             <i class="fas fa-eye mr-1"></i>View
                                         </a>
+                                        @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician', 'Admin', 'admin'], true))
+                                        <a href="{{ route('lab-results.edit', $result) }}"
+                                           class="inline-flex items-center px-3 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 text-xs font-semibold">
+                                            <i class="fas fa-edit mr-1"></i>Edit
+                                        </a>
+                                        @endif
                                         <a href="{{ route('lab-requests.results-pdf', $result->labRequest) }}"
                                            class="inline-flex items-center px-3 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 text-xs font-semibold">
                                             <i class="fas fa-file-pdf mr-1"></i>PDF

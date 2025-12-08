@@ -35,7 +35,7 @@ class LabResultController extends Controller
         }
 
         // Load relationships (not testDetails as it's a method, not a relationship)
-        $labRequest->load(['patient', 'doctor', 'labResults']);
+        $labRequest->load(['patient', 'doctor', 'receptionist', 'labResults']);
         
         return view('lab-results.create', compact('labRequest'));
     }
@@ -242,6 +242,63 @@ class LabResultController extends Controller
             'filters' => $filters,
             'summary' => $summary,
         ]);
+    }
+
+    /**
+     * Show edit form for a single lab result
+     */
+    public function edit(LabResult $labResult)
+    {
+        $user = auth()->user();
+        $hasSpatieRoles = method_exists($user, 'hasRole');
+        $isLabTech = in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)
+            || ($hasSpatieRoles && ($user->hasRole('Lab Technician') || $user->hasRole('Lab_Technician')));
+        $isAdmin = in_array($user->role, ['Admin', 'admin'], true)
+            || ($hasSpatieRoles && $user->hasRole('Admin'));
+        
+        if (!($isLabTech || $isAdmin)) {
+            abort(403, 'Only Lab Technicians can edit results');
+        }
+
+        $labResult->load(['labRequest.patient', 'labRequest.doctor', 'labRequest.receptionist', 'labTest', 'technician']);
+        
+        return view('lab-results.edit', compact('labResult'));
+    }
+
+    /**
+     * Update a single lab result
+     */
+    public function update(Request $request, LabResult $labResult)
+    {
+        $user = auth()->user();
+        $hasSpatieRoles = method_exists($user, 'hasRole');
+        $isLabTech = in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)
+            || ($hasSpatieRoles && ($user->hasRole('Lab Technician') || $user->hasRole('Lab_Technician')));
+        $isAdmin = in_array($user->role, ['Admin', 'admin'], true)
+            || ($hasSpatieRoles && $user->hasRole('Admin'));
+        
+        if (!($isLabTech || $isAdmin)) {
+            abort(403, 'Only Lab Technicians can update results');
+        }
+
+        $validated = $request->validate([
+            'result_value' => 'required|string',
+            'normal_range' => 'nullable|string',
+            'status' => 'nullable|in:Normal,Abnormal,Critical',
+            'notes' => 'nullable|string',
+        ]);
+
+        $labResult->update([
+            'result_value' => $validated['result_value'],
+            'normal_range' => $validated['normal_range'] ?? null,
+            'status' => $validated['status'] ?? null,
+            'notes' => $validated['notes'] ?? null,
+            'technician_id' => auth()->id(),
+            'completed_at' => now(),
+        ]);
+
+        return redirect()->route('lab-results.history')
+            ->with('success', 'Lab result updated successfully!');
     }
 
     /**

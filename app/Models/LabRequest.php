@@ -414,4 +414,31 @@ class LabRequest extends Model
             'admission',
         ];
     }
+
+    /**
+     * Check if this processed lab result has been served (any action taken)
+     */
+    public function isServed(): bool
+    {
+        if (!$this->isProcessed()) {
+            return false;
+        }
+
+        // Check if any action has been taken
+        $hasPrescription = $this->prescriptions()->exists();
+        $hasSurgery = $this->surgeries()->exists();
+        $hasAdmission = $this->admissions()->exists();
+        $hasAdditionalLab = $this->additionalLabRequests()->exists();
+
+        return $hasPrescription || $hasSurgery || $hasAdmission || $hasAdditionalLab;
+    }
+
+    /**
+     * Get the status of this returned lab result
+     * Returns: "served" or "unserved"
+     */
+    public function getReturnedLabResultStatus(): string
+    {
+        return $this->isServed() ? 'served' : 'unserved';
+    }
 }

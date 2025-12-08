@@ -72,14 +72,28 @@ class AdmissionController extends Controller
 
         $admission = Admission::create($validated);
 
+        // ✅ Automatically mark the lab result as "served" if this admission is linked to a processed lab result
+        if ($admission->returned_lab_result_id) {
+            $labResult = \App\Models\LabRequest::find($admission->returned_lab_result_id);
+            if ($labResult && $labResult->isProcessed()) {
+                // The status is automatically "served" now since an admission exists
+                // This ensures the lab result will show as "served" in the UI
+            }
+        }
+
         // increment ward occupancy
         Ward::where('id', $validated['ward_id'])->increment('occupied_beds');
 
         // ✅ Dispatch event - Ward Dashboard receives update in real-time
         AdmissionCreated::dispatch($admission);
 
+        $message = 'Patient admitted successfully and ward notified';
+        if ($admission->returned_lab_result_id) {
+            $message .= '. Lab result #' . $admission->returned_lab_result_id . ' status updated to "Served".';
+        }
+
         return redirect()->route('admissions.show', $admission)
-            ->with('success', 'Patient admitted successfully and ward notified');
+            ->with('success', $message);
     }
 
     /**

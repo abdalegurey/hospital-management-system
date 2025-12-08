@@ -25,11 +25,27 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                     <p class="text-sm text-gray-500">Patient Name</p>
-                    <p class="font-bold text-lg">{{ $labRequest->patient->first_name }} {{ $labRequest->patient->last_name }}</p>
+                    <p class="font-bold text-lg">
+                        @if($labRequest->patient)
+                            {{ $labRequest->patient->first_name }} {{ $labRequest->patient->last_name }}
+                        @else
+                            N/A
+                        @endif
+                    </p>
                 </div>
                 <div>
                     <p class="text-sm text-gray-500">Requested By</p>
-                    <p class="font-bold text-lg">Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}</p>
+                    <p class="font-bold text-lg">
+                        @if($labRequest->doctor)
+                            Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                        @elseif($labRequest->receptionist)
+                            {{ $labRequest->receptionist->name ?? 'Receptionist' }}
+                        @elseif($labRequest->doctor_name)
+                            {{ $labRequest->doctor_name }}
+                        @else
+                            N/A
+                        @endif
+                    </p>
                 </div>
                 <div>
                     <p class="text-sm text-gray-500">Request Date</p>

@@ -160,9 +160,6 @@
                     <button class="tab-button py-4 px-2 border-b-2 border-transparent text-gray-600 hover:text-gray-900" data-tab="labs">
                         🧪 Lab Tests
                     </button>
-                    <button class="tab-button py-4 px-2 border-b-2 border-transparent text-gray-600 hover:text-gray-900" data-tab="lab-results">
-                        ✅ Returned Lab Results
-                    </button>
                     <button class="tab-button py-4 px-2 border-b-2 border-transparent text-gray-600 hover:text-gray-900" data-tab="admissions">
                         🏥 Admissions
                     </button>
@@ -263,102 +260,6 @@
                     </div>
                 @empty
                     <p class="text-gray-500 text-center py-8">No lab tests requested</p>
-                @endforelse
-            </div>
-
-            <!-- Returned Lab Results Tab -->
-            <div id="lab-results" class="tab-content p-6 hidden">
-                <div class="flex justify-between items-center mb-4">
-                    <h2 class="text-xl font-semibold">Returned Lab Results</h2>
-                </div>
-                @forelse($returnedLabTests ?? [] as $labRequest)
-                    <div class="border border-gray-200 rounded-lg p-4 mb-3 hover:shadow-lg transition">
-                        <div class="flex justify-between items-start">
-                            <div class="flex-1">
-                                <div class="flex items-center justify-between mb-2">
-                                    <p class="font-semibold text-gray-900">{{ $labRequest->patient->first_name }} {{ $labRequest->patient->last_name }}</p>
-                                    <span class="px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                                        Completed
-                                    </span>
-                                </div>
-                                
-                                <p class="text-sm text-gray-600 mb-2">
-                                    <i class="fas fa-flask text-blue-500 mr-1"></i>
-                                    {{ $labRequest->labResults->count() }} Test(s): 
-                                    {{ $labRequest->labResults->pluck('test_name')->take(3)->implode(', ') }}
-                                    @if($labRequest->labResults->count() > 3)
-                                        <span class="text-gray-500">+{{ $labRequest->labResults->count() - 3 }} more</span>
-                                    @endif
-                                </p>
-                                
-                                <p class="text-xs text-gray-500">
-                                    <i class="fas fa-calendar-check mr-1"></i>
-                                    Completed {{ optional($labRequest->completed_at)->format('M d, Y h:i A') }}
-                                </p>
-                                
-                                @if($labRequest->labResults->isNotEmpty())
-                                    <div class="mt-2 space-y-1">
-                                        @foreach($labRequest->labResults->take(2) as $result)
-                                            <div class="text-xs bg-gray-50 p-2 rounded">
-                                                <span class="font-medium text-gray-700">{{ $result->test_name }}:</span>
-                                                <span class="text-gray-600">{{ Str::limit($result->result_value, 60) }}</span>
-                                                @if($result->status)
-                                                    <span class="ml-2 px-2 py-0.5 rounded text-xs font-bold
-                                                        @if($result->status === 'Normal') bg-green-100 text-green-700
-                                                        @elseif($result->status === 'Abnormal') bg-yellow-100 text-yellow-700
-                                                        @elseif($result->status === 'Critical') bg-red-100 text-red-700
-                                                        @endif">
-                                                        {{ $result->status }}
-                                                    </span>
-                                                @endif
-                                            </div>
-                                        @endforeach
-                                    </div>
-                                @endif
-                            </div>
-                            <div class="text-right ml-4 space-y-2">
-                                <a class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 text-sm inline-block w-full" 
-                                   href="{{ route('lab-requests.show', $labRequest) }}">
-                                    <i class="fas fa-eye mr-1"></i>View Full Results
-                                </a>
-                                <a class="block text-center bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700 text-sm" 
-                                   href="{{ route('lab-requests.results-pdf', $labRequest) }}" target="_blank">
-                                    <i class="fas fa-file-pdf mr-1"></i>Download PDF
-                                </a>
-                                
-                                <!-- Quick Actions Dropdown -->
-                                <div class="relative inline-block w-full">
-                                    <button onclick="toggleDropdown({{ $labRequest->id }})" 
-                                            class="w-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white px-4 py-2 rounded hover:from-purple-700 hover:to-indigo-700 text-sm font-medium shadow-lg">
-                                        <i class="fas fa-stethoscope mr-1"></i>Take Action
-                                        <i class="fas fa-chevron-down ml-1 text-xs"></i>
-                                    </button>
-                                    <div id="dropdown-{{ $labRequest->id }}" class="hidden absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-xl z-50 border border-gray-200">
-                                        <div class="py-2">
-                                            <a href="{{ route('prescriptions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
-                                               class="block px-4 py-2 text-sm text-gray-700 hover:bg-purple-50 hover:text-purple-700">
-                                                <i class="fas fa-prescription-bottle w-5 mr-2"></i>Write Prescription
-                                            </a>
-                                            <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id]) }}" 
-                                               class="block px-4 py-2 text-sm text-gray-700 hover:bg-green-50 hover:text-green-700">
-                                                <i class="fas fa-flask w-5 mr-2"></i>Request Lab Test
-                                            </a>
-                                            <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
-                                               class="block px-4 py-2 text-sm text-gray-700 hover:bg-red-50 hover:text-red-700">
-                                                <i class="fas fa-procedures w-5 mr-2"></i>Schedule Surgery
-                                            </a>
-                                            <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id]) }}" 
-                                               class="block px-4 py-2 text-sm text-gray-700 hover:bg-orange-50 hover:text-orange-700">
-                                                <i class="fas fa-hospital-user w-5 mr-2"></i>Admit Patient
-                                            </a>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                @empty
-                    <p class="text-gray-500 text-center py-8">No returned results yet</p>
                 @endforelse
             </div>
 

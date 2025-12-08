@@ -350,7 +350,12 @@
                                     <td class="px-4 py-3 text-sm font-semibold">{{ $appointment->patient->first_name }} {{ $appointment->patient->last_name }}</td>
                                     <td class="px-4 py-3 text-sm">Dr. {{ $appointment->doctor->first_name ?? '' }} {{ $appointment->doctor->last_name ?? '' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-600">{{ $appointment->department->name ?? 'N/A' }}</td>
-                                    <td class="px-4 py-3 text-sm text-right font-bold text-green-600">₹{{ number_format($appointment->consultation_fee ?? 0, 2) }}</td>
+                                    <td class="px-4 py-3 text-sm text-right font-bold text-green-600">
+                                        ₹{{ number_format($appointment->consultation_fee ?? 0, 2) }}
+                                        @if($appointment->payment_status === 'Partial')
+                                            <div class="text-xs text-gray-500">Paid: ₹{{ number_format($appointment->amount_paid ?? 0, 2) }}</div>
+                                        @endif
+                                    </td>
                                 </tr>
                                 @empty
                                 <tr>

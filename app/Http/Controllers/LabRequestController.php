@@ -37,7 +37,16 @@ class LabRequestController extends Controller
             $query->where('doctor_id', optional($user->doctor)->id);
         } elseif (in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)) {
             // Lab Technicians can see Paid, Partial, and Unpaid Allowed requests
-            $query->whereIn('payment_status', ['Paid', 'Partial', 'Unpaid Allowed']);
+            // BUT only those where lab results have NOT been submitted yet
+            $query->whereIn('payment_status', ['Paid', 'Partial', 'Unpaid Allowed'])
+                  ->where(function($q) {
+                      // Exclude requests where results have been processed
+                      $q->where(function($subQ) {
+                          $subQ->where('lab_status', '!=', 'processed')
+                               ->orWhereNull('lab_status');
+                      });
+                  })
+                  ->whereDoesntHave('labResults'); // Exclude requests with lab results entered
         } elseif (in_array($user->role, ['Receptionist', 'Admin'], true)) {
             // Receptionist and Admin: Exclude Paid records, show only Unpaid, Partial, and Unpaid Allowed
             $query->whereIn('payment_status', ['Unpaid', 'Partial', 'Unpaid Allowed', 'Pending Payment']);
@@ -344,9 +353,21 @@ class LabRequestController extends Controller
             ]);
         });
 
+        // ✅ Automatically mark the parent lab result as "served" if this is an additional lab request
+        if ($labRequest->returned_lab_result_id) {
+            $parentLabResult = \App\Models\LabRequest::find($labRequest->returned_lab_result_id);
+            if ($parentLabResult && $parentLabResult->isProcessed()) {
+                // The status is automatically "served" now since an additional lab request exists
+                // This ensures the parent lab result will show as "served" in the UI
+            }
+        }
+
         if ($isDoctor) {
             event(new LabRequestCreated($labRequest));
             $message = 'Lab request created successfully! The request has been sent to reception for payment processing. Request ID: #' . $labRequest->id;
+            if ($labRequest->returned_lab_result_id) {
+                $message .= '. Parent lab result #' . $labRequest->returned_lab_result_id . ' status updated to "Served".';
+            }
         } elseif ($marksPaid) {
             // Event listener will handle notification to Lab Technicians
             event(new LabRequestPaid($labRequest));

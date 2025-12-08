@@ -32,12 +32,14 @@ class LabRequestResource extends JsonResource
             ],
             'processed_by' => $this->labTechnician ? $this->labTechnician->name : null,
             'processed_date' => $this->processed_date ? $this->processed_date->format('Y-m-d H:i:s') : null,
+            'status' => $this->getReturnedLabResultStatus(), // 'served' or 'unserved'
             'patient' => [
                 'id' => $this->patient_id,
                 'name' => $this->patient->first_name . ' ' . $this->patient->last_name,
                 'phone' => $this->patient->phone,
             ],
             'actions_available' => $this->getAvailableDoctorActions(),
+            'pdf_url' => route('lab-requests.complete-pdf', $this->id),
         ];
     }
 }

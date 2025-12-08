@@ -14,12 +14,64 @@
         </div>
 
         <!-- Search & Filter Component -->
-        <x-search-filter 
-            :route="route('appointments.index')" 
-            :filters="$filters"
-            :statusOptions="$statusOptions"
-            :placeholders="['search' => 'Patient name, reason...']"
-        />
+        <div class="bg-white rounded-lg shadow p-6 mb-6">
+            <form method="GET" action="{{ route('appointments.index') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
+                <!-- Search -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Search</label>
+                    <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" 
+                           placeholder="Patient name, reason..." 
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
+                </div>
+
+                <!-- Status Filter -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Status</label>
+                    <select name="status" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
+                        <option value="">All Statuses</option>
+                        @foreach($statusOptions as $key => $label)
+                            <option value="{{ $key }}" @selected(($filters['status'] ?? '') == $key)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <!-- Payment Status Filter -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Payment Status</label>
+                    <select name="payment_status" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
+                        <option value="">All Payment Statuses</option>
+                        <option value="Paid" @selected(($filters['payment_status'] ?? '') == 'Paid')>Paid</option>
+                        <option value="Unpaid" @selected(($filters['payment_status'] ?? '') == 'Unpaid')>Unpaid</option>
+                        <option value="Partial" @selected(($filters['payment_status'] ?? '') == 'Partial')>Partial</option>
+                        <option value="Free" @selected(($filters['payment_status'] ?? '') == 'Free')>Free</option>
+                    </select>
+                </div>
+
+                <!-- Start Date -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">From Date</label>
+                    <input type="date" name="start_date" value="{{ $filters['start_date'] ?? '' }}" 
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
+                </div>
+
+                <!-- End Date -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">To Date</label>
+                    <input type="date" name="end_date" value="{{ $filters['end_date'] ?? '' }}" 
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex items-end gap-2">
+                    <button type="submit" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition">
+                        <i class="fas fa-search mr-2"></i>Filter
+                    </button>
+                    <a href="{{ route('appointments.index') }}" class="flex-1 text-center bg-gray-600 text-white px-4 py-2 rounded hover:bg-gray-700 transition">
+                        Reset
+                    </a>
+                </div>
+            </form>
+        </div>
 
         @if(session('success'))
             <div class="mt-4 bg-green-100 border-l-4 border-green-500 text-green-700 px-4 py-3 rounded">
@@ -33,6 +85,12 @@
             </div>
         @endif
 
+        @if(session('error'))
+            <div class="mt-4 bg-red-100 border-l-4 border-red-500 text-red-700 px-4 py-3 rounded">
+                <i class="fas fa-exclamation-circle mr-2"></i>{{ session('error') }}
+            </div>
+        @endif
+
         <!-- Appointments Table -->
         <div class="bg-white rounded-lg shadow overflow-hidden">
             <div class="overflow-x-auto">
@@ -40,10 +98,12 @@
                     <thead class="bg-gray-50">
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Patient</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Doctor</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date & Time</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reason</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -52,6 +112,9 @@
                             <tr class="hover:bg-gray-50 transition">
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
                                     {{ $appointment->patient->first_name }} {{ $appointment->patient->last_name }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                    {{ $appointment->patient->phone ?? 'N/A' }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     Dr. {{ $appointment->doctor->first_name }} {{ $appointment->doctor->last_name }}
@@ -74,44 +137,107 @@
                                         {{ $appointment->status }}
                                     </span>
                                 </td>
-                                <td class="px-6 py-4 whitespace-nowrap text-sm space-x-2">
-                                    @can('appointment.view')
-                                    <a href="{{ route('appointments.show', $appointment) }}" class="text-blue-600 hover:text-blue-900">
-                                        View
-                                    </a>
-                                    @endcan
-                                    @can('appointment.edit')
-                                        @if($appointment->status !== 'Completed' && $appointment->status !== 'Cancelled')
-                                            <a href="{{ route('appointments.edit', $appointment) }}" class="text-green-600 hover:text-green-900">
-                                                Edit
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <span class="px-2 py-1 text-xs font-semibold rounded-full {{ $appointment->getPaymentStatusColor() }}">
+                                        {{ $appointment->payment_status ?? 'Unpaid' }}
+                                    </span>
+                                    @if($appointment->payment_status === 'Partial')
+                                        <div class="text-xs text-gray-500 mt-1">
+                                            Paid: ${{ number_format($appointment->amount_paid ?? 0, 2) }} / 
+                                            Total: ${{ number_format($appointment->consultation_fee ?? 0, 2) }}
+                                        </div>
+                                    @elseif($appointment->payment_status === 'Paid')
+                                        <div class="text-xs text-gray-500 mt-1">
+                                            ${{ number_format($appointment->amount_paid ?? $appointment->consultation_fee ?? 0, 2) }}
+                                        </div>
+                                    @elseif($appointment->payment_status === 'Unpaid' && $appointment->consultation_fee > 0)
+                                        <div class="text-xs text-red-600 mt-1 font-semibold">
+                                            Due: ${{ number_format($appointment->consultation_fee ?? 0, 2) }}
+                                        </div>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 text-sm">
+                                    <div class="space-y-2">
+                                        <div class="flex flex-wrap gap-2">
+                                            @can('appointment.view')
+                                            <a href="{{ route('appointments.show', $appointment) }}" class="text-blue-600 hover:text-blue-900 text-xs">
+                                                View
                                             </a>
-                                        @endif
-                                    @endcan
-                                    @can('appointment.pdf')
-                                    <a href="{{ route('appointments.pdf', $appointment) }}" class="text-red-600 hover:text-red-900" title="Download PDF">
-                                        <i class="fas fa-file-pdf"></i>
-                                    </a>
-                                    @endcan
+                                            @endcan
+                                            @can('appointment.edit')
+                                                @if($appointment->status !== 'Completed' && $appointment->status !== 'Cancelled')
+                                                    <a href="{{ route('appointments.edit', $appointment) }}" class="text-green-600 hover:text-green-900 text-xs">
+                                                        Edit
+                                                    </a>
+                                                @endif
+                                            @endcan
+                                            @can('appointment.pdf')
+                                            <a href="{{ route('appointments.pdf', $appointment) }}" class="text-red-600 hover:text-red-900 text-xs" title="Download PDF">
+                                                <i class="fas fa-file-pdf"></i>
+                                            </a>
+                                            @endcan
+                                        </div>
 
-                                    @can('appointment.update_status')
-                                        <form action="{{ route('appointments.status', $appointment) }}" method="POST" class="mt-3 flex items-center gap-2">
-                                            @csrf
-                                            <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</label>
-                                            <select name="status" class="px-2 py-1 text-xs border border-gray-300 rounded">
-                                                @foreach($statusOptions as $value => $label)
-                                                    <option value="{{ $value }}" @selected($appointment->status === $value)>{{ $label }}</option>
-                                                @endforeach
-                                            </select>
-                                            <button type="submit" class="px-3 py-1 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700">
-                                                Update
-                                            </button>
-                                        </form>
-                                    @endcan
+                                        <!-- Payment Form for Unpaid Appointments -->
+                                        @if($appointment->payment_status === 'Unpaid')
+                                            @can('is_receptionist')
+                                            <div class="mt-3 p-3 bg-yellow-50 border border-yellow-200 rounded-lg space-y-2">
+                                                <form action="{{ route('appointments.update-payment-status', $appointment) }}" method="POST" class="space-y-2">
+                                                    @csrf
+                                                    @method('PUT')
+                                                    <div class="text-xs font-semibold text-yellow-800 mb-2">Update Payment Status</div>
+                                                    <div class="flex gap-2 items-end">
+                                                        <div class="flex-1">
+                                                            <label class="text-xs text-gray-600 mb-1 block">Payment Status</label>
+                                                            <select name="payment_status" class="w-full px-2 py-1 text-xs border border-gray-300 rounded" required>
+                                                                <option value="Unpaid" @selected($appointment->payment_status === 'Unpaid')>Unpaid</option>
+                                                                <option value="Paid" @selected($appointment->payment_status === 'Paid')>Paid</option>
+                                                                <option value="Partial" @selected($appointment->payment_status === 'Partial')>Partial</option>
+                                                                <option value="Free" @selected($appointment->payment_status === 'Free')>Free</option>
+                                                            </select>
+                                                        </div>
+                                                        <button type="submit" class="px-3 py-1 bg-green-600 text-white text-xs font-semibold rounded hover:bg-green-700 whitespace-nowrap">
+                                                            Update
+                                                        </button>
+                                                    </div>
+                                                    @if($appointment->doctor)
+                                                        <div class="text-xs text-gray-500 mt-1">
+                                                            Doctor Fee: ${{ number_format($appointment->doctor->consultation_fee ?? 0, 2) }}
+                                                        </div>
+                                                    @endif
+                                                </form>
+                                                
+                                                <!-- Print PDF Invoice Button -->
+                                                <div class="mt-2 pt-2 border-t border-yellow-300">
+                                                    <a href="{{ route('appointments.invoice-pdf', $appointment) }}" target="_blank"
+                                                       class="inline-flex items-center justify-center w-full px-3 py-2 bg-red-600 text-white text-xs font-semibold rounded hover:bg-red-700 transition">
+                                                        <i class="fas fa-file-pdf mr-2"></i>Print PDF Invoice
+                                                    </a>
+                                                </div>
+                                            </div>
+                                            @endcan
+                                        @endif
+
+                                        @can('appointment.update_status')
+                                            <form action="{{ route('appointments.status', $appointment) }}" method="POST" class="mt-3 flex items-center gap-2">
+                                                @csrf
+                                                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</label>
+                                                <select name="status" class="px-2 py-1 text-xs border border-gray-300 rounded">
+                                                    @foreach($statusOptions as $value => $label)
+                                                        <option value="{{ $value }}" @selected($appointment->status === $value)>{{ $label }}</option>
+                                                    @endforeach
+                                                </select>
+                                                <button type="submit" class="px-3 py-1 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700">
+                                                    Update
+                                                </button>
+                                            </form>
+                                        @endcan
+                                    </div>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="px-6 py-8 text-center text-gray-500">
+                                <td colspan="8" class="px-6 py-8 text-center text-gray-500">
                                     <i class="fas fa-calendar-times text-3xl mb-3 block opacity-50"></i>
                                     No appointments found
                                 </td>

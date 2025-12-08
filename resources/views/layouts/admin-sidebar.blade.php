@@ -249,13 +249,18 @@
             <i class="fas fa-microscope text-xl mr-4"></i>
             <span>All Returned Lab Results</span>
             @php
-              $processedCount = \App\Models\LabRequest::where('doctor_id', auth()->user()->doctor->id ?? 0)
+              // Count only unserved lab results (no actions taken yet)
+              $unservedCount = \App\Models\LabRequest::where('doctor_id', auth()->user()->doctor->id ?? 0)
                   ->where('lab_status', 'processed')
+                  ->whereDoesntHave('prescriptions')
+                  ->whereDoesntHave('surgeries')
+                  ->whereDoesntHave('admissions')
+                  ->whereDoesntHave('additionalLabRequests')
                   ->count();
             @endphp
-            @if($processedCount > 0)
-              <span class="ml-auto bg-green-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
-                {{ $processedCount }}
+            @if($unservedCount > 0)
+              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+                {{ $unservedCount }}
               </span>
             @endif
           </a>

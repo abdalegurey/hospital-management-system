@@ -212,7 +212,16 @@ class DoctorController extends Controller
         
         $query = \App\Models\LabRequest::where('doctor_id', $user->doctor->id)
             ->where('lab_status', 'processed')
-            ->with(['patient', 'labTechnician', 'labResults.labTest', 'labResults.technician'])
+            ->with([
+                'patient', 
+                'labTechnician', 
+                'labResults.labTest', 
+                'labResults.technician',
+                'prescriptions',
+                'surgeries',
+                'admissions',
+                'additionalLabRequests'
+            ])
             ->orderBy('processed_date', 'desc');
 
         // Search filter
@@ -259,25 +268,43 @@ class DoctorController extends Controller
             abort(403, 'Access denied. Only doctors can view prescribed medicines.');
         }
 
-        $filters = $request->only(['search', 'from_date', 'to_date', 'patient_id']);
+        $filters = $request->only(['search', 'from_date', 'to_date', 'patient_id', 'status']);
         
         $query = \App\Models\Prescription::where('doctor_id', $user->doctor->id)
             ->whereNotNull('returned_lab_result_id')
             ->with(['patient', 'medicines', 'returnedLabResult'])
             ->orderBy('created_at', 'desc');
 
-        // Search filter
+        // Search filter - searches patient name, phone, medicines, diagnosis, and notes
         if (!empty($filters['search'])) {
             $searchTerm = $filters['search'];
             $query->where(function ($q) use ($searchTerm) {
+                // Search in patient: first name, last name, full name (concatenated), and phone number
                 $q->whereHas('patient', function ($q) use ($searchTerm) {
-                    $q->where('first_name', 'like', "%{$searchTerm}%")
-                      ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                    $q->where(function ($patientQuery) use ($searchTerm) {
+                        $patientQuery->where('first_name', 'like', "%{$searchTerm}%")
+                                    ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                                    ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$searchTerm}%"])
+                                    ->orWhere('phone', 'like', "%{$searchTerm}%")
+                                    ->orWhere('id', $searchTerm);
+                    });
                 })
+                // Search in medicines relationship
                 ->orWhereHas('medicines', function ($q) use ($searchTerm) {
                     $q->where('name', 'like', "%{$searchTerm}%");
-                });
+                })
+                // Search in medicines_data JSON field
+                ->orWhere('medicines_data', 'like', "%{$searchTerm}%")
+                // Search in diagnosis
+                ->orWhere('diagnosis', 'like', "%{$searchTerm}%")
+                // Search in notes
+                ->orWhere('notes', 'like', "%{$searchTerm}%");
             });
+        }
+
+        // Status filter
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
         }
 
         // Date filters
@@ -472,7 +499,16 @@ class DoctorController extends Controller
         
         $query = \App\Models\LabRequest::where('doctor_id', $user->doctor->id)
             ->where('lab_status', 'processed')
-            ->with(['patient', 'labTechnician', 'labResults.labTest', 'labResults.technician'])
+            ->with([
+                'patient', 
+                'labTechnician', 
+                'labResults.labTest', 
+                'labResults.technician',
+                'prescriptions',
+                'surgeries',
+                'admissions',
+                'additionalLabRequests'
+            ])
             ->orderBy('processed_date', 'desc');
 
         // Apply filters (same as returnedLabs method)

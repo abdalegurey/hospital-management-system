@@ -249,12 +249,28 @@
         <div class="info-grid">
             <div class="info-row">
                 <div class="info-cell">
-                    <div class="info-label">Doctor Name:</div>
-                    <div class="info-value">Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}</div>
+                    <div class="info-label">Requested By:</div>
+                    <div class="info-value">
+                        @if($labRequest->doctor)
+                            Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                        @elseif($labRequest->receptionist)
+                            {{ $labRequest->receptionist->name ?? 'Receptionist' }}
+                        @elseif($labRequest->doctor_name)
+                            {{ $labRequest->doctor_name }}
+                        @else
+                            N/A
+                        @endif
+                    </div>
                 </div>
                 <div class="info-cell">
                     <div class="info-label">Specialization:</div>
-                    <div class="info-value">{{ $labRequest->doctor->specialization }}</div>
+                    <div class="info-value">
+                        @if($labRequest->doctor && $labRequest->doctor->specialization)
+                            {{ $labRequest->doctor->specialization }}
+                        @else
+                            N/A
+                        @endif
+                    </div>
                 </div>
             </div>
         </div>
@@ -338,7 +354,15 @@
         <div class="signature-box">
             <div class="signature-line">
                 <strong>Reviewed By</strong><br>
-                Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                @if($labRequest->doctor)
+                    Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                @elseif($labRequest->receptionist)
+                    {{ $labRequest->receptionist->name ?? 'Receptionist' }}
+                @elseif($labRequest->doctor_name)
+                    {{ $labRequest->doctor_name }}
+                @else
+                    N/A
+                @endif
             </div>
         </div>
     </div>

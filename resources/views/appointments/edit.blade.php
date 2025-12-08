@@ -26,7 +26,7 @@
                     <label for="department_id" class="block text-sm font-medium text-gray-700 mb-1">Department <span class="text-red-500">*</span></label>
                     <select name="department_id" id="department_id" class="w-full px-3 py-2 border border-gray-300 rounded-md" required>
                         @foreach($departments as $department)
-                            <option value="{{ $department->id }}" {{ (old('department_id', $appointment->department_id) == $department->id) ? 'selected' : '' }}>
+                            <option value="{{ $department->id }}" {{ (old('department_id', $appointment->department_id ?? null) == $department->id) ? 'selected' : '' }}>
                                 {{ $department->name }}
                             </option>
                         @endforeach
@@ -37,7 +37,19 @@
                 <div>
                     <label for="doctor_id" class="block text-sm font-medium text-gray-700 mb-1">Doctor <span class="text-red-500">*</span></label>
                     <select name="doctor_id" id="doctor_id" class="w-full px-3 py-2 border border-gray-300 rounded-md" required>
-                        <!-- Options populated dynamically by department selection -->
+                        <option value="">Select Doctor</option>
+                        @if($appointment->doctor_id && $appointment->department_id)
+                            @php
+                                $selectedDept = $departments->firstWhere('id', $appointment->department_id);
+                            @endphp
+                            @if($selectedDept && $selectedDept->doctors)
+                                @foreach($selectedDept->doctors as $doctor)
+                                    <option value="{{ $doctor->id }}" {{ (old('doctor_id', $appointment->doctor_id) == $doctor->id) ? 'selected' : '' }}>
+                                        Dr. {{ $doctor->first_name }} {{ $doctor->last_name }} — ${{ number_format($doctor->consultation_fee ?? 0, 2) }}
+                                    </option>
+                                @endforeach
+                            @endif
+                        @endif
                     </select>
                     @error('doctor_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
@@ -47,10 +59,10 @@
                     <div class="relative">
                         <input type="text" id="consultation_fee_display"
                                class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100 text-gray-700"
-                               value="{{ old('is_free', $appointment->is_free) ? 'FREE' : '$' . number_format(old('consultation_fee', $appointment->consultation_fee ?? 0), 2) }}" readonly>
+                               value="{{ (old('payment_status', $appointment->payment_status) === 'Free') ? 'FREE' : '$' . number_format(old('consultation_fee', $appointment->consultation_fee ?? 0), 2) }}" readonly>
                         <input type="hidden" name="consultation_fee" id="consultation_fee" value="{{ old('consultation_fee', $appointment->consultation_fee ?? 0) }}">
                         <span class="absolute inset-y-0 right-3 flex items-center text-gray-400 text-sm" id="fee_label">
-                            {{ old('is_free', $appointment->is_free) ? 'FREE' : 'Auto' }}
+                            {{ (old('payment_status', $appointment->payment_status) === 'Free') ? 'FREE' : 'Auto' }}
                         </span>
                     </div>
                     <p class="text-xs text-gray-500 mt-1">Managed by HR, automatically applied when a doctor is selected.</p>
@@ -84,12 +96,24 @@
                 </div>
 
                 <div>
-                    <label class="flex items-center">
-                        <input type="checkbox" name="is_free" id="is_free" value="1" class="rounded border-gray-300 text-green-600 focus:ring-green-500"
-                               {{ old('is_free', $appointment->is_free) ? 'checked' : '' }}>
-                        <span class="ml-2 text-sm font-medium text-green-700">Free Appointment</span>
-                    </label>
-                    <p class="text-xs text-gray-500 mt-1 ml-6">Check to mark this appointment as free (no charge).</p>
+                    <label for="payment_status" class="block text-sm font-medium text-gray-700 mb-1">Payment Status <span class="text-red-500">*</span></label>
+                    <select name="payment_status" id="payment_status" class="w-full px-3 py-2 border border-gray-300 rounded-md" required>
+                        <option value="Paid" @selected(old('payment_status', $appointment->payment_status ?? 'Paid') === 'Paid')>Paid</option>
+                        <option value="Unpaid" @selected(old('payment_status', $appointment->payment_status) === 'Unpaid')>Unpaid</option>
+                        <option value="Partial" @selected(old('payment_status', $appointment->payment_status) === 'Partial')>Partial</option>
+                        <option value="Free" @selected(old('payment_status', $appointment->payment_status) === 'Free')>Free</option>
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1">Select the payment status for this appointment.</p>
+                    @error('payment_status') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+
+                <div id="amount_paid_section" style="display: {{ (old('payment_status', $appointment->payment_status) === 'Partial') ? 'block' : 'none' }};">
+                    <label for="amount_paid" class="block text-sm font-medium text-gray-700 mb-1">Amount Paid</label>
+                    <input type="number" name="amount_paid" id="amount_paid" step="0.01" min="0" 
+                           value="{{ old('amount_paid', $appointment->amount_paid ?? 0) }}"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                    <p class="text-xs text-gray-500 mt-1">Enter the amount paid (for partial payments).</p>
+                    @error('amount_paid') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
             </div>
 
@@ -108,9 +132,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const departmentSelect = document.getElementById('department_id');
     const consultationFeeDisplay = document.getElementById('consultation_fee_display');
     const consultationFeeInput = document.getElementById('consultation_fee');
-    const freeCheckbox = document.getElementById('is_free');
+    const paymentStatusSelect = document.getElementById('payment_status');
+    const amountPaidSection = document.getElementById('amount_paid_section');
+    const amountPaidInput = document.getElementById('amount_paid');
     const selectedDoctorId = @json(old('doctor_id', $appointment->doctor_id));
-    const isCurrentlyFree = {{ old('is_free', $appointment->is_free) ? 'true' : 'false' }};
+    const currentPaymentStatus = @json(old('payment_status', $appointment->payment_status ?? 'Paid'));
 
     function updateFeeDisplay(value, isFree = false) {
         const fee = isFree ? 0 : (parseFloat(value ?? 0) || 0);
@@ -123,33 +149,52 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    if (freeCheckbox) {
-        if (isCurrentlyFree) {
+    function handlePaymentStatusChange() {
+        const paymentStatus = paymentStatusSelect.value;
+        
+        if (paymentStatus === 'Free') {
             updateFeeDisplay(0, true);
-        }
-
-        freeCheckbox.addEventListener('change', function() {
-            const isFree = this.checked;
-            if (isFree) {
-                updateFeeDisplay(0, true);
-            } else {
-                const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
-                updateFeeDisplay(selectedOption ? selectedOption.dataset.fee : consultationFeeInput.value, false);
+            amountPaidSection.style.display = 'none';
+            amountPaidInput.value = 0;
+        } else if (paymentStatus === 'Unpaid') {
+            const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
+            const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : parseFloat(consultationFeeInput.value) || 0;
+            updateFeeDisplay(doctorFee, false);
+            amountPaidSection.style.display = 'none';
+            amountPaidInput.value = 0;
+        } else if (paymentStatus === 'Partial') {
+            const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
+            const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : parseFloat(consultationFeeInput.value) || 0;
+            updateFeeDisplay(doctorFee, false);
+            amountPaidSection.style.display = 'block';
+            if (!amountPaidInput.value || amountPaidInput.value == 0) {
+                amountPaidInput.value = (doctorFee / 2).toFixed(2);
             }
-        });
+        } else { // Paid
+            const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
+            const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : parseFloat(consultationFeeInput.value) || 0;
+            updateFeeDisplay(doctorFee, false);
+            amountPaidSection.style.display = 'none';
+            amountPaidInput.value = doctorFee.toFixed(2);
+        }
+    }
+
+    if (paymentStatusSelect) {
+        paymentStatusSelect.addEventListener('change', handlePaymentStatusChange);
     }
 
     function populateDoctors() {
         const departmentId = departmentSelect.value;
         doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
         
-        const isFree = freeCheckbox ? freeCheckbox.checked : isCurrentlyFree;
-        if (!isFree) {
-            updateFeeDisplay(selectedDoctorId ? consultationFeeInput.value : 0, false);
+        // Use Number() comparison to handle string/number mismatch
+        const selectedDept = departments.find(dept => Number(dept.id) === Number(departmentId));
+        if (!selectedDept) {
+            console.log('Department not found. ID:', departmentId, 'Available departments:', departments.map(d => ({id: d.id, name: d.name})));
+            return;
         }
-
-        const selectedDept = departments.find(dept => dept.id == departmentId);
-        if (!selectedDept || !selectedDept.doctors) {
+        if (!selectedDept.doctors || selectedDept.doctors.length === 0) {
+            console.log('No doctors found for department:', selectedDept.name);
             return;
         }
 
@@ -160,24 +205,58 @@ document.addEventListener('DOMContentLoaded', () => {
             option.dataset.fee = doctor.consultation_fee ?? 0;
             if (Number(doctor.id) === Number(selectedDoctorId)) {
                 option.selected = true;
-                if (!isFree) {
+                const paymentStatus = paymentStatusSelect ? paymentStatusSelect.value : currentPaymentStatus;
+                if (paymentStatus !== 'Free') {
                     updateFeeDisplay(option.dataset.fee, false);
                 }
             }
             doctorSelect.appendChild(option);
         });
+        
+        // Initialize payment status handler after doctors are loaded
+        if (paymentStatusSelect) {
+            handlePaymentStatusChange();
+        }
     }
 
     departmentSelect.addEventListener('change', populateDoctors);
     doctorSelect.addEventListener('change', event => {
-        const isFree = freeCheckbox ? freeCheckbox.checked : false;
-        if (!isFree) {
-            const fee = event.target.options[event.target.selectedIndex]?.dataset.fee ?? 0;
+        const paymentStatus = paymentStatusSelect ? paymentStatusSelect.value : 'Paid';
+        if (paymentStatus !== 'Free') {
+            const fee = event.target.options[event.target.selectedIndex]?.dataset.fee ?? parseFloat(consultationFeeInput.value) || 0;
             updateFeeDisplay(fee, false);
+            if (paymentStatus === 'Paid') {
+                amountPaidInput.value = fee.toFixed(2);
+            } else if (paymentStatus === 'Partial' && (!amountPaidInput.value || amountPaidInput.value == 0)) {
+                amountPaidInput.value = (fee / 2).toFixed(2);
+            }
         }
     });
 
-    populateDoctors();
+    // Initialize doctors on page load
+    // First, try to get department from select value
+    let departmentIdToUse = departmentSelect.value;
+    
+    // If no value, try to get from appointment data
+    if (!departmentIdToUse) {
+        const appointmentDepartmentId = @json($appointment->department_id);
+        if (appointmentDepartmentId) {
+            departmentIdToUse = appointmentDepartmentId;
+            departmentSelect.value = appointmentDepartmentId;
+        }
+    }
+    
+    // Populate doctors immediately if we have a department
+    if (departmentIdToUse) {
+        populateDoctors();
+    }
+    
+    // Also try after a short delay as fallback
+    setTimeout(() => {
+        if (departmentSelect.value && doctorSelect.options.length <= 1) {
+            populateDoctors();
+        }
+    }, 100);
 });
 </script>
 @endsection

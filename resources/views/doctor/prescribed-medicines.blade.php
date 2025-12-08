@@ -21,14 +21,26 @@
 
         <!-- Filters -->
         <form action="{{ route('doctor.prescribed-medicines') }}" method="GET" class="bg-white shadow rounded-lg p-4 mb-6">
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>
                     <input type="text" 
                            name="search" 
                            value="{{ $filters['search'] ?? '' }}" 
-                           placeholder="Patient name, medicine..." 
+                           placeholder="Patient name, phone, medicine, diagnosis..." 
                            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                    <select name="status" 
+                            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        <option value="">All Statuses</option>
+                        <option value="Pending" {{ ($filters['status'] ?? '') === 'Pending' ? 'selected' : '' }}>Pending</option>
+                        <option value="Active" {{ ($filters['status'] ?? '') === 'Active' ? 'selected' : '' }}>Active</option>
+                        <option value="Completed" {{ ($filters['status'] ?? '') === 'Completed' ? 'selected' : '' }}>Completed</option>
+                        <option value="Dispensed" {{ ($filters['status'] ?? '') === 'Dispensed' ? 'selected' : '' }}>Dispensed</option>
+                        <option value="Cancelled" {{ ($filters['status'] ?? '') === 'Cancelled' ? 'selected' : '' }}>Cancelled</option>
+                    </select>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">From Date</label>
@@ -98,6 +110,18 @@
                                         @if($prescription->medicines->count() > 3)
                                             <div class="text-xs text-blue-600 mt-1">+{{ $prescription->medicines->count() - 3 }} more medicines</div>
                                         @endif
+                                    @elseif($prescription->medicines_data && is_array($prescription->medicines_data) && count($prescription->medicines_data) > 0)
+                                        @foreach(array_slice($prescription->medicines_data, 0, 3) as $medicine)
+                                            <div class="mb-1">
+                                                <span class="font-medium">{{ $medicine['name'] ?? 'N/A' }}</span>
+                                                @if(isset($medicine['quantity']))
+                                                    <span class="text-xs text-gray-500">(Qty: {{ $medicine['quantity'] }})</span>
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                        @if(count($prescription->medicines_data) > 3)
+                                            <div class="text-xs text-blue-600 mt-1">+{{ count($prescription->medicines_data) - 3 }} more medicines</div>
+                                        @endif
                                     @else
                                         <span class="text-gray-500">No medicines listed</span>
                                     @endif
@@ -109,15 +133,17 @@
                             </td>
                             <td class="px-6 py-4">
                                 @php
-                                    $statusClass = match($prescription->status ?? 'Active') {
+                                    $statusClass = match($prescription->status ?? 'Pending') {
+                                        'Pending' => 'bg-yellow-100 text-yellow-800',
                                         'Active' => 'bg-green-100 text-green-800',
                                         'Completed' => 'bg-blue-100 text-blue-800',
+                                        'Dispensed' => 'bg-purple-100 text-purple-800',
                                         'Cancelled' => 'bg-red-100 text-red-800',
                                         default => 'bg-gray-100 text-gray-800',
                                     };
                                 @endphp
                                 <span class="px-2 py-1 rounded-full text-xs font-bold {{ $statusClass }}">
-                                    {{ $prescription->status ?? 'Active' }}
+                                    {{ $prescription->status ?? 'Pending' }}
                                 </span>
                             </td>
                             <td class="px-6 py-4 text-center">

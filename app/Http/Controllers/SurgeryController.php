@@ -125,11 +125,25 @@ class SurgeryController extends Controller
 
         $surgery = Surgery::create($validated);
 
+        // ✅ Automatically mark the lab result as "served" if this surgery is linked to a processed lab result
+        if ($surgery->returned_lab_result_id) {
+            $labResult = \App\Models\LabRequest::find($surgery->returned_lab_result_id);
+            if ($labResult && $labResult->isProcessed()) {
+                // The status is automatically "served" now since a surgery exists
+                // This ensures the lab result will show as "served" in the UI
+            }
+        }
+
         // ✅ Dispatch event - This will trigger listener to notify receptionist about payment
         SurgeryScheduled::dispatch($surgery);
 
+        $message = 'Surgery scheduled and sent to surgery department';
+        if ($surgery->returned_lab_result_id) {
+            $message .= '. Lab result #' . $surgery->returned_lab_result_id . ' status updated to "Served".';
+        }
+
         return redirect()->route('surgeries.show', $surgery)
-            ->with('success', 'Surgery scheduled and sent to surgery department');
+            ->with('success', $message);
     }
 
     /**

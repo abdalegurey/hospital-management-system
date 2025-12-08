@@ -61,9 +61,10 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Request ID</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Tests</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Lab Result Summary</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Processed By</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Processed Date</th>
+                            <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Status</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -121,9 +122,18 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-center">
+                                @php
+                                    $status = $labRequest->getReturnedLabResultStatus();
+                                @endphp
+                                <span class="px-3 py-1 rounded-full text-xs font-bold
+                                    {{ $status === 'served' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800' }}">
+                                    {{ ucfirst($status) }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 text-center">
                                 <div class="inline-flex gap-2">
                                     <a href="{{ route('lab-requests.show', $labRequest) }}" 
-                                       class="text-blue-600 hover:text-blue-900 font-medium" title="View Details">
+                                       class="text-blue-600 hover:text-blue-900 font-medium" title="View Details & Actions">
                                         <i class="fas fa-eye"></i>
                                     </a>
                                     <a href="{{ route('lab-requests.complete-pdf', $labRequest) }}" 
@@ -136,7 +146,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="6" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="7" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-2 text-gray-400"></i>
                                 <div>No returned lab results found</div>
                                 <div class="text-sm mt-1">Lab results will appear here once they are processed by lab technicians.</div>
@@ -153,4 +163,5 @@
     </div>
 </div>
 @endsection
+
 

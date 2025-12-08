@@ -33,11 +33,11 @@ class AppointmentController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
-        $filters = $request->only(['search', 'status', 'start_date', 'end_date']);
+        $filters = $request->only(['search', 'status', 'payment_status', 'start_date', 'end_date']);
         
         if ($user->role === 'Doctor') {
             $query = Appointment::where('doctor_id', $user->doctor->id)
-                ->with(['patient', 'department']);
+                ->with(['patient', 'doctor', 'department']);
         } else {
             $query = Appointment::with(['patient', 'doctor', 'department']);
         }
@@ -49,7 +49,8 @@ class AppointmentController extends Controller
                 $q->where('reason', 'like', "%{$searchTerm}%")
                   ->orWhereHas('patient', function ($q) use ($searchTerm) {
                       $q->where('first_name', 'like', "%{$searchTerm}%")
-                        ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                        ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                        ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$searchTerm}%"]);
                   });
             });
         }
@@ -57,6 +58,11 @@ class AppointmentController extends Controller
         // Filter by status
         if ($filters['status'] ?? null) {
             $query->where('status', $filters['status']);
+        }
+
+        // Filter by payment status
+        if ($filters['payment_status'] ?? null) {
+            $query->where('payment_status', $filters['payment_status']);
         }
 
         // Date range filtering
@@ -106,26 +112,46 @@ class AppointmentController extends Controller
             'reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string',
             'is_emergency' => 'nullable|boolean',
-            'is_free' => 'nullable|boolean',
+            'payment_status' => 'required|in:Paid,Unpaid,Partial,Free',
+            'amount_paid' => 'nullable|numeric|min:0',
             'consultation_fee' => 'nullable|numeric|min:0',
         ]);
 
-        // Handle checkbox values - if not present in request, set to false
+        // Handle checkbox values
         $validated['is_emergency'] = $request->has('is_emergency') ? (bool)$request->input('is_emergency') : false;
-        $validated['is_free'] = $request->has('is_free') ? (bool)$request->input('is_free') : false;
 
         $doctor = Doctor::findOrFail($validated['doctor_id']);
         $validated['status'] = 'Scheduled';
         
-        if ($validated['is_free']) {
+        $paymentStatus = $validated['payment_status'];
+        $doctorFee = $doctor->consultation_fee ?? 0;
+        
+        // Set consultation_fee based on payment status
+        if ($paymentStatus === 'Free') {
             $validated['consultation_fee'] = 0;
-        } elseif (isset($validated['consultation_fee'])) {
-            $validated['consultation_fee'] = max(0, $validated['consultation_fee']);
-            if ($validated['consultation_fee'] > ($doctor->consultation_fee ?? 0)) {
-                $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+            $validated['amount_paid'] = 0;
+            $validated['is_free'] = true;
+        } elseif ($paymentStatus === 'Unpaid') {
+            // For unpaid, consultation_fee should be 0 so it doesn't count in revenue
+            $validated['consultation_fee'] = 0;
+            $validated['amount_paid'] = 0;
+            $validated['is_free'] = false;
+        } elseif ($paymentStatus === 'Partial') {
+            // For partial, consultation_fee should be the doctor's fee
+            $validated['consultation_fee'] = $doctorFee;
+            $validated['amount_paid'] = $validated['amount_paid'] ?? 0;
+            $validated['is_free'] = false;
+            // Ensure amount_paid doesn't exceed consultation_fee
+            if ($validated['amount_paid'] > $validated['consultation_fee']) {
+                $validated['amount_paid'] = $validated['consultation_fee'];
             }
-        } else {
-            $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+        } else { // Paid
+            // For paid, consultation_fee should be the doctor's fee
+            $validated['consultation_fee'] = $doctorFee;
+            $validated['amount_paid'] = $doctorFee;
+            $validated['payment_date'] = now();
+            $validated['payment_received_by'] = Auth::id();
+            $validated['is_free'] = false;
         }
         
         $appointment = Appointment::create($validated);
@@ -181,31 +207,180 @@ class AppointmentController extends Controller
             'reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string',
             'is_emergency' => 'nullable|boolean',
-            'is_free' => 'nullable|boolean',
+            'payment_status' => 'required|in:Paid,Unpaid,Partial,Free',
+            'amount_paid' => 'nullable|numeric|min:0',
             'consultation_fee' => 'nullable|numeric|min:0',
         ]);
 
-        // Handle checkbox values - if not present in request, set to false
+        // Handle checkbox values
         $validated['is_emergency'] = $request->has('is_emergency') ? (bool)$request->input('is_emergency') : false;
-        $validated['is_free'] = $request->has('is_free') ? (bool)$request->input('is_free') : false;
 
         $doctor = Doctor::findOrFail($validated['doctor_id']);
+        $paymentStatus = $validated['payment_status'];
+        $doctorFee = $doctor->consultation_fee ?? 0;
         
-        if ($validated['is_free']) {
+        // Set consultation_fee based on payment status
+        if ($paymentStatus === 'Free') {
             $validated['consultation_fee'] = 0;
-        } elseif (isset($validated['consultation_fee'])) {
-            $validated['consultation_fee'] = max(0, $validated['consultation_fee']);
-            if ($validated['consultation_fee'] > ($doctor->consultation_fee ?? 0)) {
-                $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+            $validated['amount_paid'] = 0;
+            $validated['is_free'] = true;
+        } elseif ($paymentStatus === 'Unpaid') {
+            // For unpaid, consultation_fee should be 0 so it doesn't count in revenue
+            $validated['consultation_fee'] = 0;
+            $validated['amount_paid'] = 0;
+            $validated['is_free'] = false;
+        } elseif ($paymentStatus === 'Partial') {
+            // For partial, consultation_fee should be the doctor's fee
+            $validated['consultation_fee'] = $doctorFee;
+            $validated['amount_paid'] = $validated['amount_paid'] ?? ($appointment->amount_paid ?? 0);
+            $validated['is_free'] = false;
+            // Ensure amount_paid doesn't exceed consultation_fee
+            if ($validated['amount_paid'] > $validated['consultation_fee']) {
+                $validated['amount_paid'] = $validated['consultation_fee'];
             }
-        } else {
-            $validated['consultation_fee'] = $doctor->consultation_fee ?? 0;
+        } else { // Paid
+            // For paid, consultation_fee should be the doctor's fee
+            $validated['consultation_fee'] = $doctorFee;
+            $validated['amount_paid'] = $doctorFee;
+            $validated['payment_date'] = now();
+            $validated['payment_received_by'] = Auth::id();
+            $validated['is_free'] = false;
         }
 
         $appointment->update($validated);
 
         return redirect()->route('appointments.show', $appointment)
             ->with('success', 'Appointment updated successfully');
+    }
+
+    /**
+     * Process payment for an appointment
+     */
+    public function processPayment(Request $request, Appointment $appointment)
+    {
+        $user = Auth::user();
+        
+        // Only receptionists and admins can process payments
+        if (!in_array($user->role, ['Receptionist', 'Admin', 'admin'], true)) {
+            abort(403, 'Only receptionists can process payments.');
+        }
+
+        $validated = $request->validate([
+            'amount_paid' => 'required|numeric|min:0.01',
+        ]);
+
+        $amountPaid = (float) $validated['amount_paid'];
+        $currentPaid = (float) ($appointment->amount_paid ?? 0);
+        
+        // Get the actual doctor fee (if consultation_fee is 0, get from doctor relationship)
+        $actualDoctorFee = (float) ($appointment->consultation_fee ?? 0);
+        if ($actualDoctorFee == 0) {
+            // Load doctor if not already loaded
+            if (!$appointment->relationLoaded('doctor')) {
+                $appointment->load('doctor');
+            }
+            if ($appointment->doctor) {
+                $actualDoctorFee = (float) ($appointment->doctor->consultation_fee ?? 0);
+            }
+        }
+        
+        // Update consultation_fee to actual doctor fee when payment is processed
+        if ($actualDoctorFee > 0 && ($appointment->consultation_fee == 0 || $appointment->payment_status === 'Unpaid')) {
+            $appointment->consultation_fee = $actualDoctorFee;
+        }
+        
+        $totalFee = (float) $appointment->consultation_fee;
+        $newTotalPaid = $currentPaid + $amountPaid;
+
+        // Check if amount exceeds total fee
+        if ($newTotalPaid > $totalFee) {
+            return back()->with('error', 'Payment amount cannot exceed the total consultation fee of $' . number_format($totalFee, 2));
+        }
+
+        // Update payment status
+        if ($newTotalPaid >= $totalFee) {
+            $appointment->payment_status = 'Paid';
+            $appointment->amount_paid = $totalFee;
+        } elseif ($newTotalPaid > 0) {
+            $appointment->payment_status = 'Partial';
+            $appointment->amount_paid = $newTotalPaid;
+        } else {
+            $appointment->payment_status = 'Unpaid';
+            $appointment->amount_paid = 0;
+            // Set consultation_fee back to 0 when unpaid
+            $appointment->consultation_fee = 0;
+        }
+
+        $appointment->payment_date = now();
+        $appointment->payment_received_by = $user->id;
+        $appointment->save();
+
+        $message = 'Payment of $' . number_format($amountPaid, 2) . ' processed successfully.';
+        if ($appointment->payment_status === 'Paid') {
+            $message .= ' Appointment is now fully paid.';
+        } elseif ($appointment->payment_status === 'Partial') {
+            $remaining = $totalFee - $newTotalPaid;
+            $message .= ' Remaining balance: $' . number_format($remaining, 2);
+        }
+
+        return back()->with('success', $message);
+    }
+
+    /**
+     * Update payment status for an appointment
+     */
+    public function updatePaymentStatus(Request $request, Appointment $appointment)
+    {
+        $user = Auth::user();
+        
+        // Only receptionists and admins can update payment status
+        if (!in_array($user->role, ['Receptionist', 'Admin', 'admin'], true)) {
+            abort(403, 'Only receptionists can update payment status.');
+        }
+
+        $validated = $request->validate([
+            'payment_status' => 'required|in:Paid,Unpaid,Partial,Free',
+        ]);
+
+        // Load doctor relationship if not already loaded
+        if (!$appointment->relationLoaded('doctor')) {
+            $appointment->load('doctor');
+        }
+
+        $paymentStatus = $validated['payment_status'];
+        $doctorFee = $appointment->doctor->consultation_fee ?? 0;
+
+        // Update consultation_fee and amount_paid based on payment status
+        if ($paymentStatus === 'Free') {
+            $appointment->consultation_fee = 0;
+            $appointment->amount_paid = 0;
+            $appointment->is_free = true;
+        } elseif ($paymentStatus === 'Unpaid') {
+            // For unpaid, consultation_fee should be 0 so it doesn't count in revenue
+            $appointment->consultation_fee = 0;
+            $appointment->amount_paid = 0;
+            $appointment->is_free = false;
+        } elseif ($paymentStatus === 'Partial') {
+            // For partial, consultation_fee should be the doctor's fee
+            $appointment->consultation_fee = $doctorFee;
+            // Keep existing amount_paid if it exists, otherwise set to half
+            if (($appointment->amount_paid ?? 0) == 0) {
+                $appointment->amount_paid = $doctorFee / 2;
+            }
+            $appointment->is_free = false;
+        } else { // Paid
+            // For paid, consultation_fee should be the doctor's fee
+            $appointment->consultation_fee = $doctorFee;
+            $appointment->amount_paid = $doctorFee;
+            $appointment->payment_date = now();
+            $appointment->payment_received_by = $user->id;
+            $appointment->is_free = false;
+        }
+
+        $appointment->payment_status = $paymentStatus;
+        $appointment->save();
+
+        return back()->with('success', 'Payment status updated to ' . $paymentStatus . ' successfully.');
     }
 
     /**
@@ -322,5 +497,20 @@ class AppointmentController extends Controller
         $fileName = 'Appointment_' . $appointment->id . '_' . $appointment->patient->first_name . '_' . $appointment->patient->last_name . '.pdf';
         
         return $pdf->download($fileName);
+    }
+
+    /**
+     * Generate Invoice PDF for appointment
+     */
+    public function generateInvoicePdf(Appointment $appointment)
+    {
+        $appointment->load(['patient', 'doctor', 'department', 'paymentReceiver']);
+        
+        $pdf = Pdf::loadView('appointments.invoice-pdf', compact('appointment'))
+            ->setPaper('a4', 'portrait');
+        
+        $fileName = 'Appointment_Invoice_' . $appointment->id . '_' . $appointment->patient->first_name . '_' . $appointment->patient->last_name . '.pdf';
+        
+        return $pdf->stream($fileName);
     }
 }

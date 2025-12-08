@@ -81,13 +81,24 @@
                 </div>
 
                 <div>
-                    <label class="flex items-center">
-                        <input type="checkbox" name="is_free" id="is_free" value="1" 
-                               class="rounded border-gray-300 text-green-600 focus:ring-green-500"
-                               {{ old('is_free') ? 'checked' : '' }}>
-                        <span class="ml-2 text-sm font-medium text-green-700">Free Appointment</span>
-                    </label>
-                    <p class="text-xs text-gray-500 mt-1 ml-6">Check to mark this appointment as free (no charge).</p>
+                    <label for="payment_status" class="block text-sm font-medium text-gray-700 mb-1">Payment Status <span class="text-red-500">*</span></label>
+                    <select name="payment_status" id="payment_status" class="w-full px-3 py-2 border border-gray-300 rounded-md" required>
+                        <option value="Paid" @selected(old('payment_status', 'Paid') === 'Paid')>Paid</option>
+                        <option value="Unpaid" @selected(old('payment_status') === 'Unpaid')>Unpaid</option>
+                        <option value="Partial" @selected(old('payment_status') === 'Partial')>Partial</option>
+                        <option value="Free" @selected(old('payment_status') === 'Free')>Free</option>
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1">Select the payment status for this appointment.</p>
+                    @error('payment_status') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+
+                <div id="amount_paid_section" style="display: none;">
+                    <label for="amount_paid" class="block text-sm font-medium text-gray-700 mb-1">Amount Paid</label>
+                    <input type="number" name="amount_paid" id="amount_paid" step="0.01" min="0" 
+                           value="{{ old('amount_paid', 0) }}"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                    <p class="text-xs text-gray-500 mt-1">Enter the amount paid (for partial payments).</p>
+                    @error('amount_paid') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
             </div>
 
@@ -150,28 +161,62 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    const freeCheckbox = document.getElementById('is_free');
-    if (freeCheckbox) {
-        freeCheckbox.addEventListener('change', function() {
-            const isFree = this.checked;
-            if (isFree) {
-                updateFeeValue(0, true);
-            } else {
-                const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
-                updateFeeValue(selectedOption ? selectedOption.dataset.fee : 0, false);
+    const paymentStatusSelect = document.getElementById('payment_status');
+    const amountPaidSection = document.getElementById('amount_paid_section');
+    const amountPaidInput = document.getElementById('amount_paid');
+
+    function handlePaymentStatusChange() {
+        const paymentStatus = paymentStatusSelect.value;
+        
+        if (paymentStatus === 'Free') {
+            updateFeeValue(0, true);
+            amountPaidSection.style.display = 'none';
+            amountPaidInput.value = 0;
+        } else if (paymentStatus === 'Unpaid') {
+            const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
+            const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : 0;
+            updateFeeValue(doctorFee, false);
+            amountPaidSection.style.display = 'none';
+            amountPaidInput.value = 0;
+        } else if (paymentStatus === 'Partial') {
+            const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
+            const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : 0;
+            updateFeeValue(doctorFee, false);
+            amountPaidSection.style.display = 'block';
+            if (!amountPaidInput.value || amountPaidInput.value == 0) {
+                amountPaidInput.value = (doctorFee / 2).toFixed(2);
             }
-        });
+        } else { // Paid
+            const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
+            const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : 0;
+            updateFeeValue(doctorFee, false);
+            amountPaidSection.style.display = 'none';
+            amountPaidInput.value = doctorFee.toFixed(2);
+        }
+    }
+
+    if (paymentStatusSelect) {
+        paymentStatusSelect.addEventListener('change', handlePaymentStatusChange);
     }
 
     departmentSelect.addEventListener('change', (event) => {
         renderDoctorOptions(event.target.value);
+        if (paymentStatusSelect) {
+            handlePaymentStatusChange();
+        }
     });
 
     doctorSelect.addEventListener('change', (event) => {
-        const isFree = freeCheckbox ? freeCheckbox.checked : false;
-        if (!isFree) {
+        const paymentStatus = paymentStatusSelect ? paymentStatusSelect.value : 'Paid';
+        if (paymentStatus !== 'Free') {
             const selectedOption = event.target.options[event.target.selectedIndex];
-            updateFeeValue(selectedOption ? selectedOption.dataset.fee : 0, false);
+            const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : 0;
+            updateFeeValue(doctorFee, false);
+            if (paymentStatus === 'Paid') {
+                amountPaidInput.value = doctorFee.toFixed(2);
+            } else if (paymentStatus === 'Partial' && (!amountPaidInput.value || amountPaidInput.value == 0)) {
+                amountPaidInput.value = (doctorFee / 2).toFixed(2);
+            }
         }
     });
 
@@ -180,6 +225,11 @@ document.addEventListener('DOMContentLoaded', () => {
         renderDoctorOptions(departmentSelect.value);
     } else {
         updateFeeValue(0);
+    }
+    
+    // Initialize payment status handler
+    if (paymentStatusSelect) {
+        handlePaymentStatusChange();
     }
 });
 </script>

@@ -36,14 +36,20 @@ class Appointment extends Model
         'is_emergency',
         'is_free',
         'consultation_fee',
+        'payment_status',
+        'amount_paid',
+        'payment_date',
+        'payment_received_by',
     ];
 
     protected $casts = [
         'appointment_date' => 'datetime',
         'completed_at' => 'datetime',
+        'payment_date' => 'datetime',
         'is_emergency' => 'boolean',
         'is_free' => 'boolean',
         'consultation_fee' => 'decimal:2',
+        'amount_paid' => 'decimal:2',
     ];
 
     protected static function boot()
@@ -126,5 +132,24 @@ class Appointment extends Model
     public function radiologyRequests()
     {
         return $this->hasMany(RadiologyRequest::class);
+    }
+
+    public function paymentReceiver()
+    {
+        return $this->belongsTo(User::class, 'payment_received_by');
+    }
+
+    /**
+     * Get the payment status badge color
+     */
+    public function getPaymentStatusColor(): string
+    {
+        return match($this->payment_status) {
+            'Paid' => 'bg-green-100 text-green-800',
+            'Unpaid' => 'bg-red-100 text-red-800',
+            'Partial' => 'bg-yellow-100 text-yellow-800',
+            'Free' => 'bg-blue-100 text-blue-800',
+            default => 'bg-gray-100 text-gray-800',
+        };
     }
 }

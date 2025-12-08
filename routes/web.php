@@ -20,7 +20,10 @@ Route::middleware(['auth'])->group(function () {
     // Appointments Routes
     Route::resource('appointments', App\Http\Controllers\AppointmentController::class);
     Route::post('appointments/{appointment}/status', [App\Http\Controllers\AppointmentController::class, 'updateStatus'])->name('appointments.status');
+    Route::post('appointments/{appointment}/process-payment', [App\Http\Controllers\AppointmentController::class, 'processPayment'])->name('appointments.process-payment');
+    Route::put('appointments/{appointment}/update-payment-status', [App\Http\Controllers\AppointmentController::class, 'updatePaymentStatus'])->name('appointments.update-payment-status');
     Route::get('appointments/{appointment}/pdf', [App\Http\Controllers\AppointmentController::class, 'generatePdf'])->name('appointments.pdf');
+    Route::get('appointments/{appointment}/invoice-pdf', [App\Http\Controllers\AppointmentController::class, 'generateInvoicePdf'])->name('appointments.invoice-pdf');
 
     // Doctor Routes
     Route::get('doctor/appointments', [App\Http\Controllers\DoctorController::class, 'appointments'])->name('doctor.appointments');
@@ -95,6 +98,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('lab-requests/{labRequest}/results/create', [App\Http\Controllers\LabResultController::class, 'create'])->name('lab-results.create');
     Route::post('lab-requests/{labRequest}/results', [App\Http\Controllers\LabResultController::class, 'store'])->name('lab-results.store');
     Route::get('lab-results/history', [App\Http\Controllers\LabResultController::class, 'history'])->name('lab-results.history');
+    Route::get('lab-results/{labResult}/edit', [App\Http\Controllers\LabResultController::class, 'edit'])->name('lab-results.edit');
+    Route::put('lab-results/{labResult}', [App\Http\Controllers\LabResultController::class, 'update'])->name('lab-results.update');
     Route::get('lab-results/{labRequest}/download-attachment', [App\Http\Controllers\LabResultController::class, 'downloadAttachment'])->name('lab-results.download-attachment');
 
     // Surgery Routes

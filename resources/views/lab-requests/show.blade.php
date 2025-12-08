@@ -484,45 +484,65 @@
         <!-- Doctor's Medical Decisions (After Lab Results Processed) -->
         @if(auth()->user()->role === 'Doctor' && $labRequest->isProcessed())
             <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg shadow-lg p-6 border-2 border-blue-200">
-                <div class="flex items-center mb-4">
-                    <i class="fas fa-stethoscope text-3xl text-blue-600 mr-3"></i>
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center">
+                        <i class="fas fa-stethoscope text-3xl text-blue-600 mr-3"></i>
+                        <div>
+                            <h2 class="font-bold text-xl text-gray-900">Returned Lab Results - Medical Actions</h2>
+                            <p class="text-sm text-gray-600">Lab results have been processed. Take the next medical action based on the results.</p>
+                        </div>
+                    </div>
                     <div>
-                        <h2 class="font-bold text-xl text-gray-900">Returned Lab Results - Medical Actions</h2>
-                        <p class="text-sm text-gray-600">Lab results have been processed. Take the next medical action based on the results.</p>
+                        @php
+                            $status = $labRequest->getReturnedLabResultStatus();
+                        @endphp
+                        <span class="px-4 py-2 rounded-full text-sm font-bold
+                            {{ $status === 'served' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800' }}">
+                            Status: {{ ucfirst($status) }}
+                        </span>
                     </div>
                 </div>
                 
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <!-- Write Prescription -->
+                    <!-- Prescribe Medicine -->
                     <a href="{{ route('prescriptions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-purple-600 hover:bg-purple-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-prescription-bottle text-3xl mb-2"></i>
-                        <p class="font-bold">Write Prescription</p>
+                        <p class="font-bold">Prescribe Medicine</p>
                         <p class="text-xs mt-1 opacity-90">Prescribe medication</p>
                     </a>
                     
-                    <!-- Request Another Lab Test -->
-                    <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id, 'returned_lab_result_id' => $labRequest->id]) }}" 
+                    <!-- Create Another Lab Request -->
+                    <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-green-600 hover:bg-green-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-flask text-3xl mb-2"></i>
-                        <p class="font-bold">Request Lab Test</p>
+                        <p class="font-bold">Create Another Lab Request</p>
                         <p class="text-xs mt-1 opacity-90">Order more tests</p>
                     </a>
                     
-                    <!-- Schedule Surgery -->
+                    <!-- Order Surgery -->
                     <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-red-600 hover:bg-red-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-procedures text-3xl mb-2"></i>
-                        <p class="font-bold">Schedule Surgery</p>
+                        <p class="font-bold">Order Surgery</p>
                         <p class="text-xs mt-1 opacity-90">Plan operation</p>
                     </a>
                     
-                    <!-- Admit Patient -->
+                    <!-- Create Admission -->
                     <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-orange-600 hover:bg-orange-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-hospital-user text-3xl mb-2"></i>
-                        <p class="font-bold">Admit Patient</p>
+                        <p class="font-bold">Create Admission</p>
                         <p class="text-xs mt-1 opacity-90">In-patient care</p>
+                    </a>
+                </div>
+                
+                <!-- Download PDF Button -->
+                <div class="mt-4 flex justify-center">
+                    <a href="{{ route('lab-requests.complete-pdf', $labRequest) }}" 
+                       target="_blank"
+                       class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg shadow-lg transition transform hover:scale-105">
+                        <i class="fas fa-file-pdf mr-2"></i>View/Download PDF Lab Result
                     </a>
                 </div>
             </div>

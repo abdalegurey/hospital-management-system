@@ -203,9 +203,11 @@ class DashboardController extends Controller
                 ->limit(10)
                 ->get();
             
-            // Patient Income (Appointments consultation fees) - Include all paid appointments
-            $appointmentQuery = Appointment::whereBetween('appointment_date', [$filterStartDate, $filterEndDate]);
-            $monthlyPatientRevenue = (clone $appointmentQuery)->sum('consultation_fee');
+            // Patient Income (Appointments consultation fees) - Only include paid appointments
+            $appointmentQuery = Appointment::whereBetween('appointment_date', [$filterStartDate, $filterEndDate])
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0);
+            $monthlyPatientRevenue = (clone $appointmentQuery)->sum('amount_paid');
             $monthlyPatientCount = (clone $appointmentQuery)->count();
             
             // Lab Income - Include all payments (Paid and Partial)
@@ -231,20 +233,29 @@ class DashboardController extends Controller
             $currentYearStart = now()->startOfYear();
             $currentYearEnd = now()->endOfYear();
             
-            // Daily Revenue
-            $dailyPatientRevenue = Appointment::whereBetween('appointment_date', [$todayStart, $todayEnd])->sum('consultation_fee');
+            // Daily Revenue - Count consultation_fee for Paid/Partial/Free appointments (not Unpaid)
+            $dailyPatientRevenue = Appointment::whereBetween('appointment_date', [$todayStart, $todayEnd])
+                ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
+                ->where('consultation_fee', '>', 0)
+                ->sum('consultation_fee');
             $dailyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$todayStart, $todayEnd])->sum('paid_amount');
             $dailySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
             $dailyTotalRevenue = $dailyPatientRevenue + $dailyLabRevenue + $dailySurgeryRevenue;
             
-            // Monthly Revenue (Current Month)
-            $monthlyPatientRevenueCurrent = Appointment::whereBetween('appointment_date', [$currentMonthStart, $currentMonthEnd])->sum('consultation_fee');
+            // Monthly Revenue (Current Month) - Count consultation_fee for Paid/Partial/Free appointments
+            $monthlyPatientRevenueCurrent = Appointment::whereBetween('appointment_date', [$currentMonthStart, $currentMonthEnd])
+                ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
+                ->where('consultation_fee', '>', 0)
+                ->sum('consultation_fee');
             $monthlyLabRevenueCurrent = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentMonthStart, $currentMonthEnd])->sum('paid_amount');
             $monthlySurgeryRevenueCurrent = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
             $monthlyTotalRevenueCurrent = $monthlyPatientRevenueCurrent + $monthlyLabRevenueCurrent + $monthlySurgeryRevenueCurrent;
             
-            // Yearly Revenue (Current Year)
-            $yearlyPatientRevenue = Appointment::whereBetween('appointment_date', [$currentYearStart, $currentYearEnd])->sum('consultation_fee');
+            // Yearly Revenue (Current Year) - Count consultation_fee for Paid/Partial/Free appointments
+            $yearlyPatientRevenue = Appointment::whereBetween('appointment_date', [$currentYearStart, $currentYearEnd])
+                ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
+                ->where('consultation_fee', '>', 0)
+                ->sum('consultation_fee');
             $yearlyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentYearStart, $currentYearEnd])->sum('paid_amount');
             $yearlySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
             $yearlyTotalRevenue = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue;
@@ -256,7 +267,10 @@ class DashboardController extends Controller
                 $monthEnd = now()->subMonths($i)->endOfMonth();
                 $monthName = $monthStart->format('M Y');
                 
-                $monthPatientRevenue = Appointment::whereBetween('appointment_date', [$monthStart, $monthEnd])->sum('consultation_fee');
+                $monthPatientRevenue = Appointment::whereBetween('appointment_date', [$monthStart, $monthEnd])
+                    ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
+                    ->where('consultation_fee', '>', 0)
+                    ->sum('consultation_fee');
                 $monthLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$monthStart, $monthEnd])->sum('paid_amount');
                 $monthSurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
                 $monthTotal = $monthPatientRevenue + $monthLabRevenue + $monthSurgeryRevenue;
@@ -274,9 +288,10 @@ class DashboardController extends Controller
             $selectedMonthStart = \Carbon\Carbon::create($selectedYear, $selectedMonth, 1)->startOfMonth();
             $selectedMonthEnd = \Carbon\Carbon::create($selectedYear, $selectedMonth, 1)->endOfMonth();
             
-            // Appointment Transactions
+            // Appointment Transactions - Show Paid/Partial/Free appointments (not Unpaid)
             $appointmentTransactions = Appointment::with(['patient', 'doctor', 'department'])
                 ->whereBetween('appointment_date', [$selectedMonthStart, $selectedMonthEnd])
+                ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
                 ->where('consultation_fee', '>', 0)
                 ->orderBy('appointment_date', 'desc')
                 ->get();
@@ -295,7 +310,7 @@ class DashboardController extends Controller
                 ->orderBy('payment_date', 'desc')
                 ->get();
             
-            // Calculate totals for selected month
+            // Calculate totals for selected month - Use consultation_fee for appointments
             $selectedMonthPatientRevenue = $appointmentTransactions->sum('consultation_fee');
             $selectedMonthLabRevenue = $labTransactions->sum('paid_amount');
             $selectedMonthSurgeryRevenue = $surgeryTransactions->sum('amount_paid');
@@ -305,7 +320,10 @@ class DashboardController extends Controller
             $prevStartDate = $filterStartDate->copy()->subMonth();
             $prevEndDate = $filterEndDate->copy()->subMonth();
             
-            $prevPatientRevenue = Appointment::whereBetween('appointment_date', [$prevStartDate, $prevEndDate])->sum('consultation_fee');
+            $prevPatientRevenue = Appointment::whereBetween('appointment_date', [$prevStartDate, $prevEndDate])
+                ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
+                ->where('consultation_fee', '>', 0)
+                ->sum('consultation_fee');
             $prevLabRevenue = LabRequest::where('payment_status', 'Paid')
                 ->whereBetween('paid_at', [$prevStartDate, $prevEndDate])
                 ->sum('paid_amount');
