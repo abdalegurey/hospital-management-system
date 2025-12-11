@@ -41,6 +41,7 @@ class LabRequest extends Model
         'receptionist_id',
         'created_by',
         'returned_lab_result_id',
+        'returned_radiology_result_id', // For lab requests from radiology results
         'selected_tests',
         'custom_test_name',
         'total_amount',
@@ -150,6 +151,11 @@ class LabRequest extends Model
     public function additionalLabRequests()
     {
         return $this->hasMany(LabRequest::class, 'returned_lab_result_id');
+    }
+
+    public function returnedRadiologyResult()
+    {
+        return $this->belongsTo(RadiologyResult::class, 'returned_radiology_result_id');
     }
 
     /**

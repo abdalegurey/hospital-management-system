@@ -112,6 +112,94 @@
                 </div>
             </div>
 
+            <!-- Radiology Statistics Section -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-8">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-2xl font-bold text-gray-900">☢️ Radiology Statistics</h2>
+                    <a href="{{ route('dashboard.radiology-pdf') }}" target="_blank" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700">
+                        <i class="fas fa-file-pdf mr-2"></i>Generate PDF Report
+                    </a>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                    <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg p-4">
+                        <p class="text-blue-100 text-sm font-medium">Total Requests</p>
+                        <p class="text-2xl font-bold">{{ $totalRadiologyRequests }}</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg p-4">
+                        <p class="text-green-100 text-sm font-medium">Completed</p>
+                        <p class="text-2xl font-bold">{{ $completedRadiologyRequests }}</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-orange-500 to-orange-600 text-white rounded-lg p-4">
+                        <p class="text-orange-100 text-sm font-medium">Pending Payments</p>
+                        <p class="text-2xl font-bold">{{ $pendingRadiologyPayments }}</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-lg p-4">
+                        <p class="text-purple-100 text-sm font-medium">Processing</p>
+                        <p class="text-2xl font-bold">{{ $processingRadiologyRequests }}</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <div class="bg-gray-50 rounded-lg p-4">
+                        <p class="text-sm text-gray-600">Total Results</p>
+                        <p class="text-xl font-bold text-gray-900">{{ $totalRadiologyResults }}</p>
+                    </div>
+                    <div class="bg-gray-50 rounded-lg p-4">
+                        <p class="text-sm text-gray-600">Final Results</p>
+                        <p class="text-xl font-bold text-green-600">{{ $finalRadiologyResults }}</p>
+                    </div>
+                    <div class="bg-gray-50 rounded-lg p-4">
+                        <p class="text-sm text-gray-600">Total Revenue</p>
+                        <p class="text-xl font-bold text-green-600">${{ number_format($totalRadiologyRevenue, 2) }}</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="bg-blue-50 rounded-lg p-4">
+                        <p class="text-sm text-gray-600">Today's Revenue</p>
+                        <p class="text-xl font-bold text-blue-600">${{ number_format($todayRadiologyRevenue, 2) }}</p>
+                    </div>
+                    <div class="bg-green-50 rounded-lg p-4">
+                        <p class="text-sm text-gray-600">Monthly Revenue</p>
+                        <p class="text-xl font-bold text-green-600">${{ number_format($monthlyRadiologyRevenue, 2) }}</p>
+                    </div>
+                    <div class="bg-purple-50 rounded-lg p-4">
+                        <p class="text-sm text-gray-600">Monthly Breakdown</p>
+                        <a href="{{ route('radiology.payments.index') }}" class="text-purple-600 hover:text-purple-800 text-sm font-medium">
+                            View Details <i class="fas fa-arrow-right ml-1"></i>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Monthly Breakdown Table -->
+                <div class="mt-6">
+                    <h3 class="text-lg font-bold text-gray-900 mb-4">Monthly Breakdown (Last 12 Months)</h3>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Month</th>
+                                    <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Requests</th>
+                                    <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Results</th>
+                                    <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Revenue</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                @foreach($radiologyMonthlyBreakdown as $month)
+                                <tr class="hover:bg-gray-50">
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{{ $month['month'] }}</td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-600">{{ $month['requests'] }}</td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-600">{{ $month['results'] }}</td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-green-600 font-semibold">${{ number_format($month['revenue'], 2) }}</td>
+                                </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
             <!-- Lab Revenue Statistics -->
             <div class="bg-gradient-to-r from-purple-500 to-blue-600 rounded-lg shadow-lg p-6 mb-8">
                 <h3 class="text-white text-xl font-bold mb-4 flex items-center">

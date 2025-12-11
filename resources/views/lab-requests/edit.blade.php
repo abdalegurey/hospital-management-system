@@ -50,6 +50,76 @@
                 </div>
             </div>
 
+            <!-- Currently Selected Tests Table -->
+            @php
+                $selectedTests = old('selected_tests', $labRequest->selected_tests ?? []);
+                $selectedTestObjects = \App\Models\LabTestManagement::whereIn('id', $selectedTests)->get();
+            @endphp
+            
+            @if($selectedTestObjects->count() > 0)
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-bold text-blue-600">Currently Selected Tests</h2>
+                    <span class="px-3 py-1 bg-blue-100 text-blue-800 rounded-full font-semibold">
+                        {{ $selectedTestObjects->count() }} Test(s)
+                    </span>
+                </div>
+                
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">#</th>
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Test Name</th>
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Category</th>
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Price</th>
+                                <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            @foreach($selectedTestObjects as $index => $test)
+                            <tr class="hover:bg-gray-50">
+                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                    {{ $index + 1 }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <div class="text-sm font-medium text-gray-900">{{ $test->test_name }}</div>
+                                    @if($test->code)
+                                        <div class="text-xs text-gray-500">Code: {{ $test->code }}</div>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <span class="px-2 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800">
+                                        {{ $test->category ?? 'General' }}
+                                    </span>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                    ${{ number_format($test->price, 2) }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-center">
+                                    <div class="flex items-center justify-center gap-2">
+                                        <button type="button" 
+                                                onclick="editTest({{ $test->id }})"
+                                                class="px-3 py-1 bg-blue-600 text-white text-xs font-medium rounded hover:bg-blue-700 transition"
+                                                title="Edit Test">
+                                            <i class="fas fa-edit mr-1"></i>Edit
+                                        </button>
+                                        <button type="button" 
+                                                onclick="removeTest({{ $test->id }})"
+                                                class="px-3 py-1 bg-red-600 text-white text-xs font-medium rounded hover:bg-red-700 transition"
+                                                title="Remove Test">
+                                            <i class="fas fa-times-circle mr-1"></i>Remove
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            @endif
+
             <!-- Test Selection -->
             <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
                 <div class="flex justify-between items-center mb-4">
@@ -68,10 +138,6 @@
                     <p class="font-medium">No tests found matching your search</p>
                 </div>
                 
-                @php
-                    $selectedTests = old('selected_tests', $labRequest->selected_tests ?? []);
-                @endphp
-
                 @foreach($tests as $category => $categoryTests)
                     <div class="mb-6 border-2 border-gray-200 rounded-lg p-4">
                         <h3 class="font-bold text-lg bg-gradient-to-r from-purple-500 to-purple-600 text-white px-4 py-2 rounded mb-3">
@@ -83,6 +149,8 @@
                                     <input type="checkbox" name="selected_tests[]" value="{{ $test->id }}" 
                                            data-price="{{ $test->price }}"
                                            data-name="{{ $test->test_name }}"
+                                           data-category="{{ $test->category ?? 'General' }}"
+                                           data-code="{{ $test->code ?? '' }}"
                                            class="h-5 w-5 text-blue-600 test-checkbox rounded focus:ring-2 focus:ring-blue-500"
                                            @checked(in_array($test->id, $selectedTests))>
                                     <span class="ml-3 flex-1">
@@ -161,7 +229,9 @@ document.addEventListener('DOMContentLoaded', function() {
         });
 
         testCountEl.textContent = count;
-        totalAmountEl.textContent = total.toFixed(2);
+        if (totalAmountEl) {
+            totalAmountEl.textContent = total.toFixed(2);
+        }
         
         if (tests.length > 0) {
             testListEl.innerHTML = tests.map(test => `• ${test}`).join('<br>');
@@ -186,11 +256,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 let categoryHasVisible = false;
 
                 testLabels.forEach(label => {
-                    const testName = label.querySelector('.font-medium').textContent.toLowerCase();
-                    const testPrice = label.querySelector('.text-green-600').textContent.toLowerCase();
+                    const testNameEl = label.querySelector('.font-medium');
+                    if (!testNameEl) return;
                     
-                    // Check if test name or price matches search
-                    if (testName.includes(searchTerm) || testPrice.includes(searchTerm)) {
+                    const testName = testNameEl.textContent.toLowerCase();
+                    
+                    // Check if test name matches search
+                    if (testName.includes(searchTerm)) {
                         label.style.display = '';
                         categoryHasVisible = true;
                         visibleTests++;
@@ -219,6 +291,51 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initial calculation
     updateSummary();
 });
+
+// Function to remove test from selection
+function removeTest(testId) {
+    if (confirm('Are you sure you want to remove this test from the selection?')) {
+        const checkbox = document.querySelector(`input[type="checkbox"][value="${testId}"]`);
+        if (checkbox) {
+            checkbox.checked = false;
+            checkbox.dispatchEvent(new Event('change'));
+            
+            // Reload page to update table
+            setTimeout(() => {
+                window.location.reload();
+            }, 300);
+        }
+    }
+}
+
+// Function to edit test (scroll to test in selection area and highlight it)
+function editTest(testId) {
+    const checkbox = document.querySelector(`input[type="checkbox"][value="${testId}"]`);
+    if (checkbox) {
+        // Scroll to the test checkbox
+        checkbox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        
+        // Highlight the test label
+        const label = checkbox.closest('label');
+        if (label) {
+            label.style.backgroundColor = '#dbeafe';
+            label.style.borderColor = '#3b82f6';
+            label.style.borderWidth = '3px';
+            
+            // Remove highlight after 3 seconds
+            setTimeout(() => {
+                label.style.backgroundColor = '';
+                label.style.borderColor = '';
+                label.style.borderWidth = '';
+            }, 3000);
+        }
+        
+        // Focus on the checkbox
+        checkbox.focus();
+    } else {
+        alert('Test not found in the selection area.');
+    }
+}
 </script>
 @endsection
 

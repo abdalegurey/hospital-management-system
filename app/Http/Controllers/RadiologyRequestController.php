@@ -11,6 +11,7 @@ use App\Models\RadiologyEquipment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use PDF; // barryvdh/laravel-dompdf
 
 class RadiologyRequestController extends Controller
 {
@@ -30,6 +31,13 @@ class RadiologyRequestController extends Controller
         // Filter by role
         if ($user->role === 'Doctor') {
             $query->where('doctor_id', $user->doctor->id ?? 0);
+        } elseif ($user->role === 'Radiologist') {
+            // Radiologist sees only Paid/Partial requests without results
+            $query->whereIn('payment_status', ['Paid', 'Partial'])
+                  ->whereDoesntHave('result');
+        } elseif ($user->role === 'Receptionist') {
+            // Receptionist sees Unpaid and Pending Payment requests
+            $query->whereIn('payment_status', ['Unpaid', 'Pending Payment']);
         }
 
         // Filter by payment status
@@ -49,7 +57,12 @@ class RadiologyRequestController extends Controller
                 $q->where('request_number', 'like', "%{$search}%")
                   ->orWhereHas('patient', function($q) use ($search) {
                       $q->where('first_name', 'like', "%{$search}%")
-                        ->orWhere('last_name', 'like', "%{$search}%");
+                        ->orWhere('last_name', 'like', "%{$search}%")
+                        ->orWhere('phone', 'like', "%{$search}%");
+                  })
+                  ->orWhereHas('radiologyTest', function($q) use ($search) {
+                      $q->where('test_name', 'like', "%{$search}%")
+                        ->orWhere('name', 'like', "%{$search}%");
                   });
             });
         }
@@ -63,6 +76,98 @@ class RadiologyRequestController extends Controller
     }
 
     /**
+     * Display radiology requests queue for Radiologist
+     */
+    public function queue(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Radiologist') {
+            abort(403, 'Access denied. Only Radiologists can view the radiology queue.');
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'priority', 'status']);
+        
+        // Only show Paid/Partial requests without results
+        $query = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+            ->whereDoesntHave('result')
+            ->with([
+                'patient',
+                'doctor',
+                'receptionist',
+                'radiologyTest.department',
+                'equipment',
+                'appointment'
+            ])
+            ->orderByRaw("FIELD(priority, 'Emergency', 'Urgent', 'Routine')")
+            ->orderBy('requested_at', 'desc');
+
+        // Enhanced Search filter - searches patient name (full name), phone, test name, request number, and ID
+        if (!empty($filters['search'])) {
+            $searchTerm = trim($filters['search']);
+            $query->where(function($q) use ($searchTerm) {
+                // Search by request number
+                $q->where('request_number', 'like', "%{$searchTerm}%")
+                  // Search by request ID
+                  ->orWhere('id', 'like', "%{$searchTerm}%")
+                  // Search by patient - full name (first_name + last_name), first name, last name, or phone
+                  ->orWhereHas('patient', function($q) use ($searchTerm) {
+                      $q->where('first_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('phone', 'like', "%{$searchTerm}%")
+                        // Search full name (first_name + last_name) - handles "John Doe" searches
+                        ->orWhereRaw("CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, '')) LIKE ?", ["%{$searchTerm}%"]);
+                  })
+                  // Search by radiology test name
+                  ->orWhereHas('radiologyTest', function($q) use ($searchTerm) {
+                      $q->where('test_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('name', 'like', "%{$searchTerm}%");
+                  });
+            });
+        }
+
+        // Date range filters - filter by requested_at date
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('requested_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('requested_at', '<=', $filters['to_date']);
+        }
+        
+        // Validate date range if both dates are provided
+        if (!empty($filters['from_date']) && !empty($filters['to_date'])) {
+            // Ensure from_date is not greater than to_date
+            if ($filters['from_date'] > $filters['to_date']) {
+                // If from_date > to_date, swap them
+                $temp = $filters['from_date'];
+                $filters['from_date'] = $filters['to_date'];
+                $filters['to_date'] = $temp;
+                // Re-apply filters with swapped dates
+                $query->whereDate('requested_at', '>=', $filters['from_date'])
+                      ->whereDate('requested_at', '<=', $filters['to_date']);
+            }
+        }
+
+        // Priority filter
+        if (!empty($filters['priority'])) {
+            $query->where('priority', $filters['priority']);
+        }
+
+        // Status filter - Only apply if explicitly set and not 'all'
+        // CRITICAL: Don't filter by status by default to ensure ALL Paid/Partial requests appear
+        if (!empty($filters['status']) && $filters['status'] !== 'all' && $filters['status'] !== '') {
+            $query->where('status', $filters['status']);
+        }
+
+        $radiologyRequests = $query->paginate(20)->withQueryString();
+
+        return view('radiology.requests.queue', [
+            'radiologyRequests' => $radiologyRequests,
+            'filters' => $filters
+        ]);
+    }
+
+    /**
      * Show the form for creating a new radiology request.
      */
     public function create(Request $request)
@@ -72,7 +177,15 @@ class RadiologyRequestController extends Controller
 
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::where('is_available', true)->orderBy('first_name')->get();
-        $tests = RadiologyTest::where('is_active', true)->with('department')->orderBy('name')->get();
+        // Group tests by department for better organization in the view
+        $tests = RadiologyTest::where('is_active', true)
+            ->with('department')
+            ->orderBy('test_name')
+            ->orderBy('name')
+            ->get()
+            ->groupBy(function($test) {
+                return $test->department ? $test->department->name : 'General';
+            });
         $equipment = RadiologyEquipment::where('status', 'Operational')->with('department')->get();
         $appointments = $patientId 
             ? Appointment::where('patient_id', $patientId)->orderByDesc('appointment_date')->get()
@@ -98,7 +211,9 @@ class RadiologyRequestController extends Controller
             'patient_id' => 'required|exists:patients,id',
             'appointment_id' => 'nullable|exists:appointments,id',
             'doctor_id' => 'nullable|exists:doctors,id',
-            'radiology_test_id' => 'required|exists:radiology_tests,id',
+            'radiology_test_id' => 'nullable|exists:radiology_tests,id', // Made nullable for multi-test support
+            'radiology_test_ids' => 'required_without:radiology_test_id|array', // Multi-test support
+            'radiology_test_ids.*' => 'exists:radiology_tests,id',
             'radiology_equipment_id' => 'nullable|exists:radiology_equipment,id',
             'clinical_history' => 'nullable|string',
             'indication' => 'nullable|string',
@@ -110,28 +225,53 @@ class RadiologyRequestController extends Controller
         ]);
 
         $user = Auth::user();
-        $test = RadiologyTest::findOrFail($validated['radiology_test_id']);
+        
+        // Get selected test IDs (support both single and multi-test)
+        $selectedTestIds = !empty($validated['radiology_test_ids']) 
+            ? $validated['radiology_test_ids'] 
+            : (!empty($validated['radiology_test_id']) ? [$validated['radiology_test_id']] : []);
+        
+        if (empty($selectedTestIds)) {
+            return back()->withErrors(['radiology_test_ids' => 'Please select at least one radiology test.'])->withInput();
+        }
 
-        // Set prices
-        $testPrice = $validated['test_price'] ?? $test->standard_price;
+        // Get all selected tests
+        $selectedTests = RadiologyTest::whereIn('id', $selectedTestIds)->get();
+        
+        // Calculate total amount from all tests
+        $totalAmount = $selectedTests->sum(function($test) {
+            return $test->price ?? $test->standard_price ?? 0;
+        });
         $discount = $validated['discount'] ?? 0;
-        $totalAmount = $testPrice - $discount;
+        $totalAmount = $totalAmount - $discount;
+        
+        // For backward compatibility, set first test as radiology_test_id
+        $firstTest = $selectedTests->first();
+        $testPrice = $firstTest->price ?? $firstTest->standard_price ?? 0;
 
         // Auto-fill based on role
         if ($user->role === 'Doctor') {
             $validated['doctor_id'] = $user->doctor->id ?? $validated['doctor_id'];
-            $validated['payment_status'] = 'Pending Payment';
+            $validated['payment_status'] = 'Pending Payment'; // Goes to Receptionist for payment
+            $validated['status'] = 'Requested'; // Status is 'Requested', payment_status tracks payment
         } elseif ($user->role === 'Receptionist') {
             $validated['receptionist_id'] = $user->id;
             $validated['payment_status'] = 'Unpaid';
+            $validated['status'] = 'Requested';
         }
 
+        // Handle returned_radiology_result_id if provided (for additional radiology requests)
+        if ($request->has('returned_radiology_result_id')) {
+            $validated['returned_radiology_result_id'] = $request->get('returned_radiology_result_id');
+        }
+
+        // Create radiology request
         $radiologyRequest = RadiologyRequest::create([
             'patient_id' => $validated['patient_id'],
             'appointment_id' => $validated['appointment_id'] ?? null,
             'doctor_id' => $validated['doctor_id'] ?? null,
             'receptionist_id' => $validated['receptionist_id'] ?? null,
-            'radiology_test_id' => $validated['radiology_test_id'],
+            'radiology_test_id' => $firstTest->id, // For backward compatibility
             'radiology_equipment_id' => $validated['radiology_equipment_id'] ?? null,
             'clinical_history' => $validated['clinical_history'] ?? null,
             'indication' => $validated['indication'] ?? null,
@@ -141,21 +281,70 @@ class RadiologyRequestController extends Controller
             'discount' => $discount,
             'total_amount' => $totalAmount,
             'payment_status' => $validated['payment_status'] ?? 'Unpaid',
-            'status' => 'Requested',
+            'status' => $validated['status'] ?? 'Requested',
             'priority' => $validated['priority'],
             'is_stat' => $validated['is_stat'] ?? false,
         ]);
 
+        // Attach all selected tests to the request (multi-test support)
+        foreach ($selectedTests as $test) {
+            $testPrice = $test->price ?? $test->standard_price ?? 0;
+            $radiologyRequest->radiologyTests()->attach($test->id, [
+                'test_price' => $testPrice,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        // Send notification to Receptionist when doctor creates request
+        if ($user->role === 'Doctor') {
+            $receptionists = \App\Models\User::where('role', 'Receptionist')->get();
+            foreach ($receptionists as $receptionist) {
+                \App\Models\Notification::createNotification(
+                    $receptionist->id,
+                    \App\Models\Notification::TYPE_RADIOLOGY_REQUEST_CREATED,
+                    'New Radiology Request',
+                    "Dr. {$user->doctor->first_name} {$user->doctor->last_name} created a radiology request for patient #{$radiologyRequest->patient_id}",
+                    [
+                        'radiology_request_id' => $radiologyRequest->id,
+                        'patient_id' => $radiologyRequest->patient_id,
+                        'doctor_id' => $radiologyRequest->doctor_id,
+                        'total_amount' => $totalAmount,
+                    ],
+                    null,
+                    route('radiology.payments.index'),
+                    'high'
+                );
+            }
+        }
+
         return redirect()->route('radiology.requests.show', $radiologyRequest)
-            ->with('success', 'Radiology request created successfully');
+            ->with('success', 'Radiology request created successfully with ' . count($selectedTestIds) . ' test(s)');
     }
 
     /**
      * Display the specified radiology request.
      */
-    public function show(RadiologyRequest $radiologyRequest)
+    public function show($request)
     {
-        $radiologyRequest->load(['patient', 'doctor', 'receptionist', 'radiologyTest.department', 'equipment', 'appointment', 'result']);
+        // Handle both route model binding and direct ID
+        if ($request instanceof RadiologyRequest) {
+            $radiologyRequest = $request;
+        } else {
+            $radiologyRequest = RadiologyRequest::findOrFail($request);
+        }
+        
+        $radiologyRequest->load([
+            'patient', 
+            'doctor', 
+            'receptionist', 
+            'radiologyTest.department', 
+            'equipment', 
+            'appointment', 
+            'result.radiologist',
+            'result.equipment',
+            'result.technician'
+        ]);
 
         return view('radiology.requests.show', [
             'request' => $radiologyRequest,
@@ -237,6 +426,375 @@ class RadiologyRequestController extends Controller
 
         return redirect()->route('radiology.requests.index')
             ->with('success', 'Radiology request deleted successfully');
+    }
+
+    /**
+     * Generate PDF for radiology request
+     */
+    public function generatePdf(RadiologyRequest $radiologyRequest)
+    {
+        $radiologyRequest->load([
+            'patient', 
+            'doctor', 
+            'receptionist', 
+            'radiologyTest.department',
+            'radiologyTests.department', // Load multi-test relationship
+            'equipment', 
+            'appointment',
+            'paymentReceivedBy',
+            'result.radiologist',
+            'result.equipment',
+            'result.technician',
+            'result.images'
+        ]);
+
+        $pdf = PDF::loadView('radiology.requests.pdf', compact('radiologyRequest'))
+            ->setPaper('a4', 'portrait');
+
+        return $pdf->stream('Radiology_Invoice_' . ($radiologyRequest->request_number ?? $radiologyRequest->id) . '.pdf');
+    }
+
+    /**
+     * Generate PDF for radiology result (if available)
+     */
+    public function generateResultPdf(RadiologyRequest $radiologyRequest)
+    {
+        $radiologyRequest->load([
+            'patient', 
+            'doctor', 
+            'receptionist', 
+            'radiologyTest.department', 
+            'equipment', 
+            'appointment',
+            'result.radiologist',
+            'result.equipment',
+            'result.technician',
+            'result.images',
+            'result.report'
+        ]);
+
+        if (!$radiologyRequest->result) {
+            abort(404, 'Radiology result not available yet');
+        }
+
+        $pdf = PDF::loadView('radiology.results.pdf', compact('radiologyRequest'))
+            ->setPaper('a4', 'portrait');
+
+        return $pdf->stream('Radiology_Result_' . ($radiologyRequest->request_number ?? $radiologyRequest->id) . '.pdf');
+    }
+
+    /**
+     * Display radiology payments page (for Receptionist/Admin)
+     */
+    public function payments(Request $request)
+    {
+        $user = Auth::user();
+        
+        // Only Receptionist and Admin can access
+        if (!in_array($user->role, ['Receptionist', 'Admin'])) {
+            abort(403, 'Access denied. Only Receptionist and Admin can view radiology payments.');
+        }
+
+        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'receptionist', 'appointment'])
+            ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment']);
+
+        // Filters
+        $filters = $request->only(['search', 'from_date', 'to_date', 'payment_status', 'status']);
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function($q) use ($searchTerm) {
+                $q->where('request_number', 'like', "%{$searchTerm}%")
+                  ->orWhereHas('patient', function($q) use ($searchTerm) {
+                      $q->where('first_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('phone', 'like', "%{$searchTerm}%");
+                  })
+                  ->orWhereHas('radiologyTest', function($q) use ($searchTerm) {
+                      $q->where('test_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('name', 'like', "%{$searchTerm}%");
+                  });
+            });
+        }
+
+        // Date filters
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('requested_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('requested_at', '<=', $filters['to_date']);
+        }
+
+        // Payment status filter
+        if (!empty($filters['payment_status'])) {
+            $query->where('payment_status', $filters['payment_status']);
+        }
+
+        // Status filter
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        $radiologyRequests = $query->orderByRaw("FIELD(payment_status, 'Unpaid', 'Pending Payment', 'Partial')")
+            ->orderBy('requested_at', 'desc')
+            ->paginate(20)->withQueryString();
+
+        // Calculate statistics
+        $today = \Carbon\Carbon::today();
+        $thisMonth = \Carbon\Carbon::now()->startOfMonth();
+        $thisYear = \Carbon\Carbon::now()->startOfYear();
+
+        // Today's revenue
+        $todayRevenue = RadiologyRequest::where('payment_status', 'Paid')
+            ->whereDate('payment_date', $today)
+            ->sum('amount_paid');
+
+        $todayCount = RadiologyRequest::where('payment_status', 'Paid')
+            ->whereDate('payment_date', $today)
+            ->count();
+
+        // Monthly revenue
+        $monthRevenue = RadiologyRequest::where('payment_status', 'Paid')
+            ->where(function($q) use ($thisMonth) {
+                $q->where('payment_date', '>=', $thisMonth)
+                  ->orWhere(function($subQ) use ($thisMonth) {
+                      // If payment_date is null, use requested_at for paid requests
+                      $subQ->whereNull('payment_date')
+                           ->where('payment_status', 'Paid')
+                           ->where('requested_at', '>=', $thisMonth);
+                  });
+            })
+            ->sum('amount_paid');
+
+        $monthCount = RadiologyRequest::where('payment_status', 'Paid')
+            ->where(function($q) use ($thisMonth) {
+                $q->where('payment_date', '>=', $thisMonth)
+                  ->orWhere(function($subQ) use ($thisMonth) {
+                      $subQ->whereNull('payment_date')
+                           ->where('payment_status', 'Paid')
+                           ->where('requested_at', '>=', $thisMonth);
+                  });
+            })
+            ->count();
+
+        // Yearly revenue
+        $yearRevenue = RadiologyRequest::where('payment_status', 'Paid')
+            ->where(function($q) use ($thisYear) {
+                $q->where('payment_date', '>=', $thisYear)
+                  ->orWhere(function($subQ) use ($thisYear) {
+                      $subQ->whereNull('payment_date')
+                           ->where('payment_status', 'Paid')
+                           ->where('requested_at', '>=', $thisYear);
+                  });
+            })
+            ->sum('amount_paid');
+
+        $yearCount = RadiologyRequest::where('payment_status', 'Paid')
+            ->where(function($q) use ($thisYear) {
+                $q->where('payment_date', '>=', $thisYear)
+                  ->orWhere(function($subQ) use ($thisYear) {
+                      $subQ->whereNull('payment_date')
+                           ->where('payment_status', 'Paid')
+                           ->where('requested_at', '>=', $thisYear);
+                  });
+            })
+            ->count();
+
+        // Filtered revenue
+        $filteredRevenue = $radiologyRequests->sum(function($request) {
+            return $request->payment_status === 'Paid' ? ($request->amount_paid ?? 0) : 0;
+        });
+
+        $filteredCount = $radiologyRequests->where('payment_status', 'Paid')->count();
+
+        // Pending payments
+        $pendingCount = RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment'])->count();
+        $pendingAmount = RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment'])
+            ->sum('total_amount');
+
+        return view('radiology.payments.index', compact(
+            'radiologyRequests',
+            'filters',
+            'todayRevenue',
+            'todayCount',
+            'monthRevenue',
+            'monthCount',
+            'yearRevenue',
+            'yearCount',
+            'filteredRevenue',
+            'filteredCount',
+            'pendingCount',
+            'pendingAmount'
+        ));
+    }
+
+    /**
+     * Show payment form for radiology request (Receptionist)
+     */
+    public function showPayment(RadiologyRequest $radiologyRequest)
+    {
+        $user = Auth::user();
+        
+        if (!in_array($user->role, ['Receptionist', 'Admin'])) {
+            abort(403, 'Access denied. Only Receptionist and Admin can process payments.');
+        }
+
+        if (in_array($radiologyRequest->payment_status, ['Paid'])) {
+            return redirect()->back()->with('info', 'This request has already been fully paid.');
+        }
+
+        $radiologyRequest->load(['patient', 'doctor', 'radiologyTest', 'appointment']);
+
+        return view('radiology.requests.payment', compact('radiologyRequest'));
+    }
+
+    /**
+     * Process payment for radiology request (Receptionist)
+     */
+    public function processPayment(Request $request, RadiologyRequest $radiologyRequest)
+    {
+        $user = Auth::user();
+        
+        if (!in_array($user->role, ['Receptionist', 'Admin'])) {
+            abort(403, 'Access denied. Only Receptionist and Admin can process payments.');
+        }
+
+        $validated = $request->validate([
+            'payment_status' => 'required|in:Paid,Partial,Unpaid',
+            'amount_paid' => 'required|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
+            'payment_method' => 'nullable|string|max:255',
+            'payment_notes' => 'nullable|string|max:500',
+        ]);
+
+        // Calculate payment status
+        $totalAmount = $radiologyRequest->total_amount ?? 0;
+        $discount = $validated['discount'] ?? 0;
+        $amountAfterDiscount = max(0, $totalAmount - $discount);
+        $amountPaid = $validated['amount_paid'];
+        
+        // Determine payment status
+        if ($validated['payment_status'] === 'Paid') {
+            $amountPaid = $amountAfterDiscount; // Ensure full payment after discount
+            $paymentStatus = 'Paid';
+        } elseif ($validated['payment_status'] === 'Partial') {
+            $paymentStatus = 'Partial';
+        } else {
+            $paymentStatus = 'Unpaid';
+            $amountPaid = 0;
+        }
+        
+        // Update total_amount to reflect discount
+        $newTotalAmount = $amountAfterDiscount;
+
+        // Update radiology request - Use DB transaction to ensure atomicity
+        \DB::transaction(function() use ($radiologyRequest, $paymentStatus, $amountPaid, $discount, $newTotalAmount, $user) {
+            // Prepare update data
+            $updateData = [
+                'payment_status' => $paymentStatus,
+                'amount_paid' => $amountPaid,
+                'discount' => $discount,
+                'total_amount' => $newTotalAmount, // Update total amount after discount
+                'payment_date' => in_array($paymentStatus, ['Paid', 'Partial']) ? now() : null,
+                'payment_received_by' => in_array($paymentStatus, ['Paid', 'Partial']) ? $user->id : null,
+            ];
+
+            // CRITICAL FIX: If Paid or Partial, automatically move to Radiologist queue
+            // Always set status to 'Scheduled' for Paid/Partial to ensure it appears in queue
+            if (in_array($paymentStatus, ['Paid', 'Partial'])) {
+                $updateData['status'] = 'Scheduled'; // This ensures it appears in Radiologist queue
+            } else {
+                // If Unpaid, keep it in reception queue
+                $updateData['status'] = 'Requested';
+            }
+
+            // Update the request in a single operation
+            $radiologyRequest->update($updateData);
+            
+            // Refresh the model to ensure latest data
+            $radiologyRequest->refresh();
+        });
+
+        $message = "Payment processed successfully. ";
+        if (in_array($paymentStatus, ['Paid', 'Partial'])) {
+            $message .= "The request has been moved to the Radiologist queue for processing.";
+        } else {
+            $message .= "The request remains in the reception queue until payment is completed.";
+        }
+
+        return redirect()->route('radiology.payments.index')
+            ->with('success', $message);
+    }
+
+    /**
+     * Display radiology request history (for Receptionist/Admin)
+     */
+    public function history(Request $request)
+    {
+        $user = Auth::user();
+        
+        // Only Receptionist and Admin can access
+        if (!in_array($user->role, ['Receptionist', 'Admin'])) {
+            abort(403, 'Access denied. Only Receptionist and Admin can view radiology request history.');
+        }
+
+        // Default to Paid payments only
+        $defaultPaymentStatus = $request->input('payment_status', 'Paid');
+        
+        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'receptionist', 'appointment', 'result'])
+            ->where('payment_status', $defaultPaymentStatus);
+
+        // Filters
+        $filters = $request->only(['search', 'from_date', 'to_date', 'payment_status', 'status']);
+        
+        // Set default payment_status if not provided
+        if (empty($filters['payment_status'])) {
+            $filters['payment_status'] = 'Paid';
+        }
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function($q) use ($searchTerm) {
+                $q->where('request_number', 'like', "%{$searchTerm}%")
+                  ->orWhereHas('patient', function($q) use ($searchTerm) {
+                      $q->where('first_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('phone', 'like', "%{$searchTerm}%");
+                  })
+                  ->orWhereHas('radiologyTest', function($q) use ($searchTerm) {
+                      $q->where('test_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('name', 'like', "%{$searchTerm}%");
+                  });
+            });
+        }
+
+        // Date filters
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('requested_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('requested_at', '<=', $filters['to_date']);
+        }
+
+        // Payment status filter - allow changing from default Paid
+        if (!empty($filters['payment_status']) && $filters['payment_status'] !== 'Paid') {
+            $query->where('payment_status', $filters['payment_status']);
+        }
+
+        // Status filter
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        $radiologyRequests = $query->orderBy('requested_at', 'desc')
+            ->paginate(20)->withQueryString();
+
+        return view('radiology.requests.history', [
+            'radiologyRequests' => $radiologyRequests,
+            'filters' => $filters
+        ]);
     }
 }
 

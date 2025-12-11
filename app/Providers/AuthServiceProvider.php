@@ -42,7 +42,10 @@ class AuthServiceProvider extends ServiceProvider
         Gate::define('is_pharmacist', fn($user) => $user->role === 'Pharmacist');
         
         // Lab Technician gate - lab tests, results
-        Gate::define('is_lab_technician', fn($user) => $user->role === 'Lab Technician');
+        Gate::define('is_lab_technician', fn($user) => $user->role === 'Lab Technician' || $user->role === 'Lab_Technician');
+        
+        // Radiologist gate - radiology results
+        Gate::define('is_radiologist', fn($user) => $user->role === 'Radiologist');
         
         // Nurse gate - ward, admissions
         Gate::define('is_nurse', fn($user) => $user->role === 'Nurse');

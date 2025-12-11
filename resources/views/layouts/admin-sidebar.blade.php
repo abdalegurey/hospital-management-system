@@ -184,6 +184,22 @@
             <span>Surgery Payments</span>
           </a>
         </li>
+
+        <!-- Radiology Payments -->
+        <li class="relative">
+          <a href="{{ route('radiology.payments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-x-ray text-xl mr-4"></i>
+            <span>Radiology Payments</span>
+          </a>
+        </li>
+
+        <!-- Radiology Request History -->
+        <li class="relative">
+          <a href="{{ route('radiology.requests.history') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-history text-xl mr-4"></i>
+            <span>Radiology Request History</span>
+          </a>
+        </li>
         
         <!-- Analytics & Reports (for Admin & Receptionist) -->
         <li class="relative">
@@ -237,6 +253,14 @@
           <a href="{{ route('surgeries.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-procedures text-xl mr-4"></i>
             <span>Surgery</span>
+          </a>
+        </li>
+
+        <!-- Radiology Requests -->
+        <li class="relative">
+          <a href="{{ route('doctor.radiology-requests') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-x-ray text-xl mr-4"></i>
+            <span>Radiology Requests</span>
           </a>
         </li>
 
@@ -297,16 +321,63 @@
             <span>Admissions Created</span>
           </a>
         </li>
+
+        <!-- Radiology Results & Actions Section -->
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Radiology Results & Actions</li>
+        
+        <!-- Returned Radiology Results -->
+        <li class="relative">
+          <a href="{{ route('doctor.returned-radiology-results') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-x-ray text-xl mr-4"></i>
+            <span>Returned Radiology Results</span>
+            @php
+              $unservedRadiologyCount = \App\Models\RadiologyResult::whereHas('request', function($q) {
+                  $q->where('doctor_id', auth()->user()->doctor->id ?? 0);
+              })
+              ->where('report_status', 'Final')
+              ->whereDoesntHave('prescriptions')
+              ->whereDoesntHave('surgeries')
+              ->whereDoesntHave('admissions')
+              ->whereDoesntHave('additionalLabRequests')
+              ->whereDoesntHave('additionalRadiologyRequests')
+              ->count();
+            @endphp
+            @if($unservedRadiologyCount > 0)
+              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+                {{ $unservedRadiologyCount }}
+              </span>
+            @endif
+          </a>
+        </li>
       @endif
 
       @if(auth()->user()->role === 'Admin')
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Laboratory</li>
-
+        
         <!-- Lab Tests -->
         <li class="relative">
           <a href="{{ route('lab-tests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-flask text-xl mr-4"></i>
             <span>Lab Tests</span>
+          </a>
+        </li>
+
+        <!-- Radiology Section -->
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Radiology</li>
+        
+        <!-- Radiology Tests Management -->
+        <li class="relative">
+          <a href="{{ route('radiology.tests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-x-ray text-xl mr-4"></i>
+            <span>Radiology Tests</span>
+          </a>
+        </li>
+        
+        <!-- Radiology Requests -->
+        <li class="relative">
+          <a href="{{ route('radiology.requests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-medical text-xl mr-4"></i>
+            <span>Radiology Requests</span>
           </a>
         </li>
 
@@ -449,6 +520,34 @@
       @php
         $userRole = auth()->user()->role;
       @endphp
+
+      @if($userRole === 'Radiologist')
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">☢️ Radiology</li>
+        
+        <!-- Radiology Requests Queue -->
+        <li class="relative">
+          <a href="{{ route('radiology.requests.queue') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-clipboard-list text-xl mr-4"></i>
+            <span>Radiology Requests Queue</span>
+            @php
+              $pendingCount = \App\Models\RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+                ->whereDoesntHave('result')
+                ->count();
+            @endphp
+            @if($pendingCount > 0)
+              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full px-2 py-1">{{ $pendingCount }}</span>
+            @endif
+          </a>
+        </li>
+
+        <!-- Radiology Results History -->
+        <li class="relative">
+          <a href="{{ route('radiology.results.history') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-medical-alt text-xl mr-4"></i>
+            <span>Results History</span>
+          </a>
+        </li>
+      @endif
 
       @if(in_array($userRole, ['Admin', 'Lab Technician', 'Lab_Technician']))
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">🔬 Laboratory</li>

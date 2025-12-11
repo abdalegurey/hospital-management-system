@@ -9,6 +9,7 @@ Route::get('/', function () {
 Route::middleware(['auth'])->group(function () {
     // Main Dashboard
     Route::get('/dashboard', [App\Http\Controllers\DashboardController::class, 'index'])->name('dashboard');
+Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController::class, 'generateRadiologyPdf'])->name('dashboard.radiology-pdf');
     
     // Receptionist Financial Report
     Route::get('/receptionist/financial-report', [App\Http\Controllers\ReceptionistReportController::class, 'generateFinancialReport'])->name('receptionist.financial-report');
@@ -36,6 +37,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('surgeries-ordered', [App\Http\Controllers\DoctorController::class, 'surgeriesOrdered'])->name('surgeries-ordered');
         Route::get('additional-labs', [App\Http\Controllers\DoctorController::class, 'additionalLabs'])->name('additional-labs');
         Route::get('admissions-created', [App\Http\Controllers\DoctorController::class, 'admissionsCreated'])->name('admissions-created');
+        Route::get('returned-radiology-results', [App\Http\Controllers\DoctorController::class, 'returnedRadiologyResults'])->name('returned-radiology-results');
+        Route::get('radiology-requests', [App\Http\Controllers\DoctorController::class, 'radiologyRequests'])->name('radiology-requests');
         
         // API Routes for JSON responses
         Route::get('api/returned-labs', [App\Http\Controllers\DoctorController::class, 'returnedLabsApi'])->name('api.returned-labs');
@@ -116,9 +119,31 @@ Route::middleware(['auth'])->group(function () {
 
     // Radiology Routes
     Route::prefix('radiology')->name('radiology.')->group(function () {
+        // Define specific routes BEFORE resource route to avoid conflicts
+        Route::get('requests/queue', [App\Http\Controllers\RadiologyRequestController::class, 'queue'])->name('requests.queue');
+        Route::get('requests/history', [App\Http\Controllers\RadiologyRequestController::class, 'history'])->name('requests.history');
+        Route::get('payments', [App\Http\Controllers\RadiologyRequestController::class, 'payments'])->name('payments.index');
+        Route::get('results/history', [App\Http\Controllers\RadiologyResultController::class, 'history'])->name('results.history');
+        
+        // Resource route (must come after specific routes)
         Route::resource('requests', App\Http\Controllers\RadiologyRequestController::class);
+        
+        // Additional routes that use {radiologyRequest} parameter
         Route::get('requests/{radiologyRequest}/payment', [App\Http\Controllers\RadiologyRequestController::class, 'showPayment'])->name('requests.payment');
         Route::post('requests/{radiologyRequest}/payment', [App\Http\Controllers\RadiologyRequestController::class, 'processPayment'])->name('requests.payment.process');
+        Route::get('requests/{radiologyRequest}/pdf', [App\Http\Controllers\RadiologyRequestController::class, 'generatePdf'])->name('requests.pdf');
+        Route::get('requests/{radiologyRequest}/result-pdf', [App\Http\Controllers\RadiologyRequestController::class, 'generateResultPdf'])->name('requests.result-pdf');
+        
+        // Radiology Results Routes
+        Route::get('requests/{radiologyRequest}/results/create', [App\Http\Controllers\RadiologyResultController::class, 'create'])->name('results.create');
+        Route::post('requests/{radiologyRequest}/results', [App\Http\Controllers\RadiologyResultController::class, 'store'])->name('results.store');
+        Route::get('results/{radiologyResult}/edit', [App\Http\Controllers\RadiologyResultController::class, 'edit'])->name('results.edit');
+        Route::put('results/{radiologyResult}', [App\Http\Controllers\RadiologyResultController::class, 'update'])->name('results.update');
+        
+        // Radiology Tests Management (Admin Only)
+        Route::middleware(['can:is_admin'])->group(function () {
+            Route::resource('tests', App\Http\Controllers\RadiologyTestController::class);
+        });
     });
 
     // Billing Routes

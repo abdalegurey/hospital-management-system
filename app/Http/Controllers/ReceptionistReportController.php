@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Appointment;
 use App\Models\LabRequest;
 use App\Models\Surgery;
+use App\Models\RadiologyRequest;
 use Illuminate\Http\Request;
 use PDF;
 use Carbon\Carbon;
@@ -45,7 +46,8 @@ class ReceptionistReportController extends Controller
         $dailyPatientRevenue = Appointment::whereBetween('appointment_date', [$todayStart, $todayEnd])->sum('consultation_fee');
         $dailyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$todayStart, $todayEnd])->sum('paid_amount');
         $dailySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
-        $dailyTotalRevenue = $dailyPatientRevenue + $dailyLabRevenue + $dailySurgeryRevenue;
+        $dailyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
+        $dailyTotalRevenue = $dailyPatientRevenue + $dailyLabRevenue + $dailySurgeryRevenue + $dailyRadiologyRevenue;
         
         // Monthly Statistics (Current Month)
         $currentMonthStart = now()->startOfMonth();
@@ -53,7 +55,8 @@ class ReceptionistReportController extends Controller
         $monthlyPatientRevenue = Appointment::whereBetween('appointment_date', [$currentMonthStart, $currentMonthEnd])->sum('consultation_fee');
         $monthlyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentMonthStart, $currentMonthEnd])->sum('paid_amount');
         $monthlySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
-        $monthlyTotalRevenue = $monthlyPatientRevenue + $monthlyLabRevenue + $monthlySurgeryRevenue;
+        $monthlyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
+        $monthlyTotalRevenue = $monthlyPatientRevenue + $monthlyLabRevenue + $monthlySurgeryRevenue + $monthlyRadiologyRevenue;
         
         // Yearly Statistics (Current Year)
         $currentYearStart = now()->startOfYear();
@@ -61,7 +64,8 @@ class ReceptionistReportController extends Controller
         $yearlyPatientRevenue = Appointment::whereBetween('appointment_date', [$currentYearStart, $currentYearEnd])->sum('consultation_fee');
         $yearlyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentYearStart, $currentYearEnd])->sum('paid_amount');
         $yearlySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
-        $yearlyTotalRevenue = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue;
+        $yearlyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
+        $yearlyTotalRevenue = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue;
         
         // Monthly Breakdown (Last 12 months)
         $monthlyBreakdown = [];
@@ -73,13 +77,15 @@ class ReceptionistReportController extends Controller
             $monthPatientRevenue = Appointment::whereBetween('appointment_date', [$monthStart, $monthEnd])->sum('consultation_fee');
             $monthLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$monthStart, $monthEnd])->sum('paid_amount');
             $monthSurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
-            $monthTotal = $monthPatientRevenue + $monthLabRevenue + $monthSurgeryRevenue;
+            $monthRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
+            $monthTotal = $monthPatientRevenue + $monthLabRevenue + $monthSurgeryRevenue + $monthRadiologyRevenue;
             
             $monthlyBreakdown[] = [
                 'month' => $monthName,
                 'patient_revenue' => $monthPatientRevenue,
                 'lab_revenue' => $monthLabRevenue,
                 'surgery_revenue' => $monthSurgeryRevenue,
+                'radiology_revenue' => $monthRadiologyRevenue,
                 'total_revenue' => $monthTotal,
             ];
         }
@@ -88,7 +94,8 @@ class ReceptionistReportController extends Controller
         $periodPatientRevenue = Appointment::whereBetween('appointment_date', [$filterStartDate, $filterEndDate])->sum('consultation_fee');
         $periodLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$filterStartDate, $filterEndDate])->sum('paid_amount');
         $periodSurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$filterStartDate, $filterEndDate])->sum('amount_paid');
-        $periodTotalRevenue = $periodPatientRevenue + $periodLabRevenue + $periodSurgeryRevenue;
+        $periodRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$filterStartDate, $filterEndDate])->sum('amount_paid');
+        $periodTotalRevenue = $periodPatientRevenue + $periodLabRevenue + $periodSurgeryRevenue + $periodRadiologyRevenue;
         
         // Transaction Details for Selected Period
         $appointmentTransactions = Appointment::with(['patient', 'doctor', 'department'])
@@ -109,29 +116,40 @@ class ReceptionistReportController extends Controller
             ->orderBy('payment_date', 'desc')
             ->get();
         
+        $radiologyTransactions = RadiologyRequest::with(['patient', 'doctor'])
+            ->where('amount_paid', '>', 0)
+            ->whereBetween('payment_date', [$filterStartDate, $filterEndDate])
+            ->orderBy('payment_date', 'desc')
+            ->get();
+        
         $data = [
             'periodLabel' => $periodLabel,
             'dateRange' => $dateRange,
             'dailyPatientRevenue' => $dailyPatientRevenue,
             'dailyLabRevenue' => $dailyLabRevenue,
             'dailySurgeryRevenue' => $dailySurgeryRevenue,
+            'dailyRadiologyRevenue' => $dailyRadiologyRevenue,
             'dailyTotalRevenue' => $dailyTotalRevenue,
             'monthlyPatientRevenue' => $monthlyPatientRevenue,
             'monthlyLabRevenue' => $monthlyLabRevenue,
             'monthlySurgeryRevenue' => $monthlySurgeryRevenue,
+            'monthlyRadiologyRevenue' => $monthlyRadiologyRevenue,
             'monthlyTotalRevenue' => $monthlyTotalRevenue,
             'yearlyPatientRevenue' => $yearlyPatientRevenue,
             'yearlyLabRevenue' => $yearlyLabRevenue,
             'yearlySurgeryRevenue' => $yearlySurgeryRevenue,
+            'yearlyRadiologyRevenue' => $yearlyRadiologyRevenue,
             'yearlyTotalRevenue' => $yearlyTotalRevenue,
             'monthlyBreakdown' => $monthlyBreakdown,
             'periodPatientRevenue' => $periodPatientRevenue,
             'periodLabRevenue' => $periodLabRevenue,
             'periodSurgeryRevenue' => $periodSurgeryRevenue,
+            'periodRadiologyRevenue' => $periodRadiologyRevenue,
             'periodTotalRevenue' => $periodTotalRevenue,
             'appointmentTransactions' => $appointmentTransactions,
             'labTransactions' => $labTransactions,
             'surgeryTransactions' => $surgeryTransactions,
+            'radiologyTransactions' => $radiologyTransactions,
             'generatedAt' => now()->format('F d, Y H:i:s'),
         ];
         

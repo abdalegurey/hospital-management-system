@@ -1,0 +1,418 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="py-6">
+    <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <!-- Header -->
+        <div class="mb-6 flex justify-between items-center">
+            <div>
+                <h1 class="text-3xl font-bold">Radiology Request #{{ $request->request_number ?? $request->id }}</h1>
+                <p class="text-gray-600 mt-1">Detailed view of radiology test request</p>
+            </div>
+            <div class="flex gap-3">
+                <a href="{{ route('radiology.requests.index') }}" 
+                   class="bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700 shadow">
+                    <i class="fas fa-arrow-left mr-2"></i>Back
+                </a>
+                @if($request && isset($request->id))
+                <a href="{{ route('radiology.requests.pdf', ['radiologyRequest' => $request->id]) }}" target="_blank"
+                   class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
+                    <i class="fas fa-file-pdf mr-2"></i>Print Request PDF
+                </a>
+                @endif
+                @if($request && isset($request->id) && $request->result && $request->result->report_status === 'Final')
+                <a href="{{ route('radiology.requests.result-pdf', ['radiologyRequest' => $request->id]) }}" target="_blank"
+                   class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 shadow">
+                    <i class="fas fa-file-medical-alt mr-2"></i>Print Result PDF
+                </a>
+                @endif
+                @can('is_admin')
+                <a href="{{ route('radiology.requests.edit', $request) }}" 
+                   class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 shadow">
+                    <i class="fas fa-edit mr-2"></i>Edit
+                </a>
+                @endcan
+            </div>
+        </div>
+
+        @if(session('success'))
+            <div x-data="{ show: true }" 
+                 x-show="show" 
+                 x-init="setTimeout(() => show = false, 8000)"
+                 class="bg-green-100 border-l-4 border-green-500 text-green-700 px-6 py-4 rounded-lg mb-6 shadow-lg flex items-start justify-between"
+                 role="alert">
+                <div class="flex items-center flex-1">
+                    <i class="fas fa-check-circle text-2xl mr-3 text-green-600"></i>
+                    <div>
+                        <p class="font-bold text-lg mb-1">✅ Success!</p>
+                        <p class="text-sm">{{ session('success') }}</p>
+                    </div>
+                </div>
+                <button @click="show = false" class="text-green-700 hover:text-green-900 ml-4">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+        @endif
+
+        <!-- Status Banner -->
+        <div class="mb-6">
+            @if($request && $request->payment_status === 'Unpaid')
+                <div class="bg-yellow-100 border-l-4 border-yellow-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-clock text-3xl text-yellow-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-yellow-900">Pending Payment</h3>
+                            <p class="text-yellow-800">This request is awaiting payment confirmation from the Receptionist.</p>
+                        </div>
+                    </div>
+                </div>
+            @elseif($request && ($request->status === 'In Progress' || $request->status === 'Scheduled'))
+                <div class="bg-blue-100 border-l-4 border-blue-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-spinner fa-spin text-3xl text-blue-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-blue-900">{{ $request->status ?? 'N/A' }}</h3>
+                            <p class="text-blue-800">Radiologist is processing this request.</p>
+                        </div>
+                    </div>
+                </div>
+            @elseif($request && ($request->status === 'Completed' || ($request->result && $request->result->report_status === 'Final')))
+                <div class="bg-green-100 border-l-4 border-green-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-check-circle text-3xl text-green-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-green-900">Completed</h3>
+                            <p class="text-green-800">Radiology results are ready for review.</p>
+                        </div>
+                    </div>
+                </div>
+            @else
+                <div class="bg-gray-100 border-l-4 border-gray-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-info-circle text-3xl text-gray-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-gray-900">Status: {{ $request->status ?? 'N/A' }}</h3>
+                            <p class="text-gray-800">Payment Status: {{ $request->payment_status ?? 'N/A' }}</p>
+                        </div>
+                    </div>
+                </div>
+            @endif
+        </div>
+
+        <!-- Patient Information Card -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h2 class="text-xl font-bold mb-4 text-blue-600 flex items-center">
+                <i class="fas fa-user-injured mr-2"></i>Patient Information
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <p class="text-sm text-gray-500">Patient Name</p>
+                    <p class="font-bold text-lg">
+                        @if($request->patient)
+                            {{ $request->patient->first_name }} {{ $request->patient->last_name }}
+                        @else
+                            N/A
+                        @endif
+                    </p>
+                </div>
+                <div>
+                    <p class="text-sm text-gray-500">Patient ID</p>
+                    <p class="font-bold text-lg">#{{ $request->patient_id ?? 'N/A' }}</p>
+                </div>
+                <div>
+                    <p class="text-sm text-gray-500">Phone</p>
+                    <p class="font-bold text-lg">{{ optional($request->patient)->phone ?? 'N/A' }}</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Request Details Card -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h2 class="text-xl font-bold mb-4 text-teal-600 flex items-center">
+                <i class="fas fa-x-ray mr-2"></i>Radiology Test Details
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <p class="text-sm text-gray-500">Test Name</p>
+                    <p class="font-bold text-lg">
+                        @if($request->radiologyTest)
+                            {{ $request->radiologyTest->test_name ?? $request->radiologyTest->name ?? 'N/A' }}
+                        @else
+                            N/A
+                        @endif
+                    </p>
+                    @if($request->radiologyTest && $request->radiologyTest->department)
+                        <p class="text-sm text-gray-600 mt-1">
+                            <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs">
+                                {{ $request->radiologyTest->department->name }}
+                            </span>
+                        </p>
+                    @endif
+                </div>
+                <div>
+                    <p class="text-sm text-gray-500">Request Number</p>
+                    <p class="font-bold text-lg">{{ $request->request_number ?? 'N/A' }}</p>
+                </div>
+                <div>
+                    <p class="text-sm text-gray-500">Requested By</p>
+                    <p class="font-bold text-lg">
+                        @if($request->doctor)
+                            Dr. {{ optional($request->doctor)->first_name ?? 'N/A' }} {{ optional($request->doctor)->last_name ?? '' }}
+                        @elseif($request->receptionist)
+                            {{ optional($request->receptionist)->name ?? 'N/A' }} (Receptionist)
+                        @else
+                            N/A
+                        @endif
+                    </p>
+                </div>
+                <div>
+                    <p class="text-sm text-gray-500">Request Date</p>
+                    <p class="font-bold text-lg">{{ $request->requested_at ? $request->requested_at->format('M d, Y h:i A') : 'N/A' }}</p>
+                </div>
+                @if($request->appointment && $request->appointment->appointment_date)
+                <div>
+                    <p class="text-sm text-gray-500">Related Appointment</p>
+                    <p class="font-bold text-lg">#{{ $request->appointment_id }} - {{ $request->appointment->appointment_date->format('M d, Y') }}</p>
+                </div>
+                @endif
+                <div>
+                    <p class="text-sm text-gray-500">Priority</p>
+                    <p class="font-bold text-lg">
+                        <span class="px-3 py-1 rounded-full text-sm font-semibold
+                            {{ $request->priority === 'Emergency' ? 'bg-red-100 text-red-800' : '' }}
+                            {{ $request->priority === 'Urgent' ? 'bg-orange-100 text-orange-800' : '' }}
+                            {{ $request->priority === 'Routine' ? 'bg-blue-100 text-blue-800' : '' }}">
+                            {{ $request->priority }}
+                        </span>
+                    </p>
+                </div>
+            </div>
+
+            @if($request->clinical_history)
+            <div class="mt-6 pt-6 border-t border-gray-200">
+                <p class="text-sm text-gray-500 mb-2">Clinical History</p>
+                <p class="text-gray-700">{{ $request->clinical_history }}</p>
+            </div>
+            @endif
+
+            @if($request->indication)
+            <div class="mt-4">
+                <p class="text-sm text-gray-500 mb-2">Indication</p>
+                <p class="text-gray-700">{{ $request->indication }}</p>
+            </div>
+            @endif
+
+            @if($request->notes)
+            <div class="mt-4">
+                <p class="text-sm text-gray-500 mb-2">Notes</p>
+                <p class="text-gray-700">{{ $request->notes }}</p>
+            </div>
+            @endif
+        </div>
+
+        <!-- Payment Information Card -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h2 class="text-xl font-bold mb-4 text-green-600 flex items-center">
+                <i class="fas fa-dollar-sign mr-2"></i>Payment Information
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                    <p class="text-sm text-gray-500">Test Price</p>
+                    <p class="font-bold text-lg text-gray-900">${{ number_format($request->test_price ?? 0, 2) }}</p>
+                </div>
+                @if($request->discount > 0)
+                <div>
+                    <p class="text-sm text-gray-500">Discount</p>
+                    <p class="font-bold text-lg text-orange-600">-${{ number_format($request->discount, 2) }}</p>
+                </div>
+                @endif
+                <div>
+                    <p class="text-sm text-gray-500">Total Amount</p>
+                    <p class="font-bold text-lg text-green-600">${{ number_format($request->total_amount ?? 0, 2) }}</p>
+                </div>
+                <div>
+                    <p class="text-sm text-gray-500">Payment Status</p>
+                    <p class="font-bold text-lg">
+                        <span class="px-3 py-1 rounded-full text-sm font-semibold
+                            {{ $request->payment_status === 'Paid' ? 'bg-green-100 text-green-800' : '' }}
+                            {{ $request->payment_status === 'Partial' ? 'bg-orange-100 text-orange-800' : '' }}
+                            {{ $request->payment_status === 'Unpaid' ? 'bg-red-100 text-red-800' : '' }}">
+                            {{ $request->payment_status }}
+                        </span>
+                    </p>
+                </div>
+                @if($request->amount_paid > 0)
+                <div>
+                    <p class="text-sm text-gray-500">Amount Paid</p>
+                    <p class="font-bold text-lg text-green-600">${{ number_format($request->amount_paid, 2) }}</p>
+                </div>
+                @endif
+                @if($request->payment_date)
+                <div>
+                    <p class="text-sm text-gray-500">Payment Date</p>
+                    <p class="font-bold text-lg">{{ $request->payment_date->format('M d, Y h:i A') }}</p>
+                </div>
+                @endif
+            </div>
+
+            @if($request->payment_status === 'Unpaid' && auth()->user()->role === 'Receptionist')
+            <div class="mt-6 pt-6 border-t border-gray-200">
+                <a href="{{ route('radiology.requests.payment', $request) }}" 
+                   class="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 font-medium shadow-lg inline-block">
+                    <i class="fas fa-credit-card mr-2"></i>Process Payment
+                </a>
+            </div>
+            @endif
+        </div>
+
+        <!-- Radiology Results Section -->
+        @if($request->result)
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6 border-l-4 border-green-500">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-bold text-green-600 flex items-center">
+                    <i class="fas fa-file-medical mr-2"></i>Radiology Results
+                </h2>
+                <div class="flex items-center gap-3">
+                    <span class="px-3 py-1 rounded-full text-sm font-bold bg-green-100 text-green-800">
+                        {{ $request->result->report_status ?? 'Completed' }}
+                    </span>
+                    @if($request && isset($request->id))
+                    <a href="{{ route('radiology.requests.result-pdf', ['radiologyRequest' => $request->id]) }}" target="_blank"
+                       class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 font-medium shadow">
+                        <i class="fas fa-file-pdf mr-2"></i>Print Result PDF
+                    </a>
+                    @endif
+                </div>
+            </div>
+
+            @if($request->result->findings)
+            <div class="mb-4">
+                <p class="text-sm font-semibold text-gray-700 mb-2">Findings</p>
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <p class="text-gray-800 whitespace-pre-wrap">{{ $request->result->findings }}</p>
+                </div>
+            </div>
+            @endif
+
+            @if($request->result->impression)
+            <div class="mb-4">
+                <p class="text-sm font-semibold text-gray-700 mb-2">Impression</p>
+                <div class="bg-blue-50 p-4 rounded-lg">
+                    <p class="text-gray-800 whitespace-pre-wrap">{{ $request->result->impression }}</p>
+                </div>
+            </div>
+            @endif
+
+            @if($request->result->recommendation)
+            <div class="mb-4">
+                <p class="text-sm font-semibold text-gray-700 mb-2">Recommendation</p>
+                <div class="bg-yellow-50 p-4 rounded-lg">
+                    <p class="text-gray-800 whitespace-pre-wrap">{{ $request->result->recommendation }}</p>
+                </div>
+            </div>
+            @endif
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-6 border-t border-gray-200">
+                @if($request->result && $request->result->radiologist)
+                <div>
+                    <p class="text-sm text-gray-500">Radiologist</p>
+                    <p class="font-bold text-lg">Dr. {{ $request->result->radiologist->first_name }} {{ $request->result->radiologist->last_name }}</p>
+                </div>
+                @endif
+                @if($request->result && $request->result->technician)
+                <div>
+                    <p class="text-sm text-gray-500">Technician</p>
+                    <p class="font-bold text-lg">{{ $request->result->technician->name ?? 'N/A' }}</p>
+                </div>
+                @endif
+                @if($request->result && $request->result->reported_at)
+                <div>
+                    <p class="text-sm text-gray-500">Reported At</p>
+                    <p class="font-bold text-lg">{{ $request->result->reported_at->format('M d, Y h:i A') }}</p>
+                </div>
+                @endif
+                @if($request->result && $request->result->equipment)
+                <div>
+                    <p class="text-sm text-gray-500">Equipment Used</p>
+                    <p class="font-bold text-lg">{{ $request->result->equipment->name ?? 'N/A' }}</p>
+                </div>
+                @endif
+                @if($request->result && $request->result->technical_notes)
+                <div class="md:col-span-3">
+                    <p class="text-sm text-gray-500 mb-2">Technical Notes</p>
+                    <div class="bg-gray-50 p-4 rounded-lg">
+                        <p class="text-gray-800 whitespace-pre-wrap">{{ $request->result->technical_notes }}</p>
+                    </div>
+                </div>
+                @endif
+            </div>
+
+            <!-- Radiology Images -->
+            @if($request->result && $request->result->images && $request->result->images->count() > 0)
+            <div class="mt-6 pt-6 border-t border-gray-200">
+                <p class="text-sm font-semibold text-gray-700 mb-4">Radiology Images</p>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    @foreach($request->result->images as $image)
+                    <div class="border rounded-lg overflow-hidden shadow hover:shadow-md transition">
+                        <a href="{{ asset('storage/' . $image->file_path) }}" target="_blank">
+                            <img src="{{ asset('storage/' . $image->file_path) }}" 
+                                 alt="Radiology Image" 
+                                 class="w-full h-32 object-cover">
+                        </a>
+                        <p class="text-xs text-center py-2 bg-gray-100">{{ $image->file_name ?? 'Image' }}</p>
+                    </div>
+                    @endforeach
+                </div>
+            </div>
+            @endif
+
+            <!-- Doctor Actions (if result is processed) -->
+            @if($request->result && $request->result->report_status === 'Final' && auth()->user()->role === 'Doctor' && auth()->user()->doctor && $request->doctor_id === auth()->user()->doctor->id)
+            <div class="mt-6 pt-6 border-t-2 border-blue-200 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6">
+                <h3 class="text-lg font-bold mb-4 text-gray-900">Medical Actions</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+                    <a href="{{ route('prescriptions.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
+                       class="bg-purple-600 hover:bg-purple-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
+                        <i class="fas fa-prescription-bottle text-2xl mb-2"></i>
+                        <p class="font-bold text-sm">Prescribe Medicine</p>
+                    </a>
+                    <a href="{{ route('surgeries.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
+                       class="bg-red-600 hover:bg-red-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
+                        <i class="fas fa-procedures text-2xl mb-2"></i>
+                        <p class="font-bold text-sm">Schedule Surgery</p>
+                    </a>
+                    <a href="{{ route('admissions.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
+                       class="bg-orange-600 hover:bg-orange-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
+                        <i class="fas fa-hospital-user text-2xl mb-2"></i>
+                        <p class="font-bold text-sm">Admit Patient</p>
+                    </a>
+                    <a href="{{ route('lab-requests.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
+                       class="bg-green-600 hover:bg-green-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
+                        <i class="fas fa-flask text-2xl mb-2"></i>
+                        <p class="font-bold text-sm">Request Lab Test</p>
+                    </a>
+                    <a href="{{ route('radiology.requests.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
+                       class="bg-teal-600 hover:bg-teal-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
+                        <i class="fas fa-x-ray text-2xl mb-2"></i>
+                        <p class="font-bold text-sm">Another Radiology</p>
+                    </a>
+                </div>
+            </div>
+            @endif
+        </div>
+        @else
+        <!-- Pending Results Message -->
+        <div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-6 rounded-lg mb-6">
+            <div class="flex items-center">
+                <i class="fas fa-clock text-2xl mr-3"></i>
+                <div>
+                    <h2 class="font-bold text-xl">Radiology Result Not Available Yet</h2>
+                    <p class="text-sm mt-1">The radiologist is still processing the results for this request. Please check back later.</p>
+                </div>
+            </div>
+        </div>
+        @endif
+    </div>
+</div>
+@endsection
+

@@ -162,6 +162,11 @@ class Notification extends Model
     const TYPE_SURGERY = 'surgery';
     const TYPE_SURGERY_PAYMENT = 'surgery_payment';
     const TYPE_PAYMENT = 'payment';
+    // Radiology notification types
+    const TYPE_RADIOLOGY_REQUEST_CREATED = 'radiology_request_created';
+    const TYPE_RADIOLOGY_REQUEST_PAID = 'radiology_request_paid';
+    const TYPE_RADIOLOGY_REQUEST_PARTIAL = 'radiology_request_partial';
+    const TYPE_RADIOLOGY_RESULT_READY = 'radiology_result_ready';
 
     /**
      * Scope to filter notifications by role
@@ -186,9 +191,10 @@ class Notification extends Model
             case 'receptionist':
             case 'receptionalist':
             case 'reception':
-                // Receptionist sees lab request payment and surgery payment notifications
+                // Receptionist sees lab request, radiology request, surgery payment notifications
                 return $query->whereIn('type', [
                     self::TYPE_LAB_REQUEST_CREATED,
+                    self::TYPE_RADIOLOGY_REQUEST_CREATED,
                     self::TYPE_SURGERY_PAYMENT,
                     self::TYPE_PAYMENT,
                 ]);
@@ -199,6 +205,13 @@ class Notification extends Model
                 // Lab Technician ONLY sees paid lab requests (after payment confirmed)
                 // NO surgery, prescription, or other notifications
                 return $query->where('type', self::TYPE_LAB_REQUEST_PAID);
+            
+            case 'radiologist':
+                // Radiologist sees paid/partial radiology requests
+                return $query->whereIn('type', [
+                    self::TYPE_RADIOLOGY_REQUEST_PAID,
+                    self::TYPE_RADIOLOGY_REQUEST_PARTIAL,
+                ]);
             
             default:
                 // For any other role variation, check if it contains "lab" and "technician"

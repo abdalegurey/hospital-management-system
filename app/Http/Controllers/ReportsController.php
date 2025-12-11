@@ -7,6 +7,7 @@ use App\Models\Patient;
 use App\Models\Payment;
 use App\Models\LabRequest;
 use App\Models\Surgery;
+use App\Models\RadiologyRequest;
 use App\Models\Doctor;
 use App\Models\Department;
 use Illuminate\Http\Request;
@@ -193,8 +194,22 @@ class ReportsController extends Controller
                 ->count();
         }
 
-        // Combined totals (Patient + Lab + Surgery)
-        $totalRevenue = $totalPatientRevenue + $labRevenue + $surgeryRevenue;
+        // Radiology payments (from radiology_requests where amount_paid > 0)
+        $radiologyRevenue = 0;
+        $radiologyPaymentCount = 0;
+        
+        if ($statusFilter === 'all' || $statusFilter === 'radiology') {
+            $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->sum('amount_paid');
+
+            $radiologyPaymentCount = RadiologyRequest::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->count();
+        }
+
+        // Combined totals (Patient + Lab + Surgery + Radiology)
+        $totalRevenue = $totalPatientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue;
 
         return [
             'patient_revenue' => $totalPatientRevenue,
@@ -205,8 +220,10 @@ class ReportsController extends Controller
             'lab_count' => $labPaymentCount,
             'surgery_revenue' => $surgeryRevenue,
             'surgery_count' => $surgeryPaymentCount,
+            'radiology_revenue' => $radiologyRevenue,
+            'radiology_count' => $radiologyPaymentCount,
             'total_revenue' => $totalRevenue,
-            'total_transactions' => $totalPatientCount + $labPaymentCount + $surgeryPaymentCount,
+            'total_transactions' => $totalPatientCount + $labPaymentCount + $surgeryPaymentCount + $radiologyPaymentCount,
         ];
     }
 
@@ -587,6 +604,15 @@ class ReportsController extends Controller
                 ->whereBetween('payment_date', [$startDate, $endDate])
                 ->count();
 
+            // Radiology revenue
+            $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->sum('amount_paid');
+
+            $radiologyCount = RadiologyRequest::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->count();
+
             $monthlyData[] = [
                 'month' => $m,
                 'month_name' => Carbon::create($year, $m, 1)->format('F'),
@@ -596,7 +622,9 @@ class ReportsController extends Controller
                 'lab_count' => $labCount,
                 'surgery_revenue' => $surgeryRevenue,
                 'surgery_count' => $surgeryCount,
-                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue,
+                'radiology_revenue' => $radiologyRevenue,
+                'radiology_count' => $radiologyCount,
+                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue,
             ];
         }
 
@@ -635,6 +663,15 @@ class ReportsController extends Controller
                     ->whereDate('payment_date', $date)
                     ->count();
 
+                // Radiology revenue
+                $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
+                    ->whereDate('payment_date', $date)
+                    ->sum('amount_paid');
+
+                $radiologyCount = RadiologyRequest::where('amount_paid', '>', 0)
+                    ->whereDate('payment_date', $date)
+                    ->count();
+
                 $dailyData[] = [
                     'date' => $date->format('Y-m-d'),
                     'day' => $d,
@@ -644,7 +681,9 @@ class ReportsController extends Controller
                     'lab_count' => $labCount,
                     'surgery_revenue' => $surgeryRevenue,
                     'surgery_count' => $surgeryCount,
-                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue,
+                    'radiology_revenue' => $radiologyRevenue,
+                    'radiology_count' => $radiologyCount,
+                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue,
                 ];
             }
         }
@@ -720,6 +759,15 @@ class ReportsController extends Controller
                 ->whereBetween('payment_date', [$startDate, $endDate])
                 ->count();
 
+            // Radiology revenue
+            $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->sum('amount_paid');
+
+            $radiologyCount = RadiologyRequest::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->count();
+
             $monthlyData[] = [
                 'month' => $m,
                 'month_name' => Carbon::create($year, $m, 1)->format('F'),
@@ -729,7 +777,9 @@ class ReportsController extends Controller
                 'lab_count' => $labCount,
                 'surgery_revenue' => $surgeryRevenue,
                 'surgery_count' => $surgeryCount,
-                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue,
+                'radiology_revenue' => $radiologyRevenue,
+                'radiology_count' => $radiologyCount,
+                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue,
             ];
         }
 
@@ -768,6 +818,15 @@ class ReportsController extends Controller
                     ->whereDate('payment_date', $date)
                     ->count();
 
+                // Radiology revenue
+                $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
+                    ->whereDate('payment_date', $date)
+                    ->sum('amount_paid');
+
+                $radiologyCount = RadiologyRequest::where('amount_paid', '>', 0)
+                    ->whereDate('payment_date', $date)
+                    ->count();
+
                 $dailyData[] = [
                     'date' => $date->format('Y-m-d'),
                     'day' => $d,
@@ -778,7 +837,9 @@ class ReportsController extends Controller
                     'lab_count' => $labCount,
                     'surgery_revenue' => $surgeryRevenue,
                     'surgery_count' => $surgeryCount,
-                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue,
+                    'radiology_revenue' => $radiologyRevenue,
+                    'radiology_count' => $radiologyCount,
+                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue,
                 ];
             }
         }
@@ -787,10 +848,12 @@ class ReportsController extends Controller
         $yearlyPatientRevenue = array_sum(array_column($monthlyData, 'patient_revenue'));
         $yearlyLabRevenue = array_sum(array_column($monthlyData, 'lab_revenue'));
         $yearlySurgeryRevenue = array_sum(array_column($monthlyData, 'surgery_revenue'));
-        $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue;
+        $yearlyRadiologyRevenue = array_sum(array_column($monthlyData, 'radiology_revenue'));
+        $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue;
         $yearlyPatientCount = array_sum(array_column($monthlyData, 'patient_count'));
         $yearlyLabCount = array_sum(array_column($monthlyData, 'lab_count'));
         $yearlySurgeryCount = array_sum(array_column($monthlyData, 'surgery_count'));
+        $yearlyRadiologyCount = array_sum(array_column($monthlyData, 'radiology_count'));
 
         $pdf = PDF::loadView('reports.monthly-breakdown-pdf', compact(
             'monthlyData',
@@ -800,10 +863,12 @@ class ReportsController extends Controller
             'yearlyPatientRevenue',
             'yearlyLabRevenue',
             'yearlySurgeryRevenue',
+            'yearlyRadiologyRevenue',
             'yearlyTotal',
             'yearlyPatientCount',
             'yearlyLabCount',
-            'yearlySurgeryCount'
+            'yearlySurgeryCount',
+            'yearlyRadiologyCount'
         ))->setPaper('a4', 'landscape');
 
         $filename = 'monthly-revenue-breakdown-' . $year . ($month ? '-' . str_pad($month, 2, '0', STR_PAD_LEFT) : '') . '.pdf';

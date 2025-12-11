@@ -136,6 +136,11 @@
                 <p class="font-semibold">Request Lab Test</p>
             </a>
             
+            <a href="{{ route('radiology.requests.create') }}" class="bg-teal-600 hover:bg-teal-700 text-white p-4 rounded-lg shadow transition text-center">
+                <i class="fas fa-x-ray text-2xl mb-2"></i>
+                <p class="font-semibold">Request Radiology</p>
+            </a>
+            
             <a href="{{ route('admissions.create') }}" class="bg-orange-600 hover:bg-orange-700 text-white p-4 rounded-lg shadow transition text-center">
                 <i class="fas fa-hospital-user text-2xl mb-2"></i>
                 <p class="font-semibold">Admit Patient</p>

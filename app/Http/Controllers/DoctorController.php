@@ -258,6 +258,149 @@ class DoctorController extends Controller
     }
 
     /**
+     * Display all returned radiology results (completed)
+     */
+    public function returnedRadiologyResults(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            abort(403, 'Access denied. Only doctors can view returned radiology results.');
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'patient_id']);
+        
+        $query = \App\Models\RadiologyResult::whereHas('request', function($q) use ($user) {
+                $q->where('doctor_id', $user->doctor->id);
+            })
+            ->whereIn('report_status', ['Final', 'Preliminary']) // Include both Final and Preliminary results
+            ->with([
+                'request.patient',
+                'request.doctor',
+                'request.radiologyTest.department',
+                'radiologist',
+                'technician',
+                'prescriptions',
+                'surgeries',
+                'admissions',
+                'additionalLabRequests',
+                'additionalRadiologyRequests'
+            ])
+            ->orderByRaw("FIELD(report_status, 'Final', 'Preliminary')") // Show Final first, then Preliminary
+            ->orderBy('reported_at', 'desc')
+            ->orderBy('created_at', 'desc'); // Fallback ordering if reported_at is null
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->whereHas('request.patient', function ($q) use ($searchTerm) {
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('phone', 'like', "%{$searchTerm}%");
+                })
+                ->orWhereHas('radiologist', function ($q) use ($searchTerm) {
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('last_name', 'like', "%{$searchTerm}%");
+                })
+                ->orWhereHas('request.radiologyTest', function ($q) use ($searchTerm) {
+                    $q->where('test_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('name', 'like', "%{$searchTerm}%");
+                });
+            });
+        }
+
+        // Date filters
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('reported_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('reported_at', '<=', $filters['to_date']);
+        }
+
+        // Patient filter
+        if (!empty($filters['patient_id'])) {
+            $query->whereHas('request', function($q) use ($filters) {
+                $q->where('patient_id', $filters['patient_id']);
+            });
+        }
+
+        $radiologyResults = $query->paginate(15)->withQueryString();
+
+        return view('doctor.returned-radiology-results', [
+            'radiologyResults' => $radiologyResults,
+            'filters' => $filters
+        ]);
+    }
+
+    /**
+     * Display all radiology requests for the doctor
+     */
+    public function radiologyRequests(Request $request)
+    {
+        $user = Auth::user();
+        
+        if ($user->role !== 'Doctor' || !$user->doctor) {
+            abort(403, 'Access denied. Only doctors can view radiology requests.');
+        }
+
+        $filters = $request->only(['search', 'from_date', 'to_date', 'status', 'payment_status']);
+        
+        $query = \App\Models\RadiologyRequest::where('doctor_id', $user->doctor->id)
+            ->with([
+                'patient',
+                'doctor',
+                'radiologyTest.department',
+                'result.radiologist',
+                'appointment'
+            ])
+            ->orderBy('requested_at', 'desc');
+
+        // Search filter
+        if (!empty($filters['search'])) {
+            $searchTerm = $filters['search'];
+            $query->where(function ($q) use ($searchTerm) {
+                $q->whereHas('patient', function ($q) use ($searchTerm) {
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('last_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('phone', 'like', "%{$searchTerm}%")
+                      ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$searchTerm}%"]);
+                })
+                ->orWhereHas('radiologyTest', function ($q) use ($searchTerm) {
+                    $q->where('test_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('name', 'like', "%{$searchTerm}%");
+                })
+                ->orWhere('request_number', 'like', "%{$searchTerm}%");
+            });
+        }
+
+        // Date filters
+        if (!empty($filters['from_date'])) {
+            $query->whereDate('requested_at', '>=', $filters['from_date']);
+        }
+        if (!empty($filters['to_date'])) {
+            $query->whereDate('requested_at', '<=', $filters['to_date']);
+        }
+
+        // Status filter
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        // Payment status filter
+        if (!empty($filters['payment_status'])) {
+            $query->where('payment_status', $filters['payment_status']);
+        }
+
+        $radiologyRequests = $query->paginate(15)->withQueryString();
+
+        return view('doctor.radiology-requests', [
+            'radiologyRequests' => $radiologyRequests,
+            'filters' => $filters
+        ]);
+    }
+
+    /**
      * Display prescribed medicines
      */
     public function prescribedMedicines(Request $request)

@@ -13,6 +13,7 @@ class Admission extends Model
 		'patient_id',
 		'doctor_id',
 		'returned_lab_result_id',
+		'returned_radiology_result_id',
 		'ward_id',
 		'bed_number',
 		'admission_date',
@@ -45,6 +46,11 @@ class Admission extends Model
 	public function returnedLabResult()
 	{
 		return $this->belongsTo(LabRequest::class, 'returned_lab_result_id');
+	}
+
+	public function returnedRadiologyResult()
+	{
+		return $this->belongsTo(RadiologyResult::class, 'returned_radiology_result_id');
 	}
 
 	public function ward()

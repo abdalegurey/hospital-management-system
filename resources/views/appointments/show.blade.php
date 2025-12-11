@@ -89,6 +89,7 @@
                             <div class="flex flex-wrap gap-3">
                                 <a href="{{ route('prescriptions.create', ['appointment_id' => $appointment->id, 'patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id]) }}" class="px-3 py-2 bg-indigo-600 text-white rounded">Prescribe Medicine</a>
                                 <a href="{{ route('lab-requests.create', ['patient_id' => $appointment->patient_id]) }}" class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg font-medium shadow transition">🔬 Request Lab Test</a>
+                                <a href="{{ route('radiology.requests.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id, 'appointment_id' => $appointment->id]) }}" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-medium shadow transition">📷 Request Radiology</a>
                                 <a href="{{ route('admissions.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id]) }}" class="px-3 py-2 bg-green-600 text-white rounded">Admit Patient</a>
                                 <a href="{{ route('surgeries.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id, 'appointment_id' => $appointment->id]) }}" class="px-3 py-2 bg-red-600 text-white rounded">Request Surgery</a>
                             </div>

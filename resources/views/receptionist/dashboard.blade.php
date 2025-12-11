@@ -98,6 +98,10 @@
                         <span class="opacity-90">Surgery Payments:</span>
                         <span class="font-bold">₹{{ number_format($dailySurgeryRevenue ?? 0, 2) }}</span>
                     </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Radiology Payments:</span>
+                        <span class="font-bold">₹{{ number_format($dailyRadiologyRevenue ?? 0, 2) }}</span>
+                    </div>
                     <div class="border-t border-blue-400 pt-2 mt-2">
                         <div class="flex justify-between text-lg font-bold">
                             <span>Total:</span>
@@ -126,6 +130,10 @@
                         <span class="opacity-90">Surgery Payments:</span>
                         <span class="font-bold">₹{{ number_format($monthlySurgeryRevenueCurrent ?? 0, 2) }}</span>
                     </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Radiology Payments:</span>
+                        <span class="font-bold">₹{{ number_format($monthlyRadiologyRevenueCurrent ?? 0, 2) }}</span>
+                    </div>
                     <div class="border-t border-green-400 pt-2 mt-2">
                         <div class="flex justify-between text-lg font-bold">
                             <span>Total:</span>
@@ -153,6 +161,10 @@
                     <div class="flex justify-between">
                         <span class="opacity-90">Surgery Payments:</span>
                         <span class="font-bold">₹{{ number_format($yearlySurgeryRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Radiology Payments:</span>
+                        <span class="font-bold">₹{{ number_format($yearlyRadiologyRevenue ?? 0, 2) }}</span>
                     </div>
                     <div class="border-t border-purple-400 pt-2 mt-2">
                         <div class="flex justify-between text-lg font-bold">
@@ -198,7 +210,7 @@
             <div class="flex items-center justify-between">
                 <div>
                     <h2 class="text-2xl font-bold mb-2">Revenue for {{ $selectedMonthName }}</h2>
-                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mt-4">
+                    <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mt-4">
                         <div>
                             <p class="text-sm opacity-90">Appointments</p>
                             <p class="text-xl font-bold">₹{{ number_format($selectedMonthPatientRevenue ?? 0, 2) }}</p>
@@ -210,6 +222,10 @@
                         <div>
                             <p class="text-sm opacity-90">Surgery Payments</p>
                             <p class="text-xl font-bold">₹{{ number_format($selectedMonthSurgeryRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Radiology Payments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthRadiologyRevenue ?? 0, 2) }}</p>
                         </div>
                         <div class="border-l-2 border-white pl-4">
                             <p class="text-sm opacity-90">Total Revenue</p>
@@ -237,6 +253,7 @@
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Appointments</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Lab Payments</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Surgery Payments</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Radiology Payments</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Total Revenue</th>
                         </tr>
                     </thead>

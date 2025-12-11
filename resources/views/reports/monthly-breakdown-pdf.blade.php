@@ -48,7 +48,7 @@
         }
         .summary-item {
             display: table-cell;
-            width: 25%;
+            width: 16.66%;
             padding: 8px;
             text-align: center;
             background: white;
@@ -119,6 +119,12 @@
         .text-green {
             color: #16a34a;
         }
+        .text-pink {
+            color: #db2777;
+        }
+        .text-teal {
+            color: #0d9488;
+        }
         .footer {
             position: fixed;
             bottom: 0;
@@ -138,7 +144,7 @@
     <!-- Header -->
     <div class="header">
         <h1>📅 Monthly Revenue Breakdown</h1>
-        <p>Detailed Patient and Lab Revenue Report for {{ $year }}</p>
+        <p>Detailed Patient, Lab, Surgery, and Radiology Revenue Report for {{ $year }}</p>
         @if($month)
             <p style="font-size: 11px; margin-top: 5px;">
                 {{ \Carbon\Carbon::create($year, $month, 1)->format('F Y') }} - Daily Breakdown
@@ -171,12 +177,36 @@
                     @php
                         $displayLabRevenue = $selectedMonthData['lab_revenue'];
                         $displayLabCount = $selectedMonthData['lab_count'];
+                        $displaySurgeryRevenue = $selectedMonthData['surgery_revenue'];
+                        $displaySurgeryCount = $selectedMonthData['surgery_count'];
+                        $displayRadiologyRevenue = $selectedMonthData['radiology_revenue'];
+                        $displayRadiologyCount = $selectedMonthData['radiology_count'];
                     @endphp
                     <div class="value">₹{{ number_format($displayLabRevenue, 2) }}</div>
                     <div class="sub-value">{{ $displayLabCount }} tests</div>
                 @else
                     <div class="value">₹{{ number_format($yearlyLabRevenue, 2) }}</div>
                     <div class="sub-value">{{ $yearlyLabCount }} tests</div>
+                @endif
+            </div>
+            <div class="summary-item">
+                <div class="label">Surgery Revenue</div>
+                @if($month)
+                    <div class="value">₹{{ number_format($displaySurgeryRevenue, 2) }}</div>
+                    <div class="sub-value">{{ $displaySurgeryCount }} surgeries</div>
+                @else
+                    <div class="value">₹{{ number_format($yearlySurgeryRevenue, 2) }}</div>
+                    <div class="sub-value">{{ $yearlySurgeryCount }} surgeries</div>
+                @endif
+            </div>
+            <div class="summary-item">
+                <div class="label">Radiology Revenue</div>
+                @if($month)
+                    <div class="value">₹{{ number_format($displayRadiologyRevenue, 2) }}</div>
+                    <div class="sub-value">{{ $displayRadiologyCount }} tests</div>
+                @else
+                    <div class="value">₹{{ number_format($yearlyRadiologyRevenue, 2) }}</div>
+                    <div class="sub-value">{{ $yearlyRadiologyCount }} tests</div>
                 @endif
             </div>
             <div class="summary-item">
@@ -194,9 +224,9 @@
             <div class="summary-item">
                 <div class="label">Total Transactions</div>
                 @if($month)
-                    <div class="value">{{ $displayPatientCount + $displayLabCount }}</div>
+                    <div class="value">{{ $displayPatientCount + $displayLabCount + $displaySurgeryCount + $displayRadiologyCount }}</div>
                 @else
-                    <div class="value">{{ $yearlyPatientCount + $yearlyLabCount }}</div>
+                    <div class="value">{{ $yearlyPatientCount + $yearlyLabCount + $yearlySurgeryCount + $yearlyRadiologyCount }}</div>
                 @endif
                 <div class="sub-value">All sources</div>
             </div>
@@ -211,11 +241,15 @@
                 <tr>
                     <th>Date</th>
                     <th>Day</th>
-                    <th>Patient Revenue</th>
-                    <th>Patients</th>
-                    <th>Lab Revenue</th>
-                    <th>Lab Tests</th>
-                    <th>Total Revenue</th>
+                    <th>Patient Rev</th>
+                    <th>Pat</th>
+                    <th>Lab Rev</th>
+                    <th>Lab</th>
+                    <th>Surgery Rev</th>
+                    <th>Surg</th>
+                    <th>Radiology Rev</th>
+                    <th>Rad</th>
+                    <th>Total</th>
                 </tr>
             </thead>
             <tbody>
@@ -229,6 +263,10 @@
                         <td>{{ $day['patient_count'] }}</td>
                         <td class="text-orange">₹{{ number_format($day['lab_revenue'], 2) }}</td>
                         <td>{{ $day['lab_count'] }}</td>
+                        <td class="text-pink">₹{{ number_format($day['surgery_revenue'] ?? 0, 2) }}</td>
+                        <td>{{ $day['surgery_count'] ?? 0 }}</td>
+                        <td class="text-teal">₹{{ number_format($day['radiology_revenue'] ?? 0, 2) }}</td>
+                        <td>{{ $day['radiology_count'] ?? 0 }}</td>
                         <td class="text-green"><strong>₹{{ number_format($day['total_revenue'], 2) }}</strong></td>
                     </tr>
                 @endforeach
@@ -238,6 +276,10 @@
                     <td>{{ $displayPatientCount }}</td>
                     <td class="text-orange">₹{{ number_format($displayLabRevenue, 2) }}</td>
                     <td>{{ $displayLabCount }}</td>
+                    <td class="text-pink">₹{{ number_format($displaySurgeryRevenue, 2) }}</td>
+                    <td>{{ $displaySurgeryCount }}</td>
+                    <td class="text-teal">₹{{ number_format($displayRadiologyRevenue, 2) }}</td>
+                    <td>{{ $displayRadiologyCount }}</td>
                     <td class="text-green">₹{{ number_format($displayTotal, 2) }}</td>
                 </tr>
             </tbody>
@@ -249,11 +291,15 @@
             <thead>
                 <tr>
                     <th>Month</th>
-                    <th>Patient Revenue</th>
-                    <th>Patients</th>
-                    <th>Lab Revenue</th>
-                    <th>Lab Tests</th>
-                    <th>Total Revenue</th>
+                    <th>Patient Rev</th>
+                    <th>Pat</th>
+                    <th>Lab Rev</th>
+                    <th>Lab</th>
+                    <th>Surgery Rev</th>
+                    <th>Surg</th>
+                    <th>Radiology Rev</th>
+                    <th>Rad</th>
+                    <th>Total</th>
                 </tr>
             </thead>
             <tbody>
@@ -264,6 +310,10 @@
                         <td>{{ $data['patient_count'] }}</td>
                         <td class="text-orange">₹{{ number_format($data['lab_revenue'], 2) }}</td>
                         <td>{{ $data['lab_count'] }}</td>
+                        <td class="text-pink">₹{{ number_format($data['surgery_revenue'] ?? 0, 2) }}</td>
+                        <td>{{ $data['surgery_count'] ?? 0 }}</td>
+                        <td class="text-teal">₹{{ number_format($data['radiology_revenue'] ?? 0, 2) }}</td>
+                        <td>{{ $data['radiology_count'] ?? 0 }}</td>
                         <td class="text-green"><strong>₹{{ number_format($data['total_revenue'], 2) }}</strong></td>
                     </tr>
                 @endforeach
@@ -273,6 +323,10 @@
                     <td>{{ $yearlyPatientCount }}</td>
                     <td class="text-orange">₹{{ number_format($yearlyLabRevenue, 2) }}</td>
                     <td>{{ $yearlyLabCount }}</td>
+                    <td class="text-pink">₹{{ number_format($yearlySurgeryRevenue, 2) }}</td>
+                    <td>{{ $yearlySurgeryCount }}</td>
+                    <td class="text-teal">₹{{ number_format($yearlyRadiologyRevenue, 2) }}</td>
+                    <td>{{ $yearlyRadiologyCount }}</td>
                     <td class="text-green">₹{{ number_format($yearlyTotal, 2) }}</td>
                 </tr>
             </tbody>

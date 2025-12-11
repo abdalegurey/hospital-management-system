@@ -13,9 +13,12 @@ use App\Models\Surgery;
 use App\Models\Admission;
 use App\Models\Ward;
 use App\Models\LabRequest;
+use App\Models\RadiologyRequest;
+use App\Models\RadiologyResult;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
+use PDF;
 
 class DashboardController extends Controller
 {
@@ -58,6 +61,45 @@ class DashboardController extends Controller
                 ->whereDate('paid_at', today())
                 ->sum('paid_amount');
             
+            // Radiology Statistics
+            $totalRadiologyRequests = RadiologyRequest::count();
+            $completedRadiologyRequests = RadiologyRequest::where('status', 'Completed')->count();
+            $pendingRadiologyPayments = RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment'])->count();
+            $processingRadiologyRequests = RadiologyRequest::whereIn('status', ['Scheduled', 'In Progress'])->count();
+            $totalRadiologyResults = RadiologyResult::count();
+            $finalRadiologyResults = RadiologyResult::where('report_status', 'Final')->count();
+            
+            // Radiology Revenue Statistics
+            $totalRadiologyRevenue = RadiologyRequest::where('payment_status', 'Paid')->sum('amount_paid');
+            $monthlyRadiologyRevenue = RadiologyRequest::where('payment_status', 'Paid')
+                ->whereMonth('payment_date', now()->month)
+                ->whereYear('payment_date', now()->year)
+                ->sum('amount_paid');
+            $todayRadiologyRevenue = RadiologyRequest::where('payment_status', 'Paid')
+                ->whereDate('payment_date', today())
+                ->sum('amount_paid');
+            
+            // Monthly Breakdown for Radiology (Last 12 months)
+            $radiologyMonthlyBreakdown = [];
+            for ($i = 11; $i >= 0; $i--) {
+                $monthStart = now()->subMonths($i)->startOfMonth();
+                $monthEnd = now()->subMonths($i)->endOfMonth();
+                $monthName = $monthStart->format('M Y');
+                
+                $monthRequests = RadiologyRequest::whereBetween('requested_at', [$monthStart, $monthEnd])->count();
+                $monthResults = RadiologyResult::whereBetween('reported_at', [$monthStart, $monthEnd])->count();
+                $monthRevenue = RadiologyRequest::where('payment_status', 'Paid')
+                    ->whereBetween('payment_date', [$monthStart, $monthEnd])
+                    ->sum('amount_paid');
+                
+                $radiologyMonthlyBreakdown[] = [
+                    'month' => $monthName,
+                    'requests' => $monthRequests,
+                    'results' => $monthResults,
+                    'revenue' => $monthRevenue,
+                ];
+            }
+            
             return view('admin.dashboard', compact(
                 'todayPatients',
                 'totalPatients',
@@ -73,7 +115,17 @@ class DashboardController extends Controller
                 'processingLabRequests',
                 'totalLabRevenue',
                 'monthlyLabRevenue',
-                'todayLabRevenue'
+                'todayLabRevenue',
+                'totalRadiologyRequests',
+                'completedRadiologyRequests',
+                'pendingRadiologyPayments',
+                'processingRadiologyRequests',
+                'totalRadiologyResults',
+                'finalRadiologyResults',
+                'totalRadiologyRevenue',
+                'monthlyRadiologyRevenue',
+                'todayRadiologyRevenue',
+                'radiologyMonthlyBreakdown'
             ));
         }
         
@@ -222,8 +274,14 @@ class DashboardController extends Controller
             $monthlySurgeryRevenue = $surgeryQuery->sum('amount_paid');
             $monthlySurgeryCount = $surgeryQuery->count();
             
-            // Total Revenue (Lab + Patient + Surgery)
-            $monthlyTotalRevenue = $monthlyPatientRevenue + $monthlyLabRevenue + $monthlySurgeryRevenue;
+            // Radiology Income - Include all payments (Paid and Partial)
+            $radiologyQuery = RadiologyRequest::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$filterStartDate, $filterEndDate]);
+            $monthlyRadiologyRevenue = $radiologyQuery->sum('amount_paid');
+            $monthlyRadiologyCount = $radiologyQuery->count();
+            
+            // Total Revenue (Lab + Patient + Surgery + Radiology)
+            $monthlyTotalRevenue = $monthlyPatientRevenue + $monthlyLabRevenue + $monthlySurgeryRevenue + $monthlyRadiologyRevenue;
             
             // Daily, Monthly, Yearly Statistics
             $todayStart = now()->startOfDay();
@@ -240,7 +298,8 @@ class DashboardController extends Controller
                 ->sum('consultation_fee');
             $dailyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$todayStart, $todayEnd])->sum('paid_amount');
             $dailySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
-            $dailyTotalRevenue = $dailyPatientRevenue + $dailyLabRevenue + $dailySurgeryRevenue;
+            $dailyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
+            $dailyTotalRevenue = $dailyPatientRevenue + $dailyLabRevenue + $dailySurgeryRevenue + $dailyRadiologyRevenue;
             
             // Monthly Revenue (Current Month) - Count consultation_fee for Paid/Partial/Free appointments
             $monthlyPatientRevenueCurrent = Appointment::whereBetween('appointment_date', [$currentMonthStart, $currentMonthEnd])
@@ -249,7 +308,8 @@ class DashboardController extends Controller
                 ->sum('consultation_fee');
             $monthlyLabRevenueCurrent = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentMonthStart, $currentMonthEnd])->sum('paid_amount');
             $monthlySurgeryRevenueCurrent = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
-            $monthlyTotalRevenueCurrent = $monthlyPatientRevenueCurrent + $monthlyLabRevenueCurrent + $monthlySurgeryRevenueCurrent;
+            $monthlyRadiologyRevenueCurrent = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
+            $monthlyTotalRevenueCurrent = $monthlyPatientRevenueCurrent + $monthlyLabRevenueCurrent + $monthlySurgeryRevenueCurrent + $monthlyRadiologyRevenueCurrent;
             
             // Yearly Revenue (Current Year) - Count consultation_fee for Paid/Partial/Free appointments
             $yearlyPatientRevenue = Appointment::whereBetween('appointment_date', [$currentYearStart, $currentYearEnd])
@@ -258,7 +318,8 @@ class DashboardController extends Controller
                 ->sum('consultation_fee');
             $yearlyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentYearStart, $currentYearEnd])->sum('paid_amount');
             $yearlySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
-            $yearlyTotalRevenue = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue;
+            $yearlyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
+            $yearlyTotalRevenue = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue;
             
             // Monthly Breakdown (Last 12 months)
             $monthlyBreakdown = [];
@@ -273,13 +334,15 @@ class DashboardController extends Controller
                     ->sum('consultation_fee');
                 $monthLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$monthStart, $monthEnd])->sum('paid_amount');
                 $monthSurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
-                $monthTotal = $monthPatientRevenue + $monthLabRevenue + $monthSurgeryRevenue;
+                $monthRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
+                $monthTotal = $monthPatientRevenue + $monthLabRevenue + $monthSurgeryRevenue + $monthRadiologyRevenue;
                 
                 $monthlyBreakdown[] = [
                     'month' => $monthName,
                     'patient_revenue' => $monthPatientRevenue,
                     'lab_revenue' => $monthLabRevenue,
                     'surgery_revenue' => $monthSurgeryRevenue,
+                    'radiology_revenue' => $monthRadiologyRevenue,
                     'total_revenue' => $monthTotal,
                 ];
             }
@@ -310,11 +373,19 @@ class DashboardController extends Controller
                 ->orderBy('payment_date', 'desc')
                 ->get();
             
+            // Radiology Payment Transactions
+            $radiologyTransactions = RadiologyRequest::with(['patient', 'doctor'])
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$selectedMonthStart, $selectedMonthEnd])
+                ->orderBy('payment_date', 'desc')
+                ->get();
+            
             // Calculate totals for selected month - Use consultation_fee for appointments
             $selectedMonthPatientRevenue = $appointmentTransactions->sum('consultation_fee');
             $selectedMonthLabRevenue = $labTransactions->sum('paid_amount');
             $selectedMonthSurgeryRevenue = $surgeryTransactions->sum('amount_paid');
-            $selectedMonthTotalRevenue = $selectedMonthPatientRevenue + $selectedMonthLabRevenue + $selectedMonthSurgeryRevenue;
+            $selectedMonthRadiologyRevenue = $radiologyTransactions->sum('amount_paid');
+            $selectedMonthTotalRevenue = $selectedMonthPatientRevenue + $selectedMonthLabRevenue + $selectedMonthSurgeryRevenue + $selectedMonthRadiologyRevenue;
             
             // Previous period comparison
             $prevStartDate = $filterStartDate->copy()->subMonth();
@@ -331,8 +402,11 @@ class DashboardController extends Controller
                 ->where('amount_paid', '>', 0)
                 ->whereBetween('payment_date', [$prevStartDate, $prevEndDate])
                 ->sum('amount_paid');
+            $prevRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$prevStartDate, $prevEndDate])
+                ->sum('amount_paid');
             
-            $prevMonthTotal = $prevPatientRevenue + $prevLabRevenue + $prevSurgeryRevenue;
+            $prevMonthTotal = $prevPatientRevenue + $prevLabRevenue + $prevSurgeryRevenue + $prevRadiologyRevenue;
             
             // Calculate growth percentage
             $revenueGrowth = 0;
@@ -434,9 +508,11 @@ class DashboardController extends Controller
                 'monthlyLabRevenue',
                 'monthlyPatientRevenue',
                 'monthlySurgeryRevenue',
+                'monthlyRadiologyRevenue',
                 'monthlyPatientCount',
                 'monthlyLabCount',
                 'monthlySurgeryCount',
+                'monthlyRadiologyCount',
                 'monthlyTotalRevenue',
                 'revenueGrowth',
                 'selectedMonth',
@@ -454,14 +530,17 @@ class DashboardController extends Controller
                 'dailyPatientRevenue',
                 'dailyLabRevenue',
                 'dailySurgeryRevenue',
+                'dailyRadiologyRevenue',
                 'dailyTotalRevenue',
                 'monthlyPatientRevenueCurrent',
                 'monthlyLabRevenueCurrent',
                 'monthlySurgeryRevenueCurrent',
+                'monthlyRadiologyRevenueCurrent',
                 'monthlyTotalRevenueCurrent',
                 'yearlyPatientRevenue',
                 'yearlyLabRevenue',
                 'yearlySurgeryRevenue',
+                'yearlyRadiologyRevenue',
                 'yearlyTotalRevenue',
                 'monthlyBreakdown',
                 'labRequestsForReceptionist',
@@ -473,9 +552,11 @@ class DashboardController extends Controller
                 'appointmentTransactions',
                 'labTransactions',
                 'surgeryTransactions',
+                'radiologyTransactions',
                 'selectedMonthPatientRevenue',
                 'selectedMonthLabRevenue',
                 'selectedMonthSurgeryRevenue',
+                'selectedMonthRadiologyRevenue',
                 'selectedMonthTotalRevenue'
             ));
         }
@@ -582,6 +663,143 @@ class DashboardController extends Controller
             return redirect()->route('accounting.dashboard');
         }
         
+        // Radiologist Dashboard
+        if ($user->role === 'Radiologist') {
+            $today = Carbon::today();
+            $weekStart = Carbon::now()->startOfWeek();
+            $monthStart = Carbon::now()->startOfMonth();
+            $yearStart = Carbon::now()->startOfYear();
+            
+            // Get filters from request
+            $dateRange = request()->input('date_range', 'monthly');
+            $selectedMonth = request()->input('month', now()->month);
+            $selectedYear = request()->input('year', now()->year);
+            $startDate = request()->input('start_date');
+            $endDate = request()->input('end_date');
+            
+            // Calculate date range based on filter
+            if ($dateRange === 'daily') {
+                $filterStartDate = now()->startOfDay();
+                $filterEndDate = now()->endOfDay();
+            } elseif ($dateRange === 'monthly') {
+                $filterStartDate = Carbon::create($selectedYear, $selectedMonth, 1)->startOfMonth();
+                $filterEndDate = Carbon::create($selectedYear, $selectedMonth, 1)->endOfMonth();
+            } elseif ($dateRange === 'yearly') {
+                $filterStartDate = Carbon::create($selectedYear, 1, 1)->startOfYear();
+                $filterEndDate = Carbon::create($selectedYear, 12, 31)->endOfYear();
+            } elseif ($dateRange === 'custom' && $startDate && $endDate) {
+                $filterStartDate = Carbon::parse($startDate)->startOfDay();
+                $filterEndDate = Carbon::parse($endDate)->endOfDay();
+            } else {
+                $filterStartDate = now()->startOfMonth();
+                $filterEndDate = now()->endOfMonth();
+            }
+            
+            // Get radiologist doctor ID if exists
+            $radiologistId = $user->doctor ? $user->doctor->id : null;
+            
+            // Statistics
+            $stats = [
+                'total_requests' => RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+                    ->whereDoesntHave('result')
+                    ->count(),
+                'requests_today' => RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+                    ->whereDoesntHave('result')
+                    ->whereDate('requested_at', $today)
+                    ->count(),
+                'requests_week' => RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+                    ->whereDoesntHave('result')
+                    ->whereBetween('requested_at', [$weekStart, Carbon::now()])
+                    ->count(),
+                'requests_month' => RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+                    ->whereDoesntHave('result')
+                    ->whereBetween('requested_at', [$monthStart, Carbon::now()])
+                    ->count(),
+                'completed_today' => RadiologyResult::whereDate('reported_at', $today)
+                    ->when($radiologistId, function($q) use ($radiologistId) {
+                        $q->where('radiologist_id', $radiologistId);
+                    })
+                    ->count(),
+                'completed_month' => RadiologyResult::whereBetween('reported_at', [$monthStart, Carbon::now()])
+                    ->when($radiologistId, function($q) use ($radiologistId) {
+                        $q->where('radiologist_id', $radiologistId);
+                    })
+                    ->count(),
+                'completed_year' => RadiologyResult::whereBetween('reported_at', [$yearStart, Carbon::now()])
+                    ->when($radiologistId, function($q) use ($radiologistId) {
+                        $q->where('radiologist_id', $radiologistId);
+                    })
+                    ->count(),
+                'final_results' => RadiologyResult::where('report_status', 'Final')
+                    ->when($radiologistId, function($q) use ($radiologistId) {
+                        $q->where('radiologist_id', $radiologistId);
+                    })
+                    ->count(),
+            ];
+            
+            // Monthly Breakdown (Last 12 months)
+            $monthlyBreakdown = [];
+            for ($i = 11; $i >= 0; $i--) {
+                $monthStart = now()->subMonths($i)->startOfMonth();
+                $monthEnd = now()->subMonths($i)->endOfMonth();
+                $monthName = $monthStart->format('M Y');
+                
+                $monthRequests = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+                    ->whereBetween('requested_at', [$monthStart, $monthEnd])
+                    ->count();
+                $monthResults = RadiologyResult::whereBetween('reported_at', [$monthStart, $monthEnd])
+                    ->when($radiologistId, function($q) use ($radiologistId) {
+                        $q->where('radiologist_id', $radiologistId);
+                    })
+                    ->count();
+                $monthFinalResults = RadiologyResult::where('report_status', 'Final')
+                    ->whereBetween('reported_at', [$monthStart, $monthEnd])
+                    ->when($radiologistId, function($q) use ($radiologistId) {
+                        $q->where('radiologist_id', $radiologistId);
+                    })
+                    ->count();
+                
+                $monthlyBreakdown[] = [
+                    'month' => $monthName,
+                    'requests' => $monthRequests,
+                    'results' => $monthResults,
+                    'final_results' => $monthFinalResults,
+                ];
+            }
+            
+            // Recent requests in queue
+            $recentRequests = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+                ->whereDoesntHave('result')
+                ->with(['patient', 'doctor', 'radiologyTest.department'])
+                ->orderByRaw("FIELD(priority, 'Emergency', 'Urgent', 'Routine')")
+                ->orderBy('requested_at', 'asc')
+                ->limit(10)
+                ->get();
+            
+            // Recent completed results
+            $recentResults = RadiologyResult::with(['request.patient', 'request.doctor', 'request.radiologyTest.department'])
+                ->when($radiologistId, function($q) use ($radiologistId) {
+                    $q->where('radiologist_id', $radiologistId);
+                })
+                ->orderBy('reported_at', 'desc')
+                ->limit(10)
+                ->get();
+            
+            return view('radiologist.dashboard', compact(
+                'stats',
+                'monthlyBreakdown',
+                'recentRequests',
+                'recentResults',
+                'dateRange',
+                'selectedMonth',
+                'selectedYear',
+                'startDate',
+                'endDate',
+                'filterStartDate',
+                'filterEndDate'
+            ));
+        }
+        
         // Patient Dashboard
         if ($user->role === 'Patient') {
             // Assuming there's a patient_id or similar in users table
@@ -590,5 +808,111 @@ class DashboardController extends Controller
         }
         
         return view('dashboard');
+    }
+    
+    /**
+     * Generate PDF report for radiology statistics
+     */
+    public function generateRadiologyPdf(Request $request)
+    {
+        $user = Auth::user();
+        
+        if (!in_array($user->role, ['Admin', 'Radiologist'])) {
+            abort(403, 'Access denied.');
+        }
+        
+        $dateRange = $request->input('date_range', 'monthly');
+        $selectedMonth = $request->input('month', now()->month);
+        $selectedYear = $request->input('year', now()->year);
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+        
+        // Calculate date range
+        if ($dateRange === 'daily') {
+            $filterStartDate = now()->startOfDay();
+            $filterEndDate = now()->endOfDay();
+        } elseif ($dateRange === 'monthly') {
+            $filterStartDate = Carbon::create($selectedYear, $selectedMonth, 1)->startOfMonth();
+            $filterEndDate = Carbon::create($selectedYear, $selectedMonth, 1)->endOfMonth();
+        } elseif ($dateRange === 'yearly') {
+            $filterStartDate = Carbon::create($selectedYear, 1, 1)->startOfYear();
+            $filterEndDate = Carbon::create($selectedYear, 12, 31)->endOfYear();
+        } elseif ($dateRange === 'custom' && $startDate && $endDate) {
+            $filterStartDate = Carbon::parse($startDate)->startOfDay();
+            $filterEndDate = Carbon::parse($endDate)->endOfDay();
+        } else {
+            $filterStartDate = now()->startOfMonth();
+            $filterEndDate = now()->endOfMonth();
+        }
+        
+        // Get radiologist ID if applicable
+        $radiologistId = ($user->role === 'Radiologist' && $user->doctor) ? $user->doctor->id : null;
+        
+        // Statistics
+        $totalRequests = RadiologyRequest::whereBetween('requested_at', [$filterStartDate, $filterEndDate])->count();
+        $completedRequests = RadiologyRequest::where('status', 'Completed')
+            ->whereBetween('requested_at', [$filterStartDate, $filterEndDate])
+            ->count();
+        $totalResults = RadiologyResult::whereBetween('reported_at', [$filterStartDate, $filterEndDate])
+            ->when($radiologistId, function($q) use ($radiologistId) {
+                $q->where('radiologist_id', $radiologistId);
+            })
+            ->count();
+        $finalResults = RadiologyResult::where('report_status', 'Final')
+            ->whereBetween('reported_at', [$filterStartDate, $filterEndDate])
+            ->when($radiologistId, function($q) use ($radiologistId) {
+                $q->where('radiologist_id', $radiologistId);
+            })
+            ->count();
+        $totalRevenue = RadiologyRequest::where('payment_status', 'Paid')
+            ->whereBetween('payment_date', [$filterStartDate, $filterEndDate])
+            ->sum('amount_paid');
+        
+        // Monthly Breakdown
+        $monthlyBreakdown = [];
+        $periodStart = $filterStartDate->copy();
+        while ($periodStart->lte($filterEndDate)) {
+            $monthStart = $periodStart->copy()->startOfMonth();
+            $monthEnd = $periodStart->copy()->endOfMonth();
+            if ($monthEnd->gt($filterEndDate)) {
+                $monthEnd = $filterEndDate->copy();
+            }
+            
+            $monthRequests = RadiologyRequest::whereBetween('requested_at', [$monthStart, $monthEnd])->count();
+            $monthResults = RadiologyResult::whereBetween('reported_at', [$monthStart, $monthEnd])
+                ->when($radiologistId, function($q) use ($radiologistId) {
+                    $q->where('radiologist_id', $radiologistId);
+                })
+                ->count();
+            $monthRevenue = RadiologyRequest::where('payment_status', 'Paid')
+                ->whereBetween('payment_date', [$monthStart, $monthEnd])
+                ->sum('amount_paid');
+            
+            $monthlyBreakdown[] = [
+                'month' => $monthStart->format('M Y'),
+                'requests' => $monthRequests,
+                'results' => $monthResults,
+                'revenue' => $monthRevenue,
+            ];
+            
+            $periodStart->addMonth();
+        }
+        
+        $pdf = PDF::loadView('radiology.reports.dashboard-pdf', compact(
+            'totalRequests',
+            'completedRequests',
+            'totalResults',
+            'finalResults',
+            'totalRevenue',
+            'monthlyBreakdown',
+            'filterStartDate',
+            'filterEndDate',
+            'dateRange',
+            'user'
+        ))->setPaper('a4', 'portrait');
+        
+        $filename = 'Radiology_Report_' . $filterStartDate->format('Y-m-d') . '_to_' . $filterEndDate->format('Y-m-d') . '.pdf';
+        
+        return $pdf->download($filename);
     }
 }

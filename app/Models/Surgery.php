@@ -15,6 +15,7 @@ class Surgery extends Model
         'patient_id',
         'doctor_id',
         'returned_lab_result_id',
+        'returned_radiology_result_id',
         'receptionist_id',
         'surgery_type',
         'surgery_description',
@@ -133,6 +134,11 @@ class Surgery extends Model
     public function returnedLabResult()
     {
         return $this->belongsTo(LabRequest::class, 'returned_lab_result_id');
+    }
+
+    public function returnedRadiologyResult()
+    {
+        return $this->belongsTo(RadiologyResult::class, 'returned_radiology_result_id');
     }
 
     /**
