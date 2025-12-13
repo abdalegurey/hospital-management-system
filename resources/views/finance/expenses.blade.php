@@ -18,29 +18,53 @@
             <h2 class="text-xl font-bold mb-4">Create New Expense</h2>
             <form method="POST" action="{{ route('finance.expenses.create') }}">
                 @csrf
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                    <!-- Financial Account Selection - MANDATORY -->
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Expense Type</label>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Select Account <span class="text-red-500">*</span>
+                        </label>
+                        <select name="financial_account_id" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 @error('financial_account_id') border-red-500 @enderror">
+                            <option value="">-- Select Account --</option>
+                            @foreach(\App\Models\FinancialAccount::where('status', 'active')->get() as $account)
+                                <option value="{{ $account->id }}" {{ old('financial_account_id') == $account->id ? 'selected' : '' }}>
+                                    {{ $account->account_name }} (Balance: ${{ number_format($account->current_balance, 2) }})
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('financial_account_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Expense Type <span class="text-red-500">*</span></label>
                         <select name="expense_type" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
-                            <option value="equipment">Equipment</option>
-                            <option value="maintenance">Maintenance</option>
-                            <option value="medicine_purchase">Medicine Purchase</option>
-                            <option value="utility">Utility</option>
-                            <option value="staff_supplies">Staff Supplies</option>
-                            <option value="others">Others</option>
+                            <option value="equipment" {{ old('expense_type') == 'equipment' ? 'selected' : '' }}>Equipment</option>
+                            <option value="maintenance" {{ old('expense_type') == 'maintenance' ? 'selected' : '' }}>Maintenance</option>
+                            <option value="medicine_purchase" {{ old('expense_type') == 'medicine_purchase' ? 'selected' : '' }}>Medicine Purchase</option>
+                            <option value="utility" {{ old('expense_type') == 'utility' ? 'selected' : '' }}>Utility</option>
+                            <option value="staff_supplies" {{ old('expense_type') == 'staff_supplies' ? 'selected' : '' }}>Staff Supplies</option>
+                            <option value="others" {{ old('expense_type') == 'others' ? 'selected' : '' }}>Others</option>
                         </select>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Amount</label>
-                        <input type="number" name="amount" step="0.01" min="0.01" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Amount <span class="text-red-500">*</span></label>
+                        <input type="number" name="amount" value="{{ old('amount') }}" step="0.01" min="0.01" required class="w-full px-4 py-2 border border-gray-300 rounded-md @error('amount') border-red-500 @enderror" placeholder="0.00">
+                        @error('amount')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Date</label>
-                        <input type="date" name="expense_date" value="{{ date('Y-m-d') }}" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Date <span class="text-red-500">*</span></label>
+                        <input type="date" name="expense_date" value="{{ old('expense_date', date('Y-m-d')) }}" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Description</label>
-                        <input type="text" name="description" required class="w-full px-4 py-2 border border-gray-300 rounded-md" placeholder="Expense description">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Description <span class="text-red-500">*</span></label>
+                        <input type="text" name="description" value="{{ old('description') }}" required class="w-full px-4 py-2 border border-gray-300 rounded-md" placeholder="Expense description">
+                        @error('description')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
                     </div>
                 </div>
                 <div class="mt-4">
@@ -96,6 +120,7 @@
                     <thead class="bg-gray-50">
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Description</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Account</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
@@ -108,8 +133,17 @@
                         @forelse($expenses as $expense)
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4 font-semibold">{{ $expense->description }}</td>
+                            <td class="px-6 py-4">
+                                @if($expense->financialAccount)
+                                    <span class="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs font-semibold">
+                                        {{ $expense->financialAccount->account_name }}
+                                    </span>
+                                @else
+                                    <span class="text-gray-400">N/A</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4">{{ $expense->expense_type_label }}</td>
-                            <td class="px-6 py-4 text-right font-bold">${{ number_format($expense->amount, 2) }}</td>
+                            <td class="px-6 py-4 text-right font-bold text-red-600">-${{ number_format($expense->amount, 2) }}</td>
                             <td class="px-6 py-4">{{ $expense->expense_date->format('M d, Y') }}</td>
                             <td class="px-6 py-4">
                                 @php
@@ -126,13 +160,13 @@
                             <td class="px-6 py-4">{{ $expense->createdBy->name }}</td>
                             <td class="px-6 py-4 text-center">
                                 @if($expense->status === 'pending')
-                                    <form method="POST" action="{{ route('finance.approve-expense', $expense) }}" class="inline">
+                                    <form method="POST" action="{{ route('finance.expenses.approve', $expense) }}" class="inline">
                                         @csrf
                                         <button type="submit" class="text-green-600 hover:text-green-800 mr-2" title="Approve">
                                             <i class="fas fa-check"></i>
                                         </button>
                                     </form>
-                                    <form method="POST" action="{{ route('finance.reject-expense', $expense) }}" class="inline">
+                                    <form method="POST" action="{{ route('finance.expenses.reject', $expense) }}" class="inline">
                                         @csrf
                                         <button type="submit" class="text-red-600 hover:text-red-800" title="Reject">
                                             <i class="fas fa-times"></i>
@@ -142,7 +176,7 @@
                             </td>
                         </tr>
                         @empty
-                        <tr><td colspan="7" class="px-6 py-12 text-center text-gray-500">No expenses found</td></tr>
+                        <tr><td colspan="8" class="px-6 py-12 text-center text-gray-500">No expenses found</td></tr>
                         @endforelse
                     </tbody>
                 </table>

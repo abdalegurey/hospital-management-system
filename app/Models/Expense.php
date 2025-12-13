@@ -17,6 +17,7 @@ class Expense extends Model
     protected $fillable = [
         'id',
         'finance_id',
+        'financial_account_id',
         'expense_category_id',
         'expense_number',
         'expense_type',
@@ -112,6 +113,11 @@ class Expense extends Model
     }
 
     // Relationships
+    public function financialAccount()
+    {
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
+    }
+
     public function expenseCategory()
     {
         return $this->belongsTo(ExpenseCategory::class);

@@ -182,23 +182,56 @@ class FinanceController extends Controller
     public function createExpense(Request $request)
     {
         $validated = $request->validate([
+            'financial_account_id' => 'required|exists:financial_accounts,id',
             'expense_type' => 'required|in:equipment,maintenance,medicine_purchase,utility,staff_supplies,others',
             'description' => 'required|string',
             'amount' => 'required|numeric|min:0.01',
             'expense_date' => 'required|date',
         ]);
 
-        Expense::create([
-            'expense_type' => $validated['expense_type'],
-            'description' => $validated['description'],
-            'amount' => $validated['amount'],
-            'expense_date' => $validated['expense_date'],
-            'status' => 'pending',
-            'created_by' => Auth::id(),
-        ]);
+        // Get the financial account
+        $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
 
-        return redirect()->route('finance.expenses')
-            ->with('success', 'Expense created successfully. Waiting for approval.');
+        // Check if account has sufficient balance
+        if ($account->current_balance < $validated['amount']) {
+            return back()->withErrors([
+                'financial_account_id' => 'Insufficient balance in the selected account. Current balance: $' . number_format($account->current_balance, 2)
+            ])->withInput();
+        }
+
+        DB::beginTransaction();
+        try {
+            // Create expense
+            $expense = Expense::create([
+                'financial_account_id' => $validated['financial_account_id'],
+                'expense_type' => $validated['expense_type'],
+                'description' => $validated['description'],
+                'amount' => $validated['amount'],
+                'expense_date' => $validated['expense_date'],
+                'status' => 'pending',
+                'created_by' => Auth::id(),
+            ]);
+
+            // Record financial transaction (debit from account)
+            $transactionService = app(\App\Services\FinancialTransactionService::class);
+            $transactionService->recordExpense(
+                account: $account,
+                amount: $validated['amount'],
+                sourceType: 'App\\Models\\Expense',
+                sourceId: $expense->id,
+                description: "Expense: {$validated['description']}",
+                notes: "Expense Type: " . ucfirst(str_replace('_', ' ', $validated['expense_type']))
+            );
+
+            DB::commit();
+
+            return redirect()->route('finance.expenses')
+                ->with('success', 'Expense created successfully and deducted from ' . $account->account_name . '. New balance: $' . number_format($account->fresh()->current_balance, 2));
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Expense creation failed: ' . $e->getMessage());
+            return back()->with('error', 'Failed to create expense: ' . $e->getMessage())->withInput();
+        }
     }
 
     /**
@@ -239,7 +272,7 @@ class FinanceController extends Controller
     {
         $filters = $request->only(['status', 'expense_type', 'start_date', 'end_date', 'search']);
 
-        $expenses = Expense::with(['createdBy', 'approvedBy'])
+        $expenses = Expense::with(['createdBy', 'approvedBy', 'financialAccount'])
             ->when($filters['status'] ?? null, function ($query) use ($filters) {
                 $query->where('status', $filters['status']);
             })

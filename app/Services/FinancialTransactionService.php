@@ -16,7 +16,7 @@ class FinancialTransactionService
         FinancialAccount $account,
         float $amount,
         string $sourceType,
-        int $sourceId,
+        int|string $sourceId,
         ?int $patientId = null,
         ?int $doctorId = null,
         ?string $paymentMethod = null,
@@ -63,7 +63,7 @@ class FinancialTransactionService
         FinancialAccount $account,
         float $amount,
         string $sourceType,
-        int $sourceId,
+        int|string $sourceId,
         ?string $description = null,
         ?string $notes = null
     ): FinancialTransaction {
@@ -171,7 +171,7 @@ class FinancialTransactionService
     /**
      * Generate description based on source type
      */
-    private function generateDescription(string $sourceType, int $sourceId): string
+    private function generateDescription(string $sourceType, int|string $sourceId): string
     {
         $sourceName = match($sourceType) {
             'App\\Models\\LabRequest' => 'Lab Request',
