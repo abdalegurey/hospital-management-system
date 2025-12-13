@@ -273,7 +273,21 @@
                                         $amountPaid = $invoice->amount_paid ?? 0;
                                         $grandTotal = $invoice->grand_total;
                                         $balance = $grandTotal - $amountPaid;
+                                        // Allow editing for invoice-type sales that are unpaid or partially paid
+                                        $canEdit = $invoice->sale_type === 'invoice' && ($invoice->payment_status === 'unpaid' || $invoice->payment_status === 'partially_paid');
                                     @endphp
+                                    @if($invoice->sale_type === 'invoice')
+                                        @if($canEdit)
+                                            <a href="{{ route('pharmacist.invoice-sale.edit', $invoice) }}" 
+                                               class="text-yellow-600 hover:text-yellow-900" title="Edit Invoice">
+                                                <i class="fas fa-edit"></i>
+                                            </a>
+                                        @else
+                                            <span class="text-gray-400 cursor-not-allowed" title="Cannot edit paid invoices">
+                                                <i class="fas fa-edit"></i>
+                                            </span>
+                                        @endif
+                                    @endif
                                     @if($balance > 0)
                                         <button onclick="openPaymentModal({{ $invoice->id }}, '{{ $invoice->invoice_number }}', {{ $grandTotal }}, {{ $amountPaid }}, {{ $balance }})"
                                                 class="text-green-600 hover:text-green-900" title="Make Payment">
@@ -716,11 +730,26 @@ function closePaymentModal() {
 
 function viewPaymentHistory(invoiceId) {
     fetch(`/pharmacy/invoices/${invoiceId}/payment-history`)
-        .then(response => response.json())
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
         .then(data => {
+            if (data.error) {
+                throw new Error(data.error);
+            }
             let html = `
                 <div class="mb-6 bg-blue-50 border-l-4 border-blue-500 p-4 rounded">
                     <p class="text-sm text-gray-700">Invoice: <span class="font-bold">${data.invoice_number}</span></p>
+                    ${data.invoice_account ? `
+                        <p class="text-sm text-gray-700 mt-2">
+                            <span class="font-semibold">Account:</span> 
+                            <span class="font-bold text-blue-700">${data.invoice_account.name}</span>
+                            ${data.invoice_account.number !== 'N/A' ? ` <span class="text-gray-600">(${data.invoice_account.number})</span>` : ''}
+                        </p>
+                    ` : ''}
                     <div class="grid grid-cols-3 gap-4 mt-3">
                         <div>
                             <p class="text-xs text-gray-600">Total Amount</p>
@@ -768,6 +797,20 @@ function viewPaymentHistory(invoiceId) {
                                 <p class="font-semibold">${payment.received_by}</p>
                             </div>
                         </div>
+                        ${payment.account_name ? `
+                        <div class="mt-3 pt-3 border-t border-gray-200">
+                            <div class="grid grid-cols-2 gap-3 text-sm">
+                                <div>
+                                    <p class="text-gray-600">Account Name:</p>
+                                    <p class="font-semibold text-blue-700">${payment.account_name}</p>
+                                </div>
+                                <div>
+                                    <p class="text-gray-600">Account Number:</p>
+                                    <p class="font-semibold text-gray-700">${payment.account_number}</p>
+                                </div>
+                            </div>
+                        </div>
+                        ` : ''}
                         ${payment.notes ? `<p class="text-xs text-gray-600 mt-2 italic">${payment.notes}</p>` : ''}
                     </div>
                 `;
@@ -778,8 +821,8 @@ function viewPaymentHistory(invoiceId) {
             document.getElementById('historyModal').classList.remove('hidden');
         })
         .catch(error => {
-            alert('Error loading payment history');
-            console.error(error);
+            console.error('Payment history error:', error);
+            alert('Error loading payment history: ' + error.message);
         });
 }
 

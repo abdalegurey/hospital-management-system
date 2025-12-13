@@ -93,7 +93,25 @@
                 <!-- Payment Details -->
                 <div class="border-t pt-6 mb-6">
                     <h3 class="text-lg font-semibold text-gray-900 mb-4">Payment Details</h3>
-                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Financial Account <span class="text-red-500">*</span></label>
+                            <select name="financial_account_id" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
+                                <option value="">-- Select Account --</option>
+                                @forelse($financialAccounts as $account)
+                                    <option value="{{ $account->id }}" {{ $invoice->financial_account_id == $account->id ? 'selected' : '' }}>
+                                        {{ $account->account_name }} (${{ number_format($account->current_balance, 2) }})
+                                    </option>
+                                @empty
+                                    <option value="" disabled>No financial accounts available</option>
+                                @endforelse
+                            </select>
+                            @if($financialAccounts->isEmpty())
+                                <p class="text-xs text-red-600 mt-1">⚠️ Please create a financial account first</p>
+                            @else
+                                <p class="text-xs text-gray-500 mt-1">Select which account will receive this payment</p>
+                            @endif
+                        </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Payment Method <span class="text-red-500">*</span></label>
                             <select name="payment_method" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
@@ -130,7 +148,7 @@
 
                 <!-- Actions -->
                 <div class="flex justify-end gap-4">
-                    <a href="{{ route('pharmacist.invoice-sale') }}" class="px-6 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
+                    <a href="{{ route('pharmacist.invoices') }}" class="px-6 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
                         Cancel
                     </a>
                     <button type="submit" class="px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition">

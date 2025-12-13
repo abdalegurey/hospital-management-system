@@ -640,19 +640,25 @@ class PharmacistController extends Controller
     {
         // Only allow editing unpaid invoices
         if ($invoice->payment_status === 'paid') {
-            return redirect()->route('pharmacist.invoice-sale')
+            return redirect()->route('pharmacist.invoices')
                 ->with('error', 'Cannot edit paid invoices.');
         }
 
         // Only allow editing invoice-type sales
         if ($invoice->sale_type !== 'invoice') {
-            return redirect()->route('pharmacist.invoice-sale')
+            return redirect()->route('pharmacist.invoices')
                 ->with('error', 'Only invoice sales can be edited here.');
         }
 
-        $medicines = Medicine::orderBy('name')->get();
+        $medicines = Medicine::where('stock_quantity', '>', 0)
+            ->orderBy('name')
+            ->get();
         
-        return view('pharmacist.invoice-sale-edit', compact('invoice', 'medicines'));
+        $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get();
+        
+        return view('pharmacist.invoice-sale-edit', compact('invoice', 'medicines', 'financialAccounts'));
     }
 
     /**
@@ -667,6 +673,7 @@ class PharmacistController extends Controller
         }
 
         $validated = $request->validate([
+            'financial_account_id' => 'required|exists:financial_accounts,id',
             'customer_name' => 'required|string|max:255',
             'customer_phone' => 'required|string|max:20',
             'items' => 'required|array|min:1',
@@ -721,6 +728,7 @@ class PharmacistController extends Controller
                 'discount' => $discount,
                 'grand_total' => $grandTotal,
                 'payment_method' => $validated['payment_method'],
+                'financial_account_id' => $validated['financial_account_id'],
                 'notes' => $validated['notes'],
             ]);
 
@@ -751,12 +759,14 @@ class PharmacistController extends Controller
                     'patient_id' => null,
                     'invoice_id' => $invoice->id,
                     'pharmacist_id' => Auth::id(),
+                    'financial_account_id' => $validated['financial_account_id'],
                     'medicine_id' => $medicine->id,
                     'medicine_name' => $item['medicine_name'],
                     'quantity' => $item['quantity'],
                     'unit_price' => $item['unit_price'],
                     'total_amount' => $item['total'],
                     'sold_at' => now(),
+                    'notes' => $validated['notes'] ?? null,
                 ]);
 
                 // Create OUT transaction
@@ -1659,26 +1669,62 @@ class PharmacistController extends Controller
      */
     public function viewPaymentHistory(PharmacyInvoice $invoice)
     {
-        $invoice->load(['payments.receivedBy']);
-        
-        return response()->json([
-            'invoice_number' => $invoice->invoice_number,
-            'grand_total' => number_format($invoice->grand_total, 2),
-            'amount_paid' => number_format($invoice->amount_paid, 2),
-            'balance' => number_format($invoice->balance, 2),
-            'payment_status' => $invoice->payment_status,
-            'payments' => $invoice->payments->map(function($payment) {
-                return [
-                    'id' => $payment->id,
-                    'amount_paid' => number_format($payment->amount_paid, 2),
-                    'remaining_balance' => number_format($payment->remaining_balance, 2),
-                    'payment_method' => $payment->payment_method_name,
-                    'payment_date' => $payment->payment_date->format('M d, Y h:i A'),
-                    'received_by' => $payment->receivedBy->name,
-                    'notes' => $payment->notes,
-                ];
-            })
-        ]);
+        try {
+            $invoice->load(['payments.receivedBy', 'financialAccount']);
+            
+            // Get financial transactions for this invoice to link payments with accounts
+            $transactions = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\PharmacyInvoice')
+                ->where('source_id', $invoice->id)
+                ->with('account')
+                ->orderBy('transaction_date', 'asc')
+                ->get();
+            
+            return response()->json([
+                'invoice_number' => $invoice->invoice_number ?? 'N/A',
+                'grand_total' => number_format($invoice->grand_total ?? 0, 2),
+                'amount_paid' => number_format($invoice->amount_paid ?? 0, 2),
+                'balance' => number_format($invoice->balance ?? 0, 2),
+                'payment_status' => $invoice->payment_status ?? 'unpaid',
+                'invoice_account' => $invoice->financialAccount ? [
+                    'name' => $invoice->financialAccount->account_name,
+                    'number' => $invoice->financialAccount->account_number ?? 'N/A',
+                ] : null,
+                'payments' => $invoice->payments->map(function($payment) use ($transactions) {
+                    // Try to find the transaction for this payment (by matching date and amount)
+                    $transaction = $transactions->first(function($t) use ($payment) {
+                        try {
+                            return abs($t->amount - $payment->amount_paid) < 0.01 && 
+                                   $t->transaction_date->format('Y-m-d H:i') === $payment->payment_date->format('Y-m-d H:i');
+                        } catch (\Exception $e) {
+                            return false;
+                        }
+                    });
+                    
+                    $account = $transaction && $transaction->account ? $transaction->account : null;
+                    
+                    return [
+                        'id' => $payment->id,
+                        'amount_paid' => number_format($payment->amount_paid ?? 0, 2),
+                        'remaining_balance' => number_format($payment->remaining_balance ?? 0, 2),
+                        'payment_method' => $payment->payment_method_name ?? 'N/A',
+                        'payment_date' => $payment->payment_date ? $payment->payment_date->format('M d, Y h:i A') : 'N/A',
+                        'received_by' => $payment->receivedBy ? $payment->receivedBy->name : 'N/A',
+                        'notes' => $payment->notes ?? '',
+                        'account_name' => $account ? $account->account_name : ($transaction ? 'N/A' : null),
+                        'account_number' => $account ? ($account->account_number ?? 'N/A') : ($transaction ? 'N/A' : null),
+                    ];
+                })
+            ]);
+        } catch (\Exception $e) {
+            \Log::error('Error loading payment history: ' . $e->getMessage(), [
+                'invoice_id' => $invoice->id,
+                'trace' => $e->getTraceAsString()
+            ]);
+            
+            return response()->json([
+                'error' => 'Failed to load payment history: ' . $e->getMessage()
+            ], 500);
+        }
     }
 
     /**
