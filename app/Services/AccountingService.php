@@ -54,26 +54,47 @@ class AccountingService
     {
         $date = $date ? Carbon::parse($date) : today();
         
+        // Get income transactions for today
+        $incomeTransactions = FinancialTransaction::whereDate('transaction_date', $date)
+            ->whereIn('transaction_type', ['income', 'transfer_in'])
+            ->get();
+        
+        // Get expense transactions for today
+        $expenseTransactions = FinancialTransaction::whereDate('transaction_date', $date)
+            ->whereIn('transaction_type', ['expense', 'transfer_out'])
+            ->get();
+
+        $totalRevenue = $incomeTransactions->sum('amount');
+        $totalExpenses = $expenseTransactions->sum('amount');
+
+        // Legacy invoice data (if still being used)
         $invoices = Invoice::whereDate('created_at', $date)->get();
         $payments = Payment::whereDate('payment_date', $date)
             ->where('status', 'Completed')
             ->get();
+        
+        // Add legacy payments to revenue if any
+        $legacyRevenue = $payments->sum('amount');
+        $totalRevenue += $legacyRevenue;
 
         return [
             'date' => $date->format('Y-m-d'),
-            'total_revenue' => $payments->sum('amount'),
+            'total_revenue' => $totalRevenue,
+            'total_expenses' => $totalExpenses,
+            'net_profit' => $totalRevenue - $totalExpenses,
             'total_invoices' => $invoices->count(),
             'new_invoices' => $invoices->count(),
             'paid_invoices' => $invoices->where('status', 'Paid')->count(),
             'unpaid_invoices' => $invoices->where('status', 'Unpaid')->count(),
             'partial_invoices' => $invoices->where('status', 'Partially Paid')->count(),
-            'total_payments' => $payments->count(),
+            'total_payments' => $incomeTransactions->count() + $payments->count(),
             'outstanding_balance' => Invoice::where('status', '!=', 'Paid')->sum('remaining_balance'),
             'breakdown' => [
-                'cash' => $payments->where('payment_method', 'Cash')->sum('amount'),
-                'card' => $payments->where('payment_method', 'Card')->sum('amount'),
-                'insurance' => $payments->where('payment_method', 'Insurance')->sum('amount'),
-                'other' => $payments->whereNotIn('payment_method', ['Cash', 'Card', 'Insurance'])->sum('amount'),
+                'cash' => $incomeTransactions->where('payment_method', 'Cash')->sum('amount') + $payments->where('payment_method', 'Cash')->sum('amount'),
+                'card' => $incomeTransactions->where('payment_method', 'Card')->sum('amount') + $payments->where('payment_method', 'Card')->sum('amount'),
+                'bank_transfer' => $incomeTransactions->where('payment_method', 'Bank Transfer')->sum('amount'),
+                'mobile_money' => $incomeTransactions->where('payment_method', 'Mobile Money')->sum('amount'),
+                'other' => $incomeTransactions->whereNotIn('payment_method', ['Cash', 'Card', 'Bank Transfer', 'Mobile Money'])->sum('amount'),
             ],
         ];
     }
@@ -106,20 +127,37 @@ class AccountingService
 
     public static function generatePeriodReport(Carbon $startDate, Carbon $endDate, string $type): array
     {
+        // Get income transactions for the period
+        $incomeTransactions = FinancialTransaction::whereBetween('transaction_date', [$startDate, $endDate])
+            ->whereIn('transaction_type', ['income', 'transfer_in'])
+            ->get();
+        
+        // Get expense transactions for the period
+        $expenseTransactions = FinancialTransaction::whereBetween('transaction_date', [$startDate, $endDate])
+            ->whereIn('transaction_type', ['expense', 'transfer_out'])
+            ->get();
+
+        $totalRevenue = $incomeTransactions->sum('amount');
+        $totalExpenses = $expenseTransactions->sum('amount');
+
+        // Legacy invoice and payment data (if still being used)
         $invoices = Invoice::whereBetween('created_at', [$startDate, $endDate])->get();
         $payments = Payment::whereBetween('payment_date', [$startDate, $endDate])
             ->where('status', 'Completed')
             ->get();
+        
+        // Add legacy payments to revenue if any
+        $legacyRevenue = $payments->sum('amount');
+        $totalRevenue += $legacyRevenue;
 
-        $totalRevenue = $payments->sum('amount');
-        $totalExpenses = 0;
         $outstandingBalance = Invoice::where('status', '!=', 'Paid')->sum('remaining_balance');
 
         $breakdown = [
-            'by_day' => $payments->groupBy(function ($payment) {
-                return $payment->payment_date->format('Y-m-d');
+            'by_day' => $incomeTransactions->groupBy(function ($transaction) {
+                return $transaction->transaction_date->format('Y-m-d');
             })->map->sum('amount'),
-            'by_method' => $payments->groupBy('payment_method')->map->sum('amount'),
+            'by_method' => $incomeTransactions->groupBy('payment_method')->map->sum('amount'),
+            'by_source' => $incomeTransactions->groupBy('source_type')->map->sum('amount'),
             'by_status' => [
                 'paid' => $invoices->where('status', 'Paid')->count(),
                 'unpaid' => $invoices->where('status', 'Unpaid')->count(),
@@ -139,7 +177,7 @@ class AccountingService
             'unpaid_invoices' => $invoices->where('status', 'Unpaid')->count(),
             'partial_invoices' => $invoices->where('status', 'Partially Paid')->count(),
             'outstanding_balance' => $outstandingBalance,
-            'total_payments' => $payments->count(),
+            'total_payments' => $incomeTransactions->count() + $payments->count(),
             'breakdown' => $breakdown,
         ];
     }

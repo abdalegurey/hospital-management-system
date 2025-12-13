@@ -29,16 +29,20 @@
                 <div class="text-sm font-medium text-gray-500 uppercase">This Week</div>
                 <div class="text-3xl font-bold text-blue-600">${{ number_format($thisWeek['total_revenue'] ?? 0, 2) }}</div>
                 <p class="text-xs text-gray-500 mt-2">Weekly Total</p>
+                <p class="text-xs text-red-500 mt-1">Expenses: ${{ number_format($thisWeek['total_expenses'] ?? 0, 2) }}</p>
             </div>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">This Month</div>
                 <div class="text-3xl font-bold text-purple-600">${{ number_format($thisMonth['total_revenue'] ?? 0, 2) }}</div>
                 <p class="text-xs text-gray-500 mt-2">Monthly Revenue</p>
+                <p class="text-xs text-red-500 mt-1">Expenses: ${{ number_format($thisMonth['total_expenses'] ?? 0, 2) }}</p>
             </div>
             <div class="bg-white rounded-lg shadow p-6">
-                <div class="text-sm font-medium text-gray-500 uppercase">Outstanding</div>
-                <div class="text-3xl font-bold text-red-600">${{ number_format($thisMonth['outstanding_balance'] ?? 0, 2) }}</div>
-                <p class="text-xs text-gray-500 mt-2">Unpaid Invoices</p>
+                <div class="text-sm font-medium text-gray-500 uppercase">Net Profit (Today)</div>
+                <div class="text-3xl font-bold {{ ($today['net_profit'] ?? 0) >= 0 ? 'text-green-600' : 'text-red-600' }}">
+                    ${{ number_format($today['net_profit'] ?? 0, 2) }}
+                </div>
+                <p class="text-xs text-gray-500 mt-2">Revenue - Expenses</p>
             </div>
         </div>
 
@@ -103,9 +107,18 @@
                             @forelse($recentTransactions as $transaction)
                             <tr class="hover:bg-gray-50">
                                 <td class="px-4 py-3 text-sm">{{ $transaction->transaction_date->format('M d, Y') }}</td>
-                                <td class="px-4 py-3 text-sm">{{ $transaction->transaction_type }}</td>
-                                <td class="px-4 py-3 text-sm font-semibold {{ $transaction->entry_type === 'Debit' ? 'text-red-600' : 'text-green-600' }}">
-                                    {{ $transaction->entry_type === 'Debit' ? '-' : '+' }}${{ number_format($transaction->amount, 2) }}
+                                <td class="px-4 py-3 text-sm capitalize">{{ str_replace('_', ' ', $transaction->transaction_type) }}</td>
+                                <td class="px-4 py-3 text-sm font-semibold 
+                                    @if(in_array($transaction->transaction_type, ['expense', 'transfer_out']))
+                                        text-red-600
+                                    @else
+                                        text-green-600
+                                    @endif">
+                                    @if(in_array($transaction->transaction_type, ['expense', 'transfer_out']))
+                                        -${{ number_format($transaction->amount, 2) }}
+                                    @else
+                                        +${{ number_format($transaction->amount, 2) }}
+                                    @endif
                                 </td>
                             </tr>
                             @empty

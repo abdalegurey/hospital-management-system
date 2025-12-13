@@ -59,32 +59,38 @@ class FinanceController extends Controller
             $filterEndDate = now()->endOfMonth();
         }
 
-        // Revenue calculations
-        $surgeryRevenue = Surgery::where('status', 'completed')
-            ->where('amount_paid', '>', 0)
-            ->whereBetween('payment_date', [$filterStartDate, $filterEndDate])
-            ->sum('amount_paid');
+        // Revenue calculations from FinancialTransaction
+        $incomeTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$filterStartDate, $filterEndDate])
+            ->whereIn('transaction_type', ['income', 'transfer_in'])
+            ->get();
 
-        $labRevenue = LabRequest::where('payment_status', 'Paid')
-            ->whereBetween('paid_at', [$filterStartDate, $filterEndDate])
-            ->sum('paid_amount');
+        $totalRevenue = $incomeTransactions->sum('amount');
 
-        $patientRevenue = Patient::whereBetween('created_at', [$filterStartDate, $filterEndDate])
-            ->sum('price');
+        // Revenue breakdown by source
+        $surgeryRevenue = $incomeTransactions->where('source_type', 'App\\Models\\Surgery')->sum('amount');
+        $labRevenue = $incomeTransactions->where('source_type', 'App\\Models\\LabRequest')->sum('amount');
+        $radiologyRevenue = $incomeTransactions->where('source_type', 'App\\Models\\RadiologyRequest')->sum('amount');
+        $appointmentRevenue = $incomeTransactions->where('source_type', 'App\\Models\\Appointment')->sum('amount');
+        $admissionRevenue = $incomeTransactions->where('source_type', 'App\\Models\\Admission')->sum('amount');
+        $pharmacyRevenue = $incomeTransactions->whereIn('source_type', [
+            'App\\Models\\PharmacySale', 
+            'App\\Models\\PharmacyInvoice', 
+            'App\\Models\\Prescription'
+        ])->sum('amount');
+        $patientRevenue = Patient::whereBetween('created_at', [$filterStartDate, $filterEndDate])->sum('price');
 
-        $totalRevenue = $surgeryRevenue + $labRevenue + $patientRevenue;
+        // Expense calculations from FinancialTransaction
+        $expenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$filterStartDate, $filterEndDate])
+            ->whereIn('transaction_type', ['expense', 'transfer_out'])
+            ->get();
 
-        // Expense calculations
-        $expenses = Expense::where('status', 'approved')
-            ->whereBetween('expense_date', [$filterStartDate, $filterEndDate])
-            ->sum('amount');
-
+        $expenses = $expenseTransactions->where('source_type', 'App\\Models\\Expense')->sum('amount');
         $salaryPayments = Finance::where('transaction_type', 'salary_payment')
             ->where('status', 'completed')
             ->whereBetween('transaction_date', [$filterStartDate, $filterEndDate])
             ->sum('amount');
 
-        $totalExpenses = $expenses + $salaryPayments;
+        $totalExpenses = $expenseTransactions->sum('amount') + $salaryPayments;
 
         // Profit calculation
         $profit = $totalRevenue - $totalExpenses;
@@ -102,22 +108,21 @@ class FinanceController extends Controller
             $monthStart = now()->subMonths($i)->startOfMonth();
             $monthEnd = now()->subMonths($i)->endOfMonth();
             
-            $monthRevenue = Surgery::where('status', 'completed')
-                ->whereBetween('payment_date', [$monthStart, $monthEnd])
-                ->sum('amount_paid')
-                + LabRequest::where('payment_status', 'Paid')
-                    ->whereBetween('paid_at', [$monthStart, $monthEnd])
-                    ->sum('paid_amount')
-                + Patient::whereBetween('created_at', [$monthStart, $monthEnd])
-                    ->sum('price');
+            // Get revenue from FinancialTransaction
+            $monthRevenue = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$monthStart, $monthEnd])
+                ->whereIn('transaction_type', ['income', 'transfer_in'])
+                ->sum('amount');
 
-            $monthExpense = Expense::where('status', 'approved')
-                ->whereBetween('expense_date', [$monthStart, $monthEnd])
-                ->sum('amount')
-                + Finance::where('transaction_type', 'salary_payment')
-                    ->where('status', 'completed')
-                    ->whereBetween('transaction_date', [$monthStart, $monthEnd])
-                    ->sum('amount');
+            // Get expenses from FinancialTransaction
+            $monthExpense = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$monthStart, $monthEnd])
+                ->whereIn('transaction_type', ['expense', 'transfer_out'])
+                ->sum('amount');
+            
+            // Add salary payments
+            $monthExpense += Finance::where('transaction_type', 'salary_payment')
+                ->where('status', 'completed')
+                ->whereBetween('transaction_date', [$monthStart, $monthEnd])
+                ->sum('amount');
 
             $monthlyData[] = [
                 'month' => $monthStart->format('M Y'),
@@ -139,10 +144,14 @@ class FinanceController extends Controller
             ->limit(10)
             ->get();
 
-        // Departmental revenue (simplified - can be expanded)
+        // Departmental revenue (from actual transactions)
         $departmentalRevenue = [
             'Surgery' => $surgeryRevenue,
             'Laboratory' => $labRevenue,
+            'Radiology' => $radiologyRevenue,
+            'Appointments' => $appointmentRevenue,
+            'Admissions' => $admissionRevenue,
+            'Pharmacy' => $pharmacyRevenue,
             'Patient Registration' => $patientRevenue,
         ];
 
