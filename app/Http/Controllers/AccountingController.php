@@ -45,6 +45,221 @@ class AccountingController extends Controller
         ));
     }
 
+    /**
+     * Display professional balance sheet
+     */
+    public function balanceSheet(Request $request)
+    {
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+
+        // ===== ASSETS =====
+        
+        // Current Assets - Cash and Cash Equivalents (Financial Accounts)
+        $cashAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'cash')
+            ->get();
+        
+        $totalCash = $cashAccounts->sum('current_balance');
+        
+        // Accounts Receivable (Outstanding invoices and unpaid services)
+        $accountsReceivable = 0;
+        
+        // Outstanding pharmacy invoices
+        $accountsReceivable += \App\Models\PharmacyInvoice::whereIn('payment_status', ['unpaid', 'partially_paid'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum('balance');
+        
+        // Unpaid appointments
+        $accountsReceivable += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('consultation_fee - amount_paid'));
+        
+        // Unpaid lab requests
+        $accountsReceivable += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('total_amount - paid_amount'));
+        
+        // Unpaid radiology requests
+        $accountsReceivable += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('total_amount - amount_paid'));
+        
+        // Unpaid surgeries
+        $accountsReceivable += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('surgery_cost - amount_paid'));
+        
+        // Unpaid admissions
+        $accountsReceivable += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('total_amount - amount_paid'));
+        
+        // Pharmacy inventory value
+        $inventoryValue = \App\Models\Medicine::where('stock_quantity', '>', 0)
+            ->sum(DB::raw('stock_quantity * unit_price'));
+        
+        // Total Current Assets
+        $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue;
+        
+        // Fixed Assets (Equipment - simplified)
+        $equipmentValue = 0; // Can be expanded with equipment tracking
+        
+        // Total Assets
+        $totalAssets = $totalCurrentAssets + $equipmentValue;
+        
+        // ===== LIABILITIES =====
+        
+        // Current Liabilities
+        $accountsPayable = 0; // Unpaid vendor bills (can be expanded)
+        $totalCurrentLiabilities = $accountsPayable;
+        
+        // Total Liabilities
+        $totalLiabilities = $totalCurrentLiabilities;
+        
+        // ===== EQUITY =====
+        
+        // Calculate equity based on revenue and expenses
+        $totalRevenue = \App\Models\FinancialTransaction::where('transaction_type', 'income')
+            ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->sum('amount');
+        
+        $totalExpenses = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+            ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->sum('amount');
+        
+        $retainedEarnings = $totalRevenue - $totalExpenses;
+        $totalEquity = $retainedEarnings; // Owner's equity + retained earnings
+        
+        // Verify: Assets = Liabilities + Equity
+        $balanceCheck = $totalAssets - ($totalLiabilities + $totalEquity);
+        
+        $balanceSheet = [
+            'as_of_date' => $asOfDate,
+            'assets' => [
+                'current_assets' => [
+                    'cash' => [
+                        'accounts' => $cashAccounts,
+                        'total' => $totalCash,
+                    ],
+                    'accounts_receivable' => $accountsReceivable,
+                    'inventory' => $inventoryValue,
+                    'total' => $totalCurrentAssets,
+                ],
+                'fixed_assets' => [
+                    'equipment' => $equipmentValue,
+                    'total' => $equipmentValue,
+                ],
+                'total' => $totalAssets,
+            ],
+            'liabilities' => [
+                'current_liabilities' => [
+                    'accounts_payable' => $accountsPayable,
+                    'total' => $totalCurrentLiabilities,
+                ],
+                'total' => $totalLiabilities,
+            ],
+            'equity' => [
+                'retained_earnings' => $retainedEarnings,
+                'total_revenue' => $totalRevenue,
+                'total_expenses' => $totalExpenses,
+                'total' => $totalEquity,
+            ],
+            'balance_check' => $balanceCheck,
+        ];
+        
+        return view('accounting.balance-sheet', compact('balanceSheet'));
+    }
+
+    /**
+     * Export balance sheet as PDF
+     */
+    public function balanceSheetPdf(Request $request)
+    {
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+
+        // Reuse the same calculation logic
+        $cashAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'cash')
+            ->get();
+        
+        $totalCash = $cashAccounts->sum('current_balance');
+        
+        $accountsReceivable = 0;
+        $accountsReceivable += \App\Models\PharmacyInvoice::whereIn('payment_status', ['unpaid', 'partially_paid'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum('balance');
+        $accountsReceivable += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('consultation_fee - amount_paid'));
+        $accountsReceivable += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('total_amount - paid_amount'));
+        $accountsReceivable += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('total_amount - amount_paid'));
+        $accountsReceivable += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('surgery_cost - amount_paid'));
+        $accountsReceivable += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->whereDate('created_at', '<=', $asOfDateTime)
+            ->sum(DB::raw('total_amount - amount_paid'));
+        
+        $inventoryValue = \App\Models\Medicine::where('stock_quantity', '>', 0)
+            ->sum(DB::raw('stock_quantity * unit_price'));
+        
+        $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue;
+        $equipmentValue = 0;
+        $totalAssets = $totalCurrentAssets + $equipmentValue;
+        
+        $accountsPayable = 0;
+        $totalCurrentLiabilities = $accountsPayable;
+        $totalLiabilities = $totalCurrentLiabilities;
+        
+        $totalRevenue = \App\Models\FinancialTransaction::where('transaction_type', 'income')
+            ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->sum('amount');
+        
+        $totalExpenses = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+            ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->sum('amount');
+        
+        $retainedEarnings = $totalRevenue - $totalExpenses;
+        $totalEquity = $retainedEarnings;
+        $balanceCheck = $totalAssets - ($totalLiabilities + $totalEquity);
+        
+        $balanceSheet = [
+            'as_of_date' => $asOfDate,
+            'assets' => [
+                'current_assets' => [
+                    'cash' => ['accounts' => $cashAccounts, 'total' => $totalCash],
+                    'accounts_receivable' => $accountsReceivable,
+                    'inventory' => $inventoryValue,
+                    'total' => $totalCurrentAssets,
+                ],
+                'fixed_assets' => ['equipment' => $equipmentValue, 'total' => $equipmentValue],
+                'total' => $totalAssets,
+            ],
+            'liabilities' => [
+                'current_liabilities' => ['accounts_payable' => $accountsPayable, 'total' => $totalCurrentLiabilities],
+                'total' => $totalLiabilities,
+            ],
+            'equity' => [
+                'retained_earnings' => $retainedEarnings,
+                'total_revenue' => $totalRevenue,
+                'total_expenses' => $totalExpenses,
+                'total' => $totalEquity,
+            ],
+            'balance_check' => $balanceCheck,
+        ];
+        
+        $pdf = Pdf::loadView('accounting.balance-sheet-pdf', compact('balanceSheet'))
+            ->setPaper('a4', 'portrait');
+        
+        return $pdf->download('Balance-Sheet-' . $asOfDate . '.pdf');
+    }
+
     public function invoices(Request $request)
     {
         $query = Invoice::with(['patient', 'payments']);

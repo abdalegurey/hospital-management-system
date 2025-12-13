@@ -339,3 +339,4 @@ Copy the badge code from Example 3 to your appointment list view.
 
 Just add the UI components to your existing views and you're done!
 
+

@@ -280,9 +280,10 @@ class DashboardController extends Controller
             $monthlyRadiologyRevenue = $radiologyQuery->sum('amount_paid');
             $monthlyRadiologyCount = $radiologyQuery->count();
             
-            // Admission Income - From admission payments
-            $admissionQuery = \App\Models\AdmissionPayment::whereBetween('payment_date', [$filterStartDate, $filterEndDate]);
-            $monthlyAdmissionRevenue = $admissionQuery->sum('amount');
+            // Admission Income - From admissions table directly
+            $admissionQuery = Admission::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$filterStartDate, $filterEndDate]);
+            $monthlyAdmissionRevenue = $admissionQuery->sum('amount_paid');
             $monthlyAdmissionCount = $admissionQuery->count();
             
             // Total Revenue (Lab + Patient + Surgery + Radiology + Admission)
@@ -304,7 +305,7 @@ class DashboardController extends Controller
             $dailyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$todayStart, $todayEnd])->sum('paid_amount');
             $dailySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
             $dailyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
-            $dailyAdmissionRevenue = \App\Models\AdmissionPayment::whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount');
+            $dailyAdmissionRevenue = Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
             $dailyTotalRevenue = $dailyPatientRevenue + $dailyLabRevenue + $dailySurgeryRevenue + $dailyRadiologyRevenue + $dailyAdmissionRevenue;
             
             // Monthly Revenue (Current Month) - Count consultation_fee for Paid/Partial/Free appointments
@@ -315,7 +316,7 @@ class DashboardController extends Controller
             $monthlyLabRevenueCurrent = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentMonthStart, $currentMonthEnd])->sum('paid_amount');
             $monthlySurgeryRevenueCurrent = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
             $monthlyRadiologyRevenueCurrent = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
-            $monthlyAdmissionRevenueCurrent = \App\Models\AdmissionPayment::whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount');
+            $monthlyAdmissionRevenueCurrent = Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
             $monthlyTotalRevenueCurrent = $monthlyPatientRevenueCurrent + $monthlyLabRevenueCurrent + $monthlySurgeryRevenueCurrent + $monthlyRadiologyRevenueCurrent + $monthlyAdmissionRevenueCurrent;
             
             // Yearly Revenue (Current Year) - Count consultation_fee for Paid/Partial/Free appointments
@@ -326,7 +327,7 @@ class DashboardController extends Controller
             $yearlyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentYearStart, $currentYearEnd])->sum('paid_amount');
             $yearlySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
             $yearlyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
-            $yearlyAdmissionRevenue = \App\Models\AdmissionPayment::whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount');
+            $yearlyAdmissionRevenue = Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
             $yearlyTotalRevenue = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue + $yearlyAdmissionRevenue;
             
             // Monthly Breakdown (Last 12 months)
@@ -343,7 +344,7 @@ class DashboardController extends Controller
                 $monthLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$monthStart, $monthEnd])->sum('paid_amount');
                 $monthSurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
                 $monthRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
-                $monthAdmissionRevenue = \App\Models\AdmissionPayment::whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount');
+                $monthAdmissionRevenue = Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
                 $monthTotal = $monthPatientRevenue + $monthLabRevenue + $monthSurgeryRevenue + $monthRadiologyRevenue + $monthAdmissionRevenue;
                 
                 $monthlyBreakdown[] = [
@@ -390,12 +391,20 @@ class DashboardController extends Controller
                 ->orderBy('payment_date', 'desc')
                 ->get();
             
+            // Admission Payment Transactions
+            $admissionTransactions = Admission::with(['patient', 'doctor', 'ward'])
+                ->where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$selectedMonthStart, $selectedMonthEnd])
+                ->orderBy('payment_date', 'desc')
+                ->get();
+            
             // Calculate totals for selected month - Use consultation_fee for appointments
             $selectedMonthPatientRevenue = $appointmentTransactions->sum('consultation_fee');
             $selectedMonthLabRevenue = $labTransactions->sum('paid_amount');
             $selectedMonthSurgeryRevenue = $surgeryTransactions->sum('amount_paid');
             $selectedMonthRadiologyRevenue = $radiologyTransactions->sum('amount_paid');
-            $selectedMonthTotalRevenue = $selectedMonthPatientRevenue + $selectedMonthLabRevenue + $selectedMonthSurgeryRevenue + $selectedMonthRadiologyRevenue;
+            $selectedMonthAdmissionRevenue = $admissionTransactions->sum('amount_paid');
+            $selectedMonthTotalRevenue = $selectedMonthPatientRevenue + $selectedMonthLabRevenue + $selectedMonthSurgeryRevenue + $selectedMonthRadiologyRevenue + $selectedMonthAdmissionRevenue;
             
             // Previous period comparison
             $prevStartDate = $filterStartDate->copy()->subMonth();
@@ -415,8 +424,11 @@ class DashboardController extends Controller
             $prevRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
                 ->whereBetween('payment_date', [$prevStartDate, $prevEndDate])
                 ->sum('amount_paid');
+            $prevAdmissionRevenue = Admission::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$prevStartDate, $prevEndDate])
+                ->sum('amount_paid');
             
-            $prevMonthTotal = $prevPatientRevenue + $prevLabRevenue + $prevSurgeryRevenue + $prevRadiologyRevenue;
+            $prevMonthTotal = $prevPatientRevenue + $prevLabRevenue + $prevSurgeryRevenue + $prevRadiologyRevenue + $prevAdmissionRevenue;
             
             // Calculate growth percentage
             $revenueGrowth = 0;
@@ -568,10 +580,12 @@ class DashboardController extends Controller
                 'labTransactions',
                 'surgeryTransactions',
                 'radiologyTransactions',
+                'admissionTransactions',
                 'selectedMonthPatientRevenue',
                 'selectedMonthLabRevenue',
                 'selectedMonthSurgeryRevenue',
                 'selectedMonthRadiologyRevenue',
+                'selectedMonthAdmissionRevenue',
                 'selectedMonthTotalRevenue'
             ));
         }

@@ -141,6 +141,14 @@
           </a>
         </li>
 
+        <!-- Balance Sheet -->
+        <li class="relative">
+          <a href="{{ route('accounting.balance-sheet') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-balance-scale text-xl mr-4"></i>
+            <span>Balance Sheet</span>
+          </a>
+        </li>
+
         <!-- Invoices -->
         <li class="relative">
           <a href="{{ route('accounting.invoices.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">

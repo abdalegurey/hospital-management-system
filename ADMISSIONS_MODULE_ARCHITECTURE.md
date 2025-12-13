@@ -264,3 +264,4 @@ Balance = Total Amount - Amount Paid
 - Receptionist can apply discount at discharge time
 - All financial data uses decimal(10,2) for precision
 
+

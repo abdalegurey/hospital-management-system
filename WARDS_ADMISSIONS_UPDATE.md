@@ -255,3 +255,4 @@ php artisan db:seed --class=WardsAndAdmissionsSeeder
 **Files Modified**: 2  
 **Data Generated**: 10 Wards + 10 Admissions
 
+

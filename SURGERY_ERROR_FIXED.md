@@ -112,3 +112,4 @@ The view was only checking `scheduled_date` which was NULL.
 **After:** ✅ Gracefully handles missing data
 
 **The surgeries page is now fully functional!** 🎊
+

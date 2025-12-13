@@ -195,3 +195,4 @@ Based on your current admissions:
 **The admissions table now shows complete payment information with amounts and status!** 💰
 
 **Refresh your browser to see the new PAYMENT column!** 🚀
+

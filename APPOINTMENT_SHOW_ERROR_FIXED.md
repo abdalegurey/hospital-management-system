@@ -149,3 +149,4 @@ The page will now:
 **The appointment details page is now fully functional!** 🎊
 
 All variables are properly defined and passed from the controller to the view following Laravel best practices.
+

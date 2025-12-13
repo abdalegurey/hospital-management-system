@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\LabRequest;
 use App\Models\Surgery;
 use App\Models\RadiologyRequest;
+use App\Models\Admission;
 use App\Models\AdmissionPayment;
 use App\Models\Doctor;
 use App\Models\Department;
@@ -165,32 +166,30 @@ class ReportsController extends Controller
         $totalPatientRevenue = $patientRevenue + $additionalPatientRevenue;
         $totalPatientCount = $patientPaymentCount + $additionalPatientCount;
 
-        // Lab test payments (from lab_requests where payment_status = 'Paid')
+        // Lab test payments (from lab_requests where paid_amount > 0)
         $labRevenue = 0;
         $labPaymentCount = 0;
         
         if ($statusFilter === 'all' || $statusFilter === 'lab') {
-            $labRevenue = LabRequest::where('payment_status', 'Paid')
+            $labRevenue = LabRequest::where('paid_amount', '>', 0)
                 ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
                 ->sum('paid_amount');
 
-            $labPaymentCount = LabRequest::where('payment_status', 'Paid')
+            $labPaymentCount = LabRequest::where('paid_amount', '>', 0)
                 ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
                 ->count();
         }
 
-        // Surgery payments (from surgeries where status = 'completed' and amount_paid > 0)
+        // Surgery payments (from surgeries where amount_paid > 0)
         $surgeryRevenue = 0;
         $surgeryPaymentCount = 0;
         
         if ($statusFilter === 'all' || $statusFilter === 'surgery') {
-            $surgeryRevenue = Surgery::where('status', 'completed')
-                ->where('amount_paid', '>', 0)
+            $surgeryRevenue = Surgery::where('amount_paid', '>', 0)
                 ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
                 ->sum('amount_paid');
 
-            $surgeryPaymentCount = Surgery::where('status', 'completed')
-                ->where('amount_paid', '>', 0)
+            $surgeryPaymentCount = Surgery::where('amount_paid', '>', 0)
                 ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
                 ->count();
         }
@@ -209,15 +208,17 @@ class ReportsController extends Controller
                 ->count();
         }
 
-        // Admission payments (from admission_payments table)
+        // Admission payments (from admissions table)
         $admissionRevenue = 0;
         $admissionPaymentCount = 0;
         
         if ($statusFilter === 'all' || $statusFilter === 'admission') {
-            $admissionRevenue = AdmissionPayment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
-                ->sum('amount');
+            $admissionRevenue = Admission::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->sum('amount_paid');
 
-            $admissionPaymentCount = AdmissionPayment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+            $admissionPaymentCount = Admission::where('amount_paid', '>', 0)
+                ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
                 ->count();
         }
 
@@ -561,15 +562,15 @@ class ReportsController extends Controller
         $currentAppointments = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])->count();
         $currentPatients = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])->count();
         $currentRevenue = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])->sum('price')
-            + LabRequest::where('payment_status', 'Paid')->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])->sum('paid_amount')
-            + Surgery::where('status', 'completed')->where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid');
+            + LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])->sum('paid_amount')
+            + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid');
 
         // Previous period stats
         $prevAppointments = Appointment::whereBetween('appointment_date', [$prevStart, $prevEnd])->count();
         $prevPatients = Patient::whereBetween('created_at', [$prevStart, $prevEnd])->count();
         $prevRevenue = Patient::whereBetween('created_at', [$prevStart, $prevEnd])->sum('price')
-            + LabRequest::where('payment_status', 'Paid')->whereBetween('paid_at', [$prevStart, $prevEnd])->sum('paid_amount')
-            + Surgery::where('status', 'completed')->where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid');
+            + LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$prevStart, $prevEnd])->sum('paid_amount')
+            + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid');
 
         return [
             'appointments' => $prevAppointments > 0 ? round((($currentAppointments - $prevAppointments) / $prevAppointments) * 100, 1) : 0,

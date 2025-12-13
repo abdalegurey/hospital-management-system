@@ -415,3 +415,4 @@ From your appointment page (`/appointments/30`):
 
 Click any of the action buttons from the "Consultation Actions" section shown in your screenshot!
 
+

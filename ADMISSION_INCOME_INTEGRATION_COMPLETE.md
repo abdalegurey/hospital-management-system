@@ -247,3 +247,4 @@ Patient Revenue
 
 🎊 **All admission revenue is now tracked, calculated, and displayed across the entire hospital management system!**
 
+

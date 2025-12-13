@@ -348,6 +348,8 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     // Accounting Routes (Accountant role)
     Route::prefix('accounting')->name('accounting.')->middleware('can:finance.view_all_reports')->group(function () {
         Route::get('/dashboard', [App\Http\Controllers\AccountingController::class, 'dashboard'])->name('dashboard');
+        Route::get('/balance-sheet', [App\Http\Controllers\AccountingController::class, 'balanceSheet'])->name('balance-sheet');
+        Route::get('/balance-sheet/pdf', [App\Http\Controllers\AccountingController::class, 'balanceSheetPdf'])->name('balance-sheet.pdf');
         Route::get('/invoices', [App\Http\Controllers\AccountingController::class, 'invoices'])->name('invoices.index');
         Route::get('/invoices/{invoice}', [App\Http\Controllers\AccountingController::class, 'showInvoice'])->name('invoices.show');
         Route::post('/invoices/{invoice}/status', [App\Http\Controllers\AccountingController::class, 'updateInvoiceStatus'])->name('invoices.update-status');
