@@ -486,3 +486,4 @@ Update the payment summary section in `resources/views/admissions/payment.blade.
 
 **Most features are ALREADY working! Just need to add the dashboard and enhance the UI!** 🎊
 
+

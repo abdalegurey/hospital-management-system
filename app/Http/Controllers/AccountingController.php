@@ -423,19 +423,19 @@ class AccountingController extends Controller
     {
         $query = FinancialTransaction::with(['account', 'source', 'creator', 'patient', 'doctor']);
 
-        if ($request->has('type')) {
+        if ($request->has('type') && $request->type) {
             $query->where('transaction_type', $request->type);
         }
 
-        if ($request->has('entry_type')) {
-            $query->where('entry_type', $request->entry_type);
+        if ($request->has('status') && $request->status) {
+            $query->where('status', $request->status);
         }
 
-        if ($request->has('date_from')) {
+        if ($request->has('date_from') && $request->date_from) {
             $query->whereDate('transaction_date', '>=', $request->date_from);
         }
 
-        if ($request->has('date_to')) {
+        if ($request->has('date_to') && $request->date_to) {
             $query->whereDate('transaction_date', '<=', $request->date_to);
         }
 
@@ -443,7 +443,7 @@ class AccountingController extends Controller
 
         return view('accounting.transactions.index', [
             'transactions' => $transactions,
-            'filters' => $request->only(['type', 'entry_type', 'date_from', 'date_to']),
+            'filters' => $request->only(['type', 'status', 'date_from', 'date_to']),
         ]);
     }
 

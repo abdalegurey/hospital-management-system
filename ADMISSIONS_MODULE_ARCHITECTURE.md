@@ -265,3 +265,4 @@ Balance = Total Amount - Amount Paid
 - All financial data uses decimal(10,2) for precision
 
 
+

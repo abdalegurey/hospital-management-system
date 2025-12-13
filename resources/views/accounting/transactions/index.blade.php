@@ -20,17 +20,19 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Transaction Type</label>
                     <select name="type" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Types</option>
-                        <option value="Invoice Payment" @selected(($filters['type'] ?? '') === 'Invoice Payment')>Invoice Payment</option>
-                        <option value="Refund" @selected(($filters['type'] ?? '') === 'Refund')>Refund</option>
-                        <option value="Adjustment" @selected(($filters['type'] ?? '') === 'Adjustment')>Adjustment</option>
+                        <option value="income" @selected(($filters['type'] ?? '') === 'income')>Income</option>
+                        <option value="expense" @selected(($filters['type'] ?? '') === 'expense')>Expense</option>
+                        <option value="transfer_in" @selected(($filters['type'] ?? '') === 'transfer_in')>Transfer In</option>
+                        <option value="transfer_out" @selected(($filters['type'] ?? '') === 'transfer_out')>Transfer Out</option>
                     </select>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Entry Type</label>
-                    <select name="entry_type" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                    <select name="status" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All</option>
-                        <option value="Debit" @selected(($filters['entry_type'] ?? '') === 'Debit')>Debit</option>
-                        <option value="Credit" @selected(($filters['entry_type'] ?? '') === 'Credit')>Credit</option>
+                        <option value="completed" @selected(($filters['status'] ?? '') === 'completed')>Completed</option>
+                        <option value="pending" @selected(($filters['status'] ?? '') === 'pending')>Pending</option>
+                        <option value="cancelled" @selected(($filters['status'] ?? '') === 'cancelled')>Cancelled</option>
                     </select>
                 </div>
                 <div>
@@ -64,28 +66,36 @@
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse($transactions as $transaction)
+                        @php
+                            // Determine entry type based on transaction type
+                            $isDebit = in_array($transaction->transaction_type, ['expense', 'transfer_out']);
+                            $entryType = $isDebit ? 'Debit' : 'Credit';
+                            $entryLabel = $isDebit ? 'Out' : 'In';
+                        @endphp
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4 text-sm">{{ $transaction->transaction_date->format('M d, Y H:i') }}</td>
-                            <td class="px-6 py-4 text-sm">{{ $transaction->transaction_type }}</td>
+                            <td class="px-6 py-4 text-sm">
+                                <span class="capitalize">{{ str_replace('_', ' ', $transaction->transaction_type) }}</span>
+                            </td>
                             <td class="px-6 py-4">
-                                <span class="px-2 py-1 rounded text-xs font-bold {{ $transaction->entry_type === 'Debit' ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800' }}">
-                                    {{ $transaction->entry_type }}
+                                <span class="px-2 py-1 rounded text-xs font-bold {{ $isDebit ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800' }}">
+                                    {{ $entryLabel }}
                                 </span>
                             </td>
-                            <td class="px-6 py-4 text-sm font-semibold {{ $transaction->entry_type === 'Debit' ? 'text-red-600' : 'text-green-600' }}">
-                                {{ $transaction->entry_type === 'Debit' ? '-' : '+' }}${{ number_format($transaction->amount, 2) }}
+                            <td class="px-6 py-4 text-sm font-semibold {{ $isDebit ? 'text-red-600' : 'text-green-600' }}">
+                                {{ $isDebit ? '-' : '+' }}${{ number_format($transaction->amount, 2) }}
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">{{ Str::limit($transaction->description, 50) }}</td>
-                            <td class="px-6 py-4 text-sm">{{ $transaction->createdBy->name ?? 'System' }}</td>
                             <td class="px-6 py-4 text-sm">
-                                @if($transaction->invoice)
-                                    <a href="{{ route('accounting.invoices.show', $transaction->invoice) }}" class="text-blue-600 hover:text-blue-800">
-                                        Invoice #{{ $transaction->invoice->invoice_number ?? $transaction->invoice->id }}
-                                    </a>
-                                @elseif($transaction->payment)
-                                    Receipt #{{ $transaction->payment->receipt_number ?? 'N/A' }}
+                                {{ $transaction->creator->name ?? 'System' }}
+                            </td>
+                            <td class="px-6 py-4 text-sm">
+                                @if($transaction->source)
+                                    <span class="text-blue-600">{{ class_basename($transaction->source_type) }} #{{ $transaction->source_id }}</span>
+                                @elseif($transaction->patient)
+                                    <span class="text-gray-600">{{ $transaction->patient->first_name }} {{ $transaction->patient->last_name }}</span>
                                 @else
-                                    N/A
+                                    <span class="text-gray-400">N/A</span>
                                 @endif
                             </td>
                         </tr>

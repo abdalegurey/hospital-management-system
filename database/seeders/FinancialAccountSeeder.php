@@ -67,3 +67,4 @@ class FinancialAccountSeeder extends Seeder
 }
 
 
+

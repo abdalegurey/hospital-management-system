@@ -104,6 +104,7 @@
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Quantity</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Unit Price</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Total</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Account</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Pharmacist</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
@@ -130,6 +131,15 @@
                             <td class="px-6 py-4 whitespace-nowrap text-right">
                                 <span class="font-bold text-green-600">${{ number_format($sale->total_amount, 2) }}</span>
                             </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                @if($sale->financialAccount)
+                                    <span class="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs">
+                                        {{ $sale->financialAccount->account_name }}
+                                    </span>
+                                @else
+                                    <span class="text-gray-400 text-xs">Not recorded</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
                                 {{ $sale->pharmacist->name }}
                             </td>
@@ -138,6 +148,9 @@
                                     <button onclick="viewSale({{ $sale->id }})" class="text-blue-600 hover:text-blue-900" title="View Details">
                                         <i class="fas fa-eye"></i>
                                     </button>
+                                    <a href="{{ route('pharmacist.walk-in-sale.edit', $sale->id) }}" class="text-yellow-600 hover:text-yellow-900" title="Edit">
+                                        <i class="fas fa-edit"></i>
+                                    </a>
                                     <button onclick="confirmDelete({{ $sale->id }})" class="text-red-600 hover:text-red-900" title="Delete">
                                         <i class="fas fa-trash"></i>
                                     </button>
@@ -146,7 +159,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="7" class="px-6 py-12 text-center">
+                            <td colspan="8" class="px-6 py-12 text-center">
                                 <div class="flex flex-col items-center">
                                     <i class="fas fa-shopping-cart text-6xl text-gray-300 mb-4"></i>
                                     <p class="text-gray-500 text-lg">No walk-in sales found</p>
@@ -193,8 +206,19 @@
 
 <script>
 function viewSale(saleId) {
-    fetch(`/pharmacist/walk-in-sale/${saleId}`)
-        .then(response => response.json())
+    fetch(`{{ url('/pharmacist/walk-in-sale') }}/${saleId}`, {
+        method: 'GET',
+        headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    })
+        .then(response => {
+            if (!response.ok) {
+                throw new Error('Network response was not ok');
+            }
+            return response.json();
+        })
         .then(data => {
             document.getElementById('modalContent').innerHTML = `
                 <div class="space-y-4">
@@ -207,9 +231,14 @@ function viewSale(saleId) {
                     </div>
                     ${data.notes ? `<p class="text-sm text-gray-600"><strong>Notes:</strong> ${data.notes}</p>` : ''}
                     <p class="text-sm text-gray-600"><strong>Pharmacist:</strong> ${data.pharmacist}</p>
+                    ${data.account ? `<p class="text-sm text-gray-600"><strong>Account:</strong> ${data.account}</p>` : ''}
                 </div>
             `;
             document.getElementById('viewModal').classList.remove('hidden');
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('Failed to load sale details. Please try again.');
         });
 }
 

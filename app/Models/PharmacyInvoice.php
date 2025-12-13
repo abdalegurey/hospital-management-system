@@ -27,6 +27,7 @@ class PharmacyInvoice extends Model
         'payment_status',
         'payment_method',
         'pharmacist_id',
+        'financial_account_id',
         'invoice_date',
     ];
 
@@ -55,6 +56,11 @@ class PharmacyInvoice extends Model
     public function pharmacist()
     {
         return $this->belongsTo(User::class, 'pharmacist_id');
+    }
+
+    public function financialAccount()
+    {
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
     }
 
     public function sales()

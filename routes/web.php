@@ -242,6 +242,8 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::post('walk-in-sale', [App\Http\Controllers\PharmacistController::class, 'processWalkInSale'])->name('walk-in-sale.store');
         Route::get('walk-in-sale/receipt', [App\Http\Controllers\PharmacistController::class, 'walkInReceipt'])->name('walk-in-receipt');
         Route::get('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'viewWalkInSale'])->name('walk-in-sale.view');
+        Route::get('walk-in-sale/{sale}/edit', [App\Http\Controllers\PharmacistController::class, 'editWalkInSale'])->name('walk-in-sale.edit');
+        Route::put('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'updateWalkInSale'])->name('walk-in-sale.update');
         Route::delete('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'deleteWalkInSale'])->name('walk-in-sale.delete');
         
         // Sales Report Routes

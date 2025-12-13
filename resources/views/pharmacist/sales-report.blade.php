@@ -137,6 +137,7 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit Price</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Account</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Pharmacist</th>
                     </tr>
                 </thead>
@@ -182,12 +183,21 @@
                                 ₹{{ number_format($sale->total_amount, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                @if($sale->invoice && $sale->invoice->financialAccount)
+                                    <span class="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs">
+                                        {{ $sale->invoice->financialAccount->account_name }}
+                                    </span>
+                                @else
+                                    <span class="text-gray-400 text-xs">Not recorded</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                 {{ $sale->pharmacist->name }}
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="px-6 py-8 text-center text-gray-500">
+                            <td colspan="9" class="px-6 py-8 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-2"></i>
                                 <p>No sales found for selected period</p>
                             </td>
@@ -201,7 +211,7 @@
                             <td class="px-6 py-4 font-bold text-green-600">
                                 ₹{{ number_format($sales->sum('total_amount'), 2) }}
                             </td>
-                            <td></td>
+                            <td colspan="2"></td>
                         </tr>
                     </tfoot>
                 @endif

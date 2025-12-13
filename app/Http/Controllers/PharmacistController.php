@@ -290,7 +290,7 @@ class PharmacistController extends Controller
         $search = $request->input('search');
         $saleType = $request->input('sale_type');
 
-        $query = PharmacySale::with(['prescription.patient', 'patient', 'pharmacist', 'medicine']);
+        $query = PharmacySale::with(['prescription.patient', 'patient', 'pharmacist', 'medicine', 'invoice.financialAccount']);
 
         // Filter by year
         $query->whereYear('sold_at', $year);
@@ -441,13 +441,19 @@ class PharmacistController extends Controller
         
         $oldestDays = $oldestInvoice ? $oldestInvoice->invoice_date->diffInDays(now()) : 0;
 
+        // Get financial accounts for the payment modal
+        $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get();
+
         return view('pharmacist.invoice-sales-list', compact(
             'invoices',
             'totalUnpaid',
             'unpaidCount',
             'monthlyUnpaid',
             'monthlyCount',
-            'oldestDays'
+            'oldestDays',
+            'financialAccounts'
         ));
     }
 
@@ -460,7 +466,11 @@ class PharmacistController extends Controller
             ->orderBy('name')
             ->get();
         
-        return view('pharmacist.invoice-sale-create', compact('medicines'));
+        $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get();
+        
+        return view('pharmacist.invoice-sale-create', compact('medicines', 'financialAccounts'));
     }
 
     /**
@@ -469,6 +479,7 @@ class PharmacistController extends Controller
     public function processInvoiceSale(Request $request)
     {
         $validated = $request->validate([
+            'financial_account_id' => 'required|exists:financial_accounts,id',
             'customer_name' => 'required|string|max:255',
             'customer_phone' => 'required|string|max:20',
             'items' => 'required|array|min:1',
@@ -541,6 +552,7 @@ class PharmacistController extends Controller
                 'payment_status' => $validated['payment_status'],
                 'payment_method' => $validated['payment_method'],
                 'pharmacist_id' => Auth::id(),
+                'financial_account_id' => $validated['financial_account_id'],
                 'invoice_date' => now(),
             ]);
 
@@ -556,6 +568,7 @@ class PharmacistController extends Controller
                     'patient_id' => null,
                     'invoice_id' => $invoice->id,
                     'pharmacist_id' => Auth::id(),
+                    'financial_account_id' => $validated['financial_account_id'],
                     'medicine_id' => $medicine->id,
                     'medicine_name' => $item['medicine_name'],
                     'quantity' => $item['quantity'],
@@ -580,6 +593,33 @@ class PharmacistController extends Controller
 
                 // Update medicine stock
                 $medicine->updateStock($item['quantity'], 'OUT');
+            }
+
+            // Create financial transaction if invoice is paid
+            if ($validated['payment_status'] === 'paid' && $amountPaid > 0) {
+                $financialAccount = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+                $previousBalance = $financialAccount->current_balance;
+                
+                // Credit the account
+                $financialAccount->credit($amountPaid);
+                $newBalance = $financialAccount->current_balance;
+
+                // Create financial transaction
+                \App\Models\FinancialTransaction::create([
+                    'financial_account_id' => $validated['financial_account_id'],
+                    'transaction_type' => 'income',
+                    'source_type' => 'App\\Models\\PharmacyInvoice',
+                    'source_id' => $invoice->id,
+                    'amount' => $amountPaid,
+                    'previous_balance' => $previousBalance,
+                    'new_balance' => $newBalance,
+                    'payment_method' => $validated['payment_method'],
+                    'description' => 'Invoice sale payment: ' . $invoice->invoice_number . ' - ' . $validated['customer_name'],
+                    'notes' => $validated['notes'] ?? 'Invoice sale payment',
+                    'created_by' => Auth::id(),
+                    'status' => 'completed',
+                    'transaction_date' => now(),
+                ]);
             }
 
             DB::commit();
@@ -752,7 +792,7 @@ class PharmacistController extends Controller
      */
     public function walkInSalesList(Request $request)
     {
-        $query = PharmacySale::with(['pharmacist', 'medicine'])
+        $query = PharmacySale::with(['pharmacist', 'medicine', 'financialAccount'])
             ->where('sale_type', 'walk-in');
 
         // Search filter
@@ -807,7 +847,11 @@ class PharmacistController extends Controller
             ->orderBy('name')
             ->get();
         
-        return view('pharmacist.walk-in-sale-create', compact('medicines'));
+        $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get();
+        
+        return view('pharmacist.walk-in-sale-create', compact('medicines', 'financialAccounts'));
     }
 
     /**
@@ -816,6 +860,7 @@ class PharmacistController extends Controller
     public function processWalkInSale(Request $request)
     {
         $validated = $request->validate([
+            'financial_account_id' => 'required|exists:financial_accounts,id',
             'items' => 'required|array|min:1',
             'items.*.medicine_id' => 'required|exists:medicines,id',
             'items.*.quantity' => 'required|integer|min:1',
@@ -854,12 +899,17 @@ class PharmacistController extends Controller
 
             $grandTotal = $subtotal;
 
+            // Get the financial account
+            $financialAccount = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+            $previousBalance = $financialAccount->current_balance;
+
             // Create sales records and transactions, update stock (NO INVOICE for walk-in)
+            $sales = [];
             foreach ($items as $item) {
                 $medicine = Medicine::findOrFail($item['medicine_id']);
                 
                 // Create sale record (walk-in = no invoice)
-                PharmacySale::create([
+                $sale = PharmacySale::create([
                     'sale_type' => 'walk-in',
                     'invoice_id' => null, // Walk-in has NO invoice
                     'pharmacist_id' => Auth::id(),
@@ -870,7 +920,9 @@ class PharmacistController extends Controller
                     'total_amount' => $item['total'],
                     'sold_at' => now(),
                     'notes' => $validated['notes'] ?? null,
+                    'financial_account_id' => $validated['financial_account_id'],
                 ]);
+                $sales[] = $sale;
 
                 // Create OUT transaction
                 PharmacyTransaction::create([
@@ -888,6 +940,27 @@ class PharmacistController extends Controller
                 // Update medicine stock
                 $medicine->updateStock($item['quantity'], 'OUT');
             }
+
+            // Create financial transaction and update account balance
+            $financialAccount->credit($grandTotal);
+            $newBalance = $financialAccount->current_balance;
+
+            // Create financial transaction for the total sale amount
+            \App\Models\FinancialTransaction::create([
+                'financial_account_id' => $validated['financial_account_id'],
+                'transaction_type' => 'income',
+                'source_type' => 'App\\Models\\PharmacySale',
+                'source_id' => $sales[0]->id, // Link to first sale (or we could create one transaction per sale)
+                'amount' => $grandTotal,
+                'previous_balance' => $previousBalance,
+                'new_balance' => $newBalance,
+                'payment_method' => $validated['payment_method'],
+                'description' => 'Walk-in sale: ' . implode(', ', array_column($items, 'medicine_name')),
+                'notes' => $validated['notes'] ?? 'Walk-in cash sale',
+                'created_by' => Auth::id(),
+                'status' => 'completed',
+                'transaction_date' => now(),
+            ]);
 
             DB::commit();
 
@@ -912,6 +985,8 @@ class PharmacistController extends Controller
             abort(404);
         }
 
+        $sale->load('financialAccount');
+
         return response()->json([
             'id' => $sale->id,
             'sold_at' => $sale->sold_at->format('M d, Y h:i A'),
@@ -921,7 +996,97 @@ class PharmacistController extends Controller
             'total_amount' => number_format($sale->total_amount, 2),
             'notes' => $sale->notes,
             'pharmacist' => $sale->pharmacist->name,
+            'account' => $sale->financialAccount ? $sale->financialAccount->account_name : null,
         ]);
+    }
+
+    /**
+     * Show edit form for walk-in sale
+     */
+    public function editWalkInSale(PharmacySale $sale)
+    {
+        if ($sale->sale_type !== 'walk-in') {
+            abort(404);
+        }
+
+        $medicines = Medicine::where('stock_quantity', '>', 0)
+            ->orderBy('name')
+            ->get();
+        
+        $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get();
+
+        return view('pharmacist.walk-in-sale-edit', compact('sale', 'medicines', 'financialAccounts'));
+    }
+
+    /**
+     * Update walk-in sale
+     */
+    public function updateWalkInSale(Request $request, PharmacySale $sale)
+    {
+        if ($sale->sale_type !== 'walk-in') {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'financial_account_id' => 'required|exists:financial_accounts,id',
+            'medicine_id' => 'required|exists:medicines,id',
+            'quantity' => 'required|integer|min:1',
+            'unit_price' => 'required|numeric|min:0',
+            'notes' => 'nullable|string',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $medicine = Medicine::findOrFail($validated['medicine_id']);
+            
+            // Calculate new total
+            $newTotal = $validated['quantity'] * $validated['unit_price'];
+            
+            // Update stock if medicine changed or quantity changed
+            if ($sale->medicine_id != $validated['medicine_id'] || $sale->quantity != $validated['quantity']) {
+                // Restore old stock
+                if ($sale->medicine_id) {
+                    $oldMedicine = Medicine::find($sale->medicine_id);
+                    if ($oldMedicine) {
+                        $oldMedicine->stock_quantity += $sale->quantity;
+                        $oldMedicine->save();
+                    }
+                }
+                
+                // Check new stock availability
+                if ($medicine->stock_quantity < $validated['quantity']) {
+                    return back()->withErrors([
+                        'quantity' => "Insufficient stock for {$medicine->name}. Available: {$medicine->stock_quantity}"
+                    ])->withInput();
+                }
+                
+                // Deduct new stock
+                $medicine->stock_quantity -= $validated['quantity'];
+                $medicine->save();
+            }
+
+            // Update sale
+            $sale->update([
+                'medicine_id' => $medicine->id,
+                'medicine_name' => $medicine->name,
+                'quantity' => $validated['quantity'],
+                'unit_price' => $validated['unit_price'],
+                'total_amount' => $newTotal,
+                'financial_account_id' => $validated['financial_account_id'],
+                'notes' => $validated['notes'] ?? null,
+            ]);
+
+            DB::commit();
+
+            return redirect()->route('pharmacist.walk-in-sale')
+                ->with('success', 'Walk-in sale updated successfully!');
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withErrors(['error' => 'Failed to update sale: ' . $e->getMessage()])->withInput();
+        }
     }
 
     /**
@@ -1347,6 +1512,11 @@ class PharmacistController extends Controller
             ->whereYear('invoice_date', Carbon::now()->year)
             ->count();
 
+        // Get financial accounts for the payment modal
+        $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get();
+
         return view('pharmacist.invoices', compact(
             'invoices',
             'paidTotal',
@@ -1359,7 +1529,8 @@ class PharmacistController extends Controller
             'totalRevenue',
             'outstandingBalance',
             'monthlyRevenue',
-            'monthlyCount'
+            'monthlyCount',
+            'financialAccounts'
         ));
     }
 
@@ -1402,6 +1573,7 @@ class PharmacistController extends Controller
         }
         
         $validated = $request->validate([
+            'financial_account_id' => 'required|exists:financial_accounts,id',
             'amount_paid' => $amountPaidRules,
             'payment_method' => 'required|in:cash,card,mobile,bank_transfer,insurance,other',
             'payment_status' => 'required|in:paid,unpaid,partial',
@@ -1435,6 +1607,37 @@ class PharmacistController extends Controller
                 $validated['payment_notes'] ?? null,
                 Auth::id()
             );
+
+            // Create financial transaction and update account balance
+            $financialAccount = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+            $previousBalance = $financialAccount->current_balance;
+            
+            // Credit the account
+            $financialAccount->credit($validated['amount_paid']);
+            $newBalance = $financialAccount->current_balance;
+
+            // Create financial transaction
+            \App\Models\FinancialTransaction::create([
+                'financial_account_id' => $validated['financial_account_id'],
+                'transaction_type' => 'income',
+                'source_type' => 'App\\Models\\PharmacyInvoice',
+                'source_id' => $invoice->id,
+                'amount' => $validated['amount_paid'],
+                'previous_balance' => $previousBalance,
+                'new_balance' => $newBalance,
+                'payment_method' => $validated['payment_method'],
+                'description' => 'Invoice payment: ' . $invoice->invoice_number . ' - ' . ($invoice->customer_name ?? 'Customer'),
+                'notes' => $validated['payment_notes'] ?? 'Invoice payment',
+                'created_by' => Auth::id(),
+                'status' => 'completed',
+                'transaction_date' => $validated['payment_date'] ?? now(),
+            ]);
+
+            // Update invoice financial_account_id if not set
+            if (!$invoice->financial_account_id) {
+                $invoice->financial_account_id = $validated['financial_account_id'];
+                $invoice->save();
+            }
 
             DB::commit();
 

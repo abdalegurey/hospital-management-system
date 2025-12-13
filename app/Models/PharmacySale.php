@@ -25,6 +25,7 @@ class PharmacySale extends Model
         'total_amount',
         'notes',
         'sold_at',
+        'financial_account_id',
     ];
 
     protected $casts = [
@@ -71,6 +72,14 @@ class PharmacySale extends Model
     public function invoice()
     {
         return $this->belongsTo(PharmacyInvoice::class, 'invoice_id');
+    }
+
+    /**
+     * Get the financial account for this sale
+     */
+    public function financialAccount()
+    {
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
     }
 
     /**
