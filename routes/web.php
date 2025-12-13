@@ -143,6 +143,15 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         // Radiology Tests Management (Admin Only)
         Route::middleware(['can:is_admin'])->group(function () {
             Route::resource('tests', App\Http\Controllers\RadiologyTestController::class);
+            Route::resource('departments', App\Http\Controllers\RadiologyDepartmentController::class)->names([
+                'index' => 'radiology-departments.index',
+                'create' => 'radiology-departments.create',
+                'store' => 'radiology-departments.store',
+                'show' => 'radiology-departments.show',
+                'edit' => 'radiology-departments.edit',
+                'update' => 'radiology-departments.update',
+                'destroy' => 'radiology-departments.destroy',
+            ]);
         });
     });
 
@@ -242,9 +251,14 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
 
     // Ward & Admission Routes
     Route::resource('wards', App\Http\Controllers\WardController::class);
+    Route::get('admissions/{admission}/payment', [App\Http\Controllers\AdmissionController::class, 'payment'])->name('admissions.payment');
+    Route::post('admissions/{admission}/process-payment', [App\Http\Controllers\AdmissionController::class, 'processPayment'])->name('admissions.process-payment');
+    Route::get('admissions/export/pdf', [App\Http\Controllers\AdmissionController::class, 'exportPdf'])->name('admissions.export-pdf');
+    Route::get('admissions/{admission}/pdf', [App\Http\Controllers\AdmissionController::class, 'generatePdf'])->name('admissions.pdf');
     Route::resource('admissions', App\Http\Controllers\AdmissionController::class);
 
     // Departments Routes
+    Route::get('departments/pdf', [App\Http\Controllers\DepartmentController::class, 'pdf'])->name('departments.pdf');
     Route::resource('departments', App\Http\Controllers\DepartmentController::class);
 
     // Doctors Routes (Admin)
@@ -259,6 +273,42 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::post('/expenses/{expense}/approve', [App\Http\Controllers\FinanceController::class, 'approveExpense'])->name('expenses.approve');
         Route::post('/expenses/{expense}/reject', [App\Http\Controllers\FinanceController::class, 'rejectExpense'])->name('expenses.reject');
         Route::post('/salary/{staff}', [App\Http\Controllers\FinanceController::class, 'processSalaryPayment'])->name('salary.process');
+    });
+
+    // Financial Accounts Routes (Accountant, Admin only)
+    Route::prefix('financial-accounts')->name('financial-accounts.')->group(function () {
+        Route::get('/', [App\Http\Controllers\FinancialAccountController::class, 'index'])->name('index');
+        Route::get('/create', [App\Http\Controllers\FinancialAccountController::class, 'create'])->name('create');
+        Route::post('/', [App\Http\Controllers\FinancialAccountController::class, 'store'])->name('store');
+        Route::get('/{account}', [App\Http\Controllers\FinancialAccountController::class, 'show'])->name('show');
+        Route::get('/{account}/edit', [App\Http\Controllers\FinancialAccountController::class, 'edit'])->name('edit');
+        Route::put('/{account}', [App\Http\Controllers\FinancialAccountController::class, 'update'])->name('update');
+        Route::post('/{account}/toggle-status', [App\Http\Controllers\FinancialAccountController::class, 'toggleStatus'])->name('toggle-status');
+        Route::post('/{account}/manage-balance', [App\Http\Controllers\FinancialAccountController::class, 'manageBalance'])->name('manage-balance');
+        Route::get('/api/active-accounts', [App\Http\Controllers\FinancialAccountController::class, 'getActiveAccounts'])->name('api.active-accounts');
+    });
+
+    // Account Transfers Routes (Accountant, Admin only)
+    Route::prefix('account-transfers')->name('account-transfers.')->group(function () {
+        Route::get('/', [App\Http\Controllers\AccountTransferController::class, 'index'])->name('index');
+        Route::get('/create', [App\Http\Controllers\AccountTransferController::class, 'create'])->name('create');
+        Route::post('/', [App\Http\Controllers\AccountTransferController::class, 'store'])->name('store');
+        Route::get('/{transfer}', [App\Http\Controllers\AccountTransferController::class, 'show'])->name('show');
+    });
+
+    // Financial Reports Routes (Accountant, Admin only)
+    Route::prefix('financial-reports')->name('financial-reports.')->group(function () {
+        Route::get('/', [App\Http\Controllers\FinancialReportingController::class, 'index'])->name('index');
+        Route::post('/generate', [App\Http\Controllers\FinancialReportingController::class, 'generateReport'])->name('generate');
+        Route::get('/account/{account}/statement-pdf', [App\Http\Controllers\FinancialReportingController::class, 'generateAccountStatementPdf'])->name('account-statement-pdf');
+        Route::get('/transaction-report-pdf', [App\Http\Controllers\FinancialReportingController::class, 'generateTransactionReportPdf'])->name('transaction-report-pdf');
+        Route::get('/monthly-breakdown-pdf', [App\Http\Controllers\FinancialReportingController::class, 'generateMonthlyBreakdownPdf'])->name('monthly-breakdown-pdf');
+    });
+
+    // Financial Reset Routes (Admin, Accountant only - Testing/Reset)
+    Route::prefix('financial-reset')->name('financial-reset.')->group(function () {
+        Route::get('/', [App\Http\Controllers\FinancialResetController::class, 'index'])->name('index');
+        Route::post('/reset', [App\Http\Controllers\FinancialResetController::class, 'reset'])->name('reset');
     });
 
     // HR Routes (HR Manager, Admin role)

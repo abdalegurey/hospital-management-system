@@ -148,6 +148,10 @@
                 <div class="stat-label">Radiology Payments:</div>
                 <div class="stat-value" style="color: #0d9488;">₹{{ number_format($dailyRadiologyRevenue, 2) }}</div>
             </div>
+            <div class="stat-row">
+                <div class="stat-label">Admission Payments:</div>
+                <div class="stat-value" style="color: #6366f1;">₹{{ number_format($dailyAdmissionRevenue ?? 0, 2) }}</div>
+            </div>
             <div class="stat-row total-row">
                 <div class="stat-label">Total Daily:</div>
                 <div class="stat-value">₹{{ number_format($dailyTotalRevenue, 2) }}</div>
@@ -172,6 +176,10 @@
             <div class="stat-row">
                 <div class="stat-label">Radiology Payments:</div>
                 <div class="stat-value" style="color: #0d9488;">₹{{ number_format($monthlyRadiologyRevenue, 2) }}</div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-label">Admission Payments:</div>
+                <div class="stat-value" style="color: #6366f1;">₹{{ number_format($monthlyAdmissionRevenue ?? 0, 2) }}</div>
             </div>
             <div class="stat-row total-row">
                 <div class="stat-label">Total Monthly:</div>
@@ -198,6 +206,10 @@
                 <div class="stat-label">Radiology Payments:</div>
                 <div class="stat-value" style="color: #0d9488;">₹{{ number_format($yearlyRadiologyRevenue, 2) }}</div>
             </div>
+            <div class="stat-row">
+                <div class="stat-label">Admission Payments:</div>
+                <div class="stat-value" style="color: #6366f1;">₹{{ number_format($yearlyAdmissionRevenue ?? 0, 2) }}</div>
+            </div>
             <div class="stat-row total-row">
                 <div class="stat-label">Total Yearly:</div>
                 <div class="stat-value">₹{{ number_format($yearlyTotalRevenue, 2) }}</div>
@@ -222,9 +234,13 @@
                     <strong>Surgery Payments:</strong><br>
                     <span style="color: #059669; font-size: 14px;">₹{{ number_format($periodSurgeryRevenue, 2) }}</span>
                 </div>
-                <div style="display: table-cell; width: 20%; padding: 5px;">
+                <div style="display: table-cell; width: 16%; padding: 5px;">
                     <strong>Radiology Payments:</strong><br>
                     <span style="color: #0d9488; font-size: 14px;">₹{{ number_format($periodRadiologyRevenue, 2) }}</span>
+                </div>
+                <div style="display: table-cell; width: 16%; padding: 5px;">
+                    <strong>Admission Payments:</strong><br>
+                    <span style="color: #6366f1; font-size: 14px;">₹{{ number_format($periodAdmissionRevenue ?? 0, 2) }}</span>
                 </div>
                 <div style="display: table-cell; width: 20%; padding: 5px;">
                     <strong>Total Revenue:</strong><br>
@@ -405,6 +421,7 @@
                 <th class="text-right">Lab Payments</th>
                 <th class="text-right">Surgery Payments</th>
                 <th class="text-right">Radiology Payments</th>
+                <th class="text-right">Admission Payments</th>
                 <th class="text-right">Total Revenue</th>
             </tr>
         </thead>
@@ -416,6 +433,7 @@
                 <td class="text-right green">₹{{ number_format($month['lab_revenue'], 2) }}</td>
                 <td class="text-right purple">₹{{ number_format($month['surgery_revenue'], 2) }}</td>
                 <td class="text-right" style="color: #0d9488;">₹{{ number_format($month['radiology_revenue'], 2) }}</td>
+                <td class="text-right" style="color: #6366f1;">₹{{ number_format($month['admission_revenue'] ?? 0, 2) }}</td>
                 <td class="text-right"><strong>₹{{ number_format($month['total_revenue'], 2) }}</strong></td>
             </tr>
             @endforeach
@@ -427,7 +445,43 @@
                 <td class="text-right green"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('lab_revenue'), 2) }}</strong></td>
                 <td class="text-right purple"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('surgery_revenue'), 2) }}</strong></td>
                 <td class="text-right" style="color: #0d9488;"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('radiology_revenue'), 2) }}</strong></td>
+                <td class="text-right" style="color: #6366f1;"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('admission_revenue'), 2) }}</strong></td>
                 <td class="text-right"><strong style="font-size: 12px;">₹{{ number_format(collect($monthlyBreakdown)->sum('total_revenue'), 2) }}</strong></td>
+            </tr>
+        </tfoot>
+    </table>
+    @endif
+
+    <!-- Admission Payment Transactions -->
+    @if(isset($admissionTransactions) && count($admissionTransactions) > 0)
+    <h2 style="font-size: 14px; margin: 20px 0 10px 0; color: #1f2937;">Admission Payment Transactions ({{ count($admissionTransactions) }})</h2>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Payment Date</th>
+                <th>Patient</th>
+                <th>Ward/Bed</th>
+                <th>Doctor</th>
+                <th>Payment For</th>
+                <th class="text-right">Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($admissionTransactions as $payment)
+            <tr>
+                <td>{{ $payment->payment_date->format('M d, Y H:i') }}</td>
+                <td>{{ $payment->admission->patient->first_name ?? '' }} {{ $payment->admission->patient->last_name ?? '' }}</td>
+                <td>{{ $payment->admission->ward->name ?? 'N/A' }} / {{ $payment->admission->bed_number ?? 'N/A' }}</td>
+                <td>Dr. {{ $payment->admission->doctor->first_name ?? '' }} {{ $payment->admission->doctor->last_name ?? '' }}</td>
+                <td>{{ \Carbon\Carbon::parse($payment->payment_for_date)->format('M d, Y') }}</td>
+                <td class="text-right" style="color: #6366f1;">₹{{ number_format($payment->amount, 2) }}</td>
+            </tr>
+            @endforeach
+        </tbody>
+        <tfoot>
+            <tr>
+                <td colspan="5" class="text-right"><strong>Total:</strong></td>
+                <td class="text-right"><strong>₹{{ number_format($periodAdmissionRevenue ?? 0, 2) }}</strong></td>
             </tr>
         </tfoot>
     </table>

@@ -57,6 +57,7 @@
                         <option value="lab" {{ ($statusFilter ?? 'all') === 'lab' ? 'selected' : '' }}>Lab Request</option>
                         <option value="surgery" {{ ($statusFilter ?? 'all') === 'surgery' ? 'selected' : '' }}>Surgery Payment</option>
                         <option value="radiology" {{ ($statusFilter ?? 'all') === 'radiology' ? 'selected' : '' }}>Radiology Payment</option>
+                        <option value="admission" {{ ($statusFilter ?? 'all') === 'admission' ? 'selected' : '' }}>Admission Payment</option>
                     </select>
                 </div>
 
@@ -176,6 +177,22 @@
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
                     <i class="fas fa-x-ray text-3xl"></i>
+                </div>
+            </div>
+        </div>
+        @endif
+
+        <!-- Admission Income -->
+        @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'admission')
+        <div class="bg-gradient-to-br from-indigo-500 to-indigo-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-indigo-100 text-sm font-medium">Admission Income</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['admission_revenue'] ?? 0, 2) }}</p>
+                    <p class="text-xs mt-2 text-indigo-200">{{ $revenueStats['admission_count'] ?? 0 }} payments</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-hospital-alt text-3xl"></i>
                 </div>
             </div>
         </div>

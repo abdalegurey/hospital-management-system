@@ -31,6 +31,7 @@ class Appointment extends Model
         'appointment_date',
         'completed_at',
         'status',
+        'appointment_type', // new_appointment or follow_up
         'reason',
         'notes',
         'is_emergency',
@@ -40,14 +41,21 @@ class Appointment extends Model
         'amount_paid',
         'payment_date',
         'payment_received_by',
+        'follow_up_date',
+        'follow_up_instructions',
+        'follow_up_status', // active or expired
+        'is_follow_up',
+        'parent_appointment_id',
     ];
 
     protected $casts = [
         'appointment_date' => 'datetime',
         'completed_at' => 'datetime',
         'payment_date' => 'datetime',
+        'follow_up_date' => 'datetime',
         'is_emergency' => 'boolean',
         'is_free' => 'boolean',
+        'is_follow_up' => 'boolean',
         'consultation_fee' => 'decimal:2',
         'amount_paid' => 'decimal:2',
     ];
@@ -114,6 +122,11 @@ class Appointment extends Model
         return $this->hasMany(LabTest::class);
     }
 
+    public function labRequests()
+    {
+        return $this->hasMany(LabRequest::class);
+    }
+
     public function surgeries()
     {
         return $this->hasMany(Surgery::class);
@@ -132,6 +145,72 @@ class Appointment extends Model
     public function radiologyRequests()
     {
         return $this->hasMany(RadiologyRequest::class);
+    }
+
+    public function parentAppointment()
+    {
+        return $this->belongsTo(Appointment::class, 'parent_appointment_id');
+    }
+
+    public function followUpAppointments()
+    {
+        return $this->hasMany(Appointment::class, 'parent_appointment_id');
+    }
+
+    /**
+     * Check if follow-up appointment is still valid (before follow_up_date)
+     */
+    public function isFollowUpValid(): bool
+    {
+        if (!$this->follow_up_date) {
+            return false;
+        }
+        return now()->lte($this->follow_up_date);
+    }
+
+    /**
+     * Check if follow-up appointment has expired
+     */
+    public function isFollowUpExpired(): bool
+    {
+        if (!$this->follow_up_date) {
+            return false;
+        }
+        return now()->gt($this->follow_up_date);
+    }
+
+    /**
+     * Get follow-up status text
+     */
+    public function getFollowUpStatus(): string
+    {
+        if (!$this->follow_up_date) {
+            return 'No Follow-Up';
+        }
+        if ($this->isFollowUpValid()) {
+            return 'Valid Until ' . $this->follow_up_date->format('M d, Y');
+        }
+        return 'Expired on ' . $this->follow_up_date->format('M d, Y');
+    }
+
+    /**
+     * Get follow-up days remaining
+     */
+    public function getFollowUpDaysRemaining(): ?int
+    {
+        if (!$this->follow_up_date || $this->isFollowUpExpired()) {
+            return null;
+        }
+
+        return now()->diffInDays($this->follow_up_date, false);
+    }
+
+    /**
+     * Check if this is a follow-up appointment
+     */
+    public function isFollowUpAppointment(): bool
+    {
+        return $this->appointment_type === 'follow_up' || $this->is_follow_up;
     }
 
     public function paymentReceiver()

@@ -8,8 +8,10 @@ use App\Models\Doctor;
 use App\Models\Department;
 use App\Events\AppointmentScheduled;
 use App\Events\AppointmentStarted;
+use App\Services\FollowUpService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -43,6 +45,11 @@ class AppointmentController extends Controller
         }
 
         // Search by patient name or reason
+        // Filter by appointment type
+        if ($filters['appointment_type'] ?? null) {
+            $query->where('appointment_type', $filters['appointment_type']);
+        }
+
         if ($filters['search'] ?? null) {
             $searchTerm = $filters['search'];
             $query->where(function ($q) use ($searchTerm) {
@@ -115,7 +122,17 @@ class AppointmentController extends Controller
             'payment_status' => 'required|in:Paid,Unpaid,Partial,Free',
             'amount_paid' => 'nullable|numeric|min:0',
             'consultation_fee' => 'nullable|numeric|min:0',
+            'financial_account_id' => 'nullable|exists:financial_accounts,id',
+            'override_follow_up' => 'nullable|boolean', // Allow manual override
         ]);
+
+        // Validate financial_account_id is required when payment is Paid or Partial
+        if (in_array($validated['payment_status'], ['Paid', 'Partial'])) {
+            $request->validate([
+                'financial_account_id' => 'required|exists:financial_accounts,id',
+            ]);
+            $validated['financial_account_id'] = $request->input('financial_account_id');
+        }
 
         // Handle checkbox values
         $validated['is_emergency'] = $request->has('is_emergency') ? (bool)$request->input('is_emergency') : false;
@@ -123,6 +140,40 @@ class AppointmentController extends Controller
         $doctor = Doctor::findOrFail($validated['doctor_id']);
         $validated['status'] = 'Scheduled';
         
+        // Check for valid follow-up using FollowUpService
+        $followUpService = app(FollowUpService::class);
+        $followUpInfo = $followUpService->determineAppointmentType(
+            $validated['patient_id'],
+            $validated['doctor_id']
+        );
+        
+        // Apply follow-up logic unless manually overridden
+        if (!$request->input('override_follow_up') && $followUpInfo['type'] === 'follow_up') {
+            // This is a valid follow-up - NO CHARGE
+            $validated['appointment_type'] = 'follow_up';
+            $validated['consultation_fee'] = 0;
+            $validated['amount_paid'] = 0;
+            $validated['is_free'] = true;
+            $validated['payment_status'] = 'Free';
+            $validated['parent_appointment_id'] = $followUpInfo['parent_appointment_id'] ?? null;
+            
+            $appointment = Appointment::create($validated);
+            
+            // ✅ Mark follow-up as completed
+            if ($followUpInfo['follow_up_id'] ?? null) {
+                $followUpService->markFollowUpCompleted($followUpInfo['follow_up_id'], $appointment->id);
+            }
+            
+            AppointmentScheduled::dispatch($appointment);
+            
+            $successMessage = '✅ Follow-up appointment scheduled successfully (No charge - Valid follow-up from ' . ($followUpInfo['action_type'] ?? 'previous action') . ')';
+            
+            return redirect()->route('appointments.show', $appointment)
+                ->with('success', $successMessage);
+        }
+        
+        // Regular appointment logic (with payment)
+        $validated['appointment_type'] = 'new_appointment';
         $paymentStatus = $validated['payment_status'];
         $doctorFee = $doctor->consultation_fee ?? 0;
         
@@ -140,6 +191,8 @@ class AppointmentController extends Controller
             // For partial, consultation_fee should be the doctor's fee
             $validated['consultation_fee'] = $doctorFee;
             $validated['amount_paid'] = $validated['amount_paid'] ?? 0;
+            $validated['payment_date'] = now();
+            $validated['payment_received_by'] = Auth::id();
             $validated['is_free'] = false;
             // Ensure amount_paid doesn't exceed consultation_fee
             if ($validated['amount_paid'] > $validated['consultation_fee']) {
@@ -153,14 +206,45 @@ class AppointmentController extends Controller
             $validated['payment_received_by'] = Auth::id();
             $validated['is_free'] = false;
         }
-        
-        $appointment = Appointment::create($validated);
-        
-        // Notify assigned doctor via broadcasting (if enabled)
-        AppointmentScheduled::dispatch($appointment);
-        
-        return redirect()->route('appointments.show', $appointment)
-            ->with('success', 'Appointment scheduled successfully');
+
+        DB::beginTransaction();
+        try {
+            $appointment = Appointment::create($validated);
+            
+            // Record financial transaction if payment was made (Paid or Partial)
+            if (in_array($paymentStatus, ['Paid', 'Partial']) && isset($validated['financial_account_id']) && $validated['amount_paid'] > 0) {
+                $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+                
+                $transactionService = app(\App\Services\FinancialTransactionService::class);
+                $transactionService->recordIncome(
+                    account: $account,
+                    amount: $validated['amount_paid'],
+                    sourceType: 'App\\Models\\Appointment',
+                    sourceId: $appointment->id,
+                    patientId: $appointment->patient_id,
+                    doctorId: $appointment->doctor_id,
+                    paymentMethod: 'cash', // Default, can be enhanced later
+                    description: "Appointment #{$appointment->id} Payment",
+                    notes: "Appointment payment on creation"
+                );
+            }
+            
+            DB::commit();
+            
+            // Notify assigned doctor via broadcasting (if enabled)
+            AppointmentScheduled::dispatch($appointment);
+            
+            $message = $followUpInfo['type'] === 'follow_up' 
+                ? 'New appointment scheduled (Follow-up period expired - Fee charged)' 
+                : 'Appointment scheduled successfully';
+            
+            return redirect()->route('appointments.show', $appointment)
+                ->with('success', $message);
+                
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Failed to create appointment: ' . $e->getMessage())->withInput();
+        }
     }
 
     /**
@@ -176,8 +260,15 @@ class AppointmentController extends Controller
             }
         }
         $appointment->load(['patient', 'doctor', 'department', 'prescriptions', 'labTests', 'surgeries']);
+        
+        // Get patient's follow-up history
+        $patientFollowUps = \App\Models\FollowUp::where('patient_id', $appointment->patient_id)
+            ->with(['doctor', 'followupable'])
+            ->orderBy('created_at', 'desc')
+            ->get();
+        
         $statusOptions = array_combine(Appointment::STATUS_OPTIONS, Appointment::STATUS_OPTIONS);
-        return view('appointments.show', compact('appointment', 'statusOptions'));
+        return view('appointments.show', compact('appointment', 'statusOptions', 'patientFollowUps'));
     }
 
     /**
@@ -267,6 +358,7 @@ class AppointmentController extends Controller
 
         $validated = $request->validate([
             'amount_paid' => 'required|numeric|min:0.01',
+            'financial_account_id' => 'required|exists:financial_accounts,id',
         ]);
 
         $amountPaid = (float) $validated['amount_paid'];
@@ -311,19 +403,45 @@ class AppointmentController extends Controller
             $appointment->consultation_fee = 0;
         }
 
-        $appointment->payment_date = now();
-        $appointment->payment_received_by = $user->id;
-        $appointment->save();
+        // Get financial account
+        $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
 
-        $message = 'Payment of $' . number_format($amountPaid, 2) . ' processed successfully.';
-        if ($appointment->payment_status === 'Paid') {
-            $message .= ' Appointment is now fully paid.';
-        } elseif ($appointment->payment_status === 'Partial') {
-            $remaining = $totalFee - $newTotalPaid;
-            $message .= ' Remaining balance: $' . number_format($remaining, 2);
+        DB::beginTransaction();
+        try {
+            $appointment->payment_date = now();
+            $appointment->payment_received_by = $user->id;
+            $appointment->financial_account_id = $account->id;
+            $appointment->save();
+
+            // Record financial transaction
+            $transactionService = app(\App\Services\FinancialTransactionService::class);
+            $transactionService->recordIncome(
+                account: $account,
+                amount: $amountPaid,
+                sourceType: 'App\\Models\\Appointment',
+                sourceId: $appointment->id,
+                patientId: $appointment->patient_id,
+                doctorId: $appointment->doctor_id,
+                paymentMethod: 'cash', // Default, can be enhanced later
+                description: "Appointment #{$appointment->id} Payment",
+                notes: "Appointment payment"
+            );
+
+            DB::commit();
+
+            $message = 'Payment of $' . number_format($amountPaid, 2) . ' processed successfully.';
+            if ($appointment->payment_status === 'Paid') {
+                $message .= ' Appointment is now fully paid.';
+            } elseif ($appointment->payment_status === 'Partial') {
+                $remaining = $totalFee - $newTotalPaid;
+                $message .= ' Remaining balance: $' . number_format($remaining, 2);
+            }
+
+            return back()->with('success', $message);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Failed to process payment: ' . $e->getMessage());
         }
-
-        return back()->with('success', $message);
     }
 
     /**
@@ -417,6 +535,43 @@ class AppointmentController extends Controller
         }
 
         return back()->with('success', 'Appointment status updated to ' . $newStatus . '.');
+    }
+
+    /**
+     * Set follow-up for an appointment
+     */
+    public function setFollowUp(Request $request, Appointment $appointment)
+    {
+        $validated = $request->validate([
+            'follow_up_days' => 'required|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
+        ]);
+
+        $followUpService = app(FollowUpService::class);
+        
+        $followUpService->setFollowUp(
+            $appointment,
+            $validated['follow_up_days'],
+            $validated['follow_up_instructions']
+        );
+
+        return back()->with('success', 'Follow-up scheduled for ' . $validated['follow_up_days'] . ' days from now.');
+    }
+
+    /**
+     * Check patient follow-up status (API endpoint for receptionist)
+     */
+    public function checkFollowUpStatus(Request $request)
+    {
+        $validated = $request->validate([
+            'patient_id' => 'required|exists:patients,id',
+            'doctor_id' => 'nullable|exists:doctors,id',
+        ]);
+
+        $followUpService = app(FollowUpService::class);
+        $status = $followUpService->getFollowUpStatus($validated['patient_id']);
+
+        return response()->json($status);
     }
 
     /**

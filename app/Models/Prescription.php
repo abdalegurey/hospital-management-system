@@ -86,6 +86,14 @@ class Prescription extends Model
     }
 
     /**
+     * Get the follow-up record for this prescription (polymorphic).
+     */
+    public function followUp()
+    {
+        return $this->morphOne(FollowUp::class, 'followupable');
+    }
+
+    /**
      * Get prescription status options
      */
     public static function getStatusOptions(): array

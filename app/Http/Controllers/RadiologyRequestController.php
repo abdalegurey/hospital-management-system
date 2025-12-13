@@ -221,6 +221,8 @@ class RadiologyRequestController extends Controller
             'priority' => 'required|in:Routine,Urgent,Emergency',
             'is_stat' => 'boolean',
             'test_price' => 'nullable|numeric|min:0',
+            'follow_up_days' => 'nullable|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
             'discount' => 'nullable|numeric|min:0',
         ]);
 
@@ -287,6 +289,10 @@ class RadiologyRequestController extends Controller
         ]);
 
         // Attach all selected tests to the request (multi-test support)
+        // First, detach any existing tests to prevent duplicates
+        $radiologyRequest->radiologyTests()->detach();
+        
+        // Then attach only the selected tests
         foreach ($selectedTests as $test) {
             $testPrice = $test->price ?? $test->standard_price ?? 0;
             $radiologyRequest->radiologyTests()->attach($test->id, [
@@ -318,8 +324,22 @@ class RadiologyRequestController extends Controller
             }
         }
 
+        // ✅ Create follow-up if doctor set follow_up_days (OPTIONAL)
+        if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
+            $followUpService = app(\App\Services\FollowUpService::class);
+            $followUpService->createFollowUp(
+                action: $radiologyRequest,
+                patientId: $radiologyRequest->patient_id,
+                doctorId: $radiologyRequest->doctor_id,
+                followUpDays: $validated['follow_up_days'],
+                instructions: $validated['follow_up_instructions'] ?? null,
+                actionDate: $radiologyRequest->requested_at
+            );
+            $followUpMessage = " Follow-up to review results set for " . now()->addDays($validated['follow_up_days'])->format('M d, Y') . ".";
+        }
+
         return redirect()->route('radiology.requests.show', $radiologyRequest)
-            ->with('success', 'Radiology request created successfully with ' . count($selectedTestIds) . ' test(s)');
+            ->with('success', 'Radiology request created successfully with ' . count($selectedTestIds) . ' test(s)' . ($followUpMessage ?? ''));
     }
 
     /**
@@ -387,6 +407,8 @@ class RadiologyRequestController extends Controller
             'priority' => 'required|in:Routine,Urgent,Emergency',
             'is_stat' => 'boolean',
             'test_price' => 'nullable|numeric|min:0',
+            'follow_up_days' => 'nullable|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
             'discount' => 'nullable|numeric|min:0',
             'status' => 'required|in:Requested,Scheduled,In Progress,Completed,Cancelled,Report Ready',
         ]);
@@ -646,7 +668,12 @@ class RadiologyRequestController extends Controller
 
         $radiologyRequest->load(['patient', 'doctor', 'radiologyTest', 'appointment']);
 
-        return view('radiology.requests.payment', compact('radiologyRequest'));
+        // Get active accounts for selection
+        $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get();
+
+        return view('radiology.requests.payment', compact('radiologyRequest', 'accounts'));
     }
 
     /**
@@ -666,6 +693,7 @@ class RadiologyRequestController extends Controller
             'discount' => 'nullable|numeric|min:0',
             'payment_method' => 'nullable|string|max:255',
             'payment_notes' => 'nullable|string|max:500',
+            'financial_account_id' => 'required|exists:financial_accounts,id',
         ]);
 
         // Calculate payment status
@@ -688,8 +716,11 @@ class RadiologyRequestController extends Controller
         // Update total_amount to reflect discount
         $newTotalAmount = $amountAfterDiscount;
 
+        // Get financial account
+        $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+
         // Update radiology request - Use DB transaction to ensure atomicity
-        \DB::transaction(function() use ($radiologyRequest, $paymentStatus, $amountPaid, $discount, $newTotalAmount, $user) {
+        \DB::transaction(function() use ($radiologyRequest, $paymentStatus, $amountPaid, $discount, $newTotalAmount, $user, $account, $validated) {
             // Prepare update data
             $updateData = [
                 'payment_status' => $paymentStatus,
@@ -698,6 +729,7 @@ class RadiologyRequestController extends Controller
                 'total_amount' => $newTotalAmount, // Update total amount after discount
                 'payment_date' => in_array($paymentStatus, ['Paid', 'Partial']) ? now() : null,
                 'payment_received_by' => in_array($paymentStatus, ['Paid', 'Partial']) ? $user->id : null,
+                'financial_account_id' => $account->id,
             ];
 
             // CRITICAL FIX: If Paid or Partial, automatically move to Radiologist queue
@@ -711,6 +743,22 @@ class RadiologyRequestController extends Controller
 
             // Update the request in a single operation
             $radiologyRequest->update($updateData);
+            
+            // Record financial transaction if payment was made
+            if ($amountPaid > 0) {
+                $transactionService = app(\App\Services\FinancialTransactionService::class);
+                $transactionService->recordIncome(
+                    account: $account,
+                    amount: $amountPaid,
+                    sourceType: 'App\\Models\\RadiologyRequest',
+                    sourceId: $radiologyRequest->id,
+                    patientId: $radiologyRequest->patient_id,
+                    doctorId: $radiologyRequest->doctor_id,
+                    paymentMethod: $validated['payment_method'] ?? null,
+                    description: "Radiology Request #{$radiologyRequest->id} Payment",
+                    notes: $validated['payment_notes'] ?? null
+                );
+            }
             
             // Refresh the model to ensure latest data
             $radiologyRequest->refresh();

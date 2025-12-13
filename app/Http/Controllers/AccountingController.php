@@ -25,7 +25,7 @@ class AccountingController extends Controller
         $thisWeek = AccountingService::generateWeeklyReport();
         $thisMonth = AccountingService::generateMonthlyReport();
         
-        $recentTransactions = FinancialTransaction::with(['invoice', 'payment', 'createdBy'])
+        $recentTransactions = FinancialTransaction::with(['account', 'source', 'creator', 'patient', 'doctor'])
             ->orderByDesc('transaction_date')
             ->limit(10)
             ->get();
@@ -82,7 +82,7 @@ class AccountingController extends Controller
 
     public function showInvoice(Invoice $invoice)
     {
-        $invoice->load(['patient', 'items', 'payments', 'financialTransactions.createdBy']);
+        $invoice->load(['patient', 'items', 'payments']);
         $validationErrors = AccountingService::validateInvoiceCalculation($invoice);
         
         return view('accounting.invoices.show', compact('invoice', 'validationErrors'));
@@ -101,17 +101,10 @@ class AccountingController extends Controller
                 $invoice->cancelled_by = auth()->id();
                 $invoice->cancellation_reason = $validated['cancellation_reason'] ?? null;
 
-                FinancialTransaction::create([
-                    'invoice_id' => $invoice->id,
-                    'transaction_type' => 'Invoice Cancelled',
-                    'entry_type' => 'Credit',
-                    'amount' => $invoice->remaining_balance,
-                    'balance_before' => $invoice->remaining_balance,
-                    'balance_after' => 0,
-                    'description' => 'Invoice cancelled: ' . ($validated['cancellation_reason'] ?? 'No reason provided'),
-                    'created_by' => auth()->id(),
-                    'transaction_date' => now(),
-                ]);
+                // Note: Invoice cancellation transactions should be handled through the FinancialTransactionService
+                // This is a legacy code path - consider refactoring to use the service
+                // For now, we'll skip creating a transaction here as the new system uses source_type/source_id
+                // If needed, use: FinancialTransactionService::recordExpense() with source_type = 'App\\Models\\Invoice'
             }
 
             $invoice->status = $validated['status'];
@@ -213,7 +206,7 @@ class AccountingController extends Controller
 
     public function transactions(Request $request)
     {
-        $query = FinancialTransaction::with(['invoice', 'payment', 'createdBy']);
+        $query = FinancialTransaction::with(['account', 'source', 'creator', 'patient', 'doctor']);
 
         if ($request->has('type')) {
             $query->where('transaction_type', $request->type);
@@ -241,8 +234,9 @@ class AccountingController extends Controller
 
     public function auditTrail(Invoice $invoice)
     {
-        $transactions = FinancialTransaction::where('invoice_id', $invoice->id)
-            ->with('createdBy')
+        $transactions = FinancialTransaction::where('source_type', 'App\\Models\\Invoice')
+            ->where('source_id', $invoice->id)
+            ->with(['creator', 'account', 'source'])
             ->orderBy('transaction_date')
             ->get();
 

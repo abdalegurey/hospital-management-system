@@ -177,6 +177,8 @@ class LabRequestController extends Controller
             'doctor_notes' => 'nullable|string',
             'request_description' => 'nullable|string|max:1000',
             'doctor_id' => 'nullable|exists:doctors,id',
+            'follow_up_days' => 'nullable|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
         ];
 
         if ($isReceptionist) {
@@ -234,7 +236,7 @@ class LabRequestController extends Controller
             return back()->withErrors(['patient_id' => 'Either doctor_id or receptionist_id must be set.'])->withInput();
         }
 
-        $labRequest = DB::transaction(function () use ($validated, $selectedTestIds, $hasSelectedTests, $hasCustomTest, $marksPaid, $user, $doctorId, $receptionistId, $isDoctor, $isReceptionist) {
+        $labRequest = DB::transaction(function () use ($request, $validated, $selectedTestIds, $hasSelectedTests, $hasCustomTest, $marksPaid, $user, $doctorId, $receptionistId, $isDoctor, $isReceptionist) {
             $selectedIds = array_values($selectedTestIds);
             $tests = collect();
             $customTestName = null;
@@ -322,6 +324,7 @@ class LabRequestController extends Controller
             $approvedBy = null;
 
             return LabRequest::create([
+                'appointment_id' => $request->input('appointment_id'),
                 'patient_id' => $validated['patient_id'],
                 'doctor_id' => $doctorId,
                 'receptionist_id' => $receptionistId,
@@ -362,11 +365,28 @@ class LabRequestController extends Controller
             }
         }
 
+        // ✅ Create follow-up if doctor set follow_up_days (OPTIONAL)
+        if ($isDoctor && $validated['follow_up_days'] ?? null) {
+            $followUpService = app(\App\Services\FollowUpService::class);
+            $followUpService->createFollowUp(
+                action: $labRequest,
+                patientId: $labRequest->patient_id,
+                doctorId: $doctorId,
+                followUpDays: $validated['follow_up_days'],
+                instructions: $validated['follow_up_instructions'] ?? null,
+                actionDate: $labRequest->requested_at
+            );
+        }
+
         if ($isDoctor) {
             event(new LabRequestCreated($labRequest));
             $message = 'Lab request created successfully! The request has been sent to reception for payment processing. Request ID: #' . $labRequest->id;
             if ($labRequest->returned_lab_result_id) {
                 $message .= '. Parent lab result #' . $labRequest->returned_lab_result_id . ' status updated to "Served".';
+            }
+            if ($validated['follow_up_days'] ?? null) {
+                $followUpDate = now()->addDays($validated['follow_up_days'])->format('M d, Y');
+                $message .= " Follow-up set for {$followUpDate}.";
             }
         } elseif ($marksPaid) {
             // Event listener will handle notification to Lab Technicians
@@ -443,14 +463,20 @@ class LabRequestController extends Controller
             'payment_method' => 'nullable|string',
             'payment_notes' => 'nullable|string|max:500',
             'allow_service_without_payment' => 'nullable|boolean',
+            'financial_account_id' => 'nullable|exists:financial_accounts,id',
         ]);
         
-        // Payment method is required only if there's actual payment
+        // Payment method and account are required only if there's actual payment
         $allowServiceWithoutPayment = $request->boolean('allow_service_without_payment');
         $paidAmount = $validated['paid_amount'] ?? 0;
         
-        if ($paidAmount > 0 && empty($validated['payment_method'])) {
-            return back()->withErrors(['payment_method' => 'Payment method is required when payment amount is greater than 0.'])->withInput();
+        if ($paidAmount > 0) {
+            if (empty($validated['payment_method'])) {
+                return back()->withErrors(['payment_method' => 'Payment method is required when payment amount is greater than 0.'])->withInput();
+            }
+            if (empty($validated['financial_account_id'])) {
+                return back()->withErrors(['financial_account_id' => 'Account selection is required when payment amount is greater than 0.'])->withInput();
+            }
         }
 
         $discount = $validated['discount'] ?? 0;
@@ -495,6 +521,12 @@ class LabRequestController extends Controller
             $approvedUnpaid = false;
         }
 
+        // Get financial account (only if payment was made)
+        $account = null;
+        if ($newPaidAmount > 0 && !empty($validated['financial_account_id'])) {
+            $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+        }
+        
         // Update lab request
         $updateData = [
             'discount' => $discount,
@@ -504,7 +536,8 @@ class LabRequestController extends Controller
             'payment_status' => $paymentStatus,
             'approved_unpaid' => $approvedUnpaid,
             'receptionist_id' => $labRequest->receptionist_id ?: auth()->id(),
-            'payment_received_by' => auth()->id(),
+            'payment_received_by' => $newPaidAmount > 0 ? auth()->id() : null,
+            'financial_account_id' => $account ? $account->id : null,
         ];
 
         // Only set payment dates if there's actual payment
@@ -525,6 +558,22 @@ class LabRequestController extends Controller
             // For partial payments, also allow processing
             $updateData['status'] = LabRequest::STATUS_IN_PROGRESS;
             $updateData['result_status'] = 'Processing';
+        }
+
+        // Record financial transaction if payment was made and account is selected
+        if ($paidAmount > 0 && $account) {
+            $transactionService = app(\App\Services\FinancialTransactionService::class);
+            $transactionService->recordIncome(
+                account: $account,
+                amount: $paidAmount,
+                sourceType: 'App\\Models\\LabRequest',
+                sourceId: $labRequest->id,
+                patientId: $labRequest->patient_id,
+                doctorId: $labRequest->doctor_id,
+                paymentMethod: $validated['payment_method'] ?? null,
+                description: "Lab Request #{$labRequest->id} Payment",
+                notes: $validated['payment_notes'] ?? null
+            );
         }
 
         $labRequest->update($updateData);

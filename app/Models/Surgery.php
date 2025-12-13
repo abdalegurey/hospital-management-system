@@ -142,6 +142,14 @@ class Surgery extends Model
     }
 
     /**
+     * Get the follow-up record for this surgery (polymorphic).
+     */
+    public function followUp()
+    {
+        return $this->morphOne(FollowUp::class, 'followupable');
+    }
+
+    /**
      * Assisting/helping doctors for this surgery
      */
     public function assistingDoctors()
@@ -261,11 +269,13 @@ class Surgery extends Model
                 [
                     'receptionist_id' => $this->receptionist_id,
                     'source_type' => 'surgery',
-                    'source_id' => $this->id,
-                    'payment_date' => $this->payment_date ?? now(),
+                    'reference_id' => $this->id,
+                    'date' => $this->payment_date ? \Carbon\Carbon::parse($this->payment_date)->toDateString() : now()->toDateString(),
                 ],
                 [
                     'amount' => $this->amount_paid,
+                    'reference_type' => 'Surgery',
+                    'notes' => "Surgery payment: {$this->surgery_type}",
                 ]
             );
 

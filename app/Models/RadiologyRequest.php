@@ -122,6 +122,14 @@ class RadiologyRequest extends Model
         return $this->hasMany(RadiologyResult::class, 'radiology_request_id');
     }
 
+    /**
+     * Get the follow-up record for this radiology request (polymorphic).
+     */
+    public function followUp()
+    {
+        return $this->morphOne(FollowUp::class, 'followupable');
+    }
+
     public function returnedRadiologyResult()
     {
         return $this->belongsTo(RadiologyResult::class, 'returned_radiology_result_id');

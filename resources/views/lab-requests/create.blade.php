@@ -189,6 +189,14 @@
                 </div>
             </div>
 
+            <!-- Follow-Up Section (OPTIONAL - Only for Doctors) -->
+            @if($userRole === 'Doctor')
+                @include('components.follow-up-form', [
+                    'showByDefault' => true,
+                    'helpText' => 'If this lab test requires a follow-up visit, specify the number of days. The patient will receive FREE consultation if they return within the specified period.'
+                ])
+            @endif
+
             <!-- Action Buttons -->
             <div class="flex gap-4 justify-end">
                 <a href="{{ route('lab-requests.index') }}" 

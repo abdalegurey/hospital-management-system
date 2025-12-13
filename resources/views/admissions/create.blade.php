@@ -36,8 +36,8 @@
                             class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('patient_id') border-red-500 @enderror">
                         <option value="">-- Select a Patient --</option>
                         @foreach($patients as $patient)
-                            <option value="{{ $patient->id }}" @selected(old('patient_id') == $patient->id)>
-                                {{ $patient->first_name }} {{ $patient->last_name }} (ID: {{ $patient->id }})
+                            <option value="{{ $patient->id }}" @selected(old('patient_id', $prefill['patient_id'] ?? request('patient_id')) == $patient->id)>
+                                {{ $patient->first_name }} {{ $patient->last_name }} (ID: {{ $patient->patient_id ?? $patient->id }})
                             </option>
                         @endforeach
                     </select>
@@ -46,8 +46,24 @@
                     @enderror
                 </div>
 
-                <!-- Doctor (Hidden) -->
-                <input type="hidden" name="doctor_id" value="{{ auth()->user()->doctor->id ?? auth()->user()->id }}">
+                <!-- Doctor Selection -->
+                <div class="mb-6">
+                    <label for="doctor_id" class="block text-sm font-medium text-gray-700 mb-2">
+                        Attending Doctor <span class="text-red-500">*</span>
+                    </label>
+                    <select name="doctor_id" id="doctor_id" required 
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('doctor_id') border-red-500 @enderror">
+                        <option value="">-- Select Doctor --</option>
+                        @foreach($doctors as $doctor)
+                            <option value="{{ $doctor->id }}" @selected(old('doctor_id', $prefill['doctor_id'] ?? request('doctor_id')) == $doctor->id)>
+                                Dr. {{ $doctor->first_name }} {{ $doctor->last_name }} - {{ $doctor->specialization ?? 'General' }}
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('doctor_id')
+                        <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
 
                 <!-- Ward Selection -->
                 <div class="mb-6">
@@ -129,6 +145,12 @@
                         <option value="ICU" @selected(old('room_type') == 'ICU')>ICU</option>
                     </select>
                 </div>
+
+                <!-- Follow-Up Section (OPTIONAL) -->
+                @include('components.follow-up-form', [
+                    'showByDefault' => true,
+                    'helpText' => 'Set a follow-up date for post-discharge checkup. Patient receives free consultation if they return within the specified period.'
+                ])
 
                 <!-- Buttons -->
                 <div class="flex justify-end gap-4">

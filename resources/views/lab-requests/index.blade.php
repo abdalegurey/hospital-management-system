@@ -551,6 +551,29 @@
                     <p class="text-xs text-gray-500 mt-1" id="modalPaymentMethodNote">Required when payment amount is greater than 0.</p>
                 </div>
 
+                <!-- Select Account -->
+                <div class="mb-4" id="modalAccountSection">
+                    <label for="modal_financial_account_id" class="block text-sm font-medium text-gray-700 mb-1">
+                        Select Account <span class="text-red-500" id="modalAccountRequired">*</span>
+                    </label>
+                    <select name="financial_account_id" 
+                            id="modal_financial_account_id" 
+                            class="w-full border border-gray-300 rounded-md px-3 py-2 focus:ring-2 focus:ring-blue-500 @error('financial_account_id') border-red-500 @enderror">
+                        <option value="">-- Select Account --</option>
+                        @foreach(\App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get() as $account)
+                            <option value="{{ $account->id }}" 
+                                    data-balance="{{ $account->current_balance }}"
+                                    @selected(old('financial_account_id') == $account->id)>
+                                {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ₹{{ number_format($account->current_balance, 2) }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1" id="modalAccountNote">Select the account where this payment will be deposited.</p>
+                    @error('financial_account_id')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+
                 <!-- Payment Notes -->
                 <div class="mb-4">
                     <label for="modal_payment_notes" class="block text-sm font-medium text-gray-700 mb-1">
@@ -597,6 +620,7 @@ function openPaymentModal(requestId, totalAmount, paidAmount, discount) {
     document.getElementById('modal_discount').value = discount || 0;
     document.getElementById('modal_paid_amount_input').value = currentBalanceDue.toFixed(2);
     document.getElementById('modal_payment_method').value = '';
+    document.getElementById('modal_financial_account_id').value = '';
     document.getElementById('modal_payment_notes').value = '';
     document.getElementById('modal_allow_service_without_payment').checked = false;
 
@@ -651,6 +675,10 @@ function updateModalUnpaidApproval() {
     const paymentMethodRequired = document.getElementById('modalPaymentMethodRequired');
     const paymentMethodNote = document.getElementById('modalPaymentMethodNote');
     const paymentMethod = document.getElementById('modal_payment_method');
+    const accountSection = document.getElementById('modalAccountSection');
+    const accountRequired = document.getElementById('modalAccountRequired');
+    const accountNote = document.getElementById('modalAccountNote');
+    const accountSelect = document.getElementById('modal_financial_account_id');
     const allowUnpaidCheckbox = document.getElementById('modal_allow_service_without_payment');
     const approvalHint = document.getElementById('modalApprovalHint');
     
@@ -662,6 +690,9 @@ function updateModalUnpaidApproval() {
         paymentMethodRequired.style.display = 'none';
         paymentMethodNote.textContent = 'Not required for unpaid approved service.';
         paymentMethod.removeAttribute('required');
+        // Hide account selection for unpaid
+        accountSection.style.display = 'none';
+        accountSelect.removeAttribute('required');
     } else {
         // Hide unpaid approval section when amount > 0
         unpaidApprovalSection.style.display = 'none';
@@ -671,6 +702,11 @@ function updateModalUnpaidApproval() {
         paymentMethodRequired.style.display = 'inline';
         paymentMethodNote.textContent = 'Required when payment amount is greater than 0.';
         paymentMethod.setAttribute('required', 'required');
+        // Show and require account selection for paid/partial payments
+        accountSection.style.display = 'block';
+        accountRequired.style.display = 'inline';
+        accountNote.textContent = 'Select the account where this payment will be deposited.';
+        accountSelect.setAttribute('required', 'required');
     }
 }
 

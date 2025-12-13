@@ -171,6 +171,30 @@
                        readonly>
             </div>
 
+            <!-- Select Account (MANDATORY) -->
+            <div class="mb-6">
+                <label for="financial_account_id" class="block text-sm font-medium text-gray-700 mb-2">
+                    Select Account <span class="text-red-500">*</span>
+                </label>
+                <select name="financial_account_id" 
+                        id="financial_account_id" 
+                        required
+                        class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-blue-500 @error('financial_account_id') border-red-500 @enderror">
+                    <option value="">-- Select Account --</option>
+                    @foreach($accounts as $account)
+                    <option value="{{ $account->id }}" 
+                            data-balance="{{ $account->current_balance }}"
+                            @selected(old('financial_account_id') == $account->id)>
+                        {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
+                    </option>
+                    @endforeach
+                </select>
+                @error('financial_account_id')
+                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                @enderror
+                <p class="mt-1 text-xs text-gray-500">Select the account where this payment will be deposited</p>
+            </div>
+
             <!-- Payment Method (Required only if payment > 0) -->
             <div class="mb-6" id="paymentMethodSection">
                 <label for="payment_method" class="block text-sm font-medium text-gray-700 mb-2">

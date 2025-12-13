@@ -253,10 +253,30 @@
                 <tbody class="bg-white divide-y divide-gray-200">
                     @forelse($surgeries as $surgery)
                         <tr class="hover:bg-gray-50">
-                            <td class="px-6 py-4 text-sm">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</td>
-                            <td class="px-6 py-4 text-sm">{{ $surgery->surgery_type }}</td>
-                            <td class="px-6 py-4 text-sm">Dr. {{ $surgery->doctor->first_name }} {{ $surgery->doctor->last_name }}</td>
-                            <td class="px-6 py-4 text-sm">{{ $surgery->scheduled_date->format('M d, Y H:i') }}</td>
+                            <td class="px-6 py-4 text-sm">
+                                @if($surgery->patient)
+                                    {{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}
+                                @else
+                                    <span class="text-gray-400">N/A</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 text-sm">{{ $surgery->surgery_type ?? 'N/A' }}</td>
+                            <td class="px-6 py-4 text-sm">
+                                @if($surgery->doctor)
+                                    Dr. {{ $surgery->doctor->first_name }} {{ $surgery->doctor->last_name }}
+                                @else
+                                    <span class="text-gray-400">N/A</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 text-sm">
+                                @if($surgery->scheduled_date)
+                                    {{ $surgery->scheduled_date->format('M d, Y H:i') }}
+                                @elseif($surgery->surgery_date)
+                                    {{ \Carbon\Carbon::parse($surgery->surgery_date)->format('M d, Y H:i') }}
+                                @else
+                                    <span class="text-gray-400">Not scheduled</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 text-sm">
                                 <span class="px-2 py-1 rounded-full text-xs font-medium
                                     @if($surgery->status === 'Scheduled') bg-blue-100 text-blue-800

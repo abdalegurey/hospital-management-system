@@ -86,6 +86,8 @@ class PrescriptionController extends Controller
             'medicines.*.quantity' => 'required|integer|min:1',
             'medicines.*.frequency' => 'required|string|max:100',
             'medicines.*.instructions' => 'nullable|string',
+            'follow_up_days' => 'nullable|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
 
         // Store medicines as JSON array
@@ -123,9 +125,26 @@ class PrescriptionController extends Controller
         // ✅ Dispatch event - Pharmacy Dashboard receives update in real-time
         event(new PrescriptionCreated($prescription));
 
+        // ✅ Create follow-up if doctor set follow_up_days (OPTIONAL)
+        if ($validated['follow_up_days'] ?? null) {
+            $followUpService = app(\App\Services\FollowUpService::class);
+            $followUpService->createFollowUp(
+                action: $prescription,
+                patientId: $prescription->patient_id,
+                doctorId: $prescription->doctor_id,
+                followUpDays: $validated['follow_up_days'],
+                instructions: $validated['follow_up_instructions'] ?? null,
+                actionDate: $prescription->created_at
+            );
+        }
+
         $message = '✅ Prescription created successfully! Data entry completed. The prescription has been sent to pharmacy.';
         if ($prescription->returned_lab_result_id) {
             $message .= ' This prescription is linked to lab result #' . $prescription->returned_lab_result_id . '. Lab result status updated to "Served".';
+        }
+        if ($validated['follow_up_days'] ?? null) {
+            $followUpDate = now()->addDays($validated['follow_up_days'])->format('M d, Y');
+            $message .= " Follow-up set for {$followUpDate}.";
         }
 
         return redirect()->route('prescriptions.show', $prescription)

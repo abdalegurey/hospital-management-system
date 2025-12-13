@@ -4,34 +4,38 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class FinancialTransaction extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
-        'transaction_ref',
-        'invoice_id',
-        'payment_id',
+        'transaction_number',
+        'financial_account_id',
         'transaction_type',
-        'entry_type',
+        'source_type',
+        'source_id',
         'amount',
-        'balance_before',
-        'balance_after',
+        'previous_balance',
+        'new_balance',
+        'payment_method',
         'description',
         'notes',
+        'patient_id',
+        'doctor_id',
         'created_by',
-        'metadata',
+        'approved_by',
+        'related_transfer_id',
+        'status',
         'transaction_date',
     ];
 
     protected $casts = [
         'amount' => 'decimal:2',
-        'balance_before' => 'decimal:2',
-        'balance_after' => 'decimal:2',
+        'previous_balance' => 'decimal:2',
+        'new_balance' => 'decimal:2',
         'transaction_date' => 'datetime',
-        'metadata' => 'array',
     ];
 
     protected static function boot()
@@ -39,48 +43,106 @@ class FinancialTransaction extends Model
         parent::boot();
 
         static::creating(function ($transaction) {
-            if (empty($transaction->transaction_ref)) {
-                $transaction->transaction_ref = 'TXN-' . date('Ymd') . '-' . strtoupper(Str::random(8));
+            if (empty($transaction->transaction_number)) {
+                $latestTransaction = static::whereYear('created_at', date('Y'))
+                    ->orderBy('id', 'desc')
+                    ->first();
+                
+                $number = $latestTransaction ? (int) substr($latestTransaction->transaction_number, -6) + 1 : 1;
+                $transaction->transaction_number = 'TXN-' . date('Y') . '-' . str_pad($number, 6, '0', STR_PAD_LEFT);
             }
         });
     }
 
-    public function invoice()
+    // Relationships
+    public function account()
     {
-        return $this->belongsTo(Invoice::class);
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
     }
 
-    public function payment()
+    public function source()
     {
-        return $this->belongsTo(Payment::class);
+        return $this->morphTo();
     }
 
-    public function createdBy()
+    public function patient()
+    {
+        return $this->belongsTo(Patient::class);
+    }
+
+    public function doctor()
+    {
+        return $this->belongsTo(Doctor::class);
+    }
+
+    public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
     }
 
-    public function scopeDebits($query)
+    public function approver()
     {
-        return $query->where('entry_type', 'Debit');
+        return $this->belongsTo(User::class, 'approved_by');
     }
 
-    public function scopeCredits($query)
+    public function relatedTransfer()
     {
-        return $query->where('entry_type', 'Credit');
+        return $this->belongsTo(self::class, 'related_transfer_id');
     }
 
-    public function scopeInPeriod($query, $startDate, $endDate)
+    // Scopes
+    public function scopeIncome($query)
+    {
+        return $query->where('transaction_type', 'income');
+    }
+
+    public function scopeExpense($query)
+    {
+        return $query->where('transaction_type', 'expense');
+    }
+
+    public function scopeCompleted($query)
+    {
+        return $query->where('status', 'completed');
+    }
+
+    public function scopeForAccount($query, $accountId)
+    {
+        return $query->where('financial_account_id', $accountId);
+    }
+
+    public function scopeInDateRange($query, $startDate, $endDate)
     {
         return $query->whereBetween('transaction_date', [$startDate, $endDate]);
     }
 
-    public function scopeByType($query, $type)
+    public function scopeBySource($query, $sourceType)
     {
-        return $query->where('transaction_type', $type);
+        return $query->where('source_type', $sourceType);
+    }
+
+    // Helper Methods
+    public function getSourceNameAttribute()
+    {
+        return match($this->source_type) {
+            'App\\Models\\LabRequest' => 'Lab Request',
+            'App\\Models\\Surgery' => 'Surgery',
+            'App\\Models\\RadiologyRequest' => 'Radiology Request',
+            'App\\Models\\Appointment' => 'Appointment',
+            'App\\Models\\Admission' => 'Admission',
+            'App\\Models\\Prescription' => 'Prescription',
+            'App\\Models\\Invoice' => 'Invoice',
+            default => 'Other',
+        };
+    }
+
+    public function isIncome(): bool
+    {
+        return in_array($this->transaction_type, ['income', 'transfer_in']);
+    }
+
+    public function isExpense(): bool
+    {
+        return in_array($this->transaction_type, ['expense', 'transfer_out']);
     }
 }
-
-
-
-

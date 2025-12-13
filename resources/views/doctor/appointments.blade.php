@@ -71,6 +71,8 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Department</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reason</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Follow-Up</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Services</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -96,13 +98,89 @@
                                         </select>
                                     </form>
                                 </td>
+                                <!-- Follow-Up Information -->
+                                <td class="px-6 py-4 text-sm">
+                                    @php
+                                        $followUpService = app(\App\Services\FollowUpService::class);
+                                        $followUpStatus = $followUpService->getFollowUpStatus($appointment->patient_id, $appointment->doctor_id);
+                                    @endphp
+                                    
+                                    @if($followUpStatus['has_follow_up'])
+                                        <div class="space-y-1">
+                                            @if($followUpStatus['is_valid'])
+                                                <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">
+                                                    <i class="fas fa-check-circle mr-1"></i>
+                                                    Valid ({{ $followUpStatus['days_remaining'] }}d)
+                                                </span>
+                                            @else
+                                                <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800">
+                                                    <i class="fas fa-times-circle mr-1"></i>
+                                                    Expired
+                                                </span>
+                                            @endif
+                                            <div class="text-xs text-blue-600 font-semibold mt-1">
+                                                {{ $followUpStatus['action_type'] }}
+                                            </div>
+                                            <div class="text-xs text-gray-500">
+                                                Due: {{ $followUpStatus['follow_up_date']->format('M d') }}
+                                            </div>
+                                        </div>
+                                    @else
+                                        <span class="text-xs text-gray-400">None</span>
+                                    @endif
+                                </td>
+                                <!-- Services Provided -->
+                                <td class="px-6 py-4 text-sm">
+                                    @php
+                                        // Count services for this appointment
+                                        $prescriptionsCount = \App\Models\Prescription::where('appointment_id', $appointment->id)->count();
+                                        $labRequestsCount = \App\Models\LabRequest::where('appointment_id', $appointment->id)->count();
+                                        $radiologyRequestsCount = \App\Models\RadiologyRequest::where('appointment_id', $appointment->id)->count();
+                                        $surgeriesCount = \App\Models\Surgery::where('appointment_id', $appointment->id)->count();
+                                        $admissionsCount = \App\Models\Admission::where('patient_id', $appointment->patient_id)->count();
+                                        
+                                        $totalServices = $prescriptionsCount + $labRequestsCount + $radiologyRequestsCount + $surgeriesCount + $admissionsCount;
+                                    @endphp
+                                    
+                                    @if($totalServices > 0)
+                                        <div class="flex flex-wrap gap-1">
+                                            @if($prescriptionsCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-indigo-100 text-indigo-800" title="Prescriptions">
+                                                    <i class="fas fa-prescription-bottle mr-1"></i>{{ $prescriptionsCount }}
+                                                </span>
+                                            @endif
+                                            @if($labRequestsCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-yellow-100 text-yellow-800" title="Lab Requests">
+                                                    <i class="fas fa-flask mr-1"></i>{{ $labRequestsCount }}
+                                                </span>
+                                            @endif
+                                            @if($radiologyRequestsCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-teal-100 text-teal-800" title="Radiology Requests">
+                                                    <i class="fas fa-x-ray mr-1"></i>{{ $radiologyRequestsCount }}
+                                                </span>
+                                            @endif
+                                            @if($surgeriesCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-red-100 text-red-800" title="Surgeries">
+                                                    <i class="fas fa-procedures mr-1"></i>{{ $surgeriesCount }}
+                                                </span>
+                                            @endif
+                                            @if($admissionsCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-green-100 text-green-800" title="Admissions">
+                                                    <i class="fas fa-hospital-user mr-1"></i>{{ $admissionsCount }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                    @else
+                                        <span class="text-xs text-gray-400">No services</span>
+                                    @endif
+                                </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm space-x-2">
                                     <a href="{{ route('appointments.show', $appointment) }}" class="text-indigo-600 hover:text-indigo-900">Start Consultation</a>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="px-6 py-8 text-center text-gray-500">No appointments found</td>
+                                <td colspan="8" class="px-6 py-8 text-center text-gray-500">No appointments found</td>
                             </tr>
                         @endforelse
                     </tbody>

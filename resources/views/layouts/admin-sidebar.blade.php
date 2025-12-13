@@ -125,6 +125,22 @@
           </a>
         </li>
 
+        <!-- Financial Accounts -->
+        <li class="relative">
+          <a href="{{ route('financial-accounts.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-wallet text-xl mr-4"></i>
+            <span>Financial Accounts</span>
+          </a>
+        </li>
+
+        <!-- Account Transfers -->
+        <li class="relative">
+          <a href="{{ route('account-transfers.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-arrows-alt text-xl mr-4"></i>
+            <span>Account Transfers</span>
+          </a>
+        </li>
+
         <!-- Invoices -->
         <li class="relative">
           <a href="{{ route('accounting.invoices.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -141,11 +157,27 @@
           </a>
         </li>
 
+        <!-- Advanced Financial Reports -->
+        <li class="relative">
+          <a href="{{ route('financial-reports.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-pie text-xl mr-4"></i>
+            <span>Advanced Reports</span>
+          </a>
+        </li>
+
         <!-- Transactions -->
         <li class="relative">
           <a href="{{ route('accounting.transactions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-exchange-alt text-xl mr-4"></i>
             <span>Transactions</span>
+          </a>
+        </li>
+
+        <!-- Reset / Delete All Transactions (Testing) -->
+        <li class="relative">
+          <a href="{{ route('financial-reset.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-red-300 hover:bg-red-900 transition">
+            <i class="fas fa-trash-alt text-xl mr-4"></i>
+            <span>Reset / Delete All Transactions (Testing)</span>
           </a>
         </li>
       @endif
@@ -190,6 +222,14 @@
           <a href="{{ route('radiology.payments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-x-ray text-xl mr-4"></i>
             <span>Radiology Payments</span>
+          </a>
+        </li>
+
+        <!-- Admission Payments -->
+        <li class="relative">
+          <a href="{{ route('admissions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-hospital-user text-xl mr-4"></i>
+            <span>Admission Payments</span>
           </a>
         </li>
 
@@ -365,6 +405,14 @@
         <!-- Radiology Section -->
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Radiology</li>
         
+        <!-- Radiology Departments Management -->
+        <li class="relative">
+          <a href="{{ route('radiology.radiology-departments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-hospital text-xl mr-4"></i>
+            <span>Radiology Departments</span>
+          </a>
+        </li>
+
         <!-- Radiology Tests Management -->
         <li class="relative">
           <a href="{{ route('radiology.tests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">

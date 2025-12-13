@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\LabRequest;
 use App\Models\Surgery;
 use App\Models\RadiologyRequest;
+use App\Models\AdmissionPayment;
 use App\Models\Doctor;
 use App\Models\Department;
 use Illuminate\Http\Request;
@@ -208,8 +209,20 @@ class ReportsController extends Controller
                 ->count();
         }
 
-        // Combined totals (Patient + Lab + Surgery + Radiology)
-        $totalRevenue = $totalPatientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue;
+        // Admission payments (from admission_payments table)
+        $admissionRevenue = 0;
+        $admissionPaymentCount = 0;
+        
+        if ($statusFilter === 'all' || $statusFilter === 'admission') {
+            $admissionRevenue = AdmissionPayment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->sum('amount');
+
+            $admissionPaymentCount = AdmissionPayment::whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                ->count();
+        }
+
+        // Combined totals (Patient + Lab + Surgery + Radiology + Admission)
+        $totalRevenue = $totalPatientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue;
 
         return [
             'patient_revenue' => $totalPatientRevenue,
@@ -222,8 +235,10 @@ class ReportsController extends Controller
             'surgery_count' => $surgeryPaymentCount,
             'radiology_revenue' => $radiologyRevenue,
             'radiology_count' => $radiologyPaymentCount,
+            'admission_revenue' => $admissionRevenue,
+            'admission_count' => $admissionPaymentCount,
             'total_revenue' => $totalRevenue,
-            'total_transactions' => $totalPatientCount + $labPaymentCount + $surgeryPaymentCount + $radiologyPaymentCount,
+            'total_transactions' => $totalPatientCount + $labPaymentCount + $surgeryPaymentCount + $radiologyPaymentCount + $admissionPaymentCount,
         ];
     }
 
@@ -683,7 +698,9 @@ class ReportsController extends Controller
                     'surgery_count' => $surgeryCount,
                     'radiology_revenue' => $radiologyRevenue,
                     'radiology_count' => $radiologyCount,
-                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue,
+                    'admission_revenue' => \App\Models\AdmissionPayment::whereDate('payment_date', $date)->sum('amount'),
+                    'admission_count' => \App\Models\AdmissionPayment::whereDate('payment_date', $date)->count(),
+                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + \App\Models\AdmissionPayment::whereDate('payment_date', $date)->sum('amount'),
                 ];
             }
         }

@@ -177,6 +177,12 @@
                               placeholder="Any special notes for pharmacy...">{{ old('notes') }}</textarea>
                 </div>
 
+                <!-- Follow-Up Section (OPTIONAL) -->
+                @include('components.follow-up-form', [
+                    'showByDefault' => true,
+                    'helpText' => 'If the patient needs to return for a follow-up consultation after taking this medication, specify the number of days. Free consultation if within the period.'
+                ])
+
                 <!-- Buttons -->
                 <div class="flex justify-end gap-4">
                     <a href="{{ route('prescriptions.index') }}" class="bg-gray-600 text-white px-6 py-2 rounded-lg hover:bg-gray-700 transition">

@@ -237,3 +237,7 @@ The radiology income feature is now fully integrated into the hospital managemen
 
 All changes are production-ready with no linter errors! 🚀
 
+
+
+
+

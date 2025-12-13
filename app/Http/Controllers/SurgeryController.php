@@ -96,6 +96,8 @@ class SurgeryController extends Controller
             'estimated_duration' => 'nullable|integer|min:15',
             'operation_room' => 'nullable|string|max:100',
             'notes' => 'nullable|string',
+            'follow_up_days' => 'nullable|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
 
         // Map price to surgery_cost if price is provided
@@ -137,9 +139,26 @@ class SurgeryController extends Controller
         // ✅ Dispatch event - This will trigger listener to notify receptionist about payment
         SurgeryScheduled::dispatch($surgery);
 
+        // ✅ Create follow-up if doctor set follow_up_days (OPTIONAL)
+        if ($validated['follow_up_days'] ?? null) {
+            $followUpService = app(\App\Services\FollowUpService::class);
+            $followUpService->createFollowUp(
+                action: $surgery,
+                patientId: $surgery->patient_id,
+                doctorId: $surgery->doctor_id,
+                followUpDays: $validated['follow_up_days'],
+                instructions: $validated['follow_up_instructions'] ?? null,
+                actionDate: $surgery->surgery_date ?? $surgery->created_at
+            );
+        }
+
         $message = 'Surgery scheduled and sent to surgery department';
         if ($surgery->returned_lab_result_id) {
             $message .= '. Lab result #' . $surgery->returned_lab_result_id . ' status updated to "Served".';
+        }
+        if ($validated['follow_up_days'] ?? null) {
+            $followUpDate = ($surgery->surgery_date ?? now())->copy()->addDays($validated['follow_up_days'])->format('M d, Y');
+            $message .= " Post-surgery follow-up set for {$followUpDate}.";
         }
 
         return redirect()->route('surgeries.show', $surgery)

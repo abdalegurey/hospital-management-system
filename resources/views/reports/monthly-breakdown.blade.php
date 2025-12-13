@@ -6,7 +6,7 @@
     <div class="flex justify-between items-center mb-6">
         <div>
             <h1 class="text-3xl font-bold text-gray-900">📅 Monthly Revenue Breakdown</h1>
-            <p class="text-gray-600 mt-1">Detailed patient, lab, surgery, and radiology revenue by month</p>
+            <p class="text-gray-600 mt-1">Detailed patient, lab, surgery, radiology, and admission revenue by month</p>
         </div>
         <div class="flex gap-3">
             <a href="{{ route('reports.monthly-breakdown-pdf', ['year' => $year, 'month' => $month]) }}" 
@@ -51,18 +51,20 @@
     </div>
 
     <!-- Summary Cards - Shows yearly total or selected month -->
-    <div class="grid grid-cols-1 md:grid-cols-6 gap-6 mb-6">
+    <div class="grid grid-cols-1 md:grid-cols-7 gap-4 mb-6">
         @php
             // Calculate yearly totals (always needed for the monthly table)
             $yearlyPatientRevenue = array_sum(array_column($monthlyData, 'patient_revenue'));
             $yearlyLabRevenue = array_sum(array_column($monthlyData, 'lab_revenue'));
             $yearlySurgeryRevenue = array_sum(array_column($monthlyData, 'surgery_revenue'));
             $yearlyRadiologyRevenue = array_sum(array_column($monthlyData, 'radiology_revenue'));
-            $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue;
+            $yearlyAdmissionRevenue = array_sum(array_column($monthlyData, 'admission_revenue'));
+            $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue + $yearlyAdmissionRevenue;
             $yearlyPatientCount = array_sum(array_column($monthlyData, 'patient_count'));
             $yearlyLabCount = array_sum(array_column($monthlyData, 'lab_count'));
             $yearlySurgeryCount = array_sum(array_column($monthlyData, 'surgery_count'));
             $yearlyRadiologyCount = array_sum(array_column($monthlyData, 'radiology_count'));
+            $yearlyAdmissionCount = array_sum(array_column($monthlyData, 'admission_count'));
             
             // If a specific month is selected, show only that month's data in cards
             if ($month) {
@@ -71,11 +73,13 @@
                 $displayLabRevenue = $selectedMonthData['lab_revenue'] ?? 0;
                 $displaySurgeryRevenue = $selectedMonthData['surgery_revenue'] ?? 0;
                 $displayRadiologyRevenue = $selectedMonthData['radiology_revenue'] ?? 0;
+                $displayAdmissionRevenue = $selectedMonthData['admission_revenue'] ?? 0;
                 $displayTotal = $selectedMonthData['total_revenue'] ?? 0;
                 $displayPatientCount = $selectedMonthData['patient_count'] ?? 0;
                 $displayLabCount = $selectedMonthData['lab_count'] ?? 0;
                 $displaySurgeryCount = $selectedMonthData['surgery_count'] ?? 0;
                 $displayRadiologyCount = $selectedMonthData['radiology_count'] ?? 0;
+                $displayAdmissionCount = $selectedMonthData['admission_count'] ?? 0;
                 $displayPeriod = \Carbon\Carbon::create($year, $month, 1)->format('F Y');
             } else {
                 // Show yearly totals in cards
@@ -83,11 +87,13 @@
                 $displayLabRevenue = $yearlyLabRevenue;
                 $displaySurgeryRevenue = $yearlySurgeryRevenue;
                 $displayRadiologyRevenue = $yearlyRadiologyRevenue;
+                $displayAdmissionRevenue = $yearlyAdmissionRevenue;
                 $displayTotal = $yearlyTotal;
                 $displayPatientCount = $yearlyPatientCount;
                 $displayLabCount = $yearlyLabCount;
                 $displaySurgeryCount = $yearlySurgeryCount;
                 $displayRadiologyCount = $yearlyRadiologyCount;
+                $displayAdmissionCount = $yearlyAdmissionCount;
                 $displayPeriod = 'Year ' . $year;
             }
         @endphp
@@ -144,6 +150,19 @@
             </div>
         </div>
 
+        <div class="bg-gradient-to-br from-indigo-500 to-indigo-600 text-white rounded-lg shadow-lg p-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-indigo-100 text-sm font-medium">Admission Revenue</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($displayAdmissionRevenue, 2) }}</p>
+                    <p class="text-xs mt-2 text-indigo-200">{{ $displayAdmissionCount }} payments</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-hospital-user text-3xl"></i>
+                </div>
+            </div>
+        </div>
+
         <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow-lg p-6">
             <div class="flex items-center justify-between">
                 <div>
@@ -161,7 +180,7 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-blue-100 text-sm font-medium">Total Transactions</p>
-                    <p class="text-3xl font-bold mt-2">{{ $displayPatientCount + $displayLabCount + $displaySurgeryCount + $displayRadiologyCount }}</p>
+                    <p class="text-3xl font-bold mt-2">{{ $displayPatientCount + $displayLabCount + $displaySurgeryCount + $displayRadiologyCount + $displayAdmissionCount }}</p>
                     <p class="text-xs mt-2 text-blue-200">{{ $month ? 'Monthly' : 'All sources' }}</p>
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
@@ -192,6 +211,8 @@
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Surgeries</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Radiology Revenue</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Radiology Tests</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Admission Revenue</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Admissions</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Total Revenue</th>
                         </tr>
                     </thead>
@@ -230,6 +251,12 @@
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">
                                     {{ $day['radiology_count'] ?? 0 }}
                                 </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-medium text-indigo-600">
+                                    ₹{{ number_format($day['admission_revenue'] ?? 0, 2) }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">
+                                    {{ $day['admission_count'] ?? 0 }}
+                                </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-bold text-green-600">
                                     ₹{{ number_format($day['total_revenue'], 2) }}
                                 </td>
@@ -254,6 +281,18 @@
                             </td>
                             <td class="px-6 py-4 text-sm text-right text-gray-700">
                                 {{ array_sum(array_column($dailyData, 'surgery_count')) }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-right text-teal-700">
+                                ₹{{ number_format(array_sum(array_column($dailyData, 'radiology_revenue')), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-right text-gray-700">
+                                {{ array_sum(array_column($dailyData, 'radiology_count')) }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-right text-indigo-700">
+                                ₹{{ number_format(array_sum(array_column($dailyData, 'admission_revenue')), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-sm text-right text-gray-700">
+                                {{ array_sum(array_column($dailyData, 'admission_count')) }}
                             </td>
                             <td class="px-6 py-4 text-sm text-right text-teal-700">
                                 ₹{{ number_format(array_sum(array_column($dailyData, 'radiology_revenue')), 2) }}
@@ -288,6 +327,8 @@
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Surgeries</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Radiology Revenue</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Radiology Tests</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Admission Revenue</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Admissions</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Total Revenue</th>
                         <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
                     </tr>
@@ -321,6 +362,12 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">
                                 {{ $data['radiology_count'] ?? 0 }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-medium text-indigo-600">
+                                ₹{{ number_format($data['admission_revenue'] ?? 0, 2) }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">
+                                {{ $data['admission_count'] ?? 0 }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-bold text-green-600">
                                 ₹{{ number_format($data['total_revenue'], 2) }}
@@ -358,6 +405,12 @@
                         </td>
                         <td class="px-6 py-4 text-sm text-right text-gray-700">
                             {{ $yearlyRadiologyCount }}
+                        </td>
+                        <td class="px-6 py-4 text-sm text-right text-indigo-700">
+                            ₹{{ number_format($yearlyAdmissionRevenue, 2) }}
+                        </td>
+                        <td class="px-6 py-4 text-sm text-right text-gray-700">
+                            {{ $yearlyAdmissionCount }}
                         </td>
                         <td class="px-6 py-4 text-sm text-right text-green-700">
                             ₹{{ number_format($yearlyTotal, 2) }}

@@ -18,6 +18,13 @@ class Admission extends Model
 		'bed_number',
 		'admission_date',
 		'discharge_date',
+		'nightly_rate',
+		'discount',
+		'total_amount',
+		'amount_paid',
+		'payment_status',
+		'payment_date',
+		'payment_received_by',
 		'status',
 		'admission_notes',
 		'discharge_notes',
@@ -28,6 +35,11 @@ class Admission extends Model
 	protected $casts = [
 		'admission_date' => 'datetime',
 		'discharge_date' => 'datetime',
+		'payment_date' => 'datetime',
+		'nightly_rate' => 'decimal:2',
+		'discount' => 'decimal:2',
+		'total_amount' => 'decimal:2',
+		'amount_paid' => 'decimal:2',
 	];
 
 	public function patient()
@@ -68,6 +80,24 @@ class Admission extends Model
 		return $this->belongsTo(User::class, 'discharged_by');
 	}
 
+	public function paymentReceivedBy()
+	{
+		return $this->belongsTo(User::class, 'payment_received_by');
+	}
+
+	public function payments()
+	{
+		return $this->hasMany(AdmissionPayment::class);
+	}
+
+	/**
+	 * Get the follow-up record for this admission (polymorphic).
+	 */
+	public function followUp()
+	{
+		return $this->morphOne(FollowUp::class, 'followupable');
+	}
+
 	public function voiceNotes()
 	{
 		return $this->morphMany(VoiceNote::class, 'noteable');
@@ -81,5 +111,55 @@ class Admission extends Model
 			'Discharged' => 'Discharged',
 			'Cancelled' => 'Cancelled',
 		];
+	}
+
+	/**
+	 * Calculate the number of nights between admission and discharge (or current date)
+	 */
+	public function calculateNights(): int
+	{
+		$endDate = $this->discharge_date ?? now();
+		return max(1, $this->admission_date->diffInDays($endDate));
+	}
+
+	/**
+	 * Calculate the total amount based on nights and nightly rate
+	 */
+	public function calculateTotalAmount(): float
+	{
+		$nights = $this->calculateNights();
+		$subtotal = $nights * $this->nightly_rate;
+		return max(0, $subtotal - $this->discount);
+	}
+
+	/**
+	 * Calculate the remaining balance
+	 */
+	public function calculateBalance(): float
+	{
+		return max(0, $this->total_amount - $this->amount_paid);
+	}
+
+	/**
+	 * Check if admission is fully paid
+	 */
+	public function isFullyPaid(): bool
+	{
+		return $this->amount_paid >= ($this->total_amount - 0.01); // Allow for rounding differences
+	}
+
+	/**
+	 * Update payment status based on amount paid
+	 */
+	public function updatePaymentStatus(): void
+	{
+		if ($this->isFullyPaid()) {
+			$this->payment_status = 'Paid';
+		} elseif ($this->amount_paid > 0) {
+			$this->payment_status = 'Partial';
+		} else {
+			$this->payment_status = 'Unpaid';
+		}
+		$this->save();
 	}
 }

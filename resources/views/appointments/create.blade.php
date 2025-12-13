@@ -5,6 +5,9 @@
     <div class="max-w-5xl mx-auto sm:px-6 lg:px-8">
         <h1 class="text-2xl font-bold mb-6">Schedule Appointment</h1>
         
+        <!-- Follow-Up Status Banner -->
+        <div id="follow-up-status-banner" class="mb-6" style="display: none;"></div>
+        
         <form action="{{ route('appointments.store') }}" method="POST" class="bg-white shadow rounded-lg p-6 space-y-6">
             @csrf
 
@@ -100,6 +103,27 @@
                     <p class="text-xs text-gray-500 mt-1">Enter the amount paid (for partial payments).</p>
                     @error('amount_paid') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
+
+                <div id="financial_account_section" style="display: none;">
+                    <label for="financial_account_id" class="block text-sm font-medium text-gray-700 mb-1">
+                        Select Account <span class="text-red-500">*</span>
+                    </label>
+                    <select name="financial_account_id" 
+                            id="financial_account_id"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-md @error('financial_account_id') border-red-500 @enderror">
+                        <option value="">-- Select Account --</option>
+                        @foreach(\App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get() as $account)
+                            <option value="{{ $account->id }}" 
+                                    @selected(old('financial_account_id') == $account->id)>
+                                {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1">Select the account where this payment will be deposited.</p>
+                    @error('financial_account_id')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
             </div>
 
             <div class="flex justify-end gap-4 mt-6 pt-6 border-t">
@@ -165,6 +189,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const amountPaidSection = document.getElementById('amount_paid_section');
     const amountPaidInput = document.getElementById('amount_paid');
 
+    const financialAccountSection = document.getElementById('financial_account_section');
+    const financialAccountSelect = document.getElementById('financial_account_id');
+
     function handlePaymentStatusChange() {
         const paymentStatus = paymentStatusSelect.value;
         
@@ -172,17 +199,23 @@ document.addEventListener('DOMContentLoaded', () => {
             updateFeeValue(0, true);
             amountPaidSection.style.display = 'none';
             amountPaidInput.value = 0;
+            financialAccountSection.style.display = 'none';
+            if (financialAccountSelect) financialAccountSelect.removeAttribute('required');
         } else if (paymentStatus === 'Unpaid') {
             const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
             const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : 0;
             updateFeeValue(doctorFee, false);
             amountPaidSection.style.display = 'none';
             amountPaidInput.value = 0;
+            financialAccountSection.style.display = 'none';
+            if (financialAccountSelect) financialAccountSelect.removeAttribute('required');
         } else if (paymentStatus === 'Partial') {
             const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
             const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : 0;
             updateFeeValue(doctorFee, false);
             amountPaidSection.style.display = 'block';
+            financialAccountSection.style.display = 'block';
+            if (financialAccountSelect) financialAccountSelect.setAttribute('required', 'required');
             if (!amountPaidInput.value || amountPaidInput.value == 0) {
                 amountPaidInput.value = (doctorFee / 2).toFixed(2);
             }
@@ -191,6 +224,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : 0;
             updateFeeValue(doctorFee, false);
             amountPaidSection.style.display = 'none';
+            financialAccountSection.style.display = 'block';
+            if (financialAccountSelect) financialAccountSelect.setAttribute('required', 'required');
             amountPaidInput.value = doctorFee.toFixed(2);
         }
     }
@@ -218,7 +253,96 @@ document.addEventListener('DOMContentLoaded', () => {
                 amountPaidInput.value = (doctorFee / 2).toFixed(2);
             }
         }
+        
+        // Check follow-up status when both patient and doctor are selected
+        checkFollowUpStatus();
     });
+    
+    // Also check when patient changes
+    const patientSelect = document.getElementById('patient_id');
+    if (patientSelect) {
+        patientSelect.addEventListener('change', checkFollowUpStatus);
+    }
+    
+    // Function to check follow-up status
+    function checkFollowUpStatus() {
+        const patientId = patientSelect ? patientSelect.value : null;
+        const doctorId = doctorSelect ? doctorSelect.value : null;
+        const banner = document.getElementById('follow-up-status-banner');
+        
+        if (!patientId || !doctorId) {
+            banner.style.display = 'none';
+            return;
+        }
+        
+        fetch(`/api/check-follow-up-status?patient_id=${patientId}&doctor_id=${doctorId}`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.is_valid) {
+                    // Valid follow-up - Show success banner
+                    banner.innerHTML = `
+                        <div class="bg-green-100 border-l-4 border-green-500 text-green-700 p-4 rounded shadow-lg">
+                            <div class="flex items-start">
+                                <i class="fas fa-check-circle text-2xl mr-3 mt-1"></i>
+                                <div class="flex-1">
+                                    <h3 class="font-bold text-lg mb-1">✅ Valid Follow-Up Detected</h3>
+                                    <p class="text-sm mb-2">This patient has a valid follow-up period. <strong>NO CONSULTATION FEE REQUIRED.</strong></p>
+                                    <div class="text-xs space-y-1 bg-green-50 p-3 rounded">
+                                        <div><strong>Last Visit:</strong> ${formatDate(data.appointment.appointment_date)}</div>
+                                        <div><strong>Instructions:</strong> ${data.appointment.follow_up_instructions || 'Follow-up visit'}</div>
+                                        <div><strong>Valid Until:</strong> ${formatDate(data.appointment.follow_up_date)}</div>
+                                        <div><strong>Days Remaining:</strong> ${data.days_remaining} days</div>
+                                    </div>
+                                    <p class="text-xs mt-2 italic">The system will automatically mark this as a FREE follow-up appointment.</p>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    banner.style.display = 'block';
+                    
+                    // Auto-set payment status to Free
+                    if (paymentStatusSelect) {
+                        paymentStatusSelect.value = 'Free';
+                        handlePaymentStatusChange();
+                    }
+                } else if (data.is_expired) {
+                    // Expired follow-up - Show warning banner
+                    banner.innerHTML = `
+                        <div class="bg-amber-100 border-l-4 border-amber-500 text-amber-800 p-4 rounded shadow-lg">
+                            <div class="flex items-start">
+                                <i class="fas fa-exclamation-triangle text-2xl mr-3 mt-1"></i>
+                                <div class="flex-1">
+                                    <h3 class="font-bold text-lg mb-1">⚠️ Follow-Up Period Expired</h3>
+                                    <p class="text-sm mb-2">This patient's follow-up period has expired. <strong>NORMAL CONSULTATION FEE APPLIES.</strong></p>
+                                    <div class="text-xs space-y-1 bg-amber-50 p-3 rounded">
+                                        <div><strong>Last Visit:</strong> ${formatDate(data.appointment.appointment_date)}</div>
+                                        <div><strong>Instructions:</strong> ${data.appointment.follow_up_instructions || 'N/A'}</div>
+                                        <div><strong>Expired On:</strong> ${formatDate(data.appointment.follow_up_date)}</div>
+                                        <div class="text-red-600"><strong>Status:</strong> Expired (${Math.abs(data.days_remaining)} days ago)</div>
+                                    </div>
+                                    <p class="text-xs mt-2 italic">This will be treated as a new appointment with regular fees.</p>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    banner.style.display = 'block';
+                } else {
+                    // No follow-up - hide banner
+                    banner.style.display = 'none';
+                }
+            })
+            .catch(error => {
+                console.error('Error checking follow-up status:', error);
+                banner.style.display = 'none';
+            });
+    }
+    
+    // Helper function to format dates
+    function formatDate(dateString) {
+        if (!dateString) return 'N/A';
+        const date = new Date(dateString);
+        return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    }
 
     // Initialize on load
     if (departmentSelect.value) {

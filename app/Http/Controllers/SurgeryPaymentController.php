@@ -84,7 +84,13 @@ class SurgeryPaymentController extends Controller
         }
 
         $surgery->load(['patient', 'doctor']);
-        return view('surgery-payments.payment-form', compact('surgery'));
+        
+        // Get active accounts for selection
+        $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get();
+        
+        return view('surgery-payments.payment-form', compact('surgery', 'accounts'));
     }
 
     /**
@@ -105,6 +111,7 @@ class SurgeryPaymentController extends Controller
             'amount_paid' => 'required|numeric|min:0.01',
             'payment_method' => 'required|in:cash,card,mobile,bank_transfer,insurance,other',
             'payment_notes' => 'nullable|string|max:500',
+            'financial_account_id' => 'required|exists:financial_accounts,id',
         ]);
 
         // Calculate final amount after discount
@@ -132,6 +139,9 @@ class SurgeryPaymentController extends Controller
             $paymentStatus = 'partially_paid';
         }
 
+        // Get financial account
+        $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+
         DB::beginTransaction();
         try {
             // Update surgery with payment details
@@ -145,7 +155,22 @@ class SurgeryPaymentController extends Controller
                 'status' => $paymentStatus === 'paid' ? 'completed' : 'awaiting_payment',
                 'receptionist_id' => Auth::id(),
                 'notes' => $validated['payment_notes'] ?? $surgery->notes,
+                'financial_account_id' => $account->id,
             ]);
+
+            // Record financial transaction
+            $transactionService = app(\App\Services\FinancialTransactionService::class);
+            $transactionService->recordIncome(
+                account: $account,
+                amount: $newPayment,
+                sourceType: 'App\\Models\\Surgery',
+                sourceId: $surgery->id,
+                patientId: $surgery->patient_id,
+                doctorId: $surgery->doctor_id,
+                paymentMethod: $validated['payment_method'],
+                description: "Surgery #{$surgery->id} Payment",
+                notes: $validated['payment_notes'] ?? null
+            );
 
             // Create revenue record
             Revenue::create([

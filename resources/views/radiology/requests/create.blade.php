@@ -207,6 +207,14 @@
                     </div>
                 </div>
 
+                <!-- Follow-Up Section (OPTIONAL - Only for Doctors) -->
+                @if(auth()->user()->role === 'Doctor')
+                    @include('components.follow-up-form', [
+                        'showByDefault' => true,
+                        'helpText' => 'If the patient needs to return to review radiology results, specify the number of days. Free consultation within the period.'
+                    ])
+                @endif
+
                 <div class="mt-6 flex justify-end gap-4">
                     <a href="{{ route('radiology.requests.index') }}" class="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
                         Cancel

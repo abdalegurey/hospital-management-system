@@ -36,6 +36,7 @@ class LabRequest extends Model
     ];
 
     protected $fillable = [
+        'appointment_id',
         'patient_id',
         'doctor_id',
         'receptionist_id',
@@ -122,6 +123,14 @@ class LabRequest extends Model
     }
 
     /**
+     * Get the appointment this lab request belongs to.
+     */
+    public function appointment()
+    {
+        return $this->belongsTo(Appointment::class);
+    }
+
+    /**
      * Get all lab results for this request
      */
     public function labResults()
@@ -143,6 +152,14 @@ class LabRequest extends Model
     public function returnedLabResult()
     {
         return $this->belongsTo(LabRequest::class, 'returned_lab_result_id');
+    }
+
+    /**
+     * Get the follow-up record for this lab request (polymorphic).
+     */
+    public function followUp()
+    {
+        return $this->morphOne(FollowUp::class, 'followupable');
     }
 
     /**

@@ -3,13 +3,12 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use App\Models\RadiologyRequest;
 use App\Models\RadiologyResult;
+use App\Models\RadiologyTest;
 use App\Models\Patient;
 use App\Models\Doctor;
-use App\Models\Appointment;
-use App\Models\RadiologyTest;
-use App\Models\RadiologyEquipment;
 use App\Models\User;
 use Carbon\Carbon;
 
@@ -21,209 +20,200 @@ class RadiologyDataSeeder extends Seeder
     public function run(): void
     {
         // Delete all existing data
-        $this->command->info('Deleting existing radiology data...');
-        
-        // Disable foreign key checks temporarily
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        
+        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
         RadiologyResult::truncate();
         RadiologyRequest::truncate();
-        
-        // Re-enable foreign key checks
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
-        
-        $this->command->info('✓ Existing radiology data deleted');
+        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
 
-        // Get necessary data
-        $patients = Patient::all();
-        $doctors = Doctor::all();
-        $radiologyTests = RadiologyTest::all();
-        $radiologyEquipment = RadiologyEquipment::all();
-        $receptionists = User::where('role', 'Receptionist')->get();
+        $this->command->info('🗑️ Deleted all existing radiology data');
 
-        if ($patients->isEmpty() || $doctors->isEmpty() || $radiologyTests->isEmpty()) {
-            $this->command->error('Please seed patients, doctors, and radiology tests first!');
+        // Get required data
+        $patients = Patient::inRandomOrder()->limit(8)->get();
+        $doctors = Doctor::inRandomOrder()->limit(5)->get();
+        $tests = RadiologyTest::where('is_active', true)->get();
+        $receptionist = User::where('role', 'Receptionist')->first();
+
+        if ($patients->isEmpty() || $doctors->isEmpty() || $tests->isEmpty()) {
+            $this->command->error('❌ Not enough data! Please create patients, doctors, and radiology tests first.');
             return;
         }
 
-        $this->command->info('Generating 8 new radiology requests...');
+        $requestIds = [];
 
-        // Sample clinical histories and indications
-        $clinicalHistories = [
-            'Patient complaining of chest pain for 2 days',
-            'Follow-up examination for previous fracture',
-            'Chronic headache and dizziness',
-            'Abdominal pain and discomfort',
-            'Suspected pneumonia symptoms',
-            'Routine health screening',
-            'Post-operative assessment',
-            'Suspected bone fracture from fall',
-        ];
-
-        $indications = [
-            'Rule out cardiac abnormalities',
-            'Assess bone healing progress',
-            'Check for intracranial pathology',
-            'Evaluate abdominal organs',
-            'Confirm pulmonary infection',
-            'General health assessment',
-            'Evaluate surgical site',
-            'Confirm fracture and displacement',
-        ];
-
-        $priorities = ['Routine', 'Routine', 'Urgent', 'Emergency', 'Routine', 'Routine', 'Urgent', 'Routine'];
-        $paymentStatuses = ['Paid', 'Paid', 'Paid', 'Partial', 'Paid', 'Unpaid', 'Paid', 'Pending Payment'];
-
-        $radiologyRequests = [];
-
-        for ($i = 0; $i < 8; $i++) {
-            $patient = $patients->random();
+        // Generate 8 synthetic radiology requests
+        foreach ($patients as $index => $patient) {
             $doctor = $doctors->random();
-            $radiologyTest = $radiologyTests->random();
-            $equipment = $radiologyEquipment->isNotEmpty() ? $radiologyEquipment->random() : null;
-            $receptionist = $receptionists->isNotEmpty() ? $receptionists->random() : null;
-
-            $testPrice = $radiologyTest->price ?? rand(500, 3000);
-            $discount = rand(0, 20) / 100 * $testPrice; // 0-20% discount
+            $selectedTests = $tests->random(rand(1, 3)); // 1-3 tests per request
+            
+            $testPrice = $selectedTests->sum('price');
+            $discount = $testPrice > 500 ? rand(0, 100) : 0; // Random discount for higher-value requests
             $totalAmount = $testPrice - $discount;
-
-            // Determine amount paid based on payment status
-            $paymentStatus = $paymentStatuses[$i];
+            
+            // Vary payment status
+            $paymentStatuses = ['Paid', 'Paid', 'Paid', 'Partial', 'Unpaid', 'Pending Payment'];
+            $paymentStatus = $paymentStatuses[array_rand($paymentStatuses)];
+            
             $amountPaid = 0;
-            $paymentDate = null;
-
             if ($paymentStatus === 'Paid') {
                 $amountPaid = $totalAmount;
-                $paymentDate = Carbon::now()->subDays(rand(1, 30));
             } elseif ($paymentStatus === 'Partial') {
-                $amountPaid = $totalAmount * rand(30, 70) / 100;
-                $paymentDate = Carbon::now()->subDays(rand(1, 30));
+                $amountPaid = $totalAmount * 0.5; // 50% paid
             }
-
-            // Set status based on payment
+            
+            // Request dates - vary over the last 30 days
+            $requestedAt = Carbon::now()->subDays(rand(1, 30));
+            $paymentDate = $amountPaid > 0 ? $requestedAt->copy()->addHours(rand(1, 48)) : null;
+            
+            // Status logic
             $status = 'Requested';
-            if ($paymentStatus === 'Paid') {
-                $status = ['Scheduled', 'In Progress', 'Completed'][rand(0, 2)];
+            if ($paymentStatus === 'Paid' || $paymentStatus === 'Partial') {
+                $status = 'Scheduled';
             }
-
-            $requestedAt = Carbon::now()->subDays(rand(1, 45));
-            $scheduledAt = ($status !== 'Requested') ? $requestedAt->copy()->addHours(rand(2, 48)) : null;
-            $performedAt = ($status === 'Completed') ? ($scheduledAt ? $scheduledAt->copy()->addHours(rand(1, 24)) : null) : null;
-
-            $radiologyRequest = RadiologyRequest::create([
-                'appointment_id' => null, // Can be linked to appointments if needed
+            
+            $request = RadiologyRequest::create([
+                'request_number' => 'RAD-' . date('Y') . '-' . str_pad($index + 1, 6, '0', STR_PAD_LEFT),
+                'appointment_id' => null,
                 'patient_id' => $patient->id,
                 'doctor_id' => $doctor->id,
-                'receptionist_id' => $receptionist ? $receptionist->id : null,
-                'radiology_test_id' => $radiologyTest->id,
-                'radiology_equipment_id' => $equipment ? $equipment->id : null,
-                'clinical_history' => $clinicalHistories[$i],
-                'indication' => $indications[$i],
-                'notes' => 'Generated synthetic data for testing purposes',
+                'receptionist_id' => $receptionist?->id,
+                'radiology_test_id' => $selectedTests->first()->id, // Primary test (for backward compatibility)
+                'clinical_history' => 'Patient complaint: ' . collect([
+                    'Persistent headaches',
+                    'Chest pain',
+                    'Abdominal discomfort',
+                    'Joint pain',
+                    'Difficulty breathing',
+                    'Back pain',
+                    'Fever and cough',
+                    'Trauma injury'
+                ])->random(),
+                'indication' => collect([
+                    'Rule out fracture',
+                    'Investigate abnormality',
+                    'Follow-up examination',
+                    'Pre-operative assessment',
+                    'Screening',
+                    'Emergency assessment'
+                ])->random(),
+                'notes' => rand(0, 1) ? 'Patient cooperative. No known allergies.' : null,
                 'requested_at' => $requestedAt,
-                'scheduled_at' => $scheduledAt,
-                'performed_at' => $performedAt,
+                'scheduled_at' => $status === 'Scheduled' ? $requestedAt->copy()->addDays(rand(1, 3)) : null,
                 'test_price' => $testPrice,
                 'discount' => $discount,
                 'total_amount' => $totalAmount,
                 'payment_status' => $paymentStatus,
                 'amount_paid' => $amountPaid,
                 'payment_date' => $paymentDate,
-                'payment_received_by' => $paymentDate ? ($receptionist ? $receptionist->id : null) : null,
+                'payment_received_by' => $amountPaid > 0 ? $receptionist?->id : null,
                 'status' => $status,
-                'priority' => $priorities[$i],
-                'is_stat' => $priorities[$i] === 'Emergency',
+                'priority' => collect(['Routine', 'Routine', 'Urgent', 'Emergency'])->random(),
             ]);
 
-            $radiologyRequests[] = $radiologyRequest;
-
-            $this->command->info("✓ Created radiology request #{$radiologyRequest->id} - {$radiologyTest->name} for {$patient->first_name} {$patient->last_name} - Status: {$status} - Payment: {$paymentStatus}");
-        }
-
-        $this->command->info("\nGenerating 4 radiology results...");
-
-        // Generate 4 results for the first 4 completed or in-progress requests
-        $requestsForResults = collect($radiologyRequests)->filter(function ($request) {
-            return in_array($request->status, ['Completed', 'In Progress']);
-        })->take(4);
-
-        // If we don't have enough completed/in-progress requests, just take the first 4
-        if ($requestsForResults->count() < 4) {
-            $requestsForResults = collect($radiologyRequests)->take(4);
-        }
-
-        $findings = [
-            'Normal chest X-ray. No acute cardiopulmonary abnormality. Heart size within normal limits. Lungs are clear bilaterally.',
-            'Healing fracture of the distal radius with good alignment. No evidence of displacement. Callus formation noted.',
-            'CT scan shows no evidence of intracranial hemorrhage, mass effect, or midline shift. Mild age-related changes noted.',
-            'Abdominal ultrasound reveals normal liver, spleen, kidneys, and pancreas. No masses or fluid collections identified.',
-        ];
-
-        $impressions = [
-            'Normal chest radiograph',
-            'Healing distal radius fracture with satisfactory alignment',
-            'Unremarkable brain CT scan',
-            'Normal abdominal ultrasound',
-        ];
-
-        $recommendations = [
-            'No further imaging required. Continue current treatment plan.',
-            'Follow-up X-ray in 4 weeks to assess continued healing.',
-            'Clinical correlation recommended. Consider MRI if symptoms persist.',
-            'No immediate intervention required. Follow-up as clinically indicated.',
-        ];
-
-        $reportStatuses = ['Final', 'Final', 'Preliminary', 'Final'];
-
-        foreach ($requestsForResults->values() as $index => $request) {
-            $radiologist = $doctors->random();
-
-            // Try to find a technician - use Radiologist role, or fallback to any user
-            $technician = User::where('role', 'Radiologist')->first();
-            if (!$technician && $receptionists->isNotEmpty()) {
-                $technician = $receptionists->random();
-            } elseif (!$technician) {
-                $technician = User::first();
+            // Attach multiple tests to pivot table
+            foreach ($selectedTests as $test) {
+                DB::table('radiology_request_tests')->insert([
+                    'radiology_request_id' => $request->id,
+                    'radiology_test_id' => $test->id,
+                    'test_price' => $test->price,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
             }
 
-            $reportedAt = $request->performed_at ? $request->performed_at->copy()->addHours(rand(2, 24)) : Carbon::now()->subDays(rand(1, 15));
-            $reportStatus = $reportStatuses[$index];
-            $verifiedAt = ($reportStatus === 'Final') ? $reportedAt->copy()->addHours(rand(1, 4)) : null;
+            $requestIds[] = $request->id;
+            
+            $this->command->info("✅ Created radiology request #{$request->request_number} for {$patient->full_name}");
+        }
 
-            $radiologyResult = RadiologyResult::create([
-                'radiology_request_id' => $request->id,
-                'radiologist_id' => $radiologist->id,
-                'technician_id' => $technician->id,
-                'equipment_id' => $request->radiology_equipment_id,
-                'findings' => $findings[$index],
-                'impression' => $impressions[$index],
-                'recommendation' => $recommendations[$index],
-                'technical_notes' => 'Image quality is adequate for diagnostic purposes. Proper positioning achieved.',
-                'study_uid' => 'STUDY-' . uniqid() . '-' . rand(1000, 9999),
-                'series_uid' => 'SERIES-' . uniqid() . '-' . rand(1000, 9999),
-                'study_date' => $request->performed_at ?? $reportedAt->copy()->subDays(1),
-                'study_time' => $request->performed_at ?? $reportedAt->copy()->subDays(1),
-                'report_status' => $reportStatus,
-                'reported_at' => $reportedAt,
-                'verified_at' => $verifiedAt,
-                'verified_by' => $verifiedAt ? $radiologist->id : null,
-                'image_quality' => ['Excellent', 'Good', 'Fair'][rand(0, 2)],
-                'contrast_used' => rand(0, 1) ? true : false,
-                'contrast_type' => rand(0, 1) ? 'Iodinated contrast' : null,
-                'radiation_dose' => rand(100, 500) / 100, // 1.00 to 5.00 mSv
-            ]);
+        // Generate 4 synthetic radiology results (linked to the first 4 requests)
+        $radiologist = Doctor::whereHas('user', function($q) {
+            $q->where('role', 'Radiologist');
+        })->first();
+        
+        if (!$radiologist) {
+            $radiologist = $doctors->first(); // Fallback to any doctor
+        }
 
-            // Update request status if result is final
-            if ($reportStatus === 'Final') {
+        foreach (array_slice($requestIds, 0, 4) as $index => $requestId) {
+            $request = RadiologyRequest::find($requestId);
+            
+            // Get all tests for this request
+            $requestTests = $request->radiologyTests;
+            
+            // Create results for each test
+            foreach ($requestTests as $testIndex => $test) {
+                $reportedAt = $request->requested_at->copy()->addDays(rand(1, 5));
+                
+                $result = RadiologyResult::create([
+                    'radiology_request_id' => $request->id,
+                    'radiology_test_id' => $test->id,
+                    'radiologist_id' => $radiologist->id,
+                    'technician_id' => $receptionist?->id,
+                    'equipment_id' => null,
+                    'findings' => $this->generateFindings($test->test_name),
+                    'impression' => $this->generateImpression($test->test_name),
+                    'recommendation' => collect([
+                        'Follow-up in 2 weeks',
+                        'No further action required',
+                        'Recommend consultation with specialist',
+                        'Repeat study in 3 months',
+                        'Clinical correlation advised'
+                    ])->random(),
+                    'technical_notes' => rand(0, 1) ? 'Good image quality. Patient cooperative.' : null,
+                    'study_date' => $reportedAt->format('Y-m-d'),
+                    'study_time' => $reportedAt,
+                    'report_status' => $testIndex === 0 ? 'Final' : 'Preliminary', // First test is Final, others Preliminary
+                    'reported_at' => $reportedAt,
+                ]);
+                
+                $this->command->info("✅ Created result for request #{$request->request_number}, test: {$test->test_name}");
+            }
+            
+            // Update request status to Completed if all results are Final
+            $allResultsFinal = $request->results()->where('report_status', '!=', 'Final')->count() === 0;
+            if ($allResultsFinal) {
                 $request->update(['status' => 'Completed']);
             }
-
-            $this->command->info("✓ Created radiology result for request #{$request->id} - Report Status: {$reportStatus}");
         }
 
-        $this->command->info("\n✅ Successfully seeded radiology data!");
-        $this->command->info("   • 8 radiology requests created");
-        $this->command->info("   • 4 radiology results created");
+        $this->command->info('🎉 Successfully generated 8 radiology requests and 4 radiology results!');
+    }
+
+    private function generateFindings($testName): string
+    {
+        $findings = [
+            'X-Ray' => 'Chest radiograph shows clear lung fields bilaterally. No focal consolidation, pleural effusion, or pneumothorax. Heart size is within normal limits. Bony thorax is intact.',
+            'CT Scan' => 'CT scan demonstrates normal soft tissue attenuation. No masses, cysts, or abnormal fluid collections identified. Vascular structures appear patent.',
+            'MRI' => 'MRI reveals normal signal intensity in all examined structures. No evidence of edema, mass effect, or pathological enhancement.',
+            'Ultrasound' => 'Ultrasound examination shows homogeneous echotexture. No focal lesions, masses, or fluid collections noted. Vascular flow is normal.',
+            'Default' => 'Examination shows normal anatomical structures with no significant abnormalities detected.',
+        ];
+
+        foreach ($findings as $key => $finding) {
+            if (stripos($testName, $key) !== false) {
+                return $finding;
+            }
+        }
+
+        return $findings['Default'];
+    }
+
+    private function generateImpression($testName): string
+    {
+        $impressions = [
+            'X-Ray' => 'Normal chest radiograph. No acute cardiopulmonary disease.',
+            'CT Scan' => 'No significant abnormality detected on CT examination.',
+            'MRI' => 'Normal MRI study. No pathological findings.',
+            'Ultrasound' => 'Unremarkable ultrasound examination.',
+            'Default' => 'Study within normal limits.',
+        ];
+
+        foreach ($impressions as $key => $impression) {
+            if (stripos($testName, $key) !== false) {
+                return $impression;
+            }
+        }
+
+        return $impressions['Default'];
     }
 }
-

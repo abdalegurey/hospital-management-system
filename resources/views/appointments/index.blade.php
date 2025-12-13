@@ -47,6 +47,16 @@
                     </select>
                 </div>
 
+                <!-- Appointment Type Filter -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Type</label>
+                    <select name="appointment_type" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
+                        <option value="">All Types</option>
+                        <option value="new_appointment" @selected(($filters['appointment_type'] ?? '') == 'new_appointment')>New Appointments</option>
+                        <option value="follow_up" @selected(($filters['appointment_type'] ?? '') == 'follow_up')>Follow-Ups</option>
+                    </select>
+                </div>
+
                 <!-- Start Date -->
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2">From Date</label>
@@ -99,10 +109,13 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Patient</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Doctor</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date & Time</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reason</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Follow-Up</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Services</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                         </tr>
@@ -115,6 +128,18 @@
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                     {{ $appointment->patient->phone ?? 'N/A' }}
+                                </td>
+                                <!-- Appointment Type Badge -->
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    @if($appointment->appointment_type === 'follow_up' || $appointment->is_follow_up)
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                            <i class="fas fa-redo mr-1"></i> Follow-Up
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                            <i class="fas fa-calendar-plus mr-1"></i> New
+                                        </span>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     Dr. {{ $appointment->doctor->first_name }} {{ $appointment->doctor->last_name }}
@@ -136,6 +161,82 @@
                                         @else bg-gray-100 text-gray-800 @endif">
                                         {{ $appointment->status }}
                                     </span>
+                                </td>
+                                <!-- Follow-Up Information -->
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    @php
+                                        $followUpService = app(\App\Services\FollowUpService::class);
+                                        $followUpStatus = $followUpService->getFollowUpStatus($appointment->patient_id, $appointment->doctor_id);
+                                    @endphp
+                                    
+                                    @if($followUpStatus['has_follow_up'])
+                                        <div class="space-y-1">
+                                            @if($followUpStatus['is_valid'])
+                                                <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">
+                                                    <i class="fas fa-check-circle mr-1"></i>
+                                                    Valid ({{ $followUpStatus['days_remaining'] }}d left)
+                                                </span>
+                                            @else
+                                                <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800">
+                                                    <i class="fas fa-times-circle mr-1"></i>
+                                                    Expired ({{ abs($followUpStatus['days_remaining']) }}d ago)
+                                                </span>
+                                            @endif
+                                            <div class="text-xs text-gray-500 mt-1">
+                                                From: <span class="font-semibold text-blue-600">{{ $followUpStatus['action_type'] }}</span>
+                                            </div>
+                                            <div class="text-xs text-gray-500">
+                                                Due: {{ $followUpStatus['follow_up_date']->format('M d, Y') }}
+                                            </div>
+                                        </div>
+                                    @else
+                                        <span class="text-xs text-gray-400">No follow-up</span>
+                                    @endif
+                                </td>
+                                <!-- Services Provided -->
+                                <td class="px-6 py-4 text-sm">
+                                    @php
+                                        // Count services for this appointment
+                                        $prescriptionsCount = \App\Models\Prescription::where('appointment_id', $appointment->id)->count();
+                                        $labRequestsCount = \App\Models\LabRequest::where('appointment_id', $appointment->id)->count();
+                                        $radiologyRequestsCount = \App\Models\RadiologyRequest::where('appointment_id', $appointment->id)->count();
+                                        $surgeriesCount = \App\Models\Surgery::where('appointment_id', $appointment->id)->count();
+                                        $admissionsCount = \App\Models\Admission::where('patient_id', $appointment->patient_id)->count();
+                                        
+                                        $totalServices = $prescriptionsCount + $labRequestsCount + $radiologyRequestsCount + $surgeriesCount + $admissionsCount;
+                                    @endphp
+                                    
+                                    @if($totalServices > 0)
+                                        <div class="flex flex-wrap gap-1">
+                                            @if($prescriptionsCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-indigo-100 text-indigo-800" title="Prescriptions">
+                                                    <i class="fas fa-prescription-bottle mr-1"></i>{{ $prescriptionsCount }}
+                                                </span>
+                                            @endif
+                                            @if($labRequestsCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-yellow-100 text-yellow-800" title="Lab Requests">
+                                                    <i class="fas fa-flask mr-1"></i>{{ $labRequestsCount }}
+                                                </span>
+                                            @endif
+                                            @if($radiologyRequestsCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-teal-100 text-teal-800" title="Radiology Requests">
+                                                    <i class="fas fa-x-ray mr-1"></i>{{ $radiologyRequestsCount }}
+                                                </span>
+                                            @endif
+                                            @if($surgeriesCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-red-100 text-red-800" title="Surgeries">
+                                                    <i class="fas fa-procedures mr-1"></i>{{ $surgeriesCount }}
+                                                </span>
+                                            @endif
+                                            @if($admissionsCount > 0)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-green-100 text-green-800" title="Admissions">
+                                                    <i class="fas fa-hospital-user mr-1"></i>{{ $admissionsCount }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                    @else
+                                        <span class="text-xs text-gray-400">No services</span>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <span class="px-2 py-1 text-xs font-semibold rounded-full {{ $appointment->getPaymentStatusColor() }}">
@@ -237,7 +338,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8" class="px-6 py-8 text-center text-gray-500">
+                                <td colspan="11" class="px-6 py-8 text-center text-gray-500">
                                     <i class="fas fa-calendar-times text-3xl mb-3 block opacity-50"></i>
                                     No appointments found
                                 </td>

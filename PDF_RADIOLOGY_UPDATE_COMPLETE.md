@@ -341,3 +341,7 @@ The system now provides complete financial visibility for the radiology departme
 - All existing PDF functionality remains unchanged
 - Backward compatible with existing reports
 
+
+
+
+

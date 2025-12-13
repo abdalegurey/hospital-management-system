@@ -1,0 +1,198 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="py-6">
+    <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
+        <div class="bg-white shadow-lg rounded-lg overflow-hidden">
+            <!-- Header -->
+            <div class="bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-4">
+                <h2 class="text-2xl font-bold text-white flex items-center">
+                    <i class="fas fa-dollar-sign mr-3"></i>
+                    Collect Admission Payment
+                </h2>
+            </div>
+
+            <!-- Patient & Admission Info -->
+            <div class="p-6 bg-gray-50 border-b border-gray-200">
+                <div class="grid grid-cols-2 gap-6">
+                    <div>
+                        <h3 class="text-sm font-semibold text-gray-500 uppercase mb-2">Patient Information</h3>
+                        <p class="text-lg font-bold text-gray-900">{{ $admission->patient->first_name }} {{ $admission->patient->last_name }}</p>
+                        <p class="text-sm text-gray-600">Phone: {{ $admission->patient->phone }}</p>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-semibold text-gray-500 uppercase mb-2">Admission Details</h3>
+                        <p class="text-sm text-gray-700"><strong>Ward:</strong> {{ $admission->ward->name }}</p>
+                        <p class="text-sm text-gray-700"><strong>Bed:</strong> {{ $admission->bed_number ?? 'N/A' }}</p>
+                        <p class="text-sm text-gray-700"><strong>Admitted:</strong> {{ $admission->admission_date->format('M d, Y') }}</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Payment Summary -->
+            <div class="p-6 bg-white border-b border-gray-200">
+                <h3 class="text-lg font-semibold text-gray-900 mb-4">Payment Summary</h3>
+                
+                @php
+                    $daysAdmitted = $admission->admission_date->diffInDays($admission->discharge_date ?? now());
+                    $daysAdmitted = max($daysAdmitted, 1);
+                    // Always calculate: nightly_rate × days
+                    $totalAmount = $daysAdmitted * $admission->nightly_rate;
+                    $amountPaid = $admission->amount_paid ?? 0;
+                    $balance = $totalAmount - $amountPaid;
+                @endphp
+
+                <div class="space-y-3">
+                    <div class="flex justify-between items-center py-2 border-b">
+                        <span class="text-gray-600">Nightly Rate:</span>
+                        <span class="font-semibold text-gray-900">${{ number_format($admission->nightly_rate, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center py-2 border-b">
+                        <span class="text-gray-600">Days Admitted:</span>
+                        <span class="font-semibold text-gray-900">{{ $daysAdmitted }} days</span>
+                    </div>
+                    <div class="flex justify-between items-center py-2 border-b">
+                        <span class="text-gray-600">Total Amount:</span>
+                        <span class="font-bold text-lg text-gray-900">${{ number_format($totalAmount, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center py-2 border-b">
+                        <span class="text-gray-600">Amount Already Paid:</span>
+                        <span class="font-semibold text-green-600">${{ number_format($amountPaid, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center py-3 bg-yellow-50 px-4 rounded-lg">
+                        <span class="text-lg font-semibold text-gray-900">Balance Due:</span>
+                        <span class="text-2xl font-bold text-red-600">${{ number_format($balance, 2) }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Payment Form -->
+            <form action="{{ route('admissions.process-payment', $admission) }}" method="POST" class="p-6">
+                @csrf
+                
+                <div class="space-y-6">
+                    <!-- Amount to Collect -->
+                    <div>
+                        <label for="amount_paid" class="block text-sm font-semibold text-gray-700 mb-2">
+                            <i class="fas fa-money-bill-wave text-green-600 mr-2"></i>
+                            Amount to Collect *
+                        </label>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500 text-lg">$</span>
+                            <input 
+                                type="number" 
+                                name="amount_paid" 
+                                id="amount_paid" 
+                                step="0.01" 
+                                min="0" 
+                                max="{{ $balance }}"
+                                value="{{ $balance }}"
+                                class="pl-8 block w-full rounded-lg border-gray-300 shadow-sm focus:ring-indigo-500 focus:border-indigo-500 text-lg"
+                                required
+                            >
+                        </div>
+                        <p class="mt-1 text-sm text-gray-500">Maximum: ${{ number_format($balance, 2) }}</p>
+                        @error('amount_paid')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <!-- Select Account (MANDATORY) -->
+                    <div>
+                        <label for="financial_account_id" class="block text-sm font-semibold text-gray-700 mb-2">
+                            <i class="fas fa-wallet text-purple-600 mr-2"></i>
+                            Select Account <span class="text-red-500">*</span>
+                        </label>
+                        <select 
+                            name="financial_account_id" 
+                            id="financial_account_id" 
+                            required
+                            class="block w-full rounded-lg border-gray-300 shadow-sm focus:ring-indigo-500 focus:border-indigo-500 @error('financial_account_id') border-red-500 @enderror"
+                        >
+                            <option value="">-- Select Account --</option>
+                            @foreach($accounts as $account)
+                            <option value="{{ $account->id }}" 
+                                    data-balance="{{ $account->current_balance }}"
+                                    @selected(old('financial_account_id') == $account->id)>
+                                {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
+                            </option>
+                            @endforeach
+                        </select>
+                        @error('financial_account_id')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                        <p class="mt-1 text-xs text-gray-500">Select the account where this payment will be deposited</p>
+                    </div>
+
+                    <!-- Payment Method -->
+                    <div>
+                        <label for="payment_method" class="block text-sm font-semibold text-gray-700 mb-2">
+                            <i class="fas fa-credit-card text-blue-600 mr-2"></i>
+                            Payment Method *
+                        </label>
+                        <select 
+                            name="payment_method" 
+                            id="payment_method" 
+                            class="block w-full rounded-lg border-gray-300 shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                            required
+                        >
+                            <option value="">Select Payment Method</option>
+                            <option value="Cash">💵 Cash</option>
+                            <option value="Credit Card">💳 Credit Card</option>
+                            <option value="Debit Card">💳 Debit Card</option>
+                            <option value="Mobile Money">📱 Mobile Money</option>
+                            <option value="Bank Transfer">🏦 Bank Transfer</option>
+                            <option value="Insurance">🏥 Insurance</option>
+                        </select>
+                        @error('payment_method')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <!-- Payment Notes -->
+                    <div>
+                        <label for="payment_notes" class="block text-sm font-semibold text-gray-700 mb-2">
+                            <i class="fas fa-sticky-note text-yellow-600 mr-2"></i>
+                            Payment Notes (Optional)
+                        </label>
+                        <textarea 
+                            name="payment_notes" 
+                            id="payment_notes" 
+                            rows="3" 
+                            class="block w-full rounded-lg border-gray-300 shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                            placeholder="Any additional notes about this payment..."
+                        ></textarea>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="mt-8 flex items-center justify-between space-x-4">
+                    <a href="{{ route('admissions.index') }}" class="px-6 py-3 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium transition">
+                        <i class="fas fa-times mr-2"></i>Cancel
+                    </a>
+                    <button type="submit" class="px-8 py-3 bg-gradient-to-r from-green-600 to-green-700 text-white rounded-lg hover:from-green-700 hover:to-green-800 font-semibold shadow-lg transition transform hover:scale-105">
+                        <i class="fas fa-check-circle mr-2"></i>Collect Payment
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Payment History (if any previous payments) -->
+        @if($amountPaid > 0)
+        <div class="mt-6 bg-white shadow rounded-lg p-6">
+            <h3 class="text-lg font-semibold text-gray-900 mb-4">
+                <i class="fas fa-history text-indigo-600 mr-2"></i>
+                Payment History
+            </h3>
+            <div class="text-sm text-gray-600">
+                <p><strong>Previous Payments:</strong> ${{ number_format($amountPaid, 2) }}</p>
+                @if($admission->payment_date)
+                    <p><strong>Last Payment Date:</strong> {{ \Carbon\Carbon::parse($admission->payment_date)->format('M d, Y H:i') }}</p>
+                @endif
+            </div>
+        </div>
+        @endif
+    </div>
+</div>
+
+@endsection

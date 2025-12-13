@@ -312,7 +312,16 @@
                             <div>
                                 <p class="font-semibold text-gray-900">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</p>
                                 <p class="text-sm text-gray-600">{{ $surgery->surgery_type }}</p>
-                                <p class="text-xs text-gray-500">Scheduled {{ $surgery->scheduled_date->format('M d, Y H:i') }}</p>
+                                <p class="text-xs text-gray-500">
+                                    Scheduled 
+                                    @if($surgery->scheduled_date)
+                                        {{ $surgery->scheduled_date->format('M d, Y H:i') }}
+                                    @elseif($surgery->surgery_date)
+                                        {{ \Carbon\Carbon::parse($surgery->surgery_date)->format('M d, Y') }}
+                                    @else
+                                        Not scheduled yet
+                                    @endif
+                                </p>
                             </div>
                             <span class="px-3 py-1 rounded-full text-sm font-medium
                                 @if($surgery->status === 'Scheduled') bg-blue-100 text-blue-800
