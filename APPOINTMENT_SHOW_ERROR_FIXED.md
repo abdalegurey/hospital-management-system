@@ -151,3 +151,4 @@ The page will now:
 All variables are properly defined and passed from the controller to the view following Laravel best practices.
 
 
+
