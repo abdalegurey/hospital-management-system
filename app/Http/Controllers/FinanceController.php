@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
+use PDF;
 
 class FinanceController extends Controller
 {
@@ -190,13 +191,39 @@ class FinanceController extends Controller
      */
     public function createExpense(Request $request)
     {
+        // Validate including master Expense Type
         $validated = $request->validate([
             'financial_account_id' => 'required|exists:financial_accounts,id',
-            'expense_type' => 'required|in:equipment,maintenance,medicine_purchase,utility,staff_supplies,others',
-            'description' => 'required|string',
-            'amount' => 'required|numeric|min:0.01',
-            'expense_date' => 'required|date',
+            'expense_type_id'      => 'required|exists:expense_types,id',
+            'description'          => 'required|string',
+            'amount'               => 'required|numeric|min:0.01',
+            'expense_date'         => 'required|date',
         ]);
+
+        // Resolve ExpenseType and ensure it's active
+        $expenseType = \App\Models\ExpenseType::where('id', $validated['expense_type_id'])
+            ->where('status', 'active')
+            ->first();
+
+        if (!$expenseType) {
+            return back()
+                ->withErrors(['expense_type_id' => 'Selected expense type is inactive or invalid.'])
+                ->withInput();
+        }
+
+        // Map master expense type name to legacy enum code (for existing reports)
+        $name = strtolower($expenseType->expense_name);
+        $mappedType = match ($name) {
+            'equipment'          => 'equipment',
+            'maintenance'        => 'maintenance',
+            'medicine purchase',
+            'medicine_purchase'  => 'medicine_purchase',
+            'utility',
+            'utilities'          => 'utility',
+            'staff supplies',
+            'staff_supplies'     => 'staff_supplies',
+            default              => 'others',
+        };
 
         // Get the financial account
         $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
@@ -213,12 +240,13 @@ class FinanceController extends Controller
             // Create expense
             $expense = Expense::create([
                 'financial_account_id' => $validated['financial_account_id'],
-                'expense_type' => $validated['expense_type'],
-                'description' => $validated['description'],
-                'amount' => $validated['amount'],
-                'expense_date' => $validated['expense_date'],
-                'status' => 'pending',
-                'created_by' => Auth::id(),
+                'expense_type_id'      => $expenseType->id,
+                'expense_type'         => $mappedType, // keep legacy enum for existing reports
+                'description'          => $validated['description'],
+                'amount'               => $validated['amount'],
+                'expense_date'         => $validated['expense_date'],
+                'status'               => 'pending',
+                'created_by'           => Auth::id(),
             ]);
 
             // Record financial transaction (debit from account)
@@ -229,7 +257,7 @@ class FinanceController extends Controller
                 sourceType: 'App\\Models\\Expense',
                 sourceId: $expense->id,
                 description: "Expense: {$validated['description']}",
-                notes: "Expense Type: " . ucfirst(str_replace('_', ' ', $validated['expense_type']))
+                notes: "Expense Type: {$expenseType->expense_name}"
             );
 
             DB::commit();
@@ -272,6 +300,195 @@ class FinanceController extends Controller
         ]);
 
         return back()->with('success', 'Expense rejected.');
+    }
+
+    /**
+     * View expense details
+     */
+    public function viewExpense(Expense $expense)
+    {
+        $expense->load(['financialAccount', 'expenseType', 'createdBy', 'approvedBy']);
+        return view('finance.expenses-view', compact('expense'));
+    }
+
+    /**
+     * Generate PDF for expense
+     */
+    public function expensePdf(Expense $expense)
+    {
+        $expense->load(['financialAccount', 'expenseType', 'createdBy', 'approvedBy']);
+        
+        $pdf = PDF::loadView('finance.expenses-pdf', compact('expense'))
+            ->setPaper('a4', 'portrait');
+        
+        $filename = 'expense-' . $expense->id . '-' . now()->format('Y-m-d') . '.pdf';
+        
+        return $pdf->download($filename);
+    }
+
+    /**
+     * Show edit form for expense
+     */
+    public function editExpense(Expense $expense)
+    {
+        $expense->load(['financialAccount', 'expenseType', 'createdBy']);
+        return view('finance.expenses-edit', compact('expense'));
+    }
+
+    /**
+     * Update expense
+     */
+    public function updateExpense(Request $request, Expense $expense)
+    {
+        // Only allow editing pending expenses
+        if ($expense->status !== 'pending') {
+            return back()->with('error', 'Only pending expenses can be edited.');
+        }
+
+        $validated = $request->validate([
+            'financial_account_id' => 'required|exists:financial_accounts,id',
+            'expense_type_id'      => 'required|exists:expense_types,id',
+            'description'          => 'required|string',
+            'amount'               => 'required|numeric|min:0.01',
+            'expense_date'         => 'required|date',
+        ]);
+
+        // Resolve ExpenseType and ensure it's active
+        $expenseType = \App\Models\ExpenseType::where('id', $validated['expense_type_id'])
+            ->where('status', 'active')
+            ->first();
+
+        if (!$expenseType) {
+            return back()
+                ->withErrors(['expense_type_id' => 'Selected expense type is inactive or invalid.'])
+                ->withInput();
+        }
+
+        // Map master expense type name to legacy enum code
+        $name = strtolower($expenseType->expense_name);
+        $mappedType = match ($name) {
+            'equipment'          => 'equipment',
+            'maintenance'        => 'maintenance',
+            'medicine purchase',
+            'medicine_purchase'  => 'medicine_purchase',
+            'utility',
+            'utilities'          => 'utility',
+            'staff supplies',
+            'staff_supplies'     => 'staff_supplies',
+            default              => 'others',
+        };
+
+        // Get the financial account
+        $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+
+        DB::beginTransaction();
+        try {
+            // If amount or account changed, we need to reverse old transaction and create new one
+            $oldAmount = $expense->amount;
+            $oldAccountId = $expense->financial_account_id;
+            $amountChanged = $oldAmount != $validated['amount'];
+            $accountChanged = $oldAccountId != $validated['financial_account_id'];
+
+            // Reverse old transaction if amount or account changed
+            if ($amountChanged || $accountChanged) {
+                $oldAccount = \App\Models\FinancialAccount::find($oldAccountId);
+                if ($oldAccount) {
+                    // Reverse: credit back the old amount
+                    $oldAccount->refresh();
+                    $oldAccount->credit($oldAmount);
+                    
+                    // Delete or reverse the old financial transaction
+                    \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
+                        ->where('source_id', $expense->id)
+                        ->where('financial_account_id', $oldAccountId)
+                        ->delete();
+                }
+            }
+
+            // Check if new account has sufficient balance (if amount increased or account changed)
+            if ($accountChanged || ($amountChanged && $validated['amount'] > $oldAmount)) {
+                $account->refresh(); // Refresh to get latest balance
+                $balanceNeeded = $accountChanged ? $validated['amount'] : ($validated['amount'] - $oldAmount);
+                if ($account->current_balance < $balanceNeeded) {
+                    DB::rollBack();
+                    return back()->withErrors([
+                        'financial_account_id' => 'Insufficient balance in the selected account. Current balance: $' . number_format($account->current_balance, 2) . ', Required: $' . number_format($balanceNeeded, 2)
+                    ])->withInput();
+                }
+            }
+
+            // Update expense
+            $expense->update([
+                'financial_account_id' => $validated['financial_account_id'],
+                'expense_type_id'      => $expenseType->id,
+                'expense_type'         => $mappedType,
+                'description'          => $validated['description'],
+                'amount'               => $validated['amount'],
+                'expense_date'         => $validated['expense_date'],
+            ]);
+
+            // Create new transaction if amount or account changed
+            if ($amountChanged || $accountChanged) {
+                $transactionService = app(\App\Services\FinancialTransactionService::class);
+                $transactionService->recordExpense(
+                    account: $account,
+                    amount: $validated['amount'],
+                    sourceType: 'App\\Models\\Expense',
+                    sourceId: $expense->id,
+                    description: "Expense: {$validated['description']}",
+                    notes: "Expense Type: {$expenseType->expense_name} (Updated)"
+                );
+            }
+
+            DB::commit();
+
+            return redirect()->route('finance.expenses')
+                ->with('success', 'Expense updated successfully.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Expense update failed: ' . $e->getMessage());
+            return back()->with('error', 'Failed to update expense: ' . $e->getMessage())->withInput();
+        }
+    }
+
+    /**
+     * Delete expense
+     */
+    public function deleteExpense(Expense $expense)
+    {
+        // Only allow deleting pending expenses
+        if ($expense->status !== 'pending') {
+            return back()->with('error', 'Only pending expenses can be deleted.');
+        }
+
+        DB::beginTransaction();
+        try {
+            // Reverse the financial transaction
+            $account = $expense->financialAccount;
+            if ($account) {
+                // Credit back the amount
+                $account->refresh();
+                $account->credit($expense->amount);
+                
+                // Delete the financial transaction
+                \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
+                    ->where('source_id', $expense->id)
+                    ->where('financial_account_id', $expense->financial_account_id)
+                    ->delete();
+            }
+
+            // Delete the expense
+            $expense->delete();
+
+            DB::commit();
+
+            return redirect()->route('finance.expenses')
+                ->with('success', 'Expense deleted successfully and amount refunded to account.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Expense deletion failed: ' . $e->getMessage());
+            return back()->with('error', 'Failed to delete expense: ' . $e->getMessage());
+        }
     }
 
     /**

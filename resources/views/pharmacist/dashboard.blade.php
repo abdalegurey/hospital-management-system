@@ -98,13 +98,13 @@
         </div>
     @endif
 
-    <!-- Sales Statistics Cards -->
+    <!-- Overall Sales Statistics Cards -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-6">
         <!-- Daily Sales -->
         <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
             <div class="flex items-center justify-between">
                 <div>
-                    <p class="text-blue-100 text-sm font-medium">Today's Sales</p>
+                    <p class="text-blue-100 text-sm font-medium">Today's Total Sales</p>
                     <p class="text-3xl font-bold mt-2">₹{{ number_format($dailySales, 2) }}</p>
                     <p class="text-xs mt-2 text-blue-100">{{ $dailyTransactions }} transactions</p>
                 </div>
@@ -138,6 +138,111 @@
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
                     <i class="fas fa-chart-line text-3xl"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pharmacy & Supermarket Sales Breakdown -->
+    <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+        <h2 class="text-2xl font-bold text-gray-900 mb-4">
+            <i class="fas fa-chart-pie text-indigo-600 mr-2"></i>
+            Sales by Category
+        </h2>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Pharmacy Sales -->
+            <div class="border-2 border-purple-200 rounded-lg p-6 bg-gradient-to-br from-purple-50 to-purple-100">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-xl font-bold text-purple-900">
+                        <i class="fas fa-pills mr-2"></i>💊 Pharmacy Sales
+                    </h3>
+                    <span class="px-3 py-1 bg-purple-600 text-white rounded-full text-sm font-bold">
+                        {{ $pharmacyDailyCount }} today
+                    </span>
+                </div>
+                <div class="space-y-3">
+                    <div class="flex justify-between items-center">
+                        <span class="text-purple-700 font-medium">Today:</span>
+                        <span class="text-2xl font-bold text-purple-900">₹{{ number_format($pharmacyDailySales ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-purple-700 font-medium">This Month:</span>
+                        <span class="text-xl font-bold text-purple-800">₹{{ number_format($pharmacyMonthlySales ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center pt-2 border-t border-purple-300">
+                        <span class="text-purple-700 font-bold">Total:</span>
+                        <span class="text-xl font-bold text-purple-900">₹{{ number_format($pharmacyTotalSales ?? 0, 2) }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Supermarket Sales -->
+            <div class="border-2 border-green-200 rounded-lg p-6 bg-gradient-to-br from-green-50 to-green-100">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-xl font-bold text-green-900">
+                        <i class="fas fa-shopping-basket mr-2"></i>🛒 Supermarket Sales
+                    </h3>
+                    <span class="px-3 py-1 bg-green-600 text-white rounded-full text-sm font-bold">
+                        {{ $supermarketDailyCount }} today
+                    </span>
+                </div>
+                <div class="space-y-3">
+                    <div class="flex justify-between items-center">
+                        <span class="text-green-700 font-medium">Today:</span>
+                        <span class="text-2xl font-bold text-green-900">₹{{ number_format($supermarketDailySales ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-green-700 font-medium">This Month:</span>
+                        <span class="text-xl font-bold text-green-800">₹{{ number_format($supermarketMonthlySales ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center pt-2 border-t border-green-300">
+                        <span class="text-green-700 font-bold">Total:</span>
+                        <span class="text-xl font-bold text-green-900">₹{{ number_format($supermarketTotalSales ?? 0, 2) }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sales by Type (Prescription, Walk-in, Invoice) -->
+    <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+        <h2 class="text-2xl font-bold text-gray-900 mb-4">
+            <i class="fas fa-list-alt text-indigo-600 mr-2"></i>
+            Today's Sales by Type
+        </h2>
+        
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <!-- Prescription Sales -->
+            <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-blue-600 text-sm font-medium">Prescription Sales</p>
+                        <p class="text-xl font-bold text-blue-700 mt-1">₹{{ number_format($prescriptionSales ?? 0, 2) }}</p>
+                    </div>
+                    <i class="fas fa-prescription text-blue-400 text-2xl"></i>
+                </div>
+            </div>
+
+            <!-- Walk-in Sales -->
+            <div class="bg-green-50 border border-green-200 rounded-lg p-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-green-600 text-sm font-medium">Walk-in Sales</p>
+                        <p class="text-xl font-bold text-green-700 mt-1">₹{{ number_format($walkInSales ?? 0, 2) }}</p>
+                    </div>
+                    <i class="fas fa-shopping-cart text-green-400 text-2xl"></i>
+                </div>
+            </div>
+
+            <!-- Invoice Sales -->
+            <div class="bg-purple-50 border border-purple-200 rounded-lg p-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-purple-600 text-sm font-medium">Invoice Sales</p>
+                        <p class="text-xl font-bold text-purple-700 mt-1">₹{{ number_format($invoiceSales ?? 0, 2) }}</p>
+                    </div>
+                    <i class="fas fa-file-invoice text-purple-400 text-2xl"></i>
                 </div>
             </div>
         </div>
@@ -403,7 +508,14 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-900">
-                                    {{ $sale->medicine_name }}
+                                    <div class="flex items-center gap-2">
+                                        {{ $sale->medicine_name }}
+                                        @if($sale->medicine && $sale->medicine->category)
+                                            <span class="px-2 py-0.5 text-xs rounded-full {{ $sale->medicine->category->name === 'Pharmacy' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700' }}">
+                                                {{ $sale->medicine->category->name }}
+                                            </span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                     {{ $sale->quantity }}

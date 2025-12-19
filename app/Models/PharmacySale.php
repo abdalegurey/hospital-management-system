@@ -19,19 +19,31 @@ class PharmacySale extends Model
         'invoice_id',
         'pharmacist_id',
         'medicine_id',
+        'type_of_medicine_id',
         'medicine_name',
         'quantity',
         'unit_price',
+        'purchase_price',
         'total_amount',
+        'total_cost',
+        'profit',
+        'profit_percentage',
+        'discount',
         'notes',
         'sold_at',
         'financial_account_id',
+        'return_status',
     ];
 
     protected $casts = [
         'sold_at' => 'datetime',
         'unit_price' => 'decimal:2',
+        'purchase_price' => 'decimal:2',
         'total_amount' => 'decimal:2',
+        'total_cost' => 'decimal:2',
+        'profit' => 'decimal:2',
+        'profit_percentage' => 'decimal:2',
+        'discount' => 'decimal:2',
     ];
 
     /**
@@ -80,6 +92,94 @@ class PharmacySale extends Model
     public function financialAccount()
     {
         return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
+    }
+
+    /**
+     * Get the type of medicine for this sale
+     */
+    public function typeOfMedicine()
+    {
+        return $this->belongsTo(TypeOfMedicine::class, 'type_of_medicine_id');
+    }
+
+    /**
+     * Get returns for this sale
+     */
+    public function returns()
+    {
+        return $this->hasMany(PharmacyReturn::class, 'pharmacy_sale_id');
+    }
+
+    /**
+     * Calculate net revenue after returns
+     */
+    public function getNetRevenueAttribute()
+    {
+        $totalReturns = $this->returns()->sum('total_amount');
+        return max(0, $this->total_amount - $totalReturns);
+    }
+
+    /**
+     * Calculate net profit after returns
+     */
+    public function getNetProfitAttribute()
+    {
+        $profitReversed = $this->returns()->sum('profit');
+        return max(0, ($this->profit ?? 0) - $profitReversed);
+    }
+
+    /**
+     * Get total returned quantity
+     */
+    public function getTotalReturnedQuantityAttribute()
+    {
+        return $this->returns()->sum('quantity');
+    }
+
+    /**
+     * Get total refunded amount
+     */
+    public function getTotalRefundedAmountAttribute()
+    {
+        return $this->returns()->sum('total_amount');
+    }
+
+    /**
+     * Check if sale can be returned
+     */
+    public function canBeReturned()
+    {
+        return $this->total_returned_quantity < $this->quantity && $this->financial_account_id !== null;
+    }
+
+    /**
+     * Update return status based on returned quantity
+     */
+    public function updateReturnStatus()
+    {
+        $returnedQty = $this->total_returned_quantity;
+        
+        if ($returnedQty == 0) {
+            $this->return_status = 'none';
+        } elseif ($returnedQty >= $this->quantity) {
+            $this->return_status = 'returned';
+        } else {
+            $this->return_status = 'partially_returned';
+        }
+        
+        $this->save();
+    }
+
+    /**
+     * Get return status badge
+     */
+    public function getReturnStatusBadgeAttribute()
+    {
+        return match($this->return_status) {
+            'returned' => '<span class="px-2 py-1 bg-red-100 text-red-800 rounded text-xs font-semibold">Returned</span>',
+            'partially_returned' => '<span class="px-2 py-1 bg-orange-100 text-orange-800 rounded text-xs font-semibold">Partially Returned</span>',
+            default => '',
+        };
     }
 
     /**
@@ -147,5 +247,84 @@ class PharmacySale extends Model
         }
         
         return $query->count();
+    }
+
+    /**
+     * Calculate and set profit when creating/updating
+     */
+    protected static function boot()
+    {
+        parent::boot();
+
+        static::saving(function ($sale) {
+            // Calculate profit if purchase_price is set
+            if ($sale->purchase_price !== null) {
+                $sale->total_cost = $sale->quantity * $sale->purchase_price;
+                $sale->profit = $sale->total_amount - $sale->total_cost;
+                
+                // Calculate profit percentage
+                if ($sale->total_cost > 0) {
+                    $sale->profit_percentage = ($sale->profit / $sale->total_cost) * 100;
+                } else {
+                    $sale->profit_percentage = 0;
+                }
+            }
+        });
+
+        static::created(function ($sale) {
+            // Log the sale
+            AuditLog::log('inventory_sale', $sale, null, [
+                'medicine_id' => $sale->medicine_id,
+                'quantity' => $sale->quantity,
+                'total_amount' => $sale->total_amount,
+                'profit' => $sale->profit,
+            ]);
+        });
+    }
+
+    /**
+     * Get total profit for a date range
+     */
+    public static function getTotalProfit($startDate = null, $endDate = null)
+    {
+        $query = self::query();
+        if ($startDate && $endDate) {
+            $query->whereBetween('sold_at', [$startDate, $endDate]);
+        }
+        return $query->sum('profit');
+    }
+
+    /**
+     * Get total revenue for a date range
+     */
+    public static function getTotalRevenue($startDate = null, $endDate = null)
+    {
+        $query = self::query();
+        if ($startDate && $endDate) {
+            $query->whereBetween('sold_at', [$startDate, $endDate]);
+        }
+        return $query->sum('total_amount');
+    }
+
+    /**
+     * Get daily profit
+     */
+    public static function dailyProfit($date = null)
+    {
+        $date = $date ?? Carbon::today();
+        return self::whereDate('sold_at', $date)->sum('profit');
+    }
+
+    /**
+     * Get monthly profit
+     */
+    public static function monthlyProfit($year = null, $month = null)
+    {
+        $year = $year ?? Carbon::now()->year;
+        $month = $month ?? Carbon::now()->month;
+        
+        return self::whereYear('sold_at', $year)
+            ->whereMonth('sold_at', $month)
+            ->sum('profit');
     }
 }

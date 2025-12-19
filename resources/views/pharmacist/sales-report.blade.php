@@ -137,8 +137,12 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit Price</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Discount</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Amount Paid</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Account</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Pharmacist</th>
+                        <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200">
@@ -183,7 +187,54 @@
                                 ₹{{ number_format($sale->total_amount, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                @if($sale->invoice && $sale->invoice->financialAccount)
+                                @php
+                                    // Get discount from invoice or sale
+                                    $discount = 0;
+                                    $amountPaid = $sale->total_amount;
+                                    
+                                    if ($sale->invoice) {
+                                        // Get total discount from invoice payments
+                                        $invoiceDiscount = $sale->invoice->payments()->sum('discount');
+                                        // If invoice has discount but no payment discount, use invoice discount
+                                        if ($invoiceDiscount == 0 && $sale->invoice->discount > 0) {
+                                            $invoiceDiscount = $sale->invoice->discount;
+                                        }
+                                        
+                                        // Calculate discount proportionally for this sale item
+                                        if ($invoiceDiscount > 0 && $sale->invoice->subtotal > 0) {
+                                            $discount = ($sale->total_amount / $sale->invoice->subtotal) * $invoiceDiscount;
+                                        }
+                                        
+                                        // Calculate amount paid proportionally
+                                        if ($sale->invoice->amount_paid > 0 && $sale->invoice->grand_total > 0) {
+                                            $amountPaid = ($sale->total_amount / $sale->invoice->subtotal) * ($sale->invoice->grand_total - $invoiceDiscount);
+                                            // Adjust for actual payment received
+                                            $paymentRatio = $sale->invoice->amount_paid / max($sale->invoice->grand_total - $invoiceDiscount, 0.01);
+                                            $amountPaid = $amountPaid * $paymentRatio;
+                                        } else {
+                                            $amountPaid = max(0, $sale->total_amount - $discount);
+                                        }
+                                    } elseif ($sale->discount) {
+                                        // Use sale's own discount if available
+                                        $discount = $sale->discount;
+                                        $amountPaid = max(0, $sale->total_amount - $discount);
+                                    }
+                                @endphp
+                                @if($discount > 0)
+                                    <span class="text-orange-600 font-semibold">-₹{{ number_format($discount, 2) }}</span>
+                                @else
+                                    <span class="text-gray-400">₹0.00</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-blue-600">
+                                ₹{{ number_format($amountPaid, 2) }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                @if($sale->financialAccount)
+                                    <span class="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs">
+                                        {{ $sale->financialAccount->account_name }}
+                                    </span>
+                                @elseif($sale->invoice && $sale->invoice->financialAccount)
                                     <span class="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs">
                                         {{ $sale->invoice->financialAccount->account_name }}
                                     </span>
@@ -191,13 +242,47 @@
                                     <span class="text-gray-400 text-xs">Not recorded</span>
                                 @endif
                             </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                @if($sale->return_status === 'returned')
+                                    <span class="px-2 py-1 bg-red-100 text-red-800 rounded text-xs font-semibold">
+                                        <i class="fas fa-undo mr-1"></i>Returned
+                                    </span>
+                                @elseif($sale->return_status === 'partially_returned')
+                                    <span class="px-2 py-1 bg-orange-100 text-orange-800 rounded text-xs font-semibold">
+                                        <i class="fas fa-exchange-alt mr-1"></i>Partially Returned
+                                    </span>
+                                @else
+                                    <span class="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-semibold">
+                                        <i class="fas fa-check-circle mr-1"></i>Active
+                                    </span>
+                                @endif
+                                @if($sale->returns->count() > 0)
+                                    <div class="text-xs text-gray-500 mt-1">
+                                        {{ $sale->total_returned_quantity }}/{{ $sale->quantity }} returned
+                                    </div>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                 {{ $sale->pharmacist->name }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-center">
+                                @if($sale->financial_account_id && $sale->canBeReturned())
+                                    <a href="{{ route('pharmacist.sales.return', $sale->id) }}" 
+                                       class="inline-flex items-center px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold rounded-lg transition"
+                                       title="Return/Refund Medicine">
+                                        <i class="fas fa-undo mr-1"></i>
+                                        Return
+                                    </a>
+                                @elseif($sale->return_status === 'returned')
+                                    <span class="text-xs text-gray-400">Fully Returned</span>
+                                @elseif(!$sale->financial_account_id)
+                                    <span class="text-xs text-gray-400" title="No account recorded">N/A</span>
+                                @endif
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-8 text-center text-gray-500">
+                            <td colspan="13" class="px-6 py-8 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-2"></i>
                                 <p>No sales found for selected period</p>
                             </td>
@@ -206,12 +291,75 @@
                 </tbody>
                 @if($sales->count() > 0)
                     <tfoot class="bg-gray-100">
+                        @php
+                            $totalSales = 0;        // Gross sales (before discounts & returns)
+                            $totalDiscount = 0;     // Total discounts applied
+                            $totalAmountPaid = 0;   // Amount actually received (before returns)
+                            $totalRefunded = 0;     // Total refunded amount
+                            
+                            foreach($sales as $sale) {
+                                $totalSales += $sale->total_amount;
+                                $totalRefunded += $sale->total_refunded_amount ?? 0;
+                                
+                                // Calculate discount for this sale
+                                $discount = 0;
+                                $amountPaid = $sale->total_amount;
+                                
+                                if ($sale->invoice) {
+                                    $invoiceDiscount = $sale->invoice->payments()->sum('discount');
+                                    if ($invoiceDiscount == 0 && $sale->invoice->discount > 0) {
+                                        $invoiceDiscount = $sale->invoice->discount;
+                                    }
+                                    
+                                    if ($invoiceDiscount > 0 && $sale->invoice->subtotal > 0) {
+                                        $discount = ($sale->total_amount / $sale->invoice->subtotal) * $invoiceDiscount;
+                                    }
+                                    
+                                    if ($sale->invoice->amount_paid > 0 && $sale->invoice->grand_total > 0) {
+                                        $amountPaid = ($sale->total_amount / $sale->invoice->subtotal) * ($sale->invoice->grand_total - $invoiceDiscount);
+                                        $paymentRatio = $sale->invoice->amount_paid / max($sale->invoice->grand_total - $invoiceDiscount, 0.01);
+                                        $amountPaid = $amountPaid * $paymentRatio;
+                                    } else {
+                                        $amountPaid = max(0, $sale->total_amount - $discount);
+                                    }
+                                } elseif ($sale->discount) {
+                                    $discount = $sale->discount;
+                                    $amountPaid = max(0, $sale->total_amount - $discount);
+                                }
+                                
+                                $totalDiscount += $discount;
+                                $totalAmountPaid += $amountPaid;
+                            }
+                            
+                            // Net amount received after returns
+                            $netAmountReceived = max(0, $totalAmountPaid - $totalRefunded);
+                        @endphp
                         <tr>
-                            <td colspan="6" class="px-6 py-4 text-right font-bold text-gray-900">Total:</td>
+                            <td colspan="6" class="px-6 py-4 text-right font-bold text-gray-900">Total Sales (Gross):</td>
                             <td class="px-6 py-4 font-bold text-green-600">
-                                ₹{{ number_format($sales->sum('total_amount'), 2) }}
+                                ₹{{ number_format($totalSales, 2) }}
                             </td>
-                            <td colspan="2"></td>
+                            <td class="px-6 py-4 font-bold text-orange-600">
+                                -₹{{ number_format($totalDiscount, 2) }}
+                            </td>
+                            <td class="px-6 py-4 font-bold text-blue-600">
+                                ₹{{ number_format($totalAmountPaid, 2) }}
+                            </td>
+                            <td colspan="3"></td>
+                        </tr>
+                        <tr>
+                            <td colspan="6" class="px-6 py-2 text-right font-bold text-red-900">Total Refunded:</td>
+                            <td class="px-6 py-2 font-bold text-red-600">
+                                ₹{{ number_format($totalRefunded, 2) }}
+                            </td>
+                            <td colspan="5"></td>
+                        </tr>
+                        <tr>
+                            <td colspan="6" class="px-6 py-4 text-right font-bold text-gray-900">Net Sales (After Returns):</td>
+                            <td class="px-6 py-4 font-bold text-green-700">
+                                ₹{{ number_format($netAmountReceived, 2) }}
+                            </td>
+                            <td colspan="6"></td>
                         </tr>
                     </tfoot>
                 @endif

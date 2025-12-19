@@ -76,7 +76,7 @@
                 <!-- Payment Details -->
                 <div class="border-t pt-6 mb-6">
                     <h3 class="text-lg font-semibold text-gray-900 mb-4">Payment Details</h3>
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Financial Account <span class="text-red-500">*</span></label>
                             <select name="financial_account_id" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
@@ -103,9 +103,30 @@
                             </select>
                         </div>
                         <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
+                            <input type="number" name="discount" id="discount" min="0" step="0.01" value="0.00"
+                                   class="discount-input w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+                                   placeholder="0.00">
+                            <p class="text-xs text-gray-500 mt-1">Enter discount amount</p>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-gray-50 p-4 rounded-md">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Subtotal</label>
+                            <input type="text" id="subtotal" readonly
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md bg-white font-semibold"
+                                   value="$0.00">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
+                            <input type="text" id="discount-display" readonly
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md bg-white font-semibold text-red-600"
+                                   value="$0.00">
+                        </div>
+                        <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Total Amount</label>
                             <input type="text" id="grand-total" readonly
-                                   class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100 font-bold text-lg"
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md bg-white font-bold text-lg text-blue-600"
                                    value="$0.00">
                         </div>
                     </div>
@@ -216,6 +237,11 @@ function attachEventListeners() {
             calculateRowTotal(row);
         });
     });
+
+    // Add discount input listener
+    document.getElementById('discount').addEventListener('input', function() {
+        calculateTotal();
+    });
 }
 
 function calculateRowTotal(row) {
@@ -232,7 +258,12 @@ function calculateTotal() {
         subtotal += parseFloat(input.value) || 0;
     });
     
-    document.getElementById('grand-total').value = `$${subtotal.toFixed(2)}`;
+    const discount = parseFloat(document.getElementById('discount').value) || 0;
+    const grandTotal = Math.max(0, subtotal - discount);
+    
+    document.getElementById('subtotal').value = `$${subtotal.toFixed(2)}`;
+    document.getElementById('discount-display').value = `$${discount.toFixed(2)}`;
+    document.getElementById('grand-total').value = `$${grandTotal.toFixed(2)}`;
 }
 
 // Initial attachment

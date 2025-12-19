@@ -19,7 +19,24 @@ class Supplier extends Model
         'country',
         'notes',
         'status',
+        'total_balance',
+        'last_payment_date',
+        'last_purchase_date',
     ];
+
+    protected $casts = [
+        'total_balance' => 'decimal:2',
+        'last_payment_date' => 'datetime',
+        'last_purchase_date' => 'datetime',
+    ];
+
+    /**
+     * Get all medicines linked to this supplier
+     */
+    public function medicines()
+    {
+        return $this->hasMany(Medicine::class);
+    }
 
     /**
      * Get all purchases from this supplier
@@ -43,6 +60,83 @@ class Supplier extends Model
     public function getTotalPurchasesAttribute()
     {
         return $this->purchases()->count();
+    }
+
+    /**
+     * Payments made to this supplier
+     */
+    public function payments()
+    {
+        return $this->hasMany(SupplierPayment::class);
+    }
+
+    /**
+     * Total amount payable to supplier
+     * Calculated as SUM of (NET purchase cost after discount of ALL inventory items linked to this supplier)
+     * This is the CLEAR ADDITION logic: Total = Item 1 + Item 2 + Item 3 + ...
+     * Uses net_cost (after discount) for accurate accounting
+     */
+    public function getTotalPayableAttribute()
+    {
+        // Get all medicines linked to this supplier and sum their NET purchase costs (after discount)
+        $medicines = $this->medicines()->get();
+        $totalPayable = 0;
+        
+        foreach ($medicines as $medicine) {
+            // supplier_payable already uses net_cost from Medicine model
+            $totalPayable += $medicine->supplier_payable;
+        }
+        
+        return $totalPayable;
+    }
+
+    /**
+     * Total amount paid to supplier
+     */
+    public function getTotalPaidAttribute()
+    {
+        return $this->payments()->sum('amount');
+    }
+
+    /**
+     * Remaining balance to supplier (use database value or calculate)
+     */
+    public function getBalanceAttribute()
+    {
+        // Use database balance if available, otherwise calculate
+        if (isset($this->attributes['total_balance'])) {
+            return $this->attributes['total_balance'];
+        }
+        return max(0, $this->total_payable - $this->total_paid);
+    }
+
+    /**
+     * Update supplier balance
+     */
+    public function updateBalance()
+    {
+        $this->total_balance = max(0, $this->total_payable - $this->total_paid);
+        $this->save();
+    }
+
+    /**
+     * Payment status: paid / partial / unpaid / none
+     */
+    public function getPaymentStatusAttribute(): string
+    {
+        if ($this->total_payable <= 0) {
+            return 'none';
+        }
+
+        if ($this->balance <= 0.01) {
+            return 'paid';
+        }
+
+        if ($this->total_paid > 0) {
+            return 'partial';
+        }
+
+        return 'unpaid';
     }
 
     /**

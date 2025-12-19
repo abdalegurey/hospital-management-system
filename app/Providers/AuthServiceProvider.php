@@ -207,6 +207,26 @@ class AuthServiceProvider extends ServiceProvider
         Gate::define('finance.view_expenses', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
         
         // ========================================
+        // INVENTORY MANAGEMENT PERMISSIONS
+        // ========================================
+        // Admin & Accountant: Full access to all inventory features including profit data
+        // Pharmacist/Store Staff: Can view inventory and sales, but no profit/supplier balance access
+        
+        Gate::define('inventory.view', fn($user) => in_array($user->role, ['Admin', 'Accountant', 'Pharmacist']));
+        Gate::define('inventory.manage', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
+        Gate::define('inventory.view_profit', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
+        Gate::define('inventory.view_reports', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
+        
+        // Supplier management (Admin & Accountant only)
+        Gate::define('supplier.view', fn($user) => in_array($user->role, ['Admin', 'Accountant', 'Pharmacist']));
+        Gate::define('supplier.manage', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
+        Gate::define('supplier.make_payment', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
+        
+        // Sales tracking (all roles can view, but profit only for Admin & Accountant)
+        Gate::define('sales.view', fn($user) => in_array($user->role, ['Admin', 'Accountant', 'Pharmacist']));
+        Gate::define('sales.view_profit', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
+        
+        // ========================================
         // LAB REQUEST PERMISSIONS (NEW SYSTEM)
         // ========================================
         Gate::define('create_lab_requests', fn($user) => in_array($user->role, ['Admin', 'Doctor']));

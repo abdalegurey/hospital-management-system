@@ -181,6 +181,45 @@
           </a>
         </li>
 
+        <!-- ============================================ -->
+        <!-- 💰 SUPPLIER PAYMENTS -->
+        <!-- ============================================ -->
+        @can('supplier.make_payment')
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">💰 Supplier Payments</li>
+
+        <!-- Supplier List -->
+        <li class="relative">
+          <a href="{{ route('inventory.suppliers.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('inventory.suppliers.index') && !request()->routeIs('inventory.suppliers.payables') && !request()->routeIs('inventory.suppliers.payment-history') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-truck text-xl mr-4"></i>
+            <span>Supplier List</span>
+          </a>
+        </li>
+
+        <!-- Supplier Payables -->
+        <li class="relative">
+          <a href="{{ route('inventory.suppliers.payables') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('inventory.suppliers.payables') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
+            <span>Supplier Payables</span>
+          </a>
+        </li>
+
+        <!-- Pay Supplier -->
+        <li class="relative">
+          <a href="{{ route('inventory.suppliers.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-money-bill-wave text-xl mr-4"></i>
+            <span>Pay Supplier</span>
+          </a>
+        </li>
+
+        <!-- Payment History -->
+        <li class="relative">
+          <a href="{{ route('inventory.suppliers.payment-history') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('inventory.suppliers.payment-history') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-history text-xl mr-4"></i>
+            <span>Payment History</span>
+          </a>
+        </li>
+        @endcan
+
         <!-- Reset / Delete All Transactions (Testing) -->
         <li class="relative">
           <a href="{{ route('financial-reset.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-red-300 hover:bg-red-900 transition">
@@ -274,6 +313,14 @@
           <a href="{{ route('prescriptions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-prescription text-xl mr-4"></i>
             <span>Prescriptions</span>
+          </a>
+        </li>
+
+        <!-- Type of Medicines -->
+        <li class="relative">
+          <a href="{{ route('type-of-medicines.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-pills text-xl mr-4"></i>
+            <span>Type of Medicines</span>
           </a>
         </li>
 
@@ -495,6 +542,14 @@
           </a>
         </li>
 
+        <!-- Returns & Refunds -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.returns') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-undo text-xl mr-4"></i>
+            <span>Returns & Refunds</span>
+          </a>
+        </li>
+
         <!-- Transactions -->
         <li class="relative">
           <a href="{{ route('pharmacist.transactions') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -527,48 +582,168 @@
           </a>
         </li>
 
-        <!-- Inventory Management Section -->
+        <!-- ============================================ -->
+        <!-- 📦 INVENTORY MANAGEMENT SECTION -->
+        <!-- ============================================ -->
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">📦 Inventory Management</li>
 
-        <!-- Medicine Stock -->
+        <!-- STEP 1: View Inventory Stock -->
         <li class="relative">
           <a href="{{ route('pharmacist.inventory') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-boxes text-xl mr-4"></i>
-            <span>Medicine Stock</span>
+            <span>📋 Step 1: View Inventory Stock</span>
           </a>
         </li>
 
-        <!-- Medicine Purchases (New Orders) -->
+        <!-- STEP 2: Medicine Purchases -->
         <li class="relative">
-          <a href="{{ route('pharmacist.purchases') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+          <a href="{{ route('pharmacist.purchases') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('pharmacist.purchases*') ? 'bg-gray-700' : '' }}">
             <i class="fas fa-shopping-cart text-xl mr-4"></i>
-            <span>Medicine Purchases</span>
-            <span class="ml-2 text-xs bg-indigo-500 text-white px-2 py-0.5 rounded">New Orders</span>
+            <span>🛒 Step 2: Medicine Purchases</span>
           </a>
+          <!-- Sub-menu -->
+          <ul class="ml-8 mt-2 space-y-1">
+            <li>
+              <a href="{{ route('pharmacist.purchases') }}" class="flex items-center py-2 pl-4 text-xs text-gray-400 hover:text-white transition">
+                <span class="w-2 h-2 bg-indigo-500 rounded-full mr-2"></span>
+                All Purchases
+              </a>
+            </li>
+            <li>
+              <a href="{{ route('pharmacist.purchases.create') }}" class="flex items-center py-2 pl-4 text-xs text-gray-400 hover:text-white transition">
+                <span class="w-2 h-2 bg-green-500 rounded-full mr-2"></span>
+                ➕ New Purchase
+              </a>
+            </li>
+          </ul>
         </li>
 
-        <!-- Quick Restock -->
+        <!-- STEP 3: Quick Restock -->
         <li class="relative">
           <a href="{{ route('pharmacist.restock') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-plus-circle text-xl mr-4"></i>
-            <span>Quick Restock</span>
+            <span>⚡ Step 3: Quick Restock</span>
             <span class="ml-2 text-xs bg-green-500 text-white px-2 py-0.5 rounded">Existing</span>
           </a>
         </li>
 
-        <!-- Suppliers -->
+        <!-- STEP 4: Restore Inventory -->
         <li class="relative">
-          <a href="{{ route('pharmacist.suppliers') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
-            <i class="fas fa-truck text-xl mr-4"></i>
-            <span>Suppliers</span>
+          <a href="{{ route('pharmacist.restore-inventory') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-undo text-xl mr-4"></i>
+            <span>🔄 Step 4: Restore Inventory</span>
           </a>
         </li>
 
-        <!-- Purchase Reports -->
+        <!-- STEP 5: Suppliers Management -->
         <li class="relative">
-          <a href="{{ route('pharmacist.purchases') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
-            <i class="fas fa-file-pdf text-xl mr-4"></i>
-            <span>Purchase Reports</span>
+          <a href="{{ route('pharmacist.suppliers') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-truck text-xl mr-4"></i>
+            <span>🚚 Step 5: Suppliers</span>
+          </a>
+        </li>
+
+        <!-- ============================================ -->
+        <!-- 💰 SUPPLIER PAYMENTS (Admin/Accountant ONLY) -->
+        <!-- ============================================ -->
+        @can('supplier.make_payment')
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">💰 Supplier Payments</li>
+
+        <!-- Supplier List -->
+        <li class="relative">
+          <a href="{{ route('inventory.suppliers.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('inventory.suppliers.index') && !request()->routeIs('inventory.suppliers.payables') && !request()->routeIs('inventory.suppliers.payment-history') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-truck text-xl mr-4"></i>
+            <span>Supplier List</span>
+            <span class="ml-auto text-xs bg-yellow-500 text-white px-2 py-0.5 rounded">Admin/Accountant</span>
+          </a>
+        </li>
+
+        <!-- Supplier Payables -->
+        <li class="relative">
+          <a href="{{ route('inventory.suppliers.payables') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('inventory.suppliers.payables') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
+            <span>Supplier Payables</span>
+            <span class="ml-auto text-xs bg-yellow-500 text-white px-2 py-0.5 rounded">Admin/Accountant</span>
+          </a>
+        </li>
+
+        <!-- Pay Supplier -->
+        <li class="relative">
+          <a href="{{ route('inventory.suppliers.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-money-bill-wave text-xl mr-4"></i>
+            <span>Pay Supplier</span>
+            <span class="ml-auto text-xs bg-yellow-500 text-white px-2 py-0.5 rounded">Admin/Accountant</span>
+          </a>
+        </li>
+
+        <!-- Payment History -->
+        <li class="relative">
+          <a href="{{ route('inventory.suppliers.payment-history') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('inventory.suppliers.payment-history') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-history text-xl mr-4"></i>
+            <span>Payment History</span>
+            <span class="ml-auto text-xs bg-yellow-500 text-white px-2 py-0.5 rounded">Admin/Accountant</span>
+          </a>
+        </li>
+        @endcan
+
+        <!-- ============================================ -->
+        <!-- 📈 REPORTS & ANALYTICS -->
+        <!-- ============================================ -->
+        @can('inventory.view_reports')
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">📈 Reports & Analytics</li>
+
+        <!-- Full Inventory Management (Admin/Accountant) -->
+        <li class="relative">
+          <a href="{{ route('inventory.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-bar text-xl mr-4"></i>
+            <span>📊 Full Inventory Dashboard</span>
+            <span class="ml-auto text-xs bg-blue-500 text-white px-2 py-0.5 rounded">Admin/Accountant</span>
+          </a>
+        </li>
+
+        <!-- Inventory Reports -->
+        <li class="relative">
+          <a href="{{ route('inventory.reports') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-chart-line text-xl mr-4"></i>
+            <span>📈 Inventory Reports</span>
+          </a>
+        </li>
+
+        <!-- Inventory Sales -->
+        <li class="relative">
+          <a href="{{ route('inventory.sales.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-shopping-bag text-xl mr-4"></i>
+            <span>🛍️ Inventory Sales</span>
+          </a>
+        </li>
+
+        <!-- Inventory Returns -->
+        <li class="relative">
+          <a href="{{ route('inventory.returns.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-undo-alt text-xl mr-4"></i>
+            <span>↩️ Inventory Returns</span>
+          </a>
+        </li>
+
+        <!-- Audit Logs -->
+        <li class="relative">
+          <a href="{{ route('inventory.audit-logs') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-clipboard-list text-xl mr-4"></i>
+            <span>📋 Audit Logs</span>
+          </a>
+        </li>
+        @endcan
+
+        <!-- ============================================ -->
+        <!-- ⚙️ MASTER DATA -->
+        <!-- ============================================ -->
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">⚙️ Master Data</li>
+
+        <!-- Type of Medicines -->
+        <li class="relative">
+          <a href="{{ route('type-of-medicines.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-pills text-xl mr-4"></i>
+            <span>💊 Type of Medicines</span>
           </a>
         </li>
       @endif
@@ -665,7 +840,23 @@
       @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Financial</li>
         
-        <!-- Billing -->
+        <!-- Expenses -->
+        <li class="relative">
+          <a href="{{ route('finance.expenses') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-receipt text-xl mr-4"></i>
+            <span>Expenses</span>
+          </a>
+        </li>
+
+        <!-- Expense Types (Master Data) -->
+        <li class="relative">
+          <a href="{{ route('expense-types.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-tags text-xl mr-4"></i>
+            <span>Expense Types</span>
+          </a>
+        </li>
+
+        <!-- Billing (Invoices) -->
         <li class="relative">
           <a href="{{ route('billing.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-dollar-sign text-xl mr-4"></i>

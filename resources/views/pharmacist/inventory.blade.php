@@ -13,9 +13,38 @@
                 <a href="{{ route('pharmacist.transactions') }}" class="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 transition">
                     <i class="fas fa-exchange-alt mr-2"></i>Transaction History
                 </a>
-                <a href="{{ route('pharmacist.restock') }}" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition">
+                <a href="{{ route('pharmacist.restock') }}" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition shadow-lg">
                     <i class="fas fa-plus-circle mr-2"></i>Restock Medicine
                 </a>
+            </div>
+        </div>
+
+        <!-- Quick Actions Panel -->
+        <div class="bg-gradient-to-r from-green-50 to-purple-50 border-2 border-green-200 rounded-lg shadow-lg p-6 mb-6">
+            <div class="flex items-center justify-between flex-wrap gap-4">
+                <div>
+                    <h3 class="text-xl font-bold text-gray-900 mb-2">
+                        <i class="fas fa-bolt text-yellow-500 mr-2"></i>Quick Actions
+                    </h3>
+                    <p class="text-sm text-gray-600">Quick access to inventory management tools</p>
+                </div>
+                <div class="flex gap-4 flex-wrap">
+                    <a href="{{ route('pharmacist.restock') }}" 
+                       class="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition shadow-lg flex items-center gap-3 font-semibold hover:shadow-xl">
+                        <i class="fas fa-plus-circle text-2xl"></i>
+                        <div class="text-left">
+                            <div class="text-base font-bold">Restock Medicine</div>
+                            <div class="text-xs opacity-90">Add stock to existing medicines</div>
+                        </div>
+                    </a>
+                    <div class="px-6 py-3 bg-purple-600 text-white rounded-lg shadow-lg flex items-center gap-3 font-semibold">
+                        <i class="fas fa-undo text-2xl"></i>
+                        <div class="text-left">
+                            <div class="text-base font-bold">Restore Inventory</div>
+                            <div class="text-xs opacity-90">Use Restore button in table below</div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -133,19 +162,37 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{{ $medicine->sku ?? 'N/A' }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                @php
-                                    $typeLabel = match($medicine->medicine_type) {
-                                        'syrup' => 'Syrup / Sharoobo',
-                                        'tablet' => 'Tablet / Pills / Kaniiniyaal',
-                                        'injection' => 'Injection / Irbado',
-                                        'iv_fluid' => 'IV Fluid / Drip / Faleembo',
-                                        default => '—',
-                                    };
-                                @endphp
-                                {{ $typeLabel }}
+                                @if($medicine->typeOfMedicine)
+                                    <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-semibold">
+                                        {{ $medicine->typeOfMedicine->type_name }}
+                                    </span>
+                                @elseif($medicine->medicine_type)
+                                    @php
+                                        $typeLabel = match($medicine->medicine_type) {
+                                            'syrup' => 'Syrup / Sharoobo',
+                                            'tablet' => 'Tablet / Pills / Kaniiniyaal',
+                                            'injection' => 'Injection / Irbado',
+                                            'iv_fluid' => 'IV Fluid / Drip / Faleembo',
+                                            default => '—',
+                                        };
+                                    @endphp
+                                    <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-xs font-semibold">
+                                        {{ $typeLabel }}
+                                    </span>
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                {{ $medicine->category->name ?? 'Uncategorized' }}
+                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                @if($medicine->category)
+                                    <span class="px-2 py-1 bg-purple-100 text-purple-800 rounded-full text-xs font-semibold">
+                                        {{ $medicine->category->name }}
+                                    </span>
+                                @else
+                                    <span class="px-2 py-1 bg-gray-100 text-gray-600 rounded-full text-xs font-semibold">
+                                        Uncategorized
+                                    </span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm">
                                 <span class="font-bold {{ $medicine->stock_quantity <= 0 ? 'text-red-600' : ($medicine->isLowStock() ? 'text-yellow-600' : 'text-green-600') }}">
@@ -190,9 +237,16 @@
                                     
                                     <!-- Restock Button -->
                                     <a href="{{ route('pharmacist.restock', ['medicine_id' => $medicine->id]) }}" 
-                                       class="text-green-600 hover:text-green-900 font-medium"
-                                       title="Restock">
-                                        <i class="fas fa-plus-circle"></i>
+                                       class="px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200 font-medium text-xs"
+                                       title="Restock Medicine">
+                                        <i class="fas fa-plus-circle mr-1"></i>Restock
+                                    </a>
+
+                                    <!-- Restore Inventory Button -->
+                                    <a href="{{ route('pharmacist.inventory.restore', $medicine->id) }}"
+                                       class="px-2 py-1 bg-purple-100 text-purple-700 rounded hover:bg-purple-200 font-medium text-xs"
+                                       title="Restore Inventory (Full / Partial)">
+                                        <i class="fas fa-undo mr-1"></i>Restore
                                     </a>
                                     
                                     <!-- Delete Button -->
@@ -319,12 +373,55 @@ function viewMedicine(id) {
                         <p class="font-semibold">${data.min_stock_level}</p>
                     </div>
                     <div>
-                        <p class="text-sm text-gray-600">Selling Price</p>
+                        <p class="text-sm text-gray-600">Selling Price (Unit)</p>
                         <p class="font-semibold">$${parseFloat(data.unit_price).toFixed(2)}</p>
                     </div>
                     <div>
                         <p class="text-sm text-gray-600">Total Value</p>
                         <p class="font-semibold">$${(data.stock_quantity * data.unit_price).toFixed(2)}</p>
+                    </div>
+
+                    <!-- Inventory Analytics -->
+                    <div class="col-span-2 mt-4 border-t pt-4">
+                        <h5 class="text-md font-bold text-gray-900 mb-2">Inventory Statistics</h5>
+                        <div class="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
+                            <div>
+                                <p class="text-gray-600">Purchase Price (Unit)</p>
+                                <p class="font-semibold">
+                                    ${data.purchase_unit_cost && data.purchase_unit_cost > 0 ? `$${parseFloat(data.purchase_unit_cost).toFixed(2)}` : 'N/A'}
+                                </p>
+                            </div>
+                            <div>
+                                <p class="text-gray-600">Quantity Purchased</p>
+                                <p class="font-semibold">${data.total_purchased_qty}</p>
+                            </div>
+                            <div>
+                                <p class="text-gray-600">Quantity Remaining</p>
+                                <p class="font-semibold">${data.stock_quantity}</p>
+                            </div>
+                            <div>
+                                <p class="text-gray-600">Quantity Sold</p>
+                                <p class="font-semibold">${data.total_sold_qty}</p>
+                            </div>
+                            <div>
+                                <p class="text-gray-600">Total Purchase Cost</p>
+                                <p class="font-semibold">
+                                    $${parseFloat(data.total_purchase_cost || 0).toFixed(2)}
+                                </p>
+                            </div>
+                            <div>
+                                <p class="text-gray-600">Total Selling Value</p>
+                                <p class="font-semibold text-green-700">
+                                    $${parseFloat(data.total_selling_value || 0).toFixed(2)}
+                                </p>
+                            </div>
+                            <div>
+                                <p class="text-gray-600">Profit Earned</p>
+                                <p class="font-semibold ${data.profit >= 0 ? 'text-green-700' : 'text-red-700'}">
+                                    $${parseFloat(data.profit || 0).toFixed(2)}
+                                </p>
+                            </div>
+                        </div>
                     </div>
                     ${data.expiry_date ? `
                     <div class="col-span-2">
@@ -366,58 +463,98 @@ function editMedicine(id) {
         })
         .then(data => {
             const currentType = data.medicine_type || '';
+            const currentTypeOfMedicineId = data.type_of_medicine_id || '';
+            const currentCategoryId = data.category_id || '';
+            
+            // Build TypeOfMedicine options
+            let typeOfMedicineOptions = '<option value="">Select type</option>';
+            if (data.type_of_medicines && data.type_of_medicines.length > 0) {
+                data.type_of_medicines.forEach(type => {
+                    const selected = currentTypeOfMedicineId == type.id ? 'selected' : '';
+                    typeOfMedicineOptions += `<option value="${type.id}" ${selected}>${type.type_name}</option>`;
+                });
+            }
+            
+            // Build Category options
+            let categoryOptions = '<option value="">Select category</option>';
+            if (data.categories && data.categories.length > 0) {
+                data.categories.forEach(category => {
+                    const selected = currentCategoryId == category.id ? 'selected' : '';
+                    categoryOptions += `<option value="${category.id}" ${selected}>${category.name}</option>`;
+                });
+            } else {
+                // If no categories exist, create default ones or show message
+                categoryOptions += '<option value="">No categories available - Please create categories first</option>';
+            }
+            
             const html = `
                 <form onsubmit="updateMedicine(event, ${id})" class="space-y-4">
                     <div class="grid grid-cols-2 gap-4">
                         <div class="col-span-2">
                             <label class="block text-sm font-medium text-gray-700 mb-1">Medicine Name *</label>
-                            <input type="text" name="name" value="${data.name}" required
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                            <input type="text" name="name" value="${data.name || ''}" required
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Generic Name</label>
                             <input type="text" name="generic_name" value="${data.generic_name || ''}"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                         </div>
                         <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Medicine Type / Dosage Form</label>
-                            <select name="medicine_type" class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                                <option value="" ${!currentType ? 'selected' : ''}>Select type</option>
-                                <option value="syrup" ${currentType === 'syrup' ? 'selected' : ''}>Syrup / Sharoobo</option>
-                                <option value="tablet" ${currentType === 'tablet' ? 'selected' : ''}>Tablet / Pills / Kaniiniyaal</option>
-                                <option value="injection" ${currentType === 'injection' ? 'selected' : ''}>Injection / Irbado</option>
-                                <option value="iv_fluid" ${currentType === 'iv_fluid' ? 'selected' : ''}>IV Fluid / Drip / Faleembo</option>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Category *</label>
+                            <select name="category_id" required class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                                ${categoryOptions}
                             </select>
+                            <p class="text-xs text-gray-500 mt-1">Select medicine category (e.g., Pharmacy, Supermarket)</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Medicine Type / Dosage Form *</label>
+                            <select name="type_of_medicine_id" required class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                                ${typeOfMedicineOptions}
+                            </select>
+                            <p class="text-xs text-gray-500 mt-1">Select from available medicine types</p>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Manufacturer</label>
                             <input type="text" name="manufacturer" value="${data.manufacturer || ''}"
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                         </div>
                         <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Selling Price *</label>
-                            <input type="number" name="unit_price" value="${data.unit_price}" step="0.01" required
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Stock Quantity *</label>
+                            <input type="number" name="stock_quantity" value="${data.stock_quantity || 0}" min="0" required
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                            <p class="text-xs text-gray-500 mt-1">Current stock quantity (editable)</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Purchase Price (per unit)</label>
+                            <input type="number" name="cost" value="${data.cost || 0}" step="0.01" min="0"
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                            <p class="text-xs text-gray-500 mt-1">Average purchase price per unit</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Selling Price (per unit) *</label>
+                            <input type="number" name="unit_price" value="${data.unit_price || 0}" step="0.01" min="0" required
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Min Stock Level *</label>
-                            <input type="number" name="min_stock_level" value="${data.min_stock_level || 10}" required
-                                   class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                            <input type="number" name="min_stock_level" value="${data.min_stock_level || 10}" min="0" required
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                         </div>
                         <div class="col-span-2">
                             <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
                             <textarea name="description" rows="3"
-                                      class="w-full px-3 py-2 border border-gray-300 rounded-md">${data.description || ''}</textarea>
+                                      class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">${data.description || ''}</textarea>
                         </div>
                     </div>
-                    <div class="flex gap-3 pt-4">
+                    <div class="flex gap-3 pt-4 border-t">
                         <button type="button" onclick="closeEditModal()" 
-                                class="flex-1 px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400">
+                                class="flex-1 px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400 transition">
                             Cancel
                         </button>
                         <button type="submit" 
-                                class="flex-1 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
-                            Update Medicine
+                                class="flex-1 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition">
+                            <i class="fas fa-save mr-2"></i>Update Medicine
                         </button>
                     </div>
                 </form>
@@ -437,27 +574,45 @@ function closeEditModal() {
 function updateMedicine(event, id) {
     event.preventDefault();
     const formData = new FormData(event.target);
+    const data = Object.fromEntries(formData);
+    
+    // Convert numeric fields to proper types
+    if (data.stock_quantity) data.stock_quantity = parseInt(data.stock_quantity) || 0;
+    if (data.cost) data.cost = parseFloat(data.cost) || 0;
+    if (data.unit_price) data.unit_price = parseFloat(data.unit_price) || 0;
+    if (data.min_stock_level) data.min_stock_level = parseInt(data.min_stock_level) || 0;
+    if (data.type_of_medicine_id && data.type_of_medicine_id === '') delete data.type_of_medicine_id;
+    if (data.category_id && data.category_id === '') delete data.category_id;
     
     fetch(`/pharmacy/inventory/${id}`, {
         method: 'PUT',
         headers: {
             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
             'Content-Type': 'application/json',
+            'Accept': 'application/json',
         },
-        body: JSON.stringify(Object.fromEntries(formData))
+        body: JSON.stringify(data)
     })
-    .then(response => response.json())
+    .then(response => {
+        if (!response.ok) {
+            return response.json().then(err => {
+                throw new Error(err.message || 'Update failed');
+            });
+        }
+        return response.json();
+    })
     .then(data => {
         if (data.success) {
             alert('Medicine updated successfully!');
             closeEditModal();
             location.reload();
         } else {
-            alert('Error updating medicine');
+            alert(data.message || 'Error updating medicine');
         }
     })
     .catch(error => {
-        alert('Error updating medicine');
+        console.error('Update error:', error);
+        alert('Error updating medicine: ' + error.message);
     });
 }
 

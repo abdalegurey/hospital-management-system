@@ -103,7 +103,9 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Medicine</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Quantity</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Unit Price</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Total</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Subtotal</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Discount</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Paid Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Account</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Pharmacist</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
@@ -128,8 +130,18 @@
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-700">
                                 ${{ number_format($sale->unit_price, 2) }}
                             </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-700">
+                                ${{ number_format($sale->quantity * $sale->unit_price, 2) }}
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                <span class="font-bold text-green-600">${{ number_format($sale->total_amount, 2) }}</span>
+                                @if($sale->discount && $sale->discount > 0)
+                                    <span class="font-semibold text-red-600">-${{ number_format($sale->discount, 2) }}</span>
+                                @else
+                                    <span class="text-gray-400">$0.00</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-right">
+                                <span class="font-bold text-green-600">${{ number_format($sale->total_amount - ($sale->discount ?? 0), 2) }}</span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                 @if($sale->financialAccount)
@@ -151,6 +163,11 @@
                                     <a href="{{ route('pharmacist.walk-in-sale.edit', $sale->id) }}" class="text-yellow-600 hover:text-yellow-900" title="Edit">
                                         <i class="fas fa-edit"></i>
                                     </a>
+                                    @if($sale->financial_account_id)
+                                        <a href="{{ route('pharmacist.sales.return', $sale->id) }}" class="text-orange-600 hover:text-orange-900" title="Return/Refund">
+                                            <i class="fas fa-undo"></i>
+                                        </a>
+                                    @endif
                                     <button onclick="confirmDelete({{ $sale->id }})" class="text-red-600 hover:text-red-900" title="Delete">
                                         <i class="fas fa-trash"></i>
                                     </button>
@@ -159,7 +176,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="8" class="px-6 py-12 text-center">
+                            <td colspan="10" class="px-6 py-12 text-center">
                                 <div class="flex flex-col items-center">
                                     <i class="fas fa-shopping-cart text-6xl text-gray-300 mb-4"></i>
                                     <p class="text-gray-500 text-lg">No walk-in sales found</p>
@@ -227,7 +244,9 @@ function viewSale(saleId) {
                         <p class="text-sm text-gray-700"><strong>Medicine:</strong> ${data.medicine_name}</p>
                         <p class="text-sm text-gray-700"><strong>Quantity:</strong> ${data.quantity}</p>
                         <p class="text-sm text-gray-700"><strong>Unit Price:</strong> $${data.unit_price}</p>
-                        <p class="text-lg font-bold text-green-600 mt-2">Total: $${data.total_amount}</p>
+                        <p class="text-sm text-gray-700"><strong>Subtotal:</strong> $${(data.quantity * data.unit_price).toFixed(2)}</p>
+                        ${data.discount && data.discount > 0 ? `<p class="text-sm text-red-600"><strong>Discount:</strong> -$${parseFloat(data.discount).toFixed(2)}</p>` : ''}
+                        <p class="text-lg font-bold text-green-600 mt-2">Paid Amount: $${(data.total_amount - (data.discount || 0)).toFixed(2)}</p>
                     </div>
                     ${data.notes ? `<p class="text-sm text-gray-600"><strong>Notes:</strong> ${data.notes}</p>` : ''}
                     <p class="text-sm text-gray-600"><strong>Pharmacist:</strong> ${data.pharmacist}</p>

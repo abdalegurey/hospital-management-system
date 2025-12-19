@@ -39,14 +39,18 @@
 
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Expense Type <span class="text-red-500">*</span></label>
-                        <select name="expense_type" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
-                            <option value="equipment" {{ old('expense_type') == 'equipment' ? 'selected' : '' }}>Equipment</option>
-                            <option value="maintenance" {{ old('expense_type') == 'maintenance' ? 'selected' : '' }}>Maintenance</option>
-                            <option value="medicine_purchase" {{ old('expense_type') == 'medicine_purchase' ? 'selected' : '' }}>Medicine Purchase</option>
-                            <option value="utility" {{ old('expense_type') == 'utility' ? 'selected' : '' }}>Utility</option>
-                            <option value="staff_supplies" {{ old('expense_type') == 'staff_supplies' ? 'selected' : '' }}>Staff Supplies</option>
-                            <option value="others" {{ old('expense_type') == 'others' ? 'selected' : '' }}>Others</option>
+                        <select name="expense_type_id" required
+                                class="w-full px-4 py-2 border border-gray-300 rounded-md @error('expense_type_id') border-red-500 @enderror">
+                            <option value="">-- Select Expense Type --</option>
+                            @foreach(\App\Models\ExpenseType::active()->orderBy('expense_name')->get() as $type)
+                                <option value="{{ $type->id }}" {{ old('expense_type_id') == $type->id ? 'selected' : '' }}>
+                                    {{ $type->expense_name }}
+                                </option>
+                            @endforeach
                         </select>
+                        @error('expense_type_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Amount <span class="text-red-500">*</span></label>
@@ -159,20 +163,57 @@
                             </td>
                             <td class="px-6 py-4">{{ $expense->createdBy->name }}</td>
                             <td class="px-6 py-4 text-center">
-                                @if($expense->status === 'pending')
-                                    <form method="POST" action="{{ route('finance.expenses.approve', $expense) }}" class="inline">
-                                        @csrf
-                                        <button type="submit" class="text-green-600 hover:text-green-800 mr-2" title="Approve">
-                                            <i class="fas fa-check"></i>
-                                        </button>
-                                    </form>
-                                    <form method="POST" action="{{ route('finance.expenses.reject', $expense) }}" class="inline">
-                                        @csrf
-                                        <button type="submit" class="text-red-600 hover:text-red-800" title="Reject">
-                                            <i class="fas fa-times"></i>
-                                        </button>
-                                    </form>
-                                @endif
+                                <div class="flex items-center justify-center gap-2">
+                                    <!-- View Action (All Statuses) -->
+                                    <a href="{{ route('finance.expenses.view', $expense) }}" 
+                                       class="text-blue-600 hover:text-blue-800" 
+                                       title="View Details">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+
+                                    <!-- PDF Print (All Statuses) -->
+                                    <a href="{{ route('finance.expenses.pdf', $expense) }}" 
+                                       target="_blank"
+                                       class="text-purple-600 hover:text-purple-800" 
+                                       title="Print PDF">
+                                        <i class="fas fa-file-pdf"></i>
+                                    </a>
+
+                                    @if($expense->status === 'pending')
+                                        <!-- Edit Action (Pending Only) -->
+                                        <a href="{{ route('finance.expenses.edit', $expense) }}" 
+                                           class="text-yellow-600 hover:text-yellow-800" 
+                                           title="Edit">
+                                            <i class="fas fa-edit"></i>
+                                        </a>
+
+                                        <!-- Approve Action (Pending Only) -->
+                                        <form method="POST" action="{{ route('finance.expenses.approve', $expense) }}" class="inline">
+                                            @csrf
+                                            <button type="submit" class="text-green-600 hover:text-green-800" title="Approve">
+                                                <i class="fas fa-check"></i>
+                                            </button>
+                                        </form>
+
+                                        <!-- Reject Action (Pending Only) -->
+                                        <form method="POST" action="{{ route('finance.expenses.reject', $expense) }}" class="inline">
+                                            @csrf
+                                            <button type="submit" class="text-orange-600 hover:text-orange-800" title="Reject">
+                                                <i class="fas fa-times"></i>
+                                            </button>
+                                        </form>
+
+                                        <!-- Delete Action (Pending Only) -->
+                                        <form method="POST" action="{{ route('finance.expenses.delete', $expense) }}" class="inline" 
+                                              onsubmit="return confirm('Are you sure you want to delete this expense? The amount will be refunded to the account.');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="text-red-600 hover:text-red-800" title="Delete">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        </form>
+                                    @endif
+                                </div>
                             </td>
                         </tr>
                         @empty

@@ -19,6 +19,20 @@
                 <h2 class="text-sm font-semibold text-gray-500 uppercase mb-1">Medicine</h2>
                 <p class="text-lg font-bold text-gray-900">{{ optional($purchase->medicine)->name }}</p>
                 @php
+                    $category = $purchase->category ?? 'Pharmacy';
+                    $isPharmacy = $category === 'Pharmacy';
+                    $isSupermarket = $category === 'Supermarket';
+                @endphp
+                @if($isPharmacy)
+                    <span class="inline-block px-2 py-1 bg-purple-100 text-purple-800 rounded-full text-xs font-semibold mt-1">
+                        💊 Pharmacy
+                    </span>
+                @elseif($isSupermarket)
+                    <span class="inline-block px-2 py-1 bg-green-100 text-green-800 rounded-full text-xs font-semibold mt-1">
+                        🛒 Supermarket
+                    </span>
+                @endif
+                @php
                     $type = optional($purchase->medicine)->medicine_type;
                     $typeLabel = match($type) {
                         'syrup' => 'Syrup / Sharoobo',
@@ -93,6 +107,10 @@
     </div>
 </div>
 @endsection
+
+
+
+
 
 
 

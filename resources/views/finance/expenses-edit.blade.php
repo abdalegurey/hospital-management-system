@@ -1,0 +1,146 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="py-6">
+    <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
+        <div class="mb-6 flex items-center justify-between">
+            <div>
+                <h1 class="text-3xl font-bold">✏️ Edit Expense</h1>
+                <p class="text-gray-600 mt-1">Update expense details</p>
+            </div>
+            <a href="{{ route('finance.expenses') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
+                <i class="fas fa-arrow-left mr-2"></i>Back to Expenses
+            </a>
+        </div>
+
+        <!-- Edit Expense Form -->
+        <div class="bg-white rounded-lg shadow p-6 mb-6">
+            @if ($errors->any())
+                <div class="bg-red-50 border-l-4 border-red-500 p-4 mb-6">
+                    <div class="flex">
+                        <div class="flex-shrink-0">
+                            <i class="fas fa-exclamation-circle text-red-400"></i>
+                        </div>
+                        <div class="ml-3">
+                            <h3 class="text-sm font-medium text-red-800">Please fix the following errors:</h3>
+                            <div class="mt-2 text-sm text-red-700">
+                                <ul class="list-disc list-inside space-y-1">
+                                    @foreach ($errors->all() as $error)
+                                        <li>{{ $error }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            @endif
+
+            <form method="POST" action="{{ route('finance.expenses.update', $expense) }}">
+                @csrf
+                @method('PUT')
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Financial Account Selection -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Select Account <span class="text-red-500">*</span>
+                        </label>
+                        <select name="financial_account_id" required 
+                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 @error('financial_account_id') border-red-500 @enderror">
+                            <option value="">-- Select Account --</option>
+                            @foreach(\App\Models\FinancialAccount::where('status', 'active')->get() as $account)
+                                <option value="{{ $account->id }}" 
+                                        {{ old('financial_account_id', $expense->financial_account_id) == $account->id ? 'selected' : '' }}>
+                                    {{ $account->account_name }} (Balance: ${{ number_format($account->current_balance, 2) }})
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('financial_account_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <!-- Expense Type -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Expense Type <span class="text-red-500">*</span></label>
+                        <select name="expense_type_id" required
+                                class="w-full px-4 py-2 border border-gray-300 rounded-md @error('expense_type_id') border-red-500 @enderror">
+                            <option value="">-- Select Expense Type --</option>
+                            @foreach(\App\Models\ExpenseType::active()->orderBy('expense_name')->get() as $type)
+                                <option value="{{ $type->id }}" 
+                                        {{ old('expense_type_id', $expense->expense_type_id) == $type->id ? 'selected' : '' }}>
+                                    {{ $type->expense_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('expense_type_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <!-- Amount -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Amount <span class="text-red-500">*</span></label>
+                        <input type="number" name="amount" 
+                               value="{{ old('amount', $expense->amount) }}" 
+                               step="0.01" min="0.01" required 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md @error('amount') border-red-500 @enderror" 
+                               placeholder="0.00">
+                        @error('amount')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <!-- Date -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Date <span class="text-red-500">*</span></label>
+                        <input type="date" name="expense_date" 
+                               value="{{ old('expense_date', $expense->expense_date->format('Y-m-d')) }}" 
+                               required 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    </div>
+
+                    <!-- Description -->
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Description <span class="text-red-500">*</span></label>
+                        <input type="text" name="description" 
+                               value="{{ old('description', $expense->description) }}" 
+                               required 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md" 
+                               placeholder="Expense description">
+                        @error('description')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                </div>
+
+                <!-- Current Status Info -->
+                <div class="mt-4 p-4 bg-gray-50 rounded-md">
+                    <p class="text-sm text-gray-600">
+                        <strong>Current Status:</strong> 
+                        <span class="px-2 py-1 rounded text-xs font-bold 
+                            {{ $expense->status === 'pending' ? 'bg-yellow-100 text-yellow-800' : 
+                               ($expense->status === 'approved' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800') }}">
+                            {{ ucfirst($expense->status) }}
+                        </span>
+                    </p>
+                    <p class="text-xs text-gray-500 mt-1">Note: Only pending expenses can be edited.</p>
+                </div>
+
+                <!-- Actions -->
+                <div class="mt-6 flex justify-end gap-4">
+                    <a href="{{ route('finance.expenses') }}" 
+                       class="px-6 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
+                        Cancel
+                    </a>
+                    <button type="submit" 
+                            class="px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                        <i class="fas fa-save mr-2"></i>Update Expense
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endsection
+

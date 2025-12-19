@@ -19,7 +19,55 @@
 
         <!-- Restock Form -->
         <div class="bg-white rounded-lg shadow p-6">
-            <form method="POST" action="{{ route('pharmacist.restock.process') }}">
+            @if ($errors->any())
+                <div class="bg-red-50 border-l-4 border-red-500 p-4 mb-6">
+                    <div class="flex">
+                        <div class="flex-shrink-0">
+                            <i class="fas fa-exclamation-circle text-red-500"></i>
+                        </div>
+                        <div class="ml-3">
+                            <h3 class="text-sm font-medium text-red-800">
+                                There were {{ $errors->count() }} error(s) with your submission
+                            </h3>
+                            <div class="mt-2 text-sm text-red-700">
+                                <ul class="list-disc list-inside space-y-1">
+                                    @foreach ($errors->all() as $error)
+                                        <li>{{ $error }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            @endif
+
+            @if (session('success'))
+                <div class="bg-green-50 border-l-4 border-green-500 p-4 mb-6">
+                    <div class="flex">
+                        <div class="flex-shrink-0">
+                            <i class="fas fa-check-circle text-green-500"></i>
+                        </div>
+                        <div class="ml-3">
+                            <p class="text-sm text-green-700">{{ session('success') }}</p>
+                        </div>
+                    </div>
+                </div>
+            @endif
+
+            @if (session('error'))
+                <div class="bg-red-50 border-l-4 border-red-500 p-4 mb-6">
+                    <div class="flex">
+                        <div class="flex-shrink-0">
+                            <i class="fas fa-times-circle text-red-500"></i>
+                        </div>
+                        <div class="ml-3">
+                            <p class="text-sm text-red-700">{{ session('error') }}</p>
+                        </div>
+                    </div>
+                </div>
+            @endif
+
+            <form method="POST" action="{{ route('pharmacist.restock.process') }}" id="restock-form">
                 @csrf
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -64,20 +112,42 @@
                                placeholder="0.00">
                     </div>
 
-                    <!-- Total Amount -->
+                    <!-- Total Amount (Auto-calculated) -->
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Total Amount</label>
-                        <input type="text" id="total-amount" readonly
-                               class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100 font-bold text-lg"
-                               value="$0.00">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            <i class="fas fa-calculator mr-1"></i>Total Amount (Auto-calculated)
+                        </label>
+                        <div class="bg-gradient-to-r from-green-50 to-blue-50 border-2 border-green-300 rounded-md p-4">
+                            <p class="text-2xl font-bold text-green-700" id="total-amount">$0.00</p>
+                            <p class="text-xs text-gray-600 mt-1">
+                                <span id="calculation-display">Quantity × Unit Price = Total</span>
+                            </p>
+                        </div>
                     </div>
 
-                    <!-- Supplier -->
+                    <!-- Supplier - REQUIRED -->
                     <div class="md:col-span-2">
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Supplier</label>
-                        <input type="text" name="supplier"
-                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
-                               placeholder="Supplier or warehouse name">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            Supplier <span class="text-red-500">*</span>
+                        </label>
+                        <select name="supplier_id" id="supplier_id" required
+                                class="w-full px-4 py-2 border-2 border-blue-300 rounded-md focus:ring-2 focus:ring-green-500 @error('supplier_id') border-red-500 @enderror">
+                            <option value="">-- Select Supplier --</option>
+                            @isset($suppliers)
+                                @foreach($suppliers as $supplier)
+                                    <option value="{{ $supplier->id }}" {{ old('supplier_id') == $supplier->id ? 'selected' : '' }}>
+                                        {{ $supplier->name }}{{ $supplier->company_name ? ' - ' . $supplier->company_name : '' }}
+                                    </option>
+                                @endforeach
+                            @endisset
+                        </select>
+                        @error('supplier_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                        <p class="text-xs text-gray-500 mt-1">
+                            <i class="fas fa-info-circle mr-1"></i>
+                            Supplier selection is required for inventory and payment tracking
+                        </p>
                     </div>
 
                     <!-- Notes -->
@@ -94,7 +164,7 @@
                     <a href="{{ route('pharmacist.inventory') }}" class="px-6 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
                         Cancel
                     </a>
-                    <button type="submit" class="px-6 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition">
+                    <button type="submit" id="restock-submit-btn" class="px-6 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition">
                         <i class="fas fa-check mr-2"></i>Confirm Restock
                     </button>
                 </div>
@@ -103,37 +173,141 @@
 
         <!-- Current Stock Info -->
         <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mt-6">
-            <h4 class="font-semibold text-blue-900 mb-2">ℹ️ Restock Information</h4>
+            <h4 class="font-semibold text-blue-900 mb-2">
+                <i class="fas fa-info-circle mr-2"></i>Restock Information
+            </h4>
             <ul class="text-sm text-blue-800 space-y-1">
-                <li>• Select a medicine from the dropdown</li>
-                <li>• Enter quantity and unit price</li>
-                <li>• System will automatically update stock levels</li>
-                <li>• IN transaction will be recorded</li>
-                <li>• Batch number is optional but recommended</li>
+                <li>✅ <strong>Select medicine</strong> from the dropdown</li>
+                <li>✅ <strong>Select supplier</strong> (required for payment tracking)</li>
+                <li>✅ <strong>Enter quantity</strong> and <strong>unit price</strong></li>
+                <li>✅ <strong>Total amount</strong> is automatically calculated</li>
+                <li>✅ System will:
+                    <ul class="ml-4 mt-1 space-y-1">
+                        <li>• Add stock to inventory</li>
+                        <li>• Create purchase record</li>
+                        <li>• Update average purchase price</li>
+                        <li>• Link medicine to supplier</li>
+                        <li>• Record IN transaction</li>
+                        <li>• Update total inventory cost</li>
+                    </ul>
+                </li>
             </ul>
         </div>
     </div>
 </div>
 
 <script>
-document.getElementById('medicine-select').addEventListener('change', function() {
-    const option = this.options[this.selectedIndex];
-    const price = option.getAttribute('data-price');
-    if (price) {
-        document.getElementById('unit-price').value = price;
-        calculateTotal();
-    }
-});
+// Form validation and submission
+document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('restock-form');
+    const submitBtn = document.getElementById('restock-submit-btn');
+    
+    // Medicine selection change handler
+    document.getElementById('medicine-select').addEventListener('change', function() {
+        const option = this.options[this.selectedIndex];
+        const price = option.getAttribute('data-price');
+        if (price) {
+            document.getElementById('unit-price').value = price;
+            calculateTotal();
+        }
+    });
 
-document.getElementById('quantity').addEventListener('input', calculateTotal);
-document.getElementById('unit-price').addEventListener('input', calculateTotal);
+    // Quantity and price change handlers
+    document.getElementById('quantity').addEventListener('input', calculateTotal);
+    document.getElementById('unit-price').addEventListener('input', calculateTotal);
+
+    // Form submission handler
+    form.addEventListener('submit', function(e) {
+        // Validate required fields
+        const medicineId = document.getElementById('medicine-select').value;
+        const supplierId = document.getElementById('supplier_id').value;
+        const quantity = document.getElementById('quantity').value;
+        const unitPrice = document.getElementById('unit-price').value;
+        const total = parseFloat(document.getElementById('total-amount').textContent.replace('$', '')) || 0;
+        
+        if (!medicineId) {
+            e.preventDefault();
+            alert('⚠️ Please select a medicine');
+            document.getElementById('medicine-select').focus();
+            return false;
+        }
+        
+        if (!supplierId) {
+            e.preventDefault();
+            alert('⚠️ Please select a supplier. Supplier selection is required for inventory and payment tracking.');
+            document.getElementById('supplier_id').focus();
+            document.getElementById('supplier_id').classList.add('border-red-500');
+            return false;
+        }
+        
+        if (!quantity || quantity <= 0) {
+            e.preventDefault();
+            alert('⚠️ Please enter a valid quantity (must be greater than 0)');
+            document.getElementById('quantity').focus();
+            return false;
+        }
+        
+        if (!unitPrice || unitPrice <= 0) {
+            e.preventDefault();
+            alert('⚠️ Please enter a valid unit price (must be greater than 0)');
+            document.getElementById('unit-price').focus();
+            return false;
+        }
+        
+        // Show confirmation with calculated values
+        const medicineName = document.getElementById('medicine-select').options[document.getElementById('medicine-select').selectedIndex].text;
+        const supplierName = document.getElementById('supplier_id').options[document.getElementById('supplier_id').selectedIndex].text;
+        
+        const confirmMessage = `Confirm Restock:\n\n` +
+            `Medicine: ${medicineName}\n` +
+            `Supplier: ${supplierName}\n` +
+            `Quantity: ${quantity} units\n` +
+            `Unit Price: $${parseFloat(unitPrice).toFixed(2)}\n` +
+            `Total Amount: $${total.toFixed(2)}\n\n` +
+            `This will:\n` +
+            `• Add ${quantity} units to stock\n` +
+            `• Create purchase record\n` +
+            `• Update average purchase price\n` +
+            `• Link to supplier for payment tracking`;
+        
+        if (!confirm(confirmMessage)) {
+            e.preventDefault();
+            return false;
+        }
+        
+        // Disable button to prevent double submission
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Processing Restock...';
+        
+        return true;
+    });
+});
 
 function calculateTotal() {
     const quantity = parseFloat(document.getElementById('quantity').value) || 0;
     const price = parseFloat(document.getElementById('unit-price').value) || 0;
     const total = quantity * price;
-    document.getElementById('total-amount').value = `$${total.toFixed(2)}`;
+    
+    // Update total amount display
+    document.getElementById('total-amount').textContent = `$${total.toFixed(2)}`;
+    
+    // Update calculation display
+    const calcDisplay = document.getElementById('calculation-display');
+    if (quantity > 0 && price > 0) {
+        calcDisplay.textContent = `${quantity} × $${price.toFixed(2)} = $${total.toFixed(2)}`;
+        calcDisplay.classList.remove('text-gray-600');
+        calcDisplay.classList.add('text-green-700', 'font-semibold');
+    } else {
+        calcDisplay.textContent = 'Quantity × Unit Price = Total';
+        calcDisplay.classList.remove('text-green-700', 'font-semibold');
+        calcDisplay.classList.add('text-gray-600');
+    }
 }
+
+// Initialize calculation on page load
+document.addEventListener('DOMContentLoaded', function() {
+    calculateTotal();
+});
 </script>
 @endsection
 

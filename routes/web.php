@@ -173,9 +173,15 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
 
     // Prescriptions Routes
     Route::resource('prescriptions', App\Http\Controllers\PrescriptionController::class);
+    
+    // Type of Medicines Routes
+    Route::resource('type-of-medicines', App\Http\Controllers\TypeOfMedicineController::class);
     Route::post('prescriptions/{prescription}/mark-dispensed', [App\Http\Controllers\PrescriptionController::class, 'markDispensed'])
         ->name('prescriptions.markDispensed');
     Route::get('prescriptions/{prescription}/pdf', [App\Http\Controllers\PrescriptionController::class, 'generatePDF'])->name('prescriptions.pdf');
+
+    // Expense Types (master data) Routes
+    Route::resource('expense-types', App\Http\Controllers\ExpenseTypeController::class)->names('expense-types');
 
     // Pharmacy Routes
     Route::prefix('pharmacy')->name('pharmacist.')->group(function () {
@@ -190,6 +196,8 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('purchases/create', [App\Http\Controllers\PharmacistController::class, 'createPurchase'])->name('purchases.create');
         Route::post('purchases', [App\Http\Controllers\PharmacistController::class, 'storePurchase'])->name('purchases.store');
         Route::get('purchases/{purchase}/view', [App\Http\Controllers\PharmacistController::class, 'viewPurchase'])->name('purchases.view');
+        Route::get('purchases/{purchase}/edit', [App\Http\Controllers\PharmacistController::class, 'editPurchase'])->name('purchases.edit');
+        Route::put('purchases/{purchase}', [App\Http\Controllers\PharmacistController::class, 'updatePurchase'])->name('purchases.update');
         Route::delete('purchases/{purchase}', [App\Http\Controllers\PharmacistController::class, 'deletePurchase'])->name('purchases.delete');
         Route::get('purchases/report/pdf', [App\Http\Controllers\PharmacistController::class, 'purchaseReportPDF'])->name('purchase-report-pdf');
         
@@ -208,8 +216,17 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('inventory/{medicine}/edit', [App\Http\Controllers\PharmacistController::class, 'editMedicine'])->name('inventory.edit');
         Route::put('inventory/{medicine}', [App\Http\Controllers\PharmacistController::class, 'updateMedicine'])->name('inventory.update');
         Route::delete('inventory/{medicine}', [App\Http\Controllers\PharmacistController::class, 'deleteMedicine'])->name('inventory.delete');
+        Route::get('inventory/{medicine}/restore', [App\Http\Controllers\PharmacistController::class, 'showInventoryRestoreForm'])->name('inventory.restore');
+        Route::post('inventory/{medicine}/restore', [App\Http\Controllers\PharmacistController::class, 'processInventoryRestore'])->name('inventory.restore.process');
+        Route::get('restore-inventory', [App\Http\Controllers\PharmacistController::class, 'restoreInventoryList'])->name('restore-inventory');
         Route::get('restock', [App\Http\Controllers\PharmacistController::class, 'showRestockForm'])->name('restock');
         Route::post('restock', [App\Http\Controllers\PharmacistController::class, 'processRestock'])->name('restock.process');
+        
+        // Returns/Refunds Routes
+        Route::get('returns', [App\Http\Controllers\PharmacistController::class, 'returns'])->name('returns');
+        Route::get('returns/{return}/details', [App\Http\Controllers\PharmacistController::class, 'getReturnDetails'])->name('returns.details');
+        Route::get('sales/{sale}/return', [App\Http\Controllers\PharmacistController::class, 'showReturnForm'])->name('sales.return');
+        Route::post('sales/{sale}/return', [App\Http\Controllers\PharmacistController::class, 'processReturn'])->name('sales.return.process');
         
         // Transactions Routes
         Route::get('transactions', [App\Http\Controllers\PharmacistController::class, 'transactions'])->name('transactions');
@@ -263,6 +280,58 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::get('departments/pdf', [App\Http\Controllers\DepartmentController::class, 'pdf'])->name('departments.pdf');
     Route::resource('departments', App\Http\Controllers\DepartmentController::class);
 
+    // Inventory Management Routes
+    Route::prefix('inventory')->name('inventory.')->group(function () {
+        // Main Inventory
+        Route::get('/', [App\Http\Controllers\InventoryController::class, 'index'])->name('index');
+        Route::get('/reports/analytics', [App\Http\Controllers\InventoryController::class, 'reports'])->name('reports');
+        Route::get('/audit/logs', [App\Http\Controllers\InventoryController::class, 'auditLogs'])->name('audit-logs');
+        
+        // Supplier Routes (MUST come before /{medicine} route to avoid route conflicts)
+        Route::prefix('suppliers')->name('suppliers.')->group(function () {
+            Route::get('/', [App\Http\Controllers\SupplierController::class, 'index'])->name('index');
+            Route::get('/create', [App\Http\Controllers\SupplierController::class, 'create'])->name('create')->middleware('can:inventory.manage');
+            Route::post('/', [App\Http\Controllers\SupplierController::class, 'store'])->name('store')->middleware('can:inventory.manage');
+            Route::get('/payments/history', [App\Http\Controllers\SupplierController::class, 'paymentHistory'])->name('payment-history');
+            Route::get('/payables/list', [App\Http\Controllers\InventoryController::class, 'supplierPayables'])->name('payables')->middleware('can:inventory.view_profit');
+            Route::get('/{supplier}', [App\Http\Controllers\SupplierController::class, 'show'])->name('show');
+            Route::get('/{supplier}/edit', [App\Http\Controllers\SupplierController::class, 'edit'])->name('edit')->middleware('can:inventory.manage');
+            Route::put('/{supplier}', [App\Http\Controllers\SupplierController::class, 'update'])->name('update')->middleware('can:inventory.manage');
+            Route::get('/{supplier}/payment', [App\Http\Controllers\SupplierController::class, 'showPaymentForm'])->name('payment')->middleware('can:inventory.manage');
+            Route::post('/{supplier}/payment', [App\Http\Controllers\SupplierController::class, 'processPayment'])->name('payment.process')->middleware('can:inventory.manage');
+        });
+        
+        // Inventory management (Admin/Accountant only)
+        Route::middleware('can:inventory.manage')->group(function () {
+            Route::post('/{medicine}/update-prices', [App\Http\Controllers\InventoryController::class, 'updatePrices'])->name('update-prices');
+            Route::post('/{medicine}/adjust-stock', [App\Http\Controllers\InventoryController::class, 'adjustStock'])->name('adjust-stock');
+            Route::get('/{medicine}/payment', [App\Http\Controllers\InventoryController::class, 'showPaymentForm'])->name('payment');
+            Route::post('/{medicine}/payment', [App\Http\Controllers\InventoryController::class, 'processPayment'])->name('payment.process');
+        });
+        
+        // Medicine detail route (MUST come last to avoid conflicts with other routes)
+        Route::get('/{medicine}', [App\Http\Controllers\InventoryController::class, 'show'])->name('show');
+
+        // Sales Routes
+        Route::prefix('sales')->name('sales.')->group(function () {
+            Route::get('/', [App\Http\Controllers\InventorySalesController::class, 'index'])->name('index');
+            Route::get('/analytics', [App\Http\Controllers\InventorySalesController::class, 'analytics'])->name('analytics')->middleware('can:inventory.view_reports');
+            Route::get('/daily-summary', [App\Http\Controllers\InventorySalesController::class, 'dailySummary'])->name('daily-summary');
+            Route::get('/export-pdf', [App\Http\Controllers\InventorySalesController::class, 'exportPDF'])->name('export-pdf')->middleware('can:inventory.view_reports');
+            Route::get('/{sale}', [App\Http\Controllers\InventorySalesController::class, 'show'])->name('show');
+        });
+
+        // Returns Routes
+        Route::prefix('returns')->name('returns.')->group(function () {
+            Route::get('/', [App\Http\Controllers\InventoryReturnController::class, 'index'])->name('index');
+            Route::get('/sales/{sale}/create', [App\Http\Controllers\InventoryReturnController::class, 'create'])->name('create');
+            Route::post('/sales/{sale}', [App\Http\Controllers\InventoryReturnController::class, 'store'])->name('store');
+            Route::get('/manual/{medicine}/create', [App\Http\Controllers\InventoryReturnController::class, 'createManual'])->name('create-manual')->middleware('can:inventory.manage');
+            Route::post('/manual/{medicine}', [App\Http\Controllers\InventoryReturnController::class, 'storeManual'])->name('store-manual')->middleware('can:inventory.manage');
+            Route::get('/{return}', [App\Http\Controllers\InventoryReturnController::class, 'show'])->name('show');
+        });
+    });
+
     // Doctors Routes (Admin)
     Route::resource('doctors', App\Http\Controllers\DoctorController::class);
 
@@ -272,6 +341,11 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/expenses', [App\Http\Controllers\FinanceController::class, 'expenses'])->name('expenses');
         Route::post('/expenses', [App\Http\Controllers\FinanceController::class, 'createExpense'])->name('expenses.create');
         Route::post('/create-expense', [App\Http\Controllers\FinanceController::class, 'createExpense'])->name('create-expense'); // Alias for backward compatibility
+        Route::get('/expenses/{expense}', [App\Http\Controllers\FinanceController::class, 'viewExpense'])->name('expenses.view');
+        Route::get('/expenses/{expense}/edit', [App\Http\Controllers\FinanceController::class, 'editExpense'])->name('expenses.edit');
+        Route::put('/expenses/{expense}', [App\Http\Controllers\FinanceController::class, 'updateExpense'])->name('expenses.update');
+        Route::delete('/expenses/{expense}', [App\Http\Controllers\FinanceController::class, 'deleteExpense'])->name('expenses.delete');
+        Route::get('/expenses/{expense}/pdf', [App\Http\Controllers\FinanceController::class, 'expensePdf'])->name('expenses.pdf');
         Route::post('/expenses/{expense}/approve', [App\Http\Controllers\FinanceController::class, 'approveExpense'])->name('expenses.approve');
         Route::post('/expenses/{expense}/reject', [App\Http\Controllers\FinanceController::class, 'rejectExpense'])->name('expenses.reject');
         Route::post('/salary/{staff}', [App\Http\Controllers\FinanceController::class, 'processSalaryPayment'])->name('salary.process');

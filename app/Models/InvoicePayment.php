@@ -12,6 +12,7 @@ class InvoicePayment extends Model
     protected $fillable = [
         'invoice_id',
         'amount_paid',
+        'discount',
         'remaining_balance',
         'payment_method',
         'notes',
@@ -22,6 +23,7 @@ class InvoicePayment extends Model
     protected $casts = [
         'payment_date' => 'datetime',
         'amount_paid' => 'decimal:2',
+        'discount' => 'decimal:2',
         'remaining_balance' => 'decimal:2',
     ];
 

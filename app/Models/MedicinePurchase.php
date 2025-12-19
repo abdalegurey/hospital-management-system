@@ -17,7 +17,12 @@ class MedicinePurchase extends Model
         'category',
         'quantity',
         'purchase_price',
-        'total_cost',
+        'gross_total',
+        'discount_type',
+        'discount_value',
+        'discount_amount',
+        'net_cost',
+        'total_cost', // Keep for backward compatibility
         'purchase_date',
         'batch_number',
         'expiry_date',
@@ -29,11 +34,15 @@ class MedicinePurchase extends Model
         'purchase_date' => 'date',
         'expiry_date' => 'date',
         'purchase_price' => 'decimal:2',
+        'gross_total' => 'decimal:2',
+        'discount_value' => 'decimal:2',
+        'discount_amount' => 'decimal:2',
+        'net_cost' => 'decimal:2',
         'total_cost' => 'decimal:2',
     ];
 
     /**
-     * Boot method to auto-generate invoice number
+     * Boot method to auto-generate invoice number and calculate costs
      */
     protected static function boot()
     {
@@ -42,6 +51,46 @@ class MedicinePurchase extends Model
         static::creating(function ($purchase) {
             if (!$purchase->invoice_number) {
                 $purchase->invoice_number = self::generateInvoiceNumber();
+            }
+            
+            // Calculate gross total
+            if (!$purchase->gross_total && $purchase->purchase_price && $purchase->quantity) {
+                $purchase->gross_total = $purchase->purchase_price * $purchase->quantity;
+            }
+            
+            // Calculate discount amount
+            if ($purchase->discount_type === 'percentage' && $purchase->discount_value) {
+                $purchase->discount_amount = ($purchase->gross_total * $purchase->discount_value) / 100;
+            } elseif ($purchase->discount_type === 'fixed' && $purchase->discount_value) {
+                $purchase->discount_amount = min($purchase->discount_value, $purchase->gross_total);
+            } else {
+                $purchase->discount_amount = 0;
+            }
+            
+            // Calculate net cost
+            $purchase->net_cost = $purchase->gross_total - $purchase->discount_amount;
+            
+            // Update total_cost for backward compatibility (use net_cost)
+            if (!$purchase->total_cost) {
+                $purchase->total_cost = $purchase->net_cost;
+            }
+        });
+        
+        static::updating(function ($purchase) {
+            // Recalculate on update if relevant fields changed
+            if ($purchase->isDirty(['purchase_price', 'quantity', 'discount_type', 'discount_value'])) {
+                $purchase->gross_total = $purchase->purchase_price * $purchase->quantity;
+                
+                if ($purchase->discount_type === 'percentage' && $purchase->discount_value) {
+                    $purchase->discount_amount = ($purchase->gross_total * $purchase->discount_value) / 100;
+                } elseif ($purchase->discount_type === 'fixed' && $purchase->discount_value) {
+                    $purchase->discount_amount = min($purchase->discount_value, $purchase->gross_total);
+                } else {
+                    $purchase->discount_amount = 0;
+                }
+                
+                $purchase->net_cost = $purchase->gross_total - $purchase->discount_amount;
+                $purchase->total_cost = $purchase->net_cost;
             }
         });
     }

@@ -56,6 +56,7 @@ class PrescriptionController extends Controller
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::orderBy('first_name')->get();
         $medicines = Medicine::orderBy('name')->get();
+        $typeOfMedicines = \App\Models\TypeOfMedicine::active()->orderBy('type_name')->get();
 
         $prefill = [
             'appointment_id' => $request->get('appointment_id'),
@@ -64,7 +65,7 @@ class PrescriptionController extends Controller
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
         ];
 
-        return view('prescriptions.create', compact('patients', 'doctors', 'medicines', 'prefill'));
+        return view('prescriptions.create', compact('patients', 'doctors', 'medicines', 'typeOfMedicines', 'prefill'));
     }
 
     /**
@@ -81,7 +82,7 @@ class PrescriptionController extends Controller
             'notes' => 'nullable|string',
             'medicines' => 'required|array|min:1',
             'medicines.*.name' => 'required|string|max:255',
-            'medicines.*.type' => 'required|string|in:syrup,injection,iv_fluid,tablet',
+            'medicines.*.type_of_medicine_id' => 'required|exists:type_of_medicines,id',
             'medicines.*.dosage' => 'required|string|max:100',
             'medicines.*.quantity' => 'required|integer|min:1',
             'medicines.*.frequency' => 'required|string|max:100',
@@ -90,11 +91,13 @@ class PrescriptionController extends Controller
             'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
 
-        // Store medicines as JSON array
+        // Store medicines as JSON array with type_of_medicine_id
         $medicinesData = array_map(function($medicine) {
+            $typeOfMedicine = \App\Models\TypeOfMedicine::find($medicine['type_of_medicine_id']);
             return [
                 'name' => $medicine['name'],
-                'type' => $medicine['type'],
+                'type_of_medicine_id' => $medicine['type_of_medicine_id'],
+                'type_name' => $typeOfMedicine ? $typeOfMedicine->type_name : 'N/A',
                 'quantity' => $medicine['quantity'],
                 'dosage' => $medicine['dosage'],
                 'frequency' => $medicine['frequency'],

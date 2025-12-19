@@ -8,7 +8,12 @@
             <h1 class="text-3xl font-bold text-gray-900">🛒 Medicine Purchases</h1>
             <p class="text-gray-600 mt-1">Track all medicine purchase transactions</p>
         </div>
-        <div class="flex gap-3">
+        <div class="flex gap-3 flex-wrap">
+            <a href="{{ route('pharmacist.restock') }}" 
+               class="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
+                <i class="fas fa-plus-circle mr-2"></i>
+                Restock Medicine
+            </a>
             <a href="{{ route('pharmacist.purchase-report-pdf') }}{{ request()->getQueryString() ? '?' . request()->getQueryString() : '' }}" 
                class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
                 <i class="fas fa-file-pdf mr-2"></i>
@@ -19,6 +24,36 @@
                 <i class="fas fa-plus mr-2"></i>
                 New Purchase
             </a>
+        </div>
+    </div>
+
+    <!-- Quick Actions Panel -->
+    <div class="bg-gradient-to-r from-green-50 to-indigo-50 border-2 border-green-200 rounded-lg shadow-lg p-6 mb-6">
+        <div class="flex items-center justify-between flex-wrap gap-4">
+            <div>
+                <h3 class="text-xl font-bold text-gray-900 mb-2">
+                    <i class="fas fa-bolt text-yellow-500 mr-2"></i>Quick Actions
+                </h3>
+                <p class="text-sm text-gray-600">Quick access to purchase management tools</p>
+            </div>
+            <div class="flex gap-4 flex-wrap">
+                <a href="{{ route('pharmacist.restock') }}" 
+                   class="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition shadow-lg flex items-center gap-3 font-semibold hover:shadow-xl">
+                    <i class="fas fa-plus-circle text-2xl"></i>
+                    <div class="text-left">
+                        <div class="text-base font-bold">Restock Medicine</div>
+                        <div class="text-xs opacity-90">Add stock to existing medicines</div>
+                    </div>
+                </a>
+                <a href="{{ route('pharmacist.purchases.create') }}" 
+                   class="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition shadow-lg flex items-center gap-3 font-semibold hover:shadow-xl">
+                    <i class="fas fa-edit text-2xl"></i>
+                    <div class="text-left">
+                        <div class="text-base font-bold">New Purchase</div>
+                        <div class="text-xs opacity-90">Record new medicine purchase</div>
+                    </div>
+                </a>
+            </div>
         </div>
     </div>
 
@@ -111,12 +146,13 @@
 
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">Medicine Type</label>
-                <select name="medicine_type" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                <select name="type_of_medicine_id" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
                     <option value="">All Types</option>
-                    <option value="syrup" {{ request('medicine_type') === 'syrup' ? 'selected' : '' }}>Syrup / Sharoobo</option>
-                    <option value="tablet" {{ request('medicine_type') === 'tablet' ? 'selected' : '' }}>Tablet / Pills / Kaniiniyaal</option>
-                    <option value="injection" {{ request('medicine_type') === 'injection' ? 'selected' : '' }}>Injection / Irbado</option>
-                    <option value="iv_fluid" {{ request('medicine_type') === 'iv_fluid' ? 'selected' : '' }}>IV Fluid / Drip / Faleembo</option>
+                    @foreach($typeOfMedicines as $type)
+                        <option value="{{ $type->id }}" {{ request('type_of_medicine_id') == $type->id ? 'selected' : '' }}>
+                            {{ $type->type_name }}
+                        </option>
+                    @endforeach
                 </select>
             </div>
 
@@ -147,6 +183,7 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Invoice</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Medicine</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Category</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
@@ -170,18 +207,47 @@
                                         @endif
                                     </div>
                                 </td>
-                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     @php
-                                        $type = $purchase->medicine->medicine_type ?? null;
-                                        $typeLabel = match($type) {
-                                            'syrup' => 'Syrup / Sharoobo',
-                                            'tablet' => 'Tablet / Pills / Kaniiniyaal',
-                                            'injection' => 'Injection / Irbado',
-                                            'iv_fluid' => 'IV Fluid / Drip / Faleembo',
-                                            default => '—',
-                                        };
+                                        $category = $purchase->category ?? ($purchase->medicine->typeOfMedicine->category ?? null);
+                                        $isPharmacy = $category === 'Pharmacy' || ($purchase->medicine->typeOfMedicine && str_contains(strtolower($purchase->medicine->typeOfMedicine->type_name ?? ''), 'pharmacy'));
+                                        $isSupermarket = $category === 'Supermarket' || ($purchase->medicine->typeOfMedicine && str_contains(strtolower($purchase->medicine->typeOfMedicine->type_name ?? ''), 'supermarket'));
                                     @endphp
-                                    {{ $typeLabel }}
+                                    @if($isPharmacy || (!$isSupermarket && $purchase->medicine->typeOfMedicine))
+                                        <span class="px-2 py-1 bg-purple-100 text-purple-800 rounded-full text-xs font-semibold">
+                                            💊 Pharmacy
+                                        </span>
+                                    @elseif($isSupermarket)
+                                        <span class="px-2 py-1 bg-green-100 text-green-800 rounded-full text-xs font-semibold">
+                                            🛒 Supermarket
+                                        </span>
+                                    @else
+                                        <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-xs font-semibold">
+                                            {{ $category ?? '—' }}
+                                        </span>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                    @if($purchase->medicine->typeOfMedicine)
+                                        <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-semibold">
+                                            {{ $purchase->medicine->typeOfMedicine->type_name }}
+                                        </span>
+                                    @elseif($purchase->medicine->medicine_type)
+                                        @php
+                                            $typeLabel = match($purchase->medicine->medicine_type) {
+                                                'syrup' => 'Syrup / Sharoobo',
+                                                'tablet' => 'Tablet / Pills / Kaniiniyaal',
+                                                'injection' => 'Injection / Irbado',
+                                                'iv_fluid' => 'IV Fluid / Drip / Faleembo',
+                                                default => '—',
+                                            };
+                                        @endphp
+                                        <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-xs font-semibold">
+                                            {{ $typeLabel }}
+                                        </span>
+                                    @else
+                                        <span class="text-gray-400">—</span>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-600">
                                     {{ $purchase->supplier ? $purchase->supplier->name : '-' }}
@@ -199,18 +265,29 @@
                                     {{ \Carbon\Carbon::parse($purchase->purchase_date)->format('M d, Y') }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
-                                    <div class="flex items-center gap-2">
+                                    <div class="flex items-center gap-2 flex-wrap">
                                         <a href="{{ route('pharmacist.purchases.view', $purchase->id) }}" 
-                                           class="text-blue-600 hover:text-blue-800" title="View Details">
-                                            <i class="fas fa-eye"></i>
+                                           class="px-2 py-1 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 text-xs font-medium"
+                                           title="View Details">
+                                            <i class="fas fa-eye mr-1"></i>View
+                                        </a>
+                                        <a href="{{ route('pharmacist.purchases.edit', $purchase->id) }}" 
+                                           class="px-2 py-1 bg-yellow-100 text-yellow-700 rounded hover:bg-yellow-200 text-xs font-medium"
+                                           title="Update Purchase">
+                                            <i class="fas fa-edit mr-1"></i>Update
+                                        </a>
+                                        <a href="{{ route('pharmacist.restock', ['medicine_id' => $purchase->medicine_id]) }}" 
+                                           class="px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200 text-xs font-medium"
+                                           title="Restock This Medicine">
+                                            <i class="fas fa-plus-circle mr-1"></i>Restock
                                         </a>
                                         <form action="{{ route('pharmacist.purchases.delete', $purchase->id) }}" 
                                               method="POST" class="inline"
                                               onsubmit="return confirm('Are you sure? This will restore the stock quantity.');">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="submit" class="text-red-600 hover:text-red-800" title="Delete">
-                                                <i class="fas fa-trash"></i>
+                                            <button type="submit" class="px-2 py-1 bg-red-100 text-red-700 rounded hover:bg-red-200 text-xs font-medium" title="Delete">
+                                                <i class="fas fa-trash mr-1"></i>Delete
                                             </button>
                                         </form>
                                     </div>
@@ -220,7 +297,7 @@
                     </tbody>
                     <tfoot class="bg-gray-50">
                         <tr>
-                            <td colspan="5" class="px-6 py-4 text-right font-bold text-gray-900">Total:</td>
+                            <td colspan="6" class="px-6 py-4 text-right font-bold text-gray-900">Total:</td>
                             <td class="px-6 py-4 font-bold text-indigo-600">
                                 ₹{{ number_format($purchases->sum('total_cost'), 2) }}
                             </td>

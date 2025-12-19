@@ -158,6 +158,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Customer</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Total Amount</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Discount</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Balance</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Payment Status</th>
@@ -167,6 +168,15 @@
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse($invoices as $invoice)
+                        @php
+                            // Calculate values once per row for efficiency
+                            $amountPaid = $invoice->amount_paid ?? 0;
+                            $grandTotal = $invoice->grand_total;
+                            $totalDiscounts = $invoice->payments()->sum('discount');
+                            $totalDueAfterDiscounts = max(0, $grandTotal - $totalDiscounts);
+                            $balance = max(0, $totalDueAfterDiscounts - $amountPaid);
+                            $effectiveBalance = max(0, $totalDueAfterDiscounts - $amountPaid);
+                        @endphp
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <span class="font-bold text-blue-600">{{ $invoice->invoice_number }}</span>
@@ -197,12 +207,16 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                <div class="font-bold text-gray-900">${{ number_format($invoice->grand_total, 2) }}</div>
+                                <div class="font-bold text-gray-900">${{ number_format($grandTotal, 2) }}</div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                @php
-                                    $amountPaid = $invoice->amount_paid ?? 0;
-                                @endphp
+                                @if($totalDiscounts > 0)
+                                    <div class="font-bold text-orange-600">-${{ number_format($totalDiscounts, 2) }}</div>
+                                @else
+                                    <div class="font-bold text-gray-400">$0.00</div>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-right">
                                 @if($amountPaid > 0)
                                     <div class="font-bold text-green-600">${{ number_format($amountPaid, 2) }}</div>
                                 @else
@@ -210,16 +224,7 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                @php
-                                    // Calculate balance correctly
-                                    $amountPaid = $invoice->amount_paid ?? 0;
-                                    $grandTotal = $invoice->grand_total;
-                                    $balance = $invoice->balance ?? ($grandTotal - $amountPaid);
-                                    // Recalculate to ensure accuracy
-                                    $balance = $grandTotal - $amountPaid;
-                                    $balance = max(0, $balance);
-                                @endphp
-                                @if($balance > 0)
+                                @if($balance > 0.01)
                                     <div class="font-bold text-red-600">${{ number_format($balance, 2) }}</div>
                                 @else
                                     <div class="font-bold text-green-600">$0.00</div>
@@ -227,15 +232,22 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center">
                                 @php
-                                    // Calculate payment status based on amount_paid vs grand_total
-                                    $amountPaid = $invoice->amount_paid ?? 0;
-                                    $grandTotal = $invoice->grand_total;
-                                    $status = 'unpaid';
-                                    
-                                    if ($amountPaid >= $grandTotal) {
+                                    // Recalculate status based on effective balance
+                                    // If balance is effectively 0 and payment was made, it should be paid
+                                    if ($effectiveBalance <= 0.01 && $amountPaid > 0) {
                                         $status = 'paid';
-                                    } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
-                                        $status = 'partial';
+                                        // Update invoice if status is incorrect
+                                        if ($invoice->payment_status !== 'paid') {
+                                            $invoice->payment_status = 'paid';
+                                            $invoice->balance = 0;
+                                            $invoice->save();
+                                        }
+                                    } elseif ($amountPaid > 0 && $effectiveBalance > 0.01) {
+                                        $status = 'partially_paid';
+                                    } elseif ($amountPaid <= 0) {
+                                        $status = 'unpaid';
+                                    } else {
+                                        $status = $invoice->payment_status;
                                     }
                                 @endphp
                                 
@@ -243,7 +255,7 @@
                                     <span class="px-3 py-1 rounded-full text-xs font-bold bg-green-100 text-green-800">
                                         ✓ PAID
                                     </span>
-                                @elseif($status === 'partial')
+                                @elseif($status === 'partially_paid' || $status === 'partial')
                                     <span class="px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-800">
                                         ◐ PARTIAL
                                     </span>
@@ -382,6 +394,14 @@
             </div>
 
             <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Discount</label>
+                <input type="number" name="discount" id="discount" step="0.01" min="0" value="0.00"
+                       class="discount-input w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
+                       placeholder="0.00" oninput="calculateBalance()">
+                <p class="text-xs text-gray-500 mt-1">Enter discount amount (optional)</p>
+            </div>
+
+            <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-2">Amount Paid <span class="text-red-500">*</span></label>
                 <input type="number" name="amount_paid" id="amount_paid" step="0.01" min="0" required
                        class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 @error('amount_paid') border-red-500 @enderror"
@@ -491,7 +511,10 @@ function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0,
     
     // Set form fields
     const amountPaidInput = document.getElementById('amount_paid');
+    const discountInput = document.getElementById('discount');
+    
     amountPaidInput.value = '';
+    discountInput.value = '0.00';
     
     // Always allow editing - remove readonly if it exists
     amountPaidInput.removeAttribute('readonly');
@@ -532,12 +555,21 @@ function calculateBalance() {
     const invoiceData = window.currentInvoiceData;
     if (!invoiceData) return;
     
+    const discountInput = parseFloat(document.getElementById('discount').value) || 0;
     const amountPaidInput = parseFloat(document.getElementById('amount_paid').value) || 0;
-    const maxAllowed = invoiceData.balance;
+    
+    // Calculate balance after discount
+    const balanceAfterDiscount = Math.max(0, invoiceData.balance - discountInput);
+    const maxAllowed = balanceAfterDiscount;
     const errorDiv = document.getElementById('amount_error');
 
     // During typing, only show errors but don't auto-correct values
     // This allows users to type freely without interruption
+    
+    // Validate discount doesn't exceed balance
+    if (discountInput > invoiceData.balance) {
+        // Discount validation will be handled separately
+    }
     
     // If balance is 0 or less, invoice is already paid
     if (maxAllowed <= 0) {
@@ -554,14 +586,15 @@ function calculateBalance() {
             errorDiv.classList.remove('hidden');
         } else if (amountPaidInput > maxAllowed) {
             // Show error but don't auto-correct while typing
-            errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowed.toFixed(2) + ').';
+            errorDiv.textContent = 'Amount paid cannot exceed the balance after discount ($' + maxAllowed.toFixed(2) + ').';
             errorDiv.classList.remove('hidden');
         } else {
-            // Additional check: ensure total paid (existing + new) doesn't exceed total amount
+            // Additional check: ensure total paid (existing + new) doesn't exceed total amount after discount
             const newTotalPaid = invoiceData.amountPaid + amountPaidInput;
-            if (newTotalPaid > invoiceData.totalAmount) {
-                const maxAllowedPayment = invoiceData.totalAmount - invoiceData.amountPaid;
-                errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowedPayment.toFixed(2) + ').';
+            const totalAfterDiscount = invoiceData.totalAmount - discountInput;
+            if (newTotalPaid > totalAfterDiscount) {
+                const maxAllowedPayment = totalAfterDiscount - invoiceData.amountPaid;
+                errorDiv.textContent = 'Amount paid cannot exceed the balance after discount ($' + maxAllowedPayment.toFixed(2) + ').';
                 errorDiv.classList.remove('hidden');
             } else {
                 // Clear error if valid
@@ -571,8 +604,10 @@ function calculateBalance() {
     }
 
     // Always update the display (remaining balance and payment status)
+    // Calculate: balance = (totalAmount - discount) - (amountPaid + newAmountPaid)
+    const totalAfterDiscount = Math.max(0, invoiceData.totalAmount - discountInput);
     const newAmountPaid = invoiceData.amountPaid + Math.max(0, amountPaidInput);
-    const currentBalance = Math.max(0, invoiceData.totalAmount - newAmountPaid);
+    const currentBalance = Math.max(0, totalAfterDiscount - newAmountPaid);
 
     document.getElementById('remaining_balance').value = '$' + currentBalance.toFixed(2);
 

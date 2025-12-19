@@ -77,7 +77,14 @@
                         @if($prescription->medicines_data && is_array($prescription->medicines_data))
                             @foreach($prescription->medicines_data as $medicine)
                                 <div class="bg-gray-50 p-3 rounded-lg">
-                                    <p class="font-medium text-gray-900">{{ $medicine['name'] }}</p>
+                                    <div class="flex items-center justify-between">
+                                        <p class="font-medium text-gray-900">{{ $medicine['name'] }}</p>
+                                        @if(isset($medicine['type_name']))
+                                            <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-semibold">
+                                                {{ $medicine['type_name'] }}
+                                            </span>
+                                        @endif
+                                    </div>
                                     <p class="text-xs text-gray-600 mt-1">
                                         <strong>Qty:</strong> {{ $medicine['quantity'] }} | 
                                         <strong>Dosage:</strong> {{ $medicine['dosage'] }} | 
@@ -271,15 +278,145 @@
                         </div>
                     </div>
 
+                    <!-- Payment Method Selection -->
+                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
+                        <h3 class="text-lg font-bold text-gray-900 mb-4">
+                            <i class="fas fa-money-bill-wave text-blue-600 mr-2"></i>
+                            Payment Method <span class="text-red-500">*</span>
+                        </h3>
+                        
+                        <div class="space-y-4">
+                            <!-- Direct Payment Option -->
+                            <div class="border-2 border-gray-300 rounded-lg p-4 payment-method-option" 
+                                 onclick="selectPaymentMethod('direct_payment')"
+                                 id="direct_payment_option">
+                                <label class="flex items-center cursor-pointer">
+                                    <input type="radio" name="payment_method" value="direct_payment" 
+                                           class="mr-3" required onchange="togglePaymentFields()">
+                                    <div class="flex-1">
+                                        <span class="font-bold text-gray-900">💰 Direct Payment</span>
+                                        <p class="text-sm text-gray-600 mt-1">
+                                            Customer pays immediately. Account balance will be updated.
+                                        </p>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <!-- Invoice Option -->
+                            <div class="border-2 border-gray-300 rounded-lg p-4 payment-method-option"
+                                 onclick="selectPaymentMethod('invoice')"
+                                 id="invoice_option">
+                                <label class="flex items-center cursor-pointer">
+                                    <input type="radio" name="payment_method" value="invoice" 
+                                           class="mr-3" required onchange="togglePaymentFields()">
+                                    <div class="flex-1">
+                                        <span class="font-bold text-gray-900">📄 Invoice (Pay Later)</span>
+                                        <p class="text-sm text-gray-600 mt-1">
+                                            Create invoice for later payment. No account update at this time.
+                                        </p>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Direct Payment Fields (Hidden by default) -->
+                        <div id="direct_payment_fields" class="mt-4 hidden">
+                            <div class="bg-white rounded-lg p-4 border border-blue-300">
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                    <!-- Financial Account Selection -->
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Select Account <span class="text-red-500">*</span>
+                                        </label>
+                                        <select name="financial_account_id" id="financial_account_id"
+                                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                                            <option value="">-- Select Account --</option>
+                                            @foreach($financialAccounts as $account)
+                                                <option value="{{ $account->id }}">
+                                                    {{ $account->account_name }} 
+                                                    @if($account->account_number)
+                                                        ({{ $account->account_number }})
+                                                    @endif
+                                                    - Balance: ₹{{ number_format($account->current_balance, 2) }}
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                        @if($financialAccounts->isEmpty())
+                                            <p class="text-xs text-red-500 mt-1">
+                                                <i class="fas fa-exclamation-triangle mr-1"></i>
+                                                No active accounts available. Please 
+                                                <a href="{{ route('financial-accounts.create') }}" class="text-blue-600 hover:underline">create an account</a> first.
+                                            </p>
+                                        @endif
+                                    </div>
+
+                                    <!-- Discount -->
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Discount (₹)
+                                        </label>
+                                        <input type="number" name="discount" id="discount" 
+                                               step="0.01" min="0" value="0"
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                                               oninput="calculateGrandTotal(); updatePaymentAmount()">
+                                        <p class="text-xs text-gray-500 mt-1">Enter discount amount (optional)</p>
+                                    </div>
+
+                                    <!-- Payment Amount -->
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Payment Amount <span class="text-red-500">*</span>
+                                        </label>
+                                        <input type="number" name="payment_amount" id="payment_amount" 
+                                               step="0.01" min="0" 
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                                               oninput="updatePaymentStatus()">
+                                        <p class="text-xs text-gray-500 mt-1">Enter amount received (can be partial)</p>
+                                    </div>
+
+                                    <!-- Payment Status -->
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Payment Status <span class="text-red-500">*</span>
+                                        </label>
+                                        <select name="payment_status" id="payment_status"
+                                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                                            <option value="paid">Fully Paid</option>
+                                            <option value="partially_paid">Partially Paid</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                
+                                <!-- Payment Summary -->
+                                <div class="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                                    <div class="space-y-2">
+                                        <div class="flex justify-between text-sm">
+                                            <span class="text-gray-700">Subtotal:</span>
+                                            <span id="payment-subtotal" class="font-semibold text-gray-900">₹0.00</span>
+                                        </div>
+                                        <div class="flex justify-between text-sm">
+                                            <span class="text-gray-700">Discount:</span>
+                                            <span id="payment-discount" class="font-semibold text-orange-600">-₹0.00</span>
+                                        </div>
+                                        <div class="flex justify-between text-base border-t border-gray-300 pt-2 mt-2">
+                                            <span class="font-bold text-gray-900">Amount Due:</span>
+                                            <span id="payment-grand-total" class="font-bold text-green-600">₹0.00</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Submit Buttons -->
                     <div class="flex justify-end gap-4">
                         <a href="{{ route('pharmacist.prescriptions') }}" 
                            class="bg-gray-600 text-white px-6 py-3 rounded-lg hover:bg-gray-700 transition">
                             <i class="fas fa-times mr-2"></i>Cancel
                         </a>
-                        <button type="submit" 
+                        <button type="submit" id="submit-btn"
                                 class="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition">
-                            <i class="fas fa-check-circle mr-2"></i>Complete & Record Sale
+                            <i class="fas fa-check-circle mr-2"></i>Process Prescription
                         </button>
                     </div>
                 </form>
@@ -290,6 +427,89 @@
 
 <script>
 let saleCount = {{ $prescription->medicines_data && is_array($prescription->medicines_data) ? count($prescription->medicines_data) : 1 }};
+
+// Payment Method Selection
+function selectPaymentMethod(method) {
+    document.querySelector(`input[value="${method}"]`).checked = true;
+    togglePaymentFields();
+}
+
+function togglePaymentFields() {
+    const paymentMethod = document.querySelector('input[name="payment_method"]:checked')?.value;
+    const directPaymentFields = document.getElementById('direct_payment_fields');
+    const financialAccountId = document.getElementById('financial_account_id');
+    const paymentAmount = document.getElementById('payment_amount');
+    const paymentStatus = document.getElementById('payment_status');
+    const submitBtn = document.getElementById('submit-btn');
+    
+    // Update visual selection
+    document.querySelectorAll('.payment-method-option').forEach(opt => {
+        opt.classList.remove('border-blue-500', 'bg-blue-50');
+        opt.classList.add('border-gray-300');
+    });
+    
+    if (paymentMethod === 'direct_payment') {
+        directPaymentFields.classList.remove('hidden');
+        financialAccountId.setAttribute('required', 'required');
+        paymentAmount.setAttribute('required', 'required');
+        paymentStatus.setAttribute('required', 'required');
+        document.getElementById('direct_payment_option').classList.add('border-blue-500', 'bg-blue-50');
+        document.getElementById('direct_payment_option').classList.remove('border-gray-300');
+    } else if (paymentMethod === 'invoice') {
+        directPaymentFields.classList.add('hidden');
+        financialAccountId.removeAttribute('required');
+        paymentAmount.removeAttribute('required');
+        paymentStatus.removeAttribute('required');
+        financialAccountId.value = '';
+        paymentAmount.value = '';
+        document.getElementById('invoice_option').classList.add('border-blue-500', 'bg-blue-50');
+        document.getElementById('invoice_option').classList.remove('border-gray-300');
+    }
+}
+
+function updatePaymentStatus() {
+    const paymentAmount = parseFloat(document.getElementById('payment_amount').value) || 0;
+    // Get amount due from payment summary (which includes discount)
+    const amountDue = parseFloat(document.getElementById('payment-grand-total')?.textContent.replace('₹', '').replace(',', '') || 0) || 
+                      parseFloat(document.getElementById('grand-total').textContent.replace('₹', '').replace(',', '')) || 0;
+    const paymentStatus = document.getElementById('payment_status');
+    
+    if (paymentAmount >= amountDue) {
+        paymentStatus.value = 'paid';
+    } else if (paymentAmount > 0) {
+        paymentStatus.value = 'partially_paid';
+    }
+}
+
+// Form validation before submit
+document.getElementById('salesForm').addEventListener('submit', function(e) {
+    const paymentMethod = document.querySelector('input[name="payment_method"]:checked')?.value;
+    
+    if (!paymentMethod) {
+        e.preventDefault();
+        alert('Please select a payment method (Direct Payment or Invoice)');
+        return false;
+    }
+    
+    if (paymentMethod === 'direct_payment') {
+        const accountId = document.getElementById('financial_account_id').value;
+        const paymentAmount = document.getElementById('payment_amount').value;
+        
+        if (!accountId) {
+            e.preventDefault();
+            alert('Please select a financial account for direct payment');
+            document.getElementById('financial_account_id').focus();
+            return false;
+        }
+        
+        if (!paymentAmount || parseFloat(paymentAmount) <= 0) {
+            e.preventDefault();
+            alert('Please enter a valid payment amount');
+            document.getElementById('payment_amount').focus();
+            return false;
+        }
+    }
+});
 
 function fillMedicineDetails(select, index) {
     const selectedOption = select.options[select.selectedIndex];
@@ -309,12 +529,52 @@ function calculateTotal(index) {
 }
 
 function calculateGrandTotal() {
-    let grandTotal = 0;
+    let subtotal = 0;
     document.querySelectorAll('[id^="total_"]').forEach(elem => {
-        const value = parseFloat(elem.textContent.replace('₹', '')) || 0;
-        grandTotal += value;
+        const value = parseFloat(elem.textContent.replace('₹', '').replace(',', '')) || 0;
+        subtotal += value;
     });
+    
+    // Get discount (only if direct payment is selected)
+    const paymentMethod = document.querySelector('input[name="payment_method"]:checked')?.value;
+    let discount = 0;
+    let grandTotal = subtotal;
+    
+    if (paymentMethod === 'direct_payment') {
+        discount = parseFloat(document.getElementById('discount')?.value || 0) || 0;
+        grandTotal = Math.max(0, subtotal - discount);
+        
+        // Update payment summary display
+        const paymentSubtotal = document.getElementById('payment-subtotal');
+        const paymentDiscount = document.getElementById('payment-discount');
+        const paymentGrandTotal = document.getElementById('payment-grand-total');
+        
+        if (paymentSubtotal) paymentSubtotal.textContent = '₹' + subtotal.toFixed(2);
+        if (paymentDiscount) paymentDiscount.textContent = '-₹' + discount.toFixed(2);
+        if (paymentGrandTotal) paymentGrandTotal.textContent = '₹' + grandTotal.toFixed(2);
+        
+        // Auto-update payment amount when discount or subtotal changes
+        updatePaymentAmount();
+    }
+    
+    // Update main grand total display
     document.getElementById('grand-total').textContent = '₹' + grandTotal.toFixed(2);
+}
+
+function updatePaymentAmount() {
+    const paymentMethod = document.querySelector('input[name="payment_method"]:checked')?.value;
+    if (paymentMethod === 'direct_payment') {
+        const paymentGrandTotal = document.getElementById('payment-grand-total');
+        const paymentAmountField = document.getElementById('payment_amount');
+        
+        if (paymentGrandTotal && paymentAmountField) {
+            const amountDue = parseFloat(paymentGrandTotal.textContent.replace('₹', '').replace(',', '')) || 0;
+            // Auto-update payment amount to match the discounted amount due
+            // This ensures payment amount reflects the discount
+            paymentAmountField.value = amountDue.toFixed(2);
+            updatePaymentStatus();
+        }
+    }
 }
 
 function removeSale(button) {
@@ -386,6 +646,9 @@ document.addEventListener('DOMContentLoaded', function() {
     for (let i = 0; i < medicineCount; i++) {
         calculateTotal(i);
     }
+    
+    // Initialize payment method selection
+    togglePaymentFields();
 });
 </script>
 @endsection

@@ -113,7 +113,12 @@
                             @foreach($prescription->medicines_data as $medicine)
                                 <tr>
                                     <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                                        {{ $medicine['name'] ?? 'N/A' }}
+                                        <div>{{ $medicine['name'] ?? 'N/A' }}</div>
+                                        @if(isset($medicine['type_name']))
+                                            <div class="text-xs text-gray-500 mt-1">
+                                                <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded-full">{{ $medicine['type_name'] }}</span>
+                                            </div>
+                                        @endif
                                     </td>
                                     <td class="px-6 py-4 whitespace-nowrap text-sm">
                                         {{ $medicine['dosage'] ?? '-' }}

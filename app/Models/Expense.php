@@ -18,6 +18,7 @@ class Expense extends Model
         'id',
         'finance_id',
         'financial_account_id',
+        'expense_type_id',
         'expense_category_id',
         'expense_number',
         'expense_type',
@@ -121,6 +122,11 @@ class Expense extends Model
     public function expenseCategory()
     {
         return $this->belongsTo(ExpenseCategory::class);
+    }
+
+    public function expenseType()
+    {
+        return $this->belongsTo(ExpenseType::class, 'expense_type_id');
     }
 
     // Relationships

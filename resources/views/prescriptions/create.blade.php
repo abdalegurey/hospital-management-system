@@ -82,10 +82,7 @@
                                 Medicines <span class="text-red-500">*</span>
                             </label>
                             <p class="text-xs text-gray-500 mt-1">
-                                Select medicine type: <span class="font-semibold">Syrup (Sharoobo)</span>,
-                                <span class="font-semibold">Injection (Irbado)</span>,
-                                <span class="font-semibold">IV Fluid / Drip (Faleembo)</span>,
-                                <span class="font-semibold">Tablet / Pills (Kaniiniyaal)</span>.
+                                Select medicine type from the dropdown (e.g., Tablets, Syrups, Injections, Capsules).
                             </p>
                         </div>
                         <button type="button" id="add-medicine" class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition">
@@ -105,16 +102,17 @@
                                            value="{{ old('medicines.0.name') }}">
                                 </div>
 
-                                <!-- Type -->
+                                <!-- Type of Medicine -->
                                 <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Type</label>
-                                    <select name="medicines[0][type]" required
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Type of Medicine</label>
+                                    <select name="medicines[0][type_of_medicine_id]" required
                                             class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
                                         <option value="">Select type</option>
-                                        <option value="syrup" @selected(old('medicines.0.type') === 'syrup')>Syrup (Sharoobo)</option>
-                                        <option value="injection" @selected(old('medicines.0.type') === 'injection')>Injection (Irbado)</option>
-                                        <option value="iv_fluid" @selected(old('medicines.0.type') === 'iv_fluid')>IV Fluid / Drip (Faleembo)</option>
-                                        <option value="tablet" @selected(old('medicines.0.type') === 'tablet')>Tablet / Pills (Kaniiniyaal)</option>
+                                        @foreach($typeOfMedicines as $type)
+                                            <option value="{{ $type->id }}" @selected(old('medicines.0.type_of_medicine_id') == $type->id)>
+                                                {{ $type->type_name }}
+                                            </option>
+                                        @endforeach
                                     </select>
                                 </div>
 
@@ -215,14 +213,13 @@ document.addEventListener('DOMContentLoaded', function() {
                                placeholder="e.g., Paracetamol">
                     </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-gray-700 mb-1">Type</label>
-                                    <select name="medicines[${medicineCount}][type]" required
+                                    <label class="block text-xs font-medium text-gray-700 mb-1">Type of Medicine</label>
+                                    <select name="medicines[${medicineCount}][type_of_medicine_id]" required
                                             class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
-                                        <option value=\"\">Select type</option>
-                                        <option value=\"syrup\">Syrup (Sharoobo)</option>
-                                        <option value=\"injection\">Injection (Irbado)</option>
-                                        <option value=\"iv_fluid\">IV Fluid / Drip (Faleembo)</option>
-                                        <option value=\"tablet\">Tablet / Pills (Kaniiniyaal)</option>
+                                        <option value="">Select type</option>
+                                        @foreach($typeOfMedicines as $type)
+                                            <option value="{{ $type->id }}">{{ $type->type_name }}</option>
+                                        @endforeach
                                     </select>
                                 </div>
                     <div>
