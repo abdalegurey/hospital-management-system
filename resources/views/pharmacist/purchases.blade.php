@@ -24,6 +24,11 @@
                 <i class="fas fa-plus mr-2"></i>
                 New Purchase
             </a>
+            <a href="{{ route('pharmacist.purchases.returns') }}" 
+               class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
+                <i class="fas fa-undo mr-2"></i>
+                View Returns
+            </a>
         </div>
     </div>
 
@@ -169,11 +174,16 @@
 
     <!-- Purchases Table -->
     <div class="bg-white rounded-lg shadow-lg overflow-hidden">
-        <div class="px-6 py-4 border-b border-gray-200">
+        <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
             <h2 class="text-xl font-bold text-gray-900">
                 <i class="fas fa-list text-indigo-600 mr-2"></i>
                 Purchase History ({{ $purchases->total() }})
             </h2>
+            <a href="{{ route('pharmacist.purchases.returns') }}" 
+               class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg shadow transition flex items-center">
+                <i class="fas fa-undo mr-2"></i>
+                View Purchase Returns
+            </a>
         </div>
 
         @if($purchases->count() > 0)
@@ -190,6 +200,8 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit Price</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total Cost</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created At</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Updated At</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                         </tr>
                     </thead>
@@ -253,16 +265,42 @@
                                     {{ $purchase->supplier ? $purchase->supplier->name : '-' }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                                    {{ $purchase->quantity }}
+                                    <div>
+                                        <span>{{ $purchase->quantity }}</span>
+                                        @if(($purchase->returned_quantity ?? 0) > 0)
+                                            <span class="text-xs text-red-600 block">
+                                                (Returned: {{ $purchase->returned_quantity }})
+                                            </span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                     ₹{{ number_format($purchase->purchase_price, 2) }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">
-                                    ₹{{ number_format($purchase->total_cost, 2) }}
+                                    <div>
+                                        <span>₹{{ number_format($purchase->net_amount, 2) }}</span>
+                                        @if(($purchase->returned_amount ?? 0) > 0)
+                                            <span class="text-xs text-red-600 block">
+                                                (Returned: ₹{{ number_format($purchase->returned_amount, 2) }})
+                                            </span>
+                                        @endif
+                                    </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                     {{ \Carbon\Carbon::parse($purchase->purchase_date)->format('M d, Y') }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                    <div class="text-xs">
+                                        <div>{{ $purchase->created_at->format('M d, Y') }}</div>
+                                        <div class="text-gray-400">{{ $purchase->created_at->format('H:i') }}</div>
+                                    </div>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                    <div class="text-xs">
+                                        <div>{{ $purchase->updated_at->format('M d, Y') }}</div>
+                                        <div class="text-gray-400">{{ $purchase->updated_at->format('H:i') }}</div>
+                                    </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     <div class="flex items-center gap-2 flex-wrap">
@@ -276,11 +314,13 @@
                                            title="Update Purchase">
                                             <i class="fas fa-edit mr-1"></i>Update
                                         </a>
-                                        <a href="{{ route('pharmacist.restock', ['medicine_id' => $purchase->medicine_id]) }}" 
-                                           class="px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200 text-xs font-medium"
-                                           title="Restock This Medicine">
-                                            <i class="fas fa-plus-circle mr-1"></i>Restock
-                                        </a>
+                                        @if($purchase->canBeReturned())
+                                            <a href="{{ route('pharmacist.purchases.return', $purchase->id) }}" 
+                                               class="px-2 py-1 bg-red-100 text-red-700 rounded hover:bg-red-200 text-xs font-medium"
+                                               title="Return to Supplier">
+                                                <i class="fas fa-undo mr-1"></i>Return
+                                            </a>
+                                        @endif
                                         <form action="{{ route('pharmacist.purchases.delete', $purchase->id) }}" 
                                               method="POST" class="inline"
                                               onsubmit="return confirm('Are you sure? This will restore the stock quantity.');">

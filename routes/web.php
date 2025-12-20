@@ -199,6 +199,9 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('purchases/{purchase}/edit', [App\Http\Controllers\PharmacistController::class, 'editPurchase'])->name('purchases.edit');
         Route::put('purchases/{purchase}', [App\Http\Controllers\PharmacistController::class, 'updatePurchase'])->name('purchases.update');
         Route::delete('purchases/{purchase}', [App\Http\Controllers\PharmacistController::class, 'deletePurchase'])->name('purchases.delete');
+        Route::get('purchases/{purchase}/return', [App\Http\Controllers\PharmacistController::class, 'showPurchaseReturnForm'])->name('purchases.return');
+        Route::post('purchases/{purchase}/return', [App\Http\Controllers\PharmacistController::class, 'processPurchaseReturn'])->name('purchases.return.process');
+        Route::get('purchases/returns', [App\Http\Controllers\PharmacistController::class, 'purchaseReturnsList'])->name('purchases.returns');
         Route::get('purchases/report/pdf', [App\Http\Controllers\PharmacistController::class, 'purchaseReportPDF'])->name('purchase-report-pdf');
         
         // Suppliers Routes
@@ -209,6 +212,14 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('suppliers/{supplier}/edit', [App\Http\Controllers\PharmacistController::class, 'editSupplier'])->name('suppliers.edit');
         Route::put('suppliers/{supplier}', [App\Http\Controllers\PharmacistController::class, 'updateSupplier'])->name('suppliers.update');
         Route::delete('suppliers/{supplier}', [App\Http\Controllers\PharmacistController::class, 'deleteSupplier'])->name('suppliers.delete');
+        
+        // Supplier Stock Returns (Admin & Accountant only)
+        Route::prefix('supplier-returns')->name('supplier-returns.')->group(function () {
+            Route::get('/', [App\Http\Controllers\SupplierReturnController::class, 'index'])->name('index');
+            Route::get('/create', [App\Http\Controllers\SupplierReturnController::class, 'create'])->name('create');
+            Route::post('/', [App\Http\Controllers\SupplierReturnController::class, 'store'])->name('store');
+            Route::get('/{supplierReturn}', [App\Http\Controllers\SupplierReturnController::class, 'show'])->name('show');
+        });
         
         // Inventory Routes
         Route::get('inventory', [App\Http\Controllers\PharmacistController::class, 'inventory'])->name('inventory');

@@ -300,3 +300,4 @@ POST /inventory/{medicine}/adjust-stock       → inventory.adjust-stock (Admin/
 
 The system is fully functional and ready for use.
 
+

@@ -101,6 +101,18 @@ class PharmacyInvoice extends Model
     // Scopes
     public function scopeByDateRange($query, $startDate, $endDate)
     {
+        // Ensure dates are Carbon instances with proper boundaries
+        if (!$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+        } else {
+            $startDate = $startDate->copy()->startOfDay();
+        }
+        if (!$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        } else {
+            $endDate = $endDate->copy()->endOfDay();
+        }
+        // Use whereBetween with Carbon instances (Laravel handles conversion)
         return $query->whereBetween('invoice_date', [$startDate, $endDate]);
     }
 
@@ -254,15 +266,42 @@ class PharmacyInvoice extends Model
     // Static methods for reporting
     public static function getTotalRevenue($startDate = null, $endDate = null)
     {
-        $query = self::paid();
-        if ($startDate && $endDate) {
-            $query->byDateRange($startDate, $endDate);
+        // Ensure dates are Carbon instances if provided
+        if ($startDate && !$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
         }
-        return $query->sum('grand_total');
+        if ($endDate && !$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        }
+        
+        // Get revenue from paid invoices
+        $invoiceRevenue = self::paid();
+        if ($startDate && $endDate) {
+            $invoiceRevenue->byDateRange($startDate, $endDate);
+        }
+        $invoiceTotal = $invoiceRevenue->sum('grand_total');
+        
+        // Get revenue from walk-in sales (PharmacySale table)
+        $walkInRevenue = \App\Models\PharmacySale::walkInSales();
+        if ($startDate && $endDate) {
+            // Use whereBetween with Carbon instances (Laravel handles conversion)
+            $walkInRevenue->whereBetween('sold_at', [$startDate, $endDate]);
+        }
+        $walkInTotal = $walkInRevenue->sum('total_amount');
+        
+        return $invoiceTotal + $walkInTotal;
     }
 
     public static function getHospitalSales($startDate = null, $endDate = null)
     {
+        // Ensure dates are Carbon instances if provided
+        if ($startDate && !$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+        }
+        if ($endDate && !$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        }
+        
         $query = self::paid()->prescriptionSales();
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);
@@ -272,6 +311,14 @@ class PharmacyInvoice extends Model
 
     public static function getInvoiceSales($startDate = null, $endDate = null)
     {
+        // Ensure dates are Carbon instances if provided
+        if ($startDate && !$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+        }
+        if ($endDate && !$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        }
+        
         $query = self::paid()->invoiceSales();
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);
@@ -281,9 +328,18 @@ class PharmacyInvoice extends Model
 
     public static function getWalkInSales($startDate = null, $endDate = null)
     {
+        // Ensure dates are Carbon instances if provided
+        if ($startDate && !$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+        }
+        if ($endDate && !$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        }
+        
         // Walk-in sales are tracked in pharmacy_sales without invoices
         $query = \App\Models\PharmacySale::walkInSales();
         if ($startDate && $endDate) {
+            // Use whereBetween with Carbon instances (Laravel handles conversion)
             $query->whereBetween('sold_at', [$startDate, $endDate]);
         }
         return $query->sum('total_amount');
@@ -292,23 +348,59 @@ class PharmacyInvoice extends Model
     public static function getDailyRevenue($date = null)
     {
         $date = $date ?? now();
-        return self::getTotalRevenue($date->startOfDay(), $date->copy()->endOfDay());
+        if (!$date instanceof \Carbon\Carbon) {
+            $date = \Carbon\Carbon::parse($date);
+        }
+        
+        $dateString = $date->format('Y-m-d');
+        
+        // Get revenue from paid invoices (using invoice_date)
+        $invoiceRevenue = self::paid()
+            ->whereDate('invoice_date', $dateString)
+            ->sum('grand_total');
+        
+        // Get revenue from walk-in sales (using sold_at)
+        $walkInRevenue = \App\Models\PharmacySale::walkInSales()
+            ->whereDate('sold_at', $dateString)
+            ->sum('total_amount');
+        
+        return $invoiceRevenue + $walkInRevenue;
     }
 
     public static function getMonthlyRevenue($year = null, $month = null)
     {
         $year = $year ?? now()->year;
         $month = $month ?? now()->month;
-        $startDate = now()->setDate($year, $month, 1)->startOfDay();
-        $endDate = now()->setDate($year, $month, 1)->endOfMonth();
-        return self::getTotalRevenue($startDate, $endDate);
+        
+        // Get revenue from paid invoices (using invoice_date)
+        $invoiceRevenue = self::paid()
+            ->whereYear('invoice_date', $year)
+            ->whereMonth('invoice_date', $month)
+            ->sum('grand_total');
+        
+        // Get revenue from walk-in sales (using sold_at)
+        $walkInRevenue = \App\Models\PharmacySale::walkInSales()
+            ->whereYear('sold_at', $year)
+            ->whereMonth('sold_at', $month)
+            ->sum('total_amount');
+        
+        return $invoiceRevenue + $walkInRevenue;
     }
 
     public static function getYearlyRevenue($year = null)
     {
         $year = $year ?? now()->year;
-        $startDate = now()->setDate($year, 1, 1)->startOfDay();
-        $endDate = now()->setDate($year, 12, 31)->endOfDay();
-        return self::getTotalRevenue($startDate, $endDate);
+        
+        // Get revenue from paid invoices (using invoice_date)
+        $invoiceRevenue = self::paid()
+            ->whereYear('invoice_date', $year)
+            ->sum('grand_total');
+        
+        // Get revenue from walk-in sales (using sold_at)
+        $walkInRevenue = \App\Models\PharmacySale::walkInSales()
+            ->whereYear('sold_at', $year)
+            ->sum('total_amount');
+        
+        return $invoiceRevenue + $walkInRevenue;
     }
 }

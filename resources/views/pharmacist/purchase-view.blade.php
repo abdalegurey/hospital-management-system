@@ -79,24 +79,150 @@
             </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <!-- Calculation Breakdown -->
+        <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6 mb-6 border border-blue-200">
+            <h3 class="text-lg font-bold text-gray-900 mb-4 flex items-center">
+                <i class="fas fa-calculator mr-2 text-blue-600"></i>
+                Cost Calculation Breakdown
+            </h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <h4 class="text-sm font-semibold text-gray-700 mb-3">Current Purchase (After Returns)</h4>
+                    <div class="space-y-2 text-sm">
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-600">Quantity:</span>
+                            <span class="font-semibold text-gray-900">{{ number_format($purchase->quantity) }} units</span>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-600">Unit Price:</span>
+                            <span class="font-semibold text-gray-900">₹{{ number_format($purchase->purchase_price, 2) }}</span>
+                        </div>
+                        <div class="flex justify-between items-center border-t pt-2">
+                            <span class="text-gray-600">{{ number_format($purchase->quantity) }} × ₹{{ number_format($purchase->purchase_price, 2) }}:</span>
+                            <span class="font-bold text-blue-600">₹{{ number_format($purchase->gross_total ?? ($purchase->quantity * $purchase->purchase_price), 2) }}</span>
+                        </div>
+                        @if(($purchase->discount_amount ?? 0) > 0)
+                            <div class="flex justify-between items-center text-orange-600">
+                                <span>Discount:</span>
+                                <span class="font-semibold">- ₹{{ number_format($purchase->discount_amount, 2) }}</span>
+                            </div>
+                        @endif
+                        <div class="flex justify-between items-center border-t pt-2 mt-2">
+                            <span class="font-bold text-gray-900">Total Cost:</span>
+                            <span class="font-bold text-green-600 text-lg">₹{{ number_format($purchase->total_cost, 2) }}</span>
+                        </div>
+                    </div>
+                </div>
+                @if(($purchase->returned_quantity ?? 0) > 0)
+                <div>
+                    <h4 class="text-sm font-semibold text-gray-700 mb-3">Original Purchase (Before Returns)</h4>
+                    <div class="space-y-2 text-sm">
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-600">Original Quantity:</span>
+                            <span class="font-semibold text-gray-900">{{ number_format($purchase->original_quantity) }} units</span>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-gray-600">Unit Price:</span>
+                            <span class="font-semibold text-gray-900">₹{{ number_format($purchase->purchase_price, 2) }}</span>
+                        </div>
+                        <div class="flex justify-between items-center border-t pt-2">
+                            <span class="text-gray-600">{{ number_format($purchase->original_quantity) }} × ₹{{ number_format($purchase->purchase_price, 2) }}:</span>
+                            <span class="font-bold text-blue-600">₹{{ number_format($purchase->original_quantity * $purchase->purchase_price, 2) }}</span>
+                        </div>
+                        <div class="flex justify-between items-center text-red-600 border-t pt-2 mt-2">
+                            <span>Returned:</span>
+                            <span class="font-semibold">{{ number_format($purchase->returned_quantity) }} units (₹{{ number_format($purchase->returned_amount, 2) }})</span>
+                        </div>
+                    </div>
+                </div>
+                @endif
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-                <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Quantity</h3>
-                <p class="text-lg font-bold text-gray-900">{{ $purchase->quantity }}</p>
+                <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Original Purchased Quantity</h3>
+                <p class="text-lg font-bold text-gray-900">{{ $purchase->original_quantity }} units</p>
+            </div>
+            <div>
+                <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Current Quantity (After Returns)</h3>
+                <p class="text-lg font-bold text-indigo-600">{{ $purchase->quantity }} units</p>
+                @if(($purchase->returned_quantity ?? 0) > 0)
+                    <p class="text-xs text-red-600 mt-1">
+                        Returned: {{ $purchase->returned_quantity }} units
+                    </p>
+                @endif
             </div>
             <div>
                 <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Unit Purchase Price</h3>
                 <p class="text-lg font-bold text-gray-900">₹{{ number_format($purchase->purchase_price, 2) }}</p>
             </div>
             <div>
-                <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Total Cost</h3>
+                <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Current Total Cost (After Returns)</h3>
                 <p class="text-lg font-bold text-indigo-600">₹{{ number_format($purchase->total_cost, 2) }}</p>
+                @if(($purchase->returned_amount ?? 0) > 0)
+                    <p class="text-xs text-red-600 mt-1">
+                        Returned: ₹{{ number_format($purchase->returned_amount, 2) }}
+                    </p>
+                @endif
+            </div>
+            <div>
+                <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Returned Quantity</h3>
+                <p class="text-lg font-bold text-red-600">{{ $purchase->returned_quantity ?? 0 }} units</p>
+            </div>
+            <div>
+                <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Returned Amount</h3>
+                <p class="text-lg font-bold text-red-600">₹{{ number_format($purchase->returned_amount ?? 0, 2) }}</p>
             </div>
             <div>
                 <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Recorded By</h3>
                 <p class="text-sm text-gray-900">{{ optional($purchase->addedBy)->name ?? 'System' }}</p>
             </div>
         </div>
+
+        <!-- Return Actions -->
+        @if($purchase->canBeReturned())
+            <div class="border-t pt-4">
+                <a href="{{ route('pharmacist.purchases.return', $purchase) }}" 
+                   class="inline-flex items-center px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg shadow transition">
+                    <i class="fas fa-undo mr-2"></i>
+                    Return to Supplier
+                </a>
+            </div>
+        @endif
+
+        <!-- Return History -->
+        @if($purchase->returns && $purchase->returns->count() > 0)
+            <div class="border-t pt-6">
+                <h3 class="text-lg font-bold text-gray-900 mb-4">Return History</h3>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Return #</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quantity</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Amount</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Processed By</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reason</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            @foreach($purchase->returns as $return)
+                                <tr>
+                                    <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ $return->return_number }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-600">{{ $return->return_date->format('M d, Y H:i') }}</td>
+                                    <td class="px-4 py-3 text-sm text-red-600 font-semibold">-{{ $return->returned_quantity }}</td>
+                                    <td class="px-4 py-3 text-sm text-red-600 font-semibold">-₹{{ number_format($return->returned_amount, 2) }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-600">{{ optional($return->processedBy)->name ?? 'System' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-600">{{ $return->reason ?? 'N/A' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
 
         @if($purchase->notes)
             <div>

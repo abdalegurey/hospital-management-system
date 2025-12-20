@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Carbon\Carbon;
 
 class PharmacyTransaction extends Model
 {
@@ -52,12 +53,32 @@ class PharmacyTransaction extends Model
 
     public function scopeByDateRange($query, $startDate, $endDate)
     {
+        // Ensure dates are Carbon instances
+        if (!$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+        } else {
+            $startDate = $startDate->copy()->startOfDay();
+        }
+        if (!$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        } else {
+            $endDate = $endDate->copy()->endOfDay();
+        }
+        // Use whereBetween with Carbon instances (Laravel handles conversion)
         return $query->whereBetween('transaction_date', [$startDate, $endDate]);
     }
 
     // Static methods for reporting
     public static function getInQuantity($startDate = null, $endDate = null)
     {
+        // Ensure dates are Carbon instances if provided
+        if ($startDate && !$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+        }
+        if ($endDate && !$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        }
+        
         $query = self::inTransactions();
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);
@@ -67,6 +88,14 @@ class PharmacyTransaction extends Model
 
     public static function getOutQuantity($startDate = null, $endDate = null)
     {
+        // Ensure dates are Carbon instances if provided
+        if ($startDate && !$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+        }
+        if ($endDate && !$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        }
+        
         $query = self::outTransactions();
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);
@@ -76,6 +105,14 @@ class PharmacyTransaction extends Model
 
     public static function getTotalInAmount($startDate = null, $endDate = null)
     {
+        // Ensure dates are Carbon instances if provided
+        if ($startDate && !$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+        }
+        if ($endDate && !$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        }
+        
         $query = self::inTransactions();
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);
@@ -85,6 +122,14 @@ class PharmacyTransaction extends Model
 
     public static function getTotalOutAmount($startDate = null, $endDate = null)
     {
+        // Ensure dates are Carbon instances if provided
+        if ($startDate && !$startDate instanceof \Carbon\Carbon) {
+            $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+        }
+        if ($endDate && !$endDate instanceof \Carbon\Carbon) {
+            $endDate = \Carbon\Carbon::parse($endDate)->endOfDay();
+        }
+        
         $query = self::outTransactions();
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);

@@ -145,9 +145,12 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Category</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Current Stock</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Min Level</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Unit Price</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Selling Price</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Value</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Created At</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Updated At</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -200,6 +203,9 @@
                                 </span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{{ $medicine->min_stock_level ?? 0 }}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                                ${{ number_format($medicine->average_purchase_price ?? $medicine->cost ?? 0, 2) }}
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${{ number_format($medicine->unit_price, 2) }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold">
                                 ${{ number_format($medicine->stock_quantity * $medicine->unit_price, 2) }}
@@ -218,6 +224,18 @@
                                         IN STOCK
                                     </span>
                                 @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <div class="text-xs">
+                                    <div>{{ $medicine->created_at->format('M d, Y') }}</div>
+                                    <div class="text-gray-400">{{ $medicine->created_at->format('H:i') }}</div>
+                                </div>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <div class="text-xs">
+                                    <div>{{ $medicine->updated_at->format('M d, Y') }}</div>
+                                    <div class="text-gray-400">{{ $medicine->updated_at->format('H:i') }}</div>
+                                </div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm">
                                 <div class="flex items-center gap-3">

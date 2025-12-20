@@ -16,6 +16,8 @@ class MedicinePurchase extends Model
         'supplier_id',
         'category',
         'quantity',
+        'returned_quantity',
+        'returned_amount',
         'purchase_price',
         'gross_total',
         'discount_type',
@@ -39,6 +41,8 @@ class MedicinePurchase extends Model
         'discount_amount' => 'decimal:2',
         'net_cost' => 'decimal:2',
         'total_cost' => 'decimal:2',
+        'returned_quantity' => 'integer',
+        'returned_amount' => 'decimal:2',
     ];
 
     /**
@@ -78,7 +82,11 @@ class MedicinePurchase extends Model
         
         static::updating(function ($purchase) {
             // Recalculate on update if relevant fields changed
-            if ($purchase->isDirty(['purchase_price', 'quantity', 'discount_type', 'discount_value'])) {
+            // BUT: Skip recalculation if gross_total, net_cost, or total_cost are already being set
+            // This allows manual updates (like from purchase returns) to set these values directly
+            if ($purchase->isDirty(['purchase_price', 'quantity', 'discount_type', 'discount_value']) 
+                && !$purchase->isDirty(['gross_total', 'net_cost', 'total_cost'])) {
+                // Only recalculate if the cost fields weren't explicitly set
                 $purchase->gross_total = $purchase->purchase_price * $purchase->quantity;
                 
                 if ($purchase->discount_type === 'percentage' && $purchase->discount_value) {
@@ -132,6 +140,57 @@ class MedicinePurchase extends Model
     public function addedBy()
     {
         return $this->belongsTo(User::class, 'added_by');
+    }
+
+    /**
+     * Get all returns for this purchase
+     */
+    public function returns()
+    {
+        return $this->hasMany(PurchaseReturn::class, 'purchase_id');
+    }
+
+    /**
+     * Get original quantity (before any returns)
+     * Original = current quantity + returned quantity
+     */
+    public function getOriginalQuantityAttribute()
+    {
+        return $this->quantity + ($this->returned_quantity ?? 0);
+    }
+
+    /**
+     * Get net quantity (current available after returns)
+     * quantity field now represents the current available quantity
+     */
+    public function getNetQuantityAttribute()
+    {
+        return $this->quantity;
+    }
+
+    /**
+     * Get net amount (current purchase cost after returns)
+     * total_cost now represents the current cost after returns
+     */
+    public function getNetAmountAttribute()
+    {
+        return $this->net_cost ?? $this->total_cost ?? 0;
+    }
+
+    /**
+     * Check if purchase has returns
+     */
+    public function hasReturns()
+    {
+        return ($this->returned_quantity ?? 0) > 0;
+    }
+
+    /**
+     * Check if purchase can be returned
+     */
+    public function canBeReturned()
+    {
+        return $this->quantity > 0; // quantity field is now the current available quantity
     }
 
     /**

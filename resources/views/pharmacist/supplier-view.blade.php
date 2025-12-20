@@ -14,6 +14,13 @@
                 <h1 class="text-3xl font-bold text-gray-900">{{ $supplier->name }}</h1>
                 <p class="text-gray-600">{{ $supplier->company_name }}</p>
             </div>
+            @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
+                <a href="{{ route('supplier-returns.create', ['supplier_id' => $supplier->id]) }}" 
+                   class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
+                    <i class="fas fa-undo mr-2"></i>
+                    Return Stock
+                </a>
+            @endif
         </div>
 
         <!-- Supplier Info -->
@@ -54,10 +61,13 @@
             <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow-lg p-6">
                 <div class="flex items-center justify-between">
                     <div>
-                        <p class="text-green-100 text-sm font-medium mb-1">Total Amount</p>
+                        <p class="text-green-100 text-sm font-medium mb-1">Total Amount (After Returns)</p>
                         <p class="text-3xl font-bold">${{ number_format($totalAmount, 2) }}</p>
                         <p class="text-green-100 text-xs mt-2">
                             Today: ${{ number_format($todayAmount ?? 0, 2) }} | This Month: ${{ number_format($thisMonthAmount ?? 0, 2) }}
+                        </p>
+                        <p class="text-green-100 text-xs mt-1">
+                            <i class="fas fa-info-circle"></i> Reflects updated costs after returns
                         </p>
                     </div>
                     <div class="bg-white bg-opacity-20 rounded-full p-4">
@@ -152,6 +162,7 @@
                             <th class="px-4 py-3 text-center text-xs font-bold text-gray-700 uppercase">Category</th>
                             <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Quantity</th>
                             <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Unit Price</th>
+                            <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Calculation</th>
                             <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Total Cost</th>
                             <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
                             <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Added By</th>
@@ -185,9 +196,34 @@
                                     <span class="text-gray-400 text-xs">—</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3 text-sm text-right font-semibold text-gray-900">{{ number_format($purchase->quantity) }}</td>
+                            <td class="px-4 py-3 text-sm text-right font-semibold text-gray-900">
+                                {{ number_format($purchase->quantity) }}
+                                @if(($purchase->returned_quantity ?? 0) > 0)
+                                    <span class="text-xs text-red-600 block">(Returned: {{ $purchase->returned_quantity }})</span>
+                                @endif
+                            </td>
                             <td class="px-4 py-3 text-sm text-right text-gray-700">${{ number_format($purchase->purchase_price, 2) }}</td>
-                            <td class="px-4 py-3 text-sm text-right font-bold text-green-600">${{ number_format($purchase->total_cost, 2) }}</td>
+                            <td class="px-4 py-3 text-sm text-right text-gray-700">
+                                <div class="text-xs space-y-0.5">
+                                    <div class="text-gray-600">
+                                        {{ number_format($purchase->quantity) }} × ${{ number_format($purchase->purchase_price, 2) }}
+                                    </div>
+                                    <div class="text-blue-600 font-semibold">
+                                        = ${{ number_format($purchase->gross_total ?? ($purchase->quantity * $purchase->purchase_price), 2) }}
+                                    </div>
+                                    @if(($purchase->discount_amount ?? 0) > 0)
+                                        <div class="text-orange-600">
+                                            - Discount: ${{ number_format($purchase->discount_amount, 2) }}
+                                        </div>
+                                    @endif
+                                </div>
+                            </td>
+                            <td class="px-4 py-3 text-sm text-right font-bold text-green-600">
+                                ${{ number_format($purchase->total_cost, 2) }}
+                                @if(($purchase->returned_amount ?? 0) > 0)
+                                    <span class="text-xs text-red-600 block">(Returned: ${{ number_format($purchase->returned_amount, 2) }})</span>
+                                @endif
+                            </td>
                             <td class="px-4 py-3 text-sm">
                                 @if(str_contains($purchase->notes ?? '', 'Restock'))
                                     <span class="px-2 py-1 bg-yellow-100 text-yellow-800 rounded-full text-xs font-medium">

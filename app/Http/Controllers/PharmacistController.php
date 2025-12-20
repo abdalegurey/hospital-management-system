@@ -1388,16 +1388,23 @@ class PharmacistController extends Controller
             abort(403, 'Only Admins and Pharmacists can view restore inventory.');
         }
 
-        // Build query with relationships
-        $query = \App\Models\InventoryRestore::with([
+        // Build query for Inventory Restores
+        $restoreQuery = \App\Models\InventoryRestore::with([
             'medicine.category',
             'performedBy'
         ]);
 
-        // Search filter
+        // Build query for Purchase Returns
+        $returnQuery = \App\Models\PurchaseReturn::with([
+            'medicine.category',
+            'processedBy',
+            'purchase'
+        ]);
+
+        // Search filter for Inventory Restores
         if ($request->filled('search')) {
             $search = $request->search;
-            $query->where(function($q) use ($search) {
+            $restoreQuery->where(function($q) use ($search) {
                 $q->whereHas('medicine', function($medicineQuery) use ($search) {
                     $medicineQuery->where('name', 'LIKE', "%{$search}%");
                 })
@@ -1408,38 +1415,146 @@ class PharmacistController extends Controller
             });
         }
 
-        // Date filters
-        if ($request->filled('from_date')) {
-            $query->whereDate('created_at', '>=', $request->from_date);
+        // Search filter for Purchase Returns
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $returnQuery->where(function($q) use ($search) {
+                $q->where('return_number', 'LIKE', "%{$search}%")
+                  ->orWhereHas('medicine', function($medicineQuery) use ($search) {
+                      $medicineQuery->where('name', 'LIKE', "%{$search}%");
+                  })
+                  ->orWhereHas('processedBy', function($userQuery) use ($search) {
+                      $userQuery->where('name', 'LIKE', "%{$search}%");
+                  })
+                  ->orWhere('notes', 'LIKE', "%{$search}%")
+                  ->orWhere('reason', 'LIKE', "%{$search}%");
+            });
         }
 
+        // Date filters for Inventory Restores
+        if ($request->filled('from_date')) {
+            $restoreQuery->whereDate('created_at', '>=', $request->from_date);
+        }
         if ($request->filled('to_date')) {
-            $query->whereDate('created_at', '<=', $request->to_date);
+            $restoreQuery->whereDate('created_at', '<=', $request->to_date);
+        }
+
+        // Date filters for Purchase Returns
+        if ($request->filled('from_date')) {
+            $returnQuery->whereDate('return_date', '>=', $request->from_date);
+        }
+        if ($request->filled('to_date')) {
+            $returnQuery->whereDate('return_date', '<=', $request->to_date);
         }
 
         // Medicine filter
         if ($request->filled('medicine_id')) {
-            $query->where('medicine_id', $request->medicine_id);
+            $restoreQuery->where('medicine_id', $request->medicine_id);
+            $returnQuery->where('medicine_id', $request->medicine_id);
         }
 
-        // Restore type filter
+        // Restore type filter (only for Inventory Restores)
         if ($request->filled('restore_type')) {
-            $query->where('restore_type', $request->restore_type);
+            $restoreQuery->where('restore_type', $request->restore_type);
         }
 
-        // Get paginated results
-        $restores = $query->orderBy('created_at', 'desc')->paginate(50);
+        // Get all records
+        $inventoryRestores = $restoreQuery->get();
+        $purchaseReturns = $returnQuery->get();
+        
+        // Apply record type filter if specified (restore vs return)
+        if ($request->filled('record_type')) {
+            if ($request->record_type === 'restore') {
+                $purchaseReturns = collect();
+            } elseif ($request->record_type === 'return') {
+                $inventoryRestores = collect();
+            }
+        }
+
+        // Combine and transform into unified format
+        $combinedRecords = collect();
+        
+        // Add Inventory Restores
+        foreach ($inventoryRestores as $restore) {
+            $combinedRecords->push((object)[
+                'type' => 'restore',
+                'id' => $restore->id,
+                'date' => $restore->created_at,
+                'medicine' => $restore->medicine,
+                'quantity' => $restore->restored_quantity,
+                'stock_before' => $restore->previous_quantity,
+                'stock_after' => $restore->new_quantity,
+                'cost_before' => $restore->previous_total_cost ?? 0,
+                'cost_after' => $restore->new_total_cost ?? 0,
+                'performed_by' => $restore->performedBy,
+                'notes' => $restore->notes,
+                'restore_type' => $restore->restore_type,
+                'reference' => 'Inventory Restore',
+            ]);
+        }
+
+        // Add Purchase Returns
+        foreach ($purchaseReturns as $return) {
+            $combinedRecords->push((object)[
+                'type' => 'return',
+                'id' => $return->id,
+                'date' => $return->return_date,
+                'medicine' => $return->medicine,
+                'quantity' => $return->returned_quantity,
+                'stock_before' => $return->inventory_quantity_before ?? 0,
+                'stock_after' => $return->inventory_quantity_after ?? 0,
+                'cost_before' => $return->inventory_value_before ?? 0,
+                'cost_after' => $return->inventory_value_after ?? 0,
+                'performed_by' => $return->processedBy,
+                'notes' => $return->notes ?? $return->reason,
+                'restore_type' => 'Purchase Return',
+                'reference' => $return->purchase->invoice_number ?? 'N/A',
+            ]);
+        }
+
+        // Sort by date descending
+        $combinedRecords = $combinedRecords->sortByDesc(function($record) {
+            return $record->date;
+        });
+
+        // Paginate manually
+        $page = $request->get('page', 1);
+        $perPage = 50;
+        $total = $combinedRecords->count();
+        $items = $combinedRecords->slice(($page - 1) * $perPage, $perPage)->values();
+        
+        // Create paginator manually
+        $restores = new \Illuminate\Pagination\LengthAwarePaginator(
+            $items,
+            $total,
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
 
         // Get all medicines for filter dropdown
         $medicines = \App\Models\Medicine::orderBy('name')->get();
 
-        // Calculate summary statistics
+        // Calculate summary statistics (combined)
         $totalRestores = \App\Models\InventoryRestore::count();
+        $totalReturns = \App\Models\PurchaseReturn::count();
+        $totalRecords = $totalRestores + $totalReturns;
+        
         $todayRestores = \App\Models\InventoryRestore::whereDate('created_at', Carbon::today())->count();
+        $todayReturns = \App\Models\PurchaseReturn::whereDate('return_date', Carbon::today())->count();
+        $todayTotal = $todayRestores + $todayReturns;
+        
         $monthRestores = \App\Models\InventoryRestore::whereMonth('created_at', Carbon::now()->month)
             ->whereYear('created_at', Carbon::now()->year)
             ->count();
+        $monthReturns = \App\Models\PurchaseReturn::whereMonth('return_date', Carbon::now()->month)
+            ->whereYear('return_date', Carbon::now()->year)
+            ->count();
+        $monthTotal = $monthRestores + $monthReturns;
+        
         $totalQuantityRestored = \App\Models\InventoryRestore::sum('restored_quantity');
+        $totalQuantityReturned = \App\Models\PurchaseReturn::sum('returned_quantity');
+        $totalQuantity = $totalQuantityRestored + $totalQuantityReturned;
 
         return view('pharmacist.restore-inventory-list', compact(
             'restores',
@@ -1447,7 +1562,11 @@ class PharmacistController extends Controller
             'totalRestores',
             'todayRestores',
             'monthRestores',
-            'totalQuantityRestored'
+            'totalQuantityRestored',
+            'totalRecords',
+            'todayTotal',
+            'monthTotal',
+            'totalQuantity'
         ));
     }
 
@@ -1795,9 +1914,13 @@ class PharmacistController extends Controller
      */
     public function analytics(Request $request)
     {
-        // Date range filters
-        $fromDate = $request->get('from_date', Carbon::now()->subMonths(6)->startOfMonth());
-        $toDate = $request->get('to_date', Carbon::now()->endOfDay());
+        // Date range filters - ensure they are Carbon instances with proper time boundaries
+        $fromDate = $request->filled('from_date') 
+            ? Carbon::parse($request->get('from_date'))->startOfDay()
+            : Carbon::now()->subMonths(6)->startOfMonth()->startOfDay();
+        $toDate = $request->filled('to_date') 
+            ? Carbon::parse($request->get('to_date'))->endOfDay() 
+            : Carbon::now()->endOfDay();
 
         // Revenue metrics
         $dailyRevenue = PharmacyInvoice::getDailyRevenue();
@@ -1816,9 +1939,12 @@ class PharmacistController extends Controller
         $totalInAmount = PharmacyTransaction::getTotalInAmount($fromDate, $toDate);
         $totalOutAmount = PharmacyTransaction::getTotalOutAmount($fromDate, $toDate);
 
-        // Top selling medicines
+        // Top selling medicines - ensure dates are Carbon instances with proper boundaries
+        $fromDateForQuery = $fromDate instanceof \Carbon\Carbon ? $fromDate->copy()->startOfDay() : \Carbon\Carbon::parse($fromDate)->startOfDay();
+        $toDateForQuery = $toDate instanceof \Carbon\Carbon ? $toDate->copy()->endOfDay() : \Carbon\Carbon::parse($toDate)->endOfDay();
+        
         $topSellingMedicines = PharmacySale::select('medicine_name', 'medicine_id', DB::raw('SUM(quantity) as total_quantity'), DB::raw('SUM(total_amount) as total_revenue'))
-            ->whereBetween('sold_at', [$fromDate, $toDate])
+            ->whereBetween('sold_at', [$fromDateForQuery, $toDateForQuery])
             ->groupBy('medicine_name', 'medicine_id')
             ->orderByDesc('total_quantity')
             ->limit(10)
@@ -1843,7 +1969,7 @@ class PharmacistController extends Controller
             $date = Carbon::now()->subDays($i);
             $dailyChartData[] = [
                 'date' => $date->format('M d'),
-                'sales' => PharmacyInvoice::getDailyRevenue($date),
+                'sales' => PharmacyInvoice::getDailyRevenue($date->copy()),
             ];
         }
 
@@ -2698,7 +2824,7 @@ class PharmacistController extends Controller
                     'category' => $medicine->category ? $medicine->category->name : 'N/A',
                     'stock_quantity' => $medicine->stock_quantity,
                     'total_purchases' => $medicinePurchases->count(),
-                    'total_cost' => $medicinePurchases->sum('total_cost'),
+                    'total_cost' => $medicinePurchases->sum('total_cost'), // This now uses updated total_cost after returns
                 ];
             });
 
@@ -3084,9 +3210,155 @@ class PharmacistController extends Controller
      */
     public function viewPurchase(\App\Models\MedicinePurchase $purchase)
     {
-        $purchase->load(['medicine', 'supplier', 'addedBy']);
+        $purchase->load(['medicine', 'supplier', 'addedBy', 'returns.processedBy']);
         
         return view('pharmacist.purchase-view', compact('purchase'));
+    }
+
+    /**
+     * Show purchase return form
+     */
+    public function showPurchaseReturnForm(\App\Models\MedicinePurchase $purchase)
+    {
+        $userRole = auth()->user()->role ?? null;
+        if (!in_array($userRole, ['Admin', 'Pharmacist', 'Accountant'])) {
+            abort(403, 'Only Admins, Pharmacists, and Accountants can return purchases.');
+        }
+
+        $purchase->load(['medicine', 'supplier']);
+        
+        $returnService = app(\App\Services\PurchaseReturnService::class);
+        $availableToReturn = $returnService->getAvailableReturnQuantity($purchase);
+        
+        if ($availableToReturn <= 0) {
+            return redirect()->route('pharmacist.purchases')
+                ->with('error', 'No items available to return for this purchase.');
+        }
+
+        return view('pharmacist.purchase-return', compact('purchase', 'availableToReturn'));
+    }
+
+    /**
+     * Process purchase return
+     */
+    public function processPurchaseReturn(Request $request, \App\Models\MedicinePurchase $purchase)
+    {
+        $userRole = auth()->user()->role ?? null;
+        if (!in_array($userRole, ['Admin', 'Pharmacist', 'Accountant'])) {
+            abort(403, 'Only Admins, Pharmacists, and Accountants can return purchases.');
+        }
+
+        $validated = $request->validate([
+            'return_type' => 'required|in:partial,full',
+            'return_quantity' => 'required|integer|min:1',
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        // If full return, set quantity to available amount
+        if ($validated['return_type'] === 'full') {
+            $returnService = app(\App\Services\PurchaseReturnService::class);
+            $availableToReturn = $returnService->getAvailableReturnQuantity($purchase);
+            $validated['return_quantity'] = $availableToReturn;
+        }
+
+        try {
+            $returnService = app(\App\Services\PurchaseReturnService::class);
+            
+            $purchaseReturn = $returnService->processReturn(
+                $purchase,
+                $validated['return_quantity'],
+                $validated['reason'] ?? null,
+                null // notes field removed, using reason instead
+            );
+
+            return redirect()->route('pharmacist.purchases.view', $purchase)
+                ->with('success', "Purchase return processed successfully. Return #: {$purchaseReturn->return_number}");
+                
+        } catch (\Exception $e) {
+            return back()
+                ->withErrors(['error' => $e->getMessage()])
+                ->withInput();
+        }
+    }
+
+    /**
+     * List all purchase returns
+     */
+    public function purchaseReturnsList(Request $request)
+    {
+        $userRole = auth()->user()->role ?? null;
+        if (!in_array($userRole, ['Admin', 'Pharmacist', 'Accountant'])) {
+            abort(403, 'Only Admins, Pharmacists, and Accountants can view purchase returns.');
+        }
+
+        $query = \App\Models\PurchaseReturn::with([
+            'purchase',
+            'medicine',
+            'supplier',
+            'processedBy'
+        ]);
+
+        // Search filter
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function($q) use ($search) {
+                $q->where('return_number', 'LIKE', "%{$search}%")
+                  ->orWhereHas('medicine', function($medicineQuery) use ($search) {
+                      $medicineQuery->where('name', 'LIKE', "%{$search}%");
+                  })
+                  ->orWhereHas('supplier', function($supplierQuery) use ($search) {
+                      $supplierQuery->where('name', 'LIKE', "%{$search}%");
+                  })
+                  ->orWhereHas('processedBy', function($userQuery) use ($search) {
+                      $userQuery->where('name', 'LIKE', "%{$search}%");
+                  })
+                  ->orWhere('notes', 'LIKE', "%{$search}%");
+            });
+        }
+
+        // Date filters
+        if ($request->filled('from_date')) {
+            $query->whereDate('return_date', '>=', $request->from_date);
+        }
+
+        if ($request->filled('to_date')) {
+            $query->whereDate('return_date', '<=', $request->to_date);
+        }
+
+        // Medicine filter
+        if ($request->filled('medicine_id')) {
+            $query->where('medicine_id', $request->medicine_id);
+        }
+
+        // Supplier filter
+        if ($request->filled('supplier_id')) {
+            $query->where('supplier_id', $request->supplier_id);
+        }
+
+        $returns = $query->orderBy('return_date', 'desc')->paginate(50);
+
+        // Statistics
+        $totalReturns = \App\Models\PurchaseReturn::count();
+        $totalReturnedQuantity = \App\Models\PurchaseReturn::sum('returned_quantity');
+        $totalReturnedAmount = \App\Models\PurchaseReturn::sum('returned_amount');
+        
+        $todayReturns = \App\Models\PurchaseReturn::whereDate('return_date', Carbon::today())->count();
+        $todayReturnedAmount = \App\Models\PurchaseReturn::whereDate('return_date', Carbon::today())->sum('returned_amount');
+
+        // Get filter options
+        $medicines = \App\Models\Medicine::orderBy('name')->get();
+        $suppliers = \App\Models\Supplier::orderBy('name')->get();
+
+        return view('pharmacist.purchase-returns-list', compact(
+            'returns',
+            'medicines',
+            'suppliers',
+            'totalReturns',
+            'totalReturnedQuantity',
+            'totalReturnedAmount',
+            'todayReturns',
+            'todayReturnedAmount'
+        ));
     }
 
     /**
