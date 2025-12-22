@@ -148,28 +148,146 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    const departments = @json($departments);
+    // Use the clean departmentsData structure from backend
+    const departments = @json($departmentsData ?? $departments);
     const doctorSelect = document.getElementById('doctor_id');
     const departmentSelect = document.getElementById('department_id');
     const consultationFeeDisplay = document.getElementById('consultation_fee_display');
     const consultationFeeInput = document.getElementById('consultation_fee');
     const preselectedDoctor = @json(old('doctor_id'));
 
+    // Debug: Log departments data to console
+    console.log('=== ALL DEPARTMENTS DATA ===');
+    console.log('Departments:', departments);
+    departments.forEach(dept => {
+        console.log(`Department: ${dept.name} (ID: ${dept.id})`);
+        console.log(`  Doctors count: ${dept.doctors ? dept.doctors.length : 0}`);
+        if (dept.doctors) {
+            dept.doctors.forEach(doctor => {
+                console.log(`    - ${doctor.first_name} ${doctor.last_name} (Dept ID: ${doctor.department_id}, Fee: $${doctor.consultation_fee})`);
+            });
+        }
+    });
+
     function renderDoctorOptions(departmentId) {
         doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
 
-        if (!departmentId) {
+        if (!departmentId || departmentId === '') {
             updateFeeValue(0);
             return;
         }
 
-        const selectedDepartment = departments.find(d => d.id == departmentId);
-        if (!selectedDepartment || !selectedDepartment.doctors) {
+        // Convert departmentId to number for comparison (handle both string and number)
+        const departmentIdNum = parseInt(departmentId, 10);
+        
+        if (isNaN(departmentIdNum)) {
+            console.error('Invalid department ID:', departmentId);
+            updateFeeValue(0);
+            return;
+        }
+        
+        // Find the selected department - try multiple comparison methods to handle type mismatches
+        let selectedDepartment = departments.find(d => {
+            // Try multiple comparison methods
+            const deptIdInt = parseInt(d.id, 10);
+            const deptIdStr = String(d.id);
+            const inputIdStr = String(departmentId);
+            const inputIdInt = parseInt(departmentId, 10);
+            
+            // Check all possible matches
+            return deptIdInt === departmentIdNum || 
+                   deptIdInt === inputIdInt ||
+                   deptIdStr === inputIdStr ||
+                   d.id == departmentId ||
+                   d.id == departmentIdNum;
+        });
+        
+        // Debug: Log selected department
+        console.log('=== DEPARTMENT SELECTION DEBUG ===');
+        console.log('Input Department ID (raw):', departmentId, typeof departmentId);
+        console.log('Input Department ID (parsed):', departmentIdNum, typeof departmentIdNum);
+        console.log('All Departments:', departments);
+        console.log('Selected Department:', selectedDepartment);
+        
+        if (!selectedDepartment) {
+            console.error('❌ Department not found for ID:', departmentIdNum);
+            console.log('Available department IDs:', departments.map(d => ({ id: d.id, name: d.name, type: typeof d.id })));
+            updateFeeValue(0);
+            return;
+        }
+        
+        console.log('✅ Department found:', selectedDepartment.name);
+        console.log('Doctors in department:', selectedDepartment.doctors ? selectedDepartment.doctors.length : 0);
+        console.log('Doctors data:', selectedDepartment.doctors);
+        
+        if (!selectedDepartment.doctors || selectedDepartment.doctors.length === 0) {
+            console.warn('⚠️ No doctors found for department:', selectedDepartment.name);
             updateFeeValue(0);
             return;
         }
 
-        selectedDepartment.doctors.forEach(doctor => {
+        // CRITICAL: Use the doctors array directly - backend already filtered correctly
+        // But double-check to be absolutely sure
+        const departmentDoctors = selectedDepartment.doctors.filter(doctor => {
+            const doctorDeptId = parseInt(doctor.department_id, 10);
+            const expectedDeptId = parseInt(departmentIdNum, 10);
+            const matches = doctorDeptId === expectedDeptId;
+            
+            if (!matches) {
+                console.error('❌ Doctor filtered out - department mismatch:', {
+                    name: doctor.first_name + ' ' + doctor.last_name,
+                    doctorDeptId: doctorDeptId,
+                    expectedDeptId: expectedDeptId,
+                    doctorRawDeptId: doctor.department_id
+                });
+            } else {
+                console.log('✅ Doctor included:', doctor.first_name + ' ' + doctor.last_name, 'Fee: $' + doctor.consultation_fee);
+            }
+            
+            return matches;
+        });
+        
+        console.log('=== FILTER RESULTS ===');
+        console.log('Total doctors in department array:', selectedDepartment.doctors.length);
+        console.log('Filtered doctors count:', departmentDoctors.length);
+        console.log('Filtered doctors:', departmentDoctors);
+
+        // Debug: Log filtered doctors
+        console.log('Filtered Doctors for Department', departmentIdNum, ':', departmentDoctors);
+
+        // Deduplicate by user_id - if same user has multiple records in same department, keep only one
+        const uniqueDoctors = [];
+        const seenUserIds = new Set();
+        
+        departmentDoctors.forEach(doctor => {
+            const doctorDeptId = parseInt(doctor.department_id);
+            // Double-check: Only add if department matches AND we haven't seen this user_id
+            if (doctorDeptId === departmentIdNum) {
+                if (doctor.user_id) {
+                    if (!seenUserIds.has(doctor.user_id)) {
+                        seenUserIds.add(doctor.user_id);
+                        uniqueDoctors.push(doctor);
+                    } else {
+                        console.warn('Duplicate user_id filtered:', doctor.user_id, doctor.first_name, doctor.last_name);
+                    }
+                } else {
+                    // If no user_id, add it (edge case - shouldn't happen)
+                    uniqueDoctors.push(doctor);
+                }
+            }
+        });
+        
+        // Debug: Log final unique doctors
+        console.log('Final Unique Doctors:', uniqueDoctors);
+
+        // Sort by name for consistency
+        uniqueDoctors.sort((a, b) => {
+            const nameA = (a.first_name + ' ' + a.last_name).toLowerCase();
+            const nameB = (b.first_name + ' ' + b.last_name).toLowerCase();
+            return nameA.localeCompare(nameB);
+        });
+
+        uniqueDoctors.forEach(doctor => {
             const option = document.createElement('option');
             option.value = doctor.id;
             option.textContent = 'Dr. ' + doctor.first_name + ' ' + doctor.last_name + ' — $' + parseFloat(doctor.consultation_fee ?? 0).toFixed(2);

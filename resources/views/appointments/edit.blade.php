@@ -139,7 +139,8 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    const departments = @json($departments);
+    // Use the clean departmentsData structure from backend
+    const departments = @json($departmentsData ?? $departments);
     const doctorSelect = document.getElementById('doctor_id');
     const departmentSelect = document.getElementById('department_id');
     const consultationFeeDisplay = document.getElementById('consultation_fee_display');

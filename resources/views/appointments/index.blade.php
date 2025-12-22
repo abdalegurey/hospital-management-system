@@ -27,13 +27,48 @@
 
         <!-- Search & Filter Component -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <form method="GET" action="{{ route('appointments.index') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
+            <form method="GET" action="{{ route('appointments.index') }}" class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-5 gap-4">
                 <!-- Search -->
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2">Search</label>
                     <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" 
                            placeholder="Patient name, reason..." 
                            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
+                </div>
+
+                <!-- Department Filter -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Department</label>
+                    <select name="department_id" id="department_filter" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
+                        <option value="">All Departments</option>
+                        @foreach($departments as $department)
+                            <option value="{{ $department->id }}" @selected(($filters['department_id'] ?? '') == $department->id)>
+                                {{ $department->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <!-- Doctor Filter -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Doctor</label>
+                    <select name="doctor_id" id="doctor_filter" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
+                        <option value="">All Doctors</option>
+                        @foreach($doctors as $doctor)
+                            @php
+                                // Use department from doctor model
+                                $department = $doctor->department;
+                            @endphp
+                            <option value="{{ $doctor->id }}" 
+                                    data-department-id="{{ $doctor->department_id ?? '' }}"
+                                    @selected(($filters['doctor_id'] ?? '') == $doctor->id)>
+                                Dr. {{ $doctor->first_name }} {{ $doctor->last_name }}
+                                @if($department)
+                                    ({{ $department->name }})
+                                @endif
+                            </option>
+                        @endforeach
+                    </select>
                 </div>
 
                 <!-- Status Filter -->
@@ -84,7 +119,7 @@
                 </div>
 
                 <!-- Action Buttons -->
-                <div class="flex items-end gap-2">
+                <div class="flex items-end gap-2 lg:col-span-2">
                     <button type="submit" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition">
                         <i class="fas fa-search mr-2"></i>Filter
                     </button>
@@ -367,4 +402,83 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const departmentFilter = document.getElementById('department_filter');
+    const doctorFilter = document.getElementById('doctor_filter');
+    
+    // Get all doctors data from backend
+    const doctorsByDepartment = @json($doctorsByDepartment ?? []);
+    const allDoctors = @json($doctors ?? []);
+    const selectedDoctorId = @json($filters['doctor_id'] ?? '');
+    const selectedDepartmentId = @json($filters['department_id'] ?? '');
+    
+    // Store original doctor options
+    const originalDoctorOptions = Array.from(doctorFilter.options);
+    
+    // Function to update doctor dropdown based on selected department
+    function updateDoctorDropdown(selectedDeptId) {
+        // Clear current options except "All Doctors"
+        doctorFilter.innerHTML = '<option value="">All Doctors</option>';
+        
+        if (!selectedDeptId || selectedDeptId === '') {
+            // If no department selected, show all doctors
+            allDoctors.forEach(doctor => {
+                const option = document.createElement('option');
+                option.value = doctor.id;
+                option.textContent = 'Dr. ' + doctor.first_name + ' ' + doctor.last_name + 
+                    (doctor.department ? ' (' + doctor.department.name + ')' : '');
+                option.setAttribute('data-department-id', doctor.department_id || '');
+                
+                if (selectedDoctorId && selectedDoctorId == doctor.id) {
+                    option.selected = true;
+                }
+                
+                doctorFilter.appendChild(option);
+            });
+        } else {
+            // Filter doctors by selected department
+            const deptId = parseInt(selectedDeptId);
+            const doctorsInDept = doctorsByDepartment[deptId] || [];
+            
+            if (doctorsInDept.length === 0) {
+                // No doctors in this department
+                const option = document.createElement('option');
+                option.value = '';
+                option.textContent = 'No doctors in this department';
+                option.disabled = true;
+                doctorFilter.appendChild(option);
+            } else {
+                // Add doctors from selected department
+                doctorsInDept.forEach(doctor => {
+                    const option = document.createElement('option');
+                    option.value = doctor.id;
+                    option.textContent = 'Dr. ' + doctor.first_name + ' ' + doctor.last_name;
+                    option.setAttribute('data-department-id', doctor.department_id);
+                    
+                    if (selectedDoctorId && selectedDoctorId == doctor.id) {
+                        option.selected = true;
+                    }
+                    
+                    doctorFilter.appendChild(option);
+                });
+            }
+        }
+    }
+    
+    // Listen for department filter changes
+    if (departmentFilter) {
+        departmentFilter.addEventListener('change', function() {
+            const selectedDeptId = this.value;
+            updateDoctorDropdown(selectedDeptId);
+        });
+        
+        // Initialize on page load if department is already selected
+        if (selectedDepartmentId) {
+            updateDoctorDropdown(selectedDepartmentId);
+        }
+    }
+});
+</script>
 @endsection

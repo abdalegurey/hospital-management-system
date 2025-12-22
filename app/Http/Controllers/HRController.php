@@ -36,6 +36,7 @@ class HRController extends Controller
     {
         $filters = $request->only(['role', 'department_id', 'status', 'search']);
         
+        // Get staff - ensure unique by user_id since each user should only have one HRStaff record
         $staff = HRStaff::with(['user', 'department'])
             ->when($filters['role'] ?? null, function ($query) use ($filters) {
                 $query->where('role', $filters['role']);
@@ -47,18 +48,59 @@ class HRController extends Controller
                 $query->where('status', $filters['status']);
             })
             ->when($filters['search'] ?? null, function ($query) use ($filters) {
-                $query->where('full_name', 'like', "%{$filters['search']}%")
-                    ->orWhere('employee_id', 'like', "%{$filters['search']}%")
-                    ->orWhereHas('user', function ($q) use ($filters) {
-                        $q->where('email', 'like', "%{$filters['search']}%");
-                    });
+                $query->where(function($q) use ($filters) {
+                    $q->where('full_name', 'like', "%{$filters['search']}%")
+                      ->orWhere('employee_id', 'like', "%{$filters['search']}%")
+                      ->orWhereHas('user', function ($subQ) use ($filters) {
+                          $subQ->where('email', 'like', "%{$filters['search']}%");
+                      });
+                });
             })
             ->orderBy('created_at', 'desc')
-            ->paginate(15);
+            ->get()
+            ->unique('user_id') // Ensure unique by user_id (one user = one staff record)
+            ->values(); // Re-index the collection after unique()
+
+        // Paginate manually after unique filter
+        $currentPage = request()->get('page', 1);
+        $perPage = 15;
+        $currentItems = $staff->slice(($currentPage - 1) * $perPage, $perPage)->values();
+        $staff = new \Illuminate\Pagination\LengthAwarePaginator(
+            $currentItems,
+            $staff->count(),
+            $perPage,
+            $currentPage,
+            ['path' => request()->url(), 'query' => request()->query()]
+        );
 
         $departments = Department::orderBy('name')->get();
         $pendingUsers = User::where('status', 'pending')->whereNull('role')->get();
-        $doctors = Doctor::with('department')->orderBy('first_name')->get();
+        
+        // Get unique doctors - only show doctors who are also in HRStaff (HR-managed doctors)
+        // Use HRStaff department as source of truth to ensure consistency between tables
+        $doctors = Doctor::with(['department', 'user.hrStaff.department'])
+            ->whereHas('user.hrStaff', function($query) {
+                $query->where('role', 'Doctor');
+            })
+            ->orderBy('created_at', 'desc')
+            ->get()
+            ->unique('user_id') // Ensure unique by user_id
+            ->map(function($doctor) {
+                // Override department with HRStaff department (source of truth for HR dashboard)
+                if ($doctor->user && $doctor->user->hrStaff && $doctor->user->hrStaff->department) {
+                    // Create a temporary relation to HRStaff department
+                    $doctor->setRelation('department', $doctor->user->hrStaff->department);
+                }
+                return $doctor;
+            })
+            ->filter(function($doctor) {
+                // Only include doctors that have HRStaff records
+                return $doctor->user && $doctor->user->hrStaff;
+            })
+            ->sortBy(function($doctor) {
+                return strtolower($doctor->first_name . ' ' . $doctor->last_name);
+            })
+            ->values(); // Re-index the collection
         
         // Enhanced statistics for HR Dashboard
         $today = Carbon::today()->format('Y-m-d');
@@ -212,7 +254,12 @@ class HRController extends Controller
                 $validated['employment_type'] = 'Salary';
             }
             
-            $staff->update($validated);
+            // Ensure status is properly quoted and valid
+            // Explicitly set status to ensure it's properly handled
+            $updateData = $validated;
+            $updateData['status'] = (string) $validated['status']; // Ensure it's a string
+            
+            $staff->update($updateData);
             
             // Also update user record if needed
             if ($staff->user) {

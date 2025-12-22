@@ -153,7 +153,16 @@
                                 <div class="text-xs text-gray-500">{{ $doctor->specialization }}</div>
                             </td>
                             <td class="px-6 py-4 text-gray-600">
-                                {{ $doctor->department->name ?? 'Unassigned' }}
+                                @php
+                                    // Prioritize HRStaff department (source of truth), fallback to Doctor's department
+                                    $department = null;
+                                    if ($doctor->user && $doctor->user->hrStaff && $doctor->user->hrStaff->department) {
+                                        $department = $doctor->user->hrStaff->department;
+                                    } else {
+                                        $department = $doctor->department;
+                                    }
+                                @endphp
+                                {{ $department->name ?? 'Unassigned' }}
                             </td>
                             <td class="px-6 py-4 text-gray-700">
                                 ${{ number_format($doctor->consultation_fee ?? 0, 2) }}

@@ -35,7 +35,7 @@ class AppointmentController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
-        $filters = $request->only(['search', 'status', 'payment_status', 'start_date', 'end_date']);
+        $filters = $request->only(['search', 'status', 'payment_status', 'start_date', 'end_date', 'doctor_id', 'department_id', 'appointment_type']);
         
         if ($user->role === 'Doctor') {
             $query = Appointment::where('doctor_id', $user->doctor->id)
@@ -44,7 +44,18 @@ class AppointmentController extends Controller
             $query = Appointment::with(['patient', 'doctor', 'department']);
         }
 
-        // Search by patient name or reason
+        // Filter by doctor
+        if ($filters['doctor_id'] ?? null) {
+            $query->where('doctor_id', $filters['doctor_id']);
+        }
+
+        // Filter by department
+        if ($filters['department_id'] ?? null) {
+            $query->whereHas('doctor', function ($q) use ($filters) {
+                $q->where('department_id', $filters['department_id']);
+            });
+        }
+
         // Filter by appointment type
         if ($filters['appointment_type'] ?? null) {
             $query->where('appointment_type', $filters['appointment_type']);
@@ -86,8 +97,47 @@ class AppointmentController extends Controller
             ->paginate(10);
         
         $statusOptions = array_combine(Appointment::STATUS_OPTIONS, Appointment::STATUS_OPTIONS);
+        
+        // Get all departments for filter dropdown
+        $departments = Department::orderBy('name')->get();
+        
+        // Get doctors - filter by department if department_id is selected
+        $doctorsQuery = Doctor::with(['department'])
+            ->orderBy('first_name')
+            ->orderBy('last_name');
+        
+        // If department filter is selected, only show doctors from that department
+        if (!empty($filters['department_id'])) {
+            $doctorsQuery->where('department_id', $filters['department_id']);
+        }
+        
+        $doctors = $doctorsQuery->get()
+            ->unique('user_id') // Ensure unique by user_id (one user = one doctor)
+            ->values(); // Re-index collection
+        
+        // Build doctors data structure for JavaScript (all doctors grouped by department)
+        $doctorsByDepartment = [];
+        $allDoctors = Doctor::with(['department'])
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get()
+            ->unique('user_id')
+            ->values();
+        
+        foreach ($allDoctors as $doctor) {
+            $deptId = (int)$doctor->department_id;
+            if (!isset($doctorsByDepartment[$deptId])) {
+                $doctorsByDepartment[$deptId] = [];
+            }
+            $doctorsByDepartment[$deptId][] = [
+                'id' => $doctor->id,
+                'first_name' => $doctor->first_name,
+                'last_name' => $doctor->last_name,
+                'department_id' => $deptId,
+            ];
+        }
 
-        return view('appointments.index', compact('appointments', 'statusOptions', 'filters'));
+        return view('appointments.index', compact('appointments', 'statusOptions', 'filters', 'doctors', 'departments', 'doctorsByDepartment'));
     }
 
     /**
@@ -97,13 +147,65 @@ class AppointmentController extends Controller
     {
         $patients = Patient::orderBy('first_name')->get(['id', 'first_name', 'last_name']);
         
-        $departments = Department::with(['doctors' => function ($query) {
-            $query->select('id', 'department_id', 'first_name', 'last_name', 'consultation_fee');
-        }])->get();
+        // Load departments
+        $departments = Department::orderBy('name')->get();
+        
+        // Build a clean data structure for JavaScript
+        // CRITICAL: Each department should ONLY have doctors where department_id exactly matches
+        $departmentsData = [];
+        
+        foreach ($departments as $department) {
+            // Get department ID as integer for consistent comparison
+            $deptId = (int)$department->id;
+            
+            // Explicitly query doctors for THIS department only using integer comparison
+            $doctors = Doctor::whereRaw('CAST(department_id AS UNSIGNED) = ?', [$deptId])
+                ->select('id', 'user_id', 'department_id', 'first_name', 'last_name', 'consultation_fee')
+                ->orderBy('first_name')
+                ->orderBy('last_name')
+                ->get();
+            
+            // CRITICAL: Filter again to ensure department_id matches EXACTLY
+            $filteredDoctors = $doctors->filter(function($doctor) use ($deptId) {
+                $doctorDeptId = (int)$doctor->department_id;
+                return $doctorDeptId === $deptId;
+            });
+            
+            // Deduplicate by user_id - if same user has multiple records in same department, keep only one
+            $uniqueDoctors = $filteredDoctors
+                ->groupBy('user_id')
+                ->map(function($doctorGroup) {
+                    return $doctorGroup->first(); // Take first doctor for each user_id
+                })
+                ->values();
+            
+            // Build clean structure
+            $departmentsData[] = [
+                'id' => $deptId,
+                'name' => $department->name,
+                'doctors' => $uniqueDoctors->map(function($doctor) use ($deptId) {
+                    $doctorDeptId = (int)$doctor->department_id;
+                    
+                    // Final validation - skip if doesn't match
+                    if ($doctorDeptId !== $deptId) {
+                        return null;
+                    }
+                    
+                    return [
+                        'id' => $doctor->id,
+                        'user_id' => $doctor->user_id,
+                        'department_id' => $doctorDeptId,
+                        'first_name' => $doctor->first_name,
+                        'last_name' => $doctor->last_name,
+                        'consultation_fee' => (float)$doctor->consultation_fee,
+                    ];
+                })->filter()->values()->toArray()
+            ];
+        }
 
         $prefillPatientId = $request->query('patient_id');
 
-        return view('appointments.create', compact('patients', 'departments', 'prefillPatientId'));
+        return view('appointments.create', compact('patients', 'departments', 'departmentsData', 'prefillPatientId'));
     }
 
     /**
@@ -278,11 +380,76 @@ class AppointmentController extends Controller
     {
         $appointment->load(['patient', 'doctor', 'department']);
         $patients = Patient::orderBy('first_name')->get(['id', 'first_name', 'last_name']);
-        $departments = Department::with(['doctors' => function ($query) {
-            $query->select('id', 'department_id', 'first_name', 'last_name', 'consultation_fee');
-        }])->get();
+        
+        // Load departments
+        $departments = Department::orderBy('name')->get();
+        
+        // Build a clean data structure for JavaScript
+        // CRITICAL: Each department should ONLY have doctors where department_id exactly matches
+        $departmentsData = $departments->map(function($department) {
+            // Explicitly query doctors for THIS department only with strict equality
+            // Use DB::raw to ensure exact integer comparison
+            $doctors = Doctor::whereRaw('department_id = ?', [(int)$department->id])
+                ->select('id', 'user_id', 'department_id', 'first_name', 'last_name', 'consultation_fee')
+                ->orderBy('first_name')
+                ->orderBy('last_name')
+                ->get();
+            
+            // Triple-check: Filter again to ensure department_id matches EXACTLY (defense in depth)
+            $filteredDoctors = $doctors->filter(function($doctor) use ($department) {
+                $doctorDeptId = (int)$doctor->department_id;
+                $deptId = (int)$department->id;
+                $matches = $doctorDeptId === $deptId;
+                
+                // Log any mismatches for debugging
+                if (!$matches) {
+                    \Log::warning('Doctor department mismatch', [
+                        'doctor_id' => $doctor->id,
+                        'doctor_name' => $doctor->first_name . ' ' . $doctor->last_name,
+                        'doctor_dept_id' => $doctorDeptId,
+                        'expected_dept_id' => $deptId,
+                        'department_name' => $department->name,
+                    ]);
+                }
+                
+                return $matches;
+            });
+            
+            // Deduplicate by user_id - if same user has multiple records in same department, keep only one
+            $uniqueDoctors = $filteredDoctors
+                ->groupBy('user_id')
+                ->map(function($doctorGroup) {
+                    return $doctorGroup->first(); // Take first doctor for each user_id
+                })
+                ->values();
+            
+            // Return clean structure with only necessary fields
+            // CRITICAL: Ensure department_id is cast to integer and validate one more time
+            return [
+                'id' => (int)$department->id,
+                'name' => $department->name,
+                'doctors' => $uniqueDoctors->map(function($doctor) use ($department) {
+                    $doctorDeptId = (int)$doctor->department_id;
+                    $deptId = (int)$department->id;
+                    
+                    // Final validation - only include if department matches EXACTLY
+                    if ($doctorDeptId !== $deptId) {
+                        return null; // Skip this doctor - it doesn't belong to this department
+                    }
+                    
+                    return [
+                        'id' => $doctor->id,
+                        'user_id' => $doctor->user_id,
+                        'department_id' => $doctorDeptId, // Ensure it's an integer
+                        'first_name' => $doctor->first_name,
+                        'last_name' => $doctor->last_name,
+                        'consultation_fee' => (float)$doctor->consultation_fee,
+                    ];
+                })->filter()->values()->toArray() // Filter out nulls and re-index
+            ];
+        });
 
-        return view('appointments.edit', compact('appointment', 'patients', 'departments'));
+        return view('appointments.edit', compact('appointment', 'patients', 'departments', 'departmentsData'));
     }
 
     /**

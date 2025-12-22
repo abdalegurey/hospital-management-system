@@ -121,3 +121,4 @@ The view was only checking `scheduled_date` which was NULL.
 
 
 
+
