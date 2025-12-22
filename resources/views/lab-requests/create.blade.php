@@ -9,10 +9,18 @@
         </div>
 
         @if(session('success'))
-            <div class="bg-green-100 border-l-4 border-green-500 text-green-700 px-4 py-3 rounded mb-6">
+            <div class="mb-4 bg-green-100 border-l-4 border-green-500 text-green-700 px-4 py-3 rounded shadow-lg" role="alert">
                 <div class="flex items-center">
-                    <i class="fas fa-check-circle mr-2 text-green-500"></i>
+                    <i class="fas fa-check-circle mr-3 text-green-500 text-xl"></i>
                     <span class="font-semibold">{{ session('success') }}</span>
+                </div>
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border-l-4 border-red-500 text-red-700 px-4 py-3 rounded shadow-lg" role="alert">
+                <div class="flex items-center">
+                    <i class="fas fa-exclamation-circle mr-3 text-red-500 text-xl"></i>
+                    <span class="font-semibold">{{ session('error') }}</span>
                 </div>
             </div>
         @endif

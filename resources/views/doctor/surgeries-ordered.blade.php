@@ -106,18 +106,41 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4">
-                                @php
-                                    $statusClass = match(strtolower($surgery->status ?? '')) {
-                                        'scheduled' => 'bg-blue-100 text-blue-800',
-                                        'in_progress' => 'bg-yellow-100 text-yellow-800',
-                                        'completed' => 'bg-green-100 text-green-800',
-                                        'cancelled' => 'bg-red-100 text-red-800',
-                                        default => 'bg-gray-100 text-gray-800',
-                                    };
-                                @endphp
-                                <span class="px-2 py-1 rounded-full text-xs font-bold {{ $statusClass }}">
-                                    {{ ucfirst(str_replace('_', ' ', $surgery->status ?? 'N/A')) }}
-                                </span>
+                                @if($surgery->status === 'cancelled')
+                                    <div class="space-y-1">
+                                        <span class="px-2 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800">
+                                            <i class="fas fa-ban mr-1"></i>Cancelled
+                                        </span>
+                                        @if($surgery->cancelledBy)
+                                            <div class="text-xs text-gray-600 mt-1">
+                                                <i class="fas fa-user-times mr-1"></i>Cancelled by: {{ $surgery->cancelledBy->name }}
+                                            </div>
+                                        @endif
+                                        @if($surgery->cancelled_at)
+                                            <div class="text-xs text-gray-500">
+                                                <i class="fas fa-calendar-times mr-1"></i>{{ $surgery->cancelled_at->format('M d, Y h:i A') }}
+                                            </div>
+                                        @endif
+                                        @if($surgery->cancellation_reason)
+                                            <div class="text-xs text-gray-600 mt-1 italic">
+                                                <i class="fas fa-comment-alt mr-1"></i>{{ Str::limit($surgery->cancellation_reason, 50) }}
+                                            </div>
+                                        @endif
+                                    </div>
+                                @else
+                                    @php
+                                        $statusClass = match(strtolower($surgery->status ?? '')) {
+                                            'scheduled' => 'bg-blue-100 text-blue-800',
+                                            'in_progress' => 'bg-yellow-100 text-yellow-800',
+                                            'completed' => 'bg-green-100 text-green-800',
+                                            'awaiting_payment' => 'bg-orange-100 text-orange-800',
+                                            default => 'bg-gray-100 text-gray-800',
+                                        };
+                                    @endphp
+                                    <span class="px-2 py-1 rounded-full text-xs font-bold {{ $statusClass }}">
+                                        {{ ucfirst(str_replace('_', ' ', $surgery->status ?? 'N/A')) }}
+                                    </span>
+                                @endif
                             </td>
                             <td class="px-6 py-4">
                                 @php
@@ -169,6 +192,7 @@
     </div>
 </div>
 @endsection
+
 
 
 

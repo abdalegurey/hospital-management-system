@@ -66,7 +66,7 @@ class ExpenseTypeController extends Controller
             'created_by'   => Auth::id(),
         ]);
 
-        return redirect()->route('expense-types.index')->with('success', 'Expense type created successfully.');
+        return redirect()->route('expense-types.index')->with('success', '✅ Expense type created successfully!');
     }
 
     /**
@@ -97,7 +97,7 @@ class ExpenseTypeController extends Controller
 
         $expenseType->update($validated);
 
-        return redirect()->route('expense-types.index')->with('success', 'Expense type updated successfully.');
+        return redirect()->route('expense-types.index')->with('success', '✅ Expense type updated successfully!');
     }
 
     /**
@@ -112,6 +112,6 @@ class ExpenseTypeController extends Controller
 
         $expenseType->delete();
 
-        return redirect()->route('expense-types.index')->with('success', 'Expense type deleted successfully.');
+        return redirect()->route('expense-types.index')->with('success', '✅ Expense type deleted successfully!');
     }
 }

@@ -13,10 +13,15 @@ class Ward extends Model
 		'name',
 		'type',
 		'capacity',
+		'price_per_day',
 		'occupied_beds',
 		'location',
 		'description',
 		'is_active',
+	];
+
+	protected $casts = [
+		'price_per_day' => 'decimal:2',
 	];
 
 	public function admissions()

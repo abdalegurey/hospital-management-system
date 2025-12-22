@@ -8,12 +8,15 @@
     ])
 --}}
 
-<div class="border border-gray-200 rounded-lg p-6 bg-white" x-data="{ showFollowUp: {{ $showByDefault ?? 'false' }} }">
-    <div class="flex items-center justify-between mb-4">
-        <div class="flex items-start">
-            <input type="checkbox" :checked="showFollowUp" @click="showFollowUp = !showFollowUp" 
-                   class="mt-1 mr-3 h-5 w-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer">
-            <div>
+<div class="border border-gray-200 rounded-lg p-6 bg-white mb-6" x-data="{ showFollowUp: {{ $showByDefault ? 'true' : 'false' }} }">
+    <div class="flex items-start justify-between mb-4">
+        <div class="flex items-start flex-1">
+            <input type="checkbox" 
+                   :checked="showFollowUp" 
+                   @click="showFollowUp = !showFollowUp" 
+                   class="mt-1 mr-3 h-5 w-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+                   style="accent-color: #2563eb;">
+            <div class="flex-1">
                 <h3 class="text-lg font-semibold text-gray-800">
                     Follow-Up (Optional)
                 </h3>
@@ -25,11 +28,20 @@
         <button 
             type="button" 
             @click="showFollowUp = !showFollowUp"
-            class="px-4 py-2 text-sm font-medium rounded-lg transition whitespace-nowrap ml-4"
-            :class="showFollowUp ? 'bg-blue-100 text-blue-700 hover:bg-blue-200' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'"
+            class="px-4 py-2 text-sm font-medium text-blue-700 bg-blue-100 rounded-lg hover:bg-blue-200 transition whitespace-nowrap ml-4 flex items-center"
+            x-show="showFollowUp"
         >
-            <i class="fas" :class="showFollowUp ? 'fa-minus' : 'fa-plus'"></i>
-            <span x-text="showFollowUp ? 'Hide Follow-Up' : 'Add Follow-Up'" class="ml-2"></span>
+            <i class="fas fa-minus mr-2"></i>
+            <span>Hide Follow-Up</span>
+        </button>
+        <button 
+            type="button" 
+            @click="showFollowUp = !showFollowUp"
+            class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 transition whitespace-nowrap ml-4 flex items-center"
+            x-show="!showFollowUp"
+        >
+            <i class="fas fa-plus mr-2"></i>
+            <span>Add Follow-Up</span>
         </button>
     </div>
 
@@ -47,14 +59,14 @@
                     class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 >
                     <option value="">-- No Follow-Up --</option>
-                    <option value="3" {{ old('follow_up_days') == 3 ? 'selected' : '' }}>3 Days</option>
-                    <option value="7" {{ old('follow_up_days') == 7 ? 'selected' : '' }}>7 Days (1 Week)</option>
-                    <option value="10" {{ old('follow_up_days') == 10 ? 'selected' : '' }}>10 Days</option>
-                    <option value="14" {{ old('follow_up_days') == 14 ? 'selected' : '' }}>14 Days (2 Weeks)</option>
-                    <option value="21" {{ old('follow_up_days') == 21 ? 'selected' : '' }}>21 Days (3 Weeks)</option>
-                    <option value="30" {{ old('follow_up_days') == 30 ? 'selected' : '' }}>30 Days (1 Month)</option>
-                    <option value="60" {{ old('follow_up_days') == 60 ? 'selected' : '' }}>60 Days (2 Months)</option>
-                    <option value="90" {{ old('follow_up_days') == 90 ? 'selected' : '' }}>90 Days (3 Months)</option>
+                    <option value="3" {{ old('follow_up_days', $followUpDays ?? null) == 3 ? 'selected' : '' }}>3 Days</option>
+                    <option value="7" {{ old('follow_up_days', $followUpDays ?? null) == 7 ? 'selected' : '' }}>7 Days (1 Week)</option>
+                    <option value="10" {{ old('follow_up_days', $followUpDays ?? null) == 10 ? 'selected' : '' }}>10 Days</option>
+                    <option value="14" {{ old('follow_up_days', $followUpDays ?? null) == 14 ? 'selected' : '' }}>14 Days (2 Weeks)</option>
+                    <option value="21" {{ old('follow_up_days', $followUpDays ?? null) == 21 ? 'selected' : '' }}>21 Days (3 Weeks)</option>
+                    <option value="30" {{ old('follow_up_days', $followUpDays ?? null) == 30 ? 'selected' : '' }}>30 Days (1 Month)</option>
+                    <option value="60" {{ old('follow_up_days', $followUpDays ?? null) == 60 ? 'selected' : '' }}>60 Days (2 Months)</option>
+                    <option value="90" {{ old('follow_up_days', $followUpDays ?? null) == 90 ? 'selected' : '' }}>90 Days (3 Months)</option>
                 </select>
                 <p class="text-xs text-gray-500 mt-1">
                     Leave blank if no follow-up is needed. Patient will require a new appointment.
@@ -93,7 +105,7 @@
                 rows="3" 
                 class="w-full px-4 py-3 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 placeholder="E.g., Come back for wound inspection, check blood pressure, review test results, etc."
-            >{{ old('follow_up_instructions') }}</textarea>
+            >{{ old('follow_up_instructions', $followUpInstructions ?? '') }}</textarea>
             <p class="text-xs text-gray-500 mt-1">
                 Provide specific instructions for the follow-up visit.
             </p>

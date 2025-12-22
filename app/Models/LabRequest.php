@@ -10,6 +10,7 @@ class LabRequest extends Model
 {
     use HasFactory;
 
+    // Keep constants for backward compatibility
     public const STATUS_SCHEDULED = 'Scheduled';
     public const STATUS_PENDING_PAYMENT = 'Pending Payment';
     public const STATUS_IN_PROGRESS = 'In Progress';
@@ -74,6 +75,9 @@ class LabRequest extends Model
         'lab_status',
         'lab_technician_id',
         'processed_date',
+        'cancellation_reason',
+        'cancelled_at',
+        'cancelled_by',
     ];
 
     protected $casts = [
@@ -90,6 +94,7 @@ class LabRequest extends Model
         'completed_at' => 'datetime',
         'result_uploaded_at' => 'datetime',
         'processed_date' => 'datetime',
+        'cancelled_at' => 'datetime',
     ];
 
     public function creator()
@@ -115,6 +120,11 @@ class LabRequest extends Model
     public function approvedBy()
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function cancelledBy()
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
     }
 
     public function patient()
@@ -298,6 +308,39 @@ class LabRequest extends Model
     public function canBeDeleted()
     {
         return $this->payment_status !== 'Paid';
+    }
+
+    /**
+     * Check if request can be cancelled
+     * Only if: Status is Pending/Not Started, No payment made, No processing started
+     */
+    public function canBeCancelled(): bool
+    {
+        // Already cancelled
+        if ($this->status === self::STATUS_CANCELLED) {
+            return false;
+        }
+
+        // Cannot cancel if payment has been made
+        if ($this->paid_amount > 0 || $this->payment_status === 'Paid' || $this->payment_status === 'Partial') {
+            return false;
+        }
+
+        // Cannot cancel if processing has started
+        if (in_array($this->status, [self::STATUS_IN_PROGRESS, self::STATUS_COMPLETED])) {
+            return false;
+        }
+
+        // Can cancel if status is Pending Payment or Scheduled
+        return in_array($this->status, [self::STATUS_PENDING_PAYMENT, self::STATUS_SCHEDULED]);
+    }
+
+    /**
+     * Check if request is cancelled
+     */
+    public function isCancelled(): bool
+    {
+        return $this->status === self::STATUS_CANCELLED;
     }
 
     /**

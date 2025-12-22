@@ -8,6 +8,50 @@
             <p class="text-gray-600 mt-2">Schedule a surgical procedure for your patient</p>
         </div>
 
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-6 bg-gradient-to-r from-green-50 to-green-100 border-l-4 border-green-500 text-green-800 px-6 py-4 rounded-lg shadow-xl" role="alert" id="success-message" style="animation: slideDown 0.5s ease-out;">
+                <div class="flex items-center">
+                    <i class="fas fa-check-circle mr-4 text-green-500 text-2xl"></i>
+                    <div class="flex-1">
+                        <span class="font-bold text-lg block">{{ session('success') }}</span>
+                    </div>
+                </div>
+            </div>
+            <style>
+                @keyframes slideDown {
+                    from {
+                        opacity: 0;
+                        transform: translateY(-20px);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0);
+                    }
+                }
+            </style>
+            <script>
+                // Scroll to top immediately to ensure message is visible
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                // Highlight the message
+                setTimeout(function() {
+                    const msg = document.getElementById('success-message');
+                    if (msg) {
+                        msg.style.transition = 'all 0.3s';
+                        msg.style.boxShadow = '0 10px 25px rgba(34, 197, 94, 0.3)';
+                    }
+                }, 100);
+            </script>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border-l-4 border-red-500 text-red-700 px-4 py-3 rounded shadow-lg" role="alert">
+                <div class="flex items-center">
+                    <i class="fas fa-exclamation-circle mr-3 text-red-500 text-xl"></i>
+                    <span class="font-semibold">{{ session('error') }}</span>
+                </div>
+            </div>
+        @endif
+
         @if ($errors->any())
             <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6">
                 <h3 class="font-bold">Please fix the following errors:</h3>

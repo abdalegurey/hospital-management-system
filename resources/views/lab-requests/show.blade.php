@@ -14,6 +14,12 @@
                    class="bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700 shadow">
                     <i class="fas fa-arrow-left mr-2"></i>Back
                 </a>
+                @if(auth()->user()->role === 'Receptionist' && $labRequest->canBeCancelled())
+                    <button onclick="openCancelModal({{ $labRequest->id }}, 'lab-request')" 
+                            class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
+                        <i class="fas fa-times-circle mr-2"></i>Cancel Request
+                    </button>
+                @endif
                 <a href="{{ route('lab-requests.complete-pdf', $labRequest) }}" target="_blank"
                    class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
                     <i class="fas fa-file-pdf mr-2"></i>Download PDF
@@ -78,14 +84,40 @@
                 </div>
             @elseif($labRequest->status === \App\Models\LabRequest::STATUS_CANCELLED)
                 <div class="bg-red-100 border-l-4 border-red-500 p-6 rounded-lg">
-                    <div class="flex items-center">
-                        <i class="fas fa-ban text-3xl text-red-600 mr-4"></i>
-                        <div>
-                            <h3 class="font-bold text-lg text-red-900">Cancelled</h3>
-                            <p class="text-red-800">This request has been cancelled and will not be processed.</p>
+                    <div class="flex items-start">
+                        <i class="fas fa-ban text-3xl text-red-600 mr-4 mt-1"></i>
+                        <div class="flex-1">
+                            <h3 class="font-bold text-lg text-red-900 mb-3">⚠️ Request Cancelled</h3>
+                            <div class="space-y-2 text-sm">
+                                @if($labRequest->cancelledBy)
+                                    <p class="text-red-800">
+                                        <strong><i class="fas fa-user-times mr-2"></i>Cancelled by:</strong> 
+                                        {{ $labRequest->cancelledBy->name }} (Receptionist)
+                                    </p>
+                                @endif
+                                @if($labRequest->cancelled_at)
+                                    <p class="text-red-800">
+                                        <strong><i class="fas fa-calendar-times mr-2"></i>Cancelled on:</strong> 
+                                        {{ $labRequest->cancelled_at->format('M d, Y h:i A') }}
+                                    </p>
+                                @endif
+                                @if($labRequest->cancellation_reason)
+                                    <div class="mt-3 p-3 bg-white rounded border border-red-200">
+                                        <p class="text-red-900 font-semibold mb-1">
+                                            <i class="fas fa-comment-alt mr-2"></i>Cancellation Reason:
+                                        </p>
+                                        <p class="text-red-800">{{ $labRequest->cancellation_reason }}</p>
+                                    </div>
+                                @endif
+                                @if(auth()->user()->role === 'Doctor')
+                                    <p class="text-red-600 text-xs mt-3 italic">
+                                        <i class="fas fa-info-circle mr-1"></i>
+                                        This request was cancelled by a Receptionist. You cannot edit or reverse this cancellation.
+                                    </p>
+                                @endif
+                            </div>
                         </div>
                     </div>
-                </div>
             @elseif($labRequest->status === \App\Models\LabRequest::STATUS_SCHEDULED)
                 <div class="bg-purple-100 border-l-4 border-purple-500 p-6 rounded-lg">
                     <div class="flex items-center">
@@ -549,5 +581,92 @@
         @endif
     </div>
 </div>
+
+<!-- Cancel Request Modal -->
+<div id="cancelModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 hidden overflow-y-auto h-full w-full z-50">
+    <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+        <div class="mt-3">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold text-red-900">⚠️ Cancel Request</h3>
+                <button onclick="closeCancelModal()" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            
+            <form id="cancelForm" method="POST" action="" class="space-y-4">
+                @csrf
+                <input type="hidden" id="cancelRequestId" name="request_id">
+                <input type="hidden" id="cancelRequestType" name="request_type">
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        Cancellation Reason <span class="text-red-500">*</span>
+                    </label>
+                    <textarea name="cancellation_reason" 
+                              rows="4" 
+                              required
+                              minlength="10"
+                              maxlength="1000"
+                              class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                              placeholder="Please provide a detailed reason for cancellation (minimum 10 characters)..."></textarea>
+                    <p class="mt-1 text-xs text-gray-500">Minimum 10 characters required</p>
+                </div>
+                
+                <div class="bg-yellow-50 border-l-4 border-yellow-400 p-3 mb-4">
+                    <div class="flex">
+                        <div class="flex-shrink-0">
+                            <i class="fas fa-exclamation-triangle text-yellow-400"></i>
+                        </div>
+                        <div class="ml-3">
+                            <p class="text-sm text-yellow-700">
+                                <strong>Warning:</strong> This action cannot be undone. The request will be marked as cancelled.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="flex gap-3">
+                    <button type="button" 
+                            onclick="closeCancelModal()" 
+                            class="flex-1 bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700">
+                        <i class="fas fa-times mr-2"></i>Cancel
+                    </button>
+                    <button type="submit" 
+                            class="flex-1 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">
+                        <i class="fas fa-ban mr-2"></i>Confirm Cancellation
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function openCancelModal(requestId, requestType) {
+    document.getElementById('cancelRequestId').value = requestId;
+    document.getElementById('cancelRequestType').value = requestType;
+    const form = document.getElementById('cancelForm');
+    
+    if (requestType === 'lab-request') {
+        form.action = "{{ url('/lab-requests') }}/" + requestId + "/cancel";
+    } else if (requestType === 'surgery') {
+        form.action = "{{ url('/surgeries') }}/" + requestId + "/cancel";
+    }
+    
+    document.getElementById('cancelModal').classList.remove('hidden');
+}
+
+function closeCancelModal() {
+    document.getElementById('cancelModal').classList.add('hidden');
+    document.getElementById('cancelForm').reset();
+}
+
+window.onclick = function(event) {
+    const cancelModal = document.getElementById('cancelModal');
+    if (event.target === cancelModal) {
+        closeCancelModal();
+    }
+}
+</script>
 @endsection
 

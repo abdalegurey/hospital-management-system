@@ -3,6 +3,50 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-6 bg-gradient-to-r from-green-50 to-green-100 border-l-4 border-green-500 text-green-800 px-6 py-4 rounded-lg shadow-xl" role="alert" id="success-message" style="animation: slideDown 0.5s ease-out;">
+                <div class="flex items-center">
+                    <i class="fas fa-check-circle mr-4 text-green-500 text-2xl"></i>
+                    <div class="flex-1">
+                        <span class="font-bold text-lg block">{{ session('success') }}</span>
+                    </div>
+                </div>
+            </div>
+            <style>
+                @keyframes slideDown {
+                    from {
+                        opacity: 0;
+                        transform: translateY(-20px);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0);
+                    }
+                }
+            </style>
+            <script>
+                // Scroll to top immediately to ensure message is visible
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                // Highlight the message
+                setTimeout(function() {
+                    const msg = document.getElementById('success-message');
+                    if (msg) {
+                        msg.style.transition = 'all 0.3s';
+                        msg.style.boxShadow = '0 10px 25px rgba(34, 197, 94, 0.3)';
+                    }
+                }, 100);
+            </script>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border-l-4 border-red-500 text-red-700 px-4 py-3 rounded shadow-lg" role="alert">
+                <div class="flex items-center">
+                    <i class="fas fa-exclamation-circle mr-3 text-red-500 text-xl"></i>
+                    <span class="font-semibold">{{ session('error') }}</span>
+                </div>
+            </div>
+        @endif
+
         <!-- Header -->
         <div class="mb-6 flex justify-between items-center">
             <div>
@@ -32,6 +76,13 @@
                     <i class="fas fa-edit mr-2"></i>Edit
                 </a>
                 @endcan
+                {{-- Cancel button - Only for Receptionist, only if can be cancelled --}}
+                @if(auth()->user()->role === 'Receptionist' && $request->canBeCancelled())
+                <button onclick="openCancelModal({{ $request->id }}, 'radiology-request')" 
+                        class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
+                    <i class="fas fa-times-circle mr-2"></i>Cancel Request
+                </button>
+                @endif
             </div>
         </div>
 
@@ -56,27 +107,104 @@
 
         <!-- Status Banner -->
         <div class="mb-6">
-            @if($request && $request->payment_status === 'Unpaid')
-                <div class="bg-yellow-100 border-l-4 border-yellow-500 p-6 rounded-lg">
-                    <div class="flex items-center">
-                        <i class="fas fa-clock text-3xl text-yellow-600 mr-4"></i>
-                        <div>
-                            <h3 class="font-bold text-lg text-yellow-900">Pending Payment</h3>
-                            <p class="text-yellow-800">This request is awaiting payment confirmation from the Receptionist.</p>
+            @php
+                $status = $request->status ?? 'Requested';
+                // Support old status formats
+                if (in_array($status, ['cancelled', 'Cancelled'])) {
+                    $status = 'Cancelled';
+                } elseif (in_array($status, ['Pending', 'pending'])) {
+                    $status = 'Requested';
+                }
+            @endphp
+            
+            @if($status === 'Cancelled')
+                <div class="bg-red-100 border-l-4 border-red-500 p-6 rounded-lg">
+                    <div class="flex items-start">
+                        <i class="fas fa-ban text-3xl text-red-600 mr-4 mt-1"></i>
+                        <div class="flex-1">
+                            <h3 class="font-bold text-lg text-red-900 mb-3">⚠️ Request Cancelled</h3>
+                            <div class="space-y-2 text-sm">
+                                @if($request->cancelledBy)
+                                    <p class="text-red-800">
+                                        <strong><i class="fas fa-user-times mr-2"></i>Cancelled by:</strong> 
+                                        {{ $request->cancelledBy->name }} (Receptionist)
+                                    </p>
+                                @endif
+                                @if($request->cancelled_at)
+                                    <p class="text-red-800">
+                                        <strong><i class="fas fa-calendar-times mr-2"></i>Cancelled on:</strong> 
+                                        {{ $request->cancelled_at->format('M d, Y h:i A') }}
+                                    </p>
+                                @endif
+                                @if($request->cancellation_reason)
+                                    <div class="mt-3 p-3 bg-white rounded border border-red-200">
+                                        <p class="text-red-900 font-semibold mb-1">
+                                            <i class="fas fa-comment-alt mr-2"></i>Cancellation Reason:
+                                        </p>
+                                        <p class="text-red-800">{{ $request->cancellation_reason }}</p>
+                                    </div>
+                                @endif
+                                @if(auth()->user()->role === 'Doctor')
+                                    <p class="text-red-600 text-xs mt-3 italic">
+                                        <i class="fas fa-info-circle mr-1"></i>
+                                        This request was cancelled by a Receptionist. You cannot edit or reverse this cancellation.
+                                    </p>
+                                @endif
+                            </div>
                         </div>
                     </div>
                 </div>
-            @elseif($request && ($request->status === 'In Progress' || $request->status === 'Scheduled'))
+            @elseif($status === 'Requested')
+                <div class="bg-gray-100 border-l-4 border-gray-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-file-medical text-3xl text-gray-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-gray-900">Requested</h3>
+                            <p class="text-gray-800">Request has been created and is awaiting scheduling.</p>
+                        </div>
+                    </div>
+                </div>
+            @elseif($status === 'Scheduled')
+                <div class="bg-gray-100 border-l-4 border-gray-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-calendar-alt text-3xl text-gray-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-gray-900">Scheduled</h3>
+                            <p class="text-gray-800">Request has been scheduled for radiology.</p>
+                        </div>
+                    </div>
+                </div>
+            @elseif($status === 'Pending Payment')
+                <div class="bg-orange-100 border-l-4 border-orange-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-clock text-3xl text-orange-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-orange-900">Pending Payment</h3>
+                            <p class="text-orange-800">This request is awaiting payment confirmation from the Receptionist.</p>
+                        </div>
+                    </div>
+                </div>
+            @elseif($status === 'In Progress')
                 <div class="bg-blue-100 border-l-4 border-blue-500 p-6 rounded-lg">
                     <div class="flex items-center">
                         <i class="fas fa-spinner fa-spin text-3xl text-blue-600 mr-4"></i>
                         <div>
-                            <h3 class="font-bold text-lg text-blue-900">{{ $request->status ?? 'N/A' }}</h3>
+                            <h3 class="font-bold text-lg text-blue-900">In Progress</h3>
                             <p class="text-blue-800">Radiologist is processing this request.</p>
                         </div>
                     </div>
                 </div>
-            @elseif($request && ($request->status === 'Completed' || ($request->result && $request->result->report_status === 'Final')))
+            @elseif($status === 'Report Ready')
+                <div class="bg-purple-100 border-l-4 border-purple-500 p-6 rounded-lg">
+                    <div class="flex items-center">
+                        <i class="fas fa-file-medical-alt text-3xl text-purple-600 mr-4"></i>
+                        <div>
+                            <h3 class="font-bold text-lg text-purple-900">Report Ready</h3>
+                            <p class="text-purple-800">Radiology report has been prepared and is ready for review.</p>
+                        </div>
+                    </div>
+                </div>
+            @elseif($status === 'Completed' || ($request->result && $request->result->report_status === 'Final'))
                 <div class="bg-green-100 border-l-4 border-green-500 p-6 rounded-lg">
                     <div class="flex items-center">
                         <i class="fas fa-check-circle text-3xl text-green-600 mr-4"></i>
@@ -91,7 +219,7 @@
                     <div class="flex items-center">
                         <i class="fas fa-info-circle text-3xl text-gray-600 mr-4"></i>
                         <div>
-                            <h3 class="font-bold text-lg text-gray-900">Status: {{ $request->status ?? 'N/A' }}</h3>
+                            <h3 class="font-bold text-lg text-gray-900">Status: {{ $status }}</h3>
                             <p class="text-gray-800">Payment Status: {{ $request->payment_status ?? 'N/A' }}</p>
                         </div>
                     </div>

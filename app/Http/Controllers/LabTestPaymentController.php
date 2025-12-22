@@ -229,7 +229,7 @@ class LabTestPaymentController extends Controller
         $payment->labTest->update(['test_fee' => $validated['amount']]);
 
         return redirect()->route('lab-tests.payments.show', $payment)
-            ->with('success', 'Payment updated successfully.');
+            ->with('success', '✅ Payment updated successfully!');
     }
 
     /**
@@ -248,7 +248,7 @@ class LabTestPaymentController extends Controller
         $payment->delete();
 
         return redirect()->route('lab-tests.payments.index')
-            ->with('success', 'Payment record deleted. Lab test marked as unpaid.');
+            ->with('success', '✅ Payment record deleted. Lab test marked as unpaid.');
     }
 
     /**

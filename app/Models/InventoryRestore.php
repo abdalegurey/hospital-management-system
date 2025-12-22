@@ -13,6 +13,7 @@ class InventoryRestore extends Model
         'medicine_id',
         'restored_quantity',
         'restore_type',
+        'reason',
         'previous_quantity',
         'new_quantity',
         'previous_total_cost',

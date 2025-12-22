@@ -4,6 +4,18 @@
 <div class="py-6">
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
         <div class="bg-white shadow-lg rounded-lg overflow-hidden">
+            <!-- Success/Error Messages -->
+            @if(session('success'))
+                <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative mx-6 mt-6" role="alert">
+                    <span class="block sm:inline">{{ session('success') }}</span>
+                </div>
+            @endif
+            @if(session('error'))
+                <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mx-6 mt-6" role="alert">
+                    <span class="block sm:inline">{{ session('error') }}</span>
+                </div>
+            @endif
+
             <!-- Header -->
             <div class="bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-4">
                 <h2 class="text-2xl font-bold text-white flex items-center">

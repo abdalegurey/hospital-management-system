@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 class Admission extends Model
 {
@@ -17,6 +18,7 @@ class Admission extends Model
 		'ward_id',
 		'bed_number',
 		'admission_date',
+		'expected_discharge_date',
 		'discharge_date',
 		'nightly_rate',
 		'discount',
@@ -34,6 +36,7 @@ class Admission extends Model
 
 	protected $casts = [
 		'admission_date' => 'datetime',
+		'expected_discharge_date' => 'datetime',
 		'discharge_date' => 'datetime',
 		'payment_date' => 'datetime',
 		'nightly_rate' => 'decimal:2',
@@ -108,28 +111,199 @@ class Admission extends Model
 		return [
 			'Admitted' => 'Admitted',
 			'Under Observation' => 'Under Observation',
+			'Recovering' => 'Recovering',
+			'Ready for Discharge' => 'Ready for Discharge',
 			'Discharged' => 'Discharged',
+			'Early Discharge' => 'Early Discharge',
+			'Transferred' => 'Transferred',
 			'Cancelled' => 'Cancelled',
 		];
 	}
 
 	/**
-	 * Calculate the number of nights between admission and discharge (or current date)
+	 * Check if admission is currently active (not discharged)
 	 */
-	public function calculateNights(): int
+	public function isActive(): bool
 	{
-		$endDate = $this->discharge_date ?? now();
+		return !in_array($this->status, ['Discharged', 'Early Discharge', 'Cancelled']);
+	}
+
+	/**
+	 * Check if expected discharge date has been reached
+	 */
+	public function isDischargeDateReached(): bool
+	{
+		if (!$this->expected_discharge_date) {
+			return false;
+		}
+		return now()->greaterThanOrEqualTo($this->expected_discharge_date);
+	}
+
+	/**
+	 * Check if this is an early discharge (discharged before expected date)
+	 */
+	public function isEarlyDischarge(): bool
+	{
+		if (!$this->expected_discharge_date || !$this->discharge_date) {
+			return false;
+		}
+		return $this->discharge_date->lessThan($this->expected_discharge_date);
+	}
+
+	/**
+	 * Automatically discharge admission when expected discharge date is reached
+	 */
+	public function autoDischarge(): bool
+	{
+		if (!$this->isActive() || !$this->isDischargeDateReached()) {
+			return false;
+		}
+
+		DB::beginTransaction();
+		try {
+			$this->status = 'Discharged';
+			$this->discharge_date = $this->expected_discharge_date;
+			$this->save();
+
+			// Free ward capacity
+			if ($this->ward) {
+				$this->ward->releaseBed();
+			}
+
+			DB::commit();
+			return true;
+		} catch (\Exception $e) {
+			DB::rollBack();
+			return false;
+		}
+	}
+
+	/**
+	 * Discharge patient early (before expected discharge date)
+	 */
+	public function earlyDischarge($dischargedBy = null): bool
+	{
+		if (!$this->isActive()) {
+			return false;
+		}
+
+		DB::beginTransaction();
+		try {
+			$this->status = 'Early Discharge';
+			$this->discharge_date = now();
+			if ($dischargedBy) {
+				$this->discharged_by = $dischargedBy;
+			}
+			$this->save();
+
+			// Free ward capacity immediately
+			if ($this->ward) {
+				$this->ward->releaseBed();
+			}
+
+			DB::commit();
+			return true;
+		} catch (\Exception $e) {
+			DB::rollBack();
+			return false;
+		}
+	}
+
+	/**
+	 * Update status and handle capacity changes
+	 */
+	public function updateStatusWithCapacity(string $newStatus, $dischargedBy = null): bool
+	{
+		$oldStatus = $this->status;
+		$wasActive = $this->isActive();
+		$isNowDischarged = in_array($newStatus, ['Discharged', 'Early Discharge']);
+
+		DB::beginTransaction();
+		try {
+			$this->status = $newStatus;
+
+			if ($isNowDischarged && !$this->discharge_date) {
+				$this->discharge_date = now();
+				if ($dischargedBy) {
+					$this->discharged_by = $dischargedBy;
+				}
+			}
+
+			// If moving from active to discharged, free capacity
+			if ($wasActive && $isNowDischarged && $this->ward) {
+				$this->ward->releaseBed();
+			}
+
+			// If moving from discharged back to active, occupy capacity
+			if (!$wasActive && !$isNowDischarged && $this->ward) {
+				if (!$this->ward->occupyBed()) {
+					DB::rollBack();
+					return false; // Ward is full
+				}
+			}
+
+			$this->save();
+			DB::commit();
+			return true;
+		} catch (\Exception $e) {
+			DB::rollBack();
+			return false;
+		}
+	}
+
+	/**
+	 * Calculate the number of days between admission and discharge (or expected discharge date)
+	 */
+	public function calculateDays(): int
+	{
+		$endDate = $this->discharge_date ?? $this->expected_discharge_date ?? now();
 		return max(1, $this->admission_date->diffInDays($endDate));
 	}
 
 	/**
+	 * Calculate the number of nights between admission and discharge (or current date)
+	 * @deprecated Use calculateDays() instead
+	 */
+	public function calculateNights(): int
+	{
+		return $this->calculateDays();
+	}
+
+	/**
+	 * Calculate total admission cost based on ward price per day and duration
+	 */
+	public function calculateAdmissionCost(): float
+	{
+		if (!$this->ward || !$this->ward->price_per_day) {
+			// Fallback to nightly_rate if ward price not set
+			$days = $this->calculateDays();
+			$subtotal = $days * ($this->nightly_rate ?? 0);
+			return max(0, $subtotal - ($this->discount ?? 0));
+		}
+
+		$days = $this->calculateDays();
+		$pricePerDay = $this->ward->price_per_day;
+		$subtotal = $days * $pricePerDay;
+		
+		return max(0, $subtotal - ($this->discount ?? 0));
+	}
+
+	/**
 	 * Calculate the total amount based on nights and nightly rate
+	 * @deprecated Use calculateAdmissionCost() instead
 	 */
 	public function calculateTotalAmount(): float
 	{
-		$nights = $this->calculateNights();
-		$subtotal = $nights * $this->nightly_rate;
-		return max(0, $subtotal - $this->discount);
+		return $this->calculateAdmissionCost();
+	}
+
+	/**
+	 * Auto-update total amount when admission dates change
+	 */
+	public function updateTotalAmount(): void
+	{
+		$this->total_amount = $this->calculateAdmissionCost();
+		$this->save();
 	}
 
 	/**

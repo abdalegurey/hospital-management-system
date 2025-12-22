@@ -222,14 +222,14 @@
         <!-- Return Stock to Supplier (Admin/Accountant only) -->
         @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
         <li class="relative">
-          <a href="{{ route('supplier-returns.create') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('supplier-returns.*') ? 'bg-gray-700' : '' }}">
+          <a href="{{ route('pharmacist.supplier-returns.create') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('pharmacist.supplier-returns.*') ? 'bg-gray-700' : '' }}">
             <i class="fas fa-undo text-xl mr-4"></i>
             <span>Return Stock to Supplier</span>
             <span class="ml-auto text-xs bg-yellow-500 text-white px-2 py-0.5 rounded">Admin/Accountant</span>
           </a>
         </li>
         <li class="relative">
-          <a href="{{ route('supplier-returns.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('supplier-returns.index') ? 'bg-gray-700' : '' }}">
+          <a href="{{ route('pharmacist.supplier-returns.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('pharmacist.supplier-returns.index') ? 'bg-gray-700' : '' }}">
             <i class="fas fa-list text-xl mr-4"></i>
             <span>Return History</span>
           </a>

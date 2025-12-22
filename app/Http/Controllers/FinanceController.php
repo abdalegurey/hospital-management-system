@@ -263,7 +263,7 @@ class FinanceController extends Controller
             DB::commit();
 
             return redirect()->route('finance.expenses')
-                ->with('success', 'Expense created successfully and deducted from ' . $account->account_name . '. New balance: $' . number_format($account->fresh()->current_balance, 2));
+                ->with('success', '✅ Expense created successfully and deducted from ' . $account->account_name . '. New balance: $' . number_format($account->fresh()->current_balance, 2));
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Expense creation failed: ' . $e->getMessage());
@@ -286,7 +286,7 @@ class FinanceController extends Controller
             Finance::find($expense->finance_id)->update(['status' => 'approved']);
         }
 
-        return back()->with('success', 'Expense approved successfully.');
+        return back()->with('success', '✅ Expense approved successfully!');
     }
 
     /**
@@ -299,7 +299,7 @@ class FinanceController extends Controller
             'approved_by' => Auth::id(),
         ]);
 
-        return back()->with('success', 'Expense rejected.');
+        return back()->with('success', '✅ Expense rejected successfully!');
     }
 
     /**
@@ -443,7 +443,7 @@ class FinanceController extends Controller
             DB::commit();
 
             return redirect()->route('finance.expenses')
-                ->with('success', 'Expense updated successfully.');
+                ->with('success', '✅ Expense updated successfully!');
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Expense update failed: ' . $e->getMessage());
@@ -483,7 +483,7 @@ class FinanceController extends Controller
             DB::commit();
 
             return redirect()->route('finance.expenses')
-                ->with('success', 'Expense deleted successfully and amount refunded to account.');
+                ->with('success', '✅ Expense deleted successfully and amount refunded to account!');
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Expense deletion failed: ' . $e->getMessage());
@@ -542,6 +542,6 @@ class FinanceController extends Controller
             'status' => 'completed',
         ]);
 
-        return back()->with('success', 'Salary payment processed successfully.');
+        return back()->with('success', '✅ Salary payment processed successfully!');
     }
 }

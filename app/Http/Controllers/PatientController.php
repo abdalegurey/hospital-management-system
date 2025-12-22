@@ -52,7 +52,7 @@ class PatientController extends Controller
         Patient::create($this->mapPatientPayload($validated));
 
         return redirect()->route('patients.index')
-            ->with('success', 'Patient registered successfully');
+            ->with('success', '✅ Patient registered successfully!');
     }
 
     public function show(Patient $patient)
@@ -89,14 +89,14 @@ class PatientController extends Controller
         $patient->update($this->mapPatientPayload($validated));
 
         return redirect()->route('patients.index')
-            ->with('success', 'Patient updated successfully');
+            ->with('success', '✅ Patient updated successfully!');
     }
 
     public function destroy(Patient $patient)
     {
         $patient->delete();
         return redirect()->route('patients.index')
-            ->with('success', 'Patient deleted successfully');
+            ->with('success', '✅ Patient deleted successfully!');
     }
 
     /**

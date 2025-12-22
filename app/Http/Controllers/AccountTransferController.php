@@ -135,7 +135,7 @@ class AccountTransferController extends Controller
             });
 
             return redirect()->route('account-transfers.index')
-                ->with('success', 'Money transferred successfully between accounts.');
+                ->with('success', '✅ Money transferred successfully between accounts!');
 
         } catch (\Exception $e) {
             return back()->withErrors(['error' => $e->getMessage()])->withInput();
@@ -164,6 +164,7 @@ class AccountTransferController extends Controller
         return view('account-transfers.show', compact('transfer'));
     }
 }
+
 
 
 

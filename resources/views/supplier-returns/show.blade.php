@@ -8,7 +8,7 @@
             <h1 class="text-3xl font-bold text-gray-900">Return Details</h1>
             <p class="text-gray-600 mt-1">Return #: {{ $supplierReturn->return_number }}</p>
         </div>
-        <a href="{{ route('supplier-returns.index') }}"
+        <a href="{{ route('pharmacist.supplier-returns.index') }}"
            class="bg-gray-500 hover:bg-gray-600 text-white px-5 py-2 rounded-lg shadow transition flex items-center">
             <i class="fas fa-arrow-left mr-2"></i> Back to Returns
         </a>
@@ -150,4 +150,5 @@
     </div>
 </div>
 @endsection
+
 

@@ -38,16 +38,29 @@ class SurgeryPaymentController extends Controller
         $filters = $request->only(['search', 'status', 'start_date', 'end_date', 'payment_status']);
         $statusFilter = $filters['status'] ?? 'awaiting_payment';
         
-        $surgeries = Surgery::with(['patient', 'doctor', 'paymentReceivedBy'])
+        $surgeries = Surgery::with(['patient', 'doctor', 'paymentReceivedBy', 'cancelledBy'])
             ->where(function($query) {
-                // Show surgeries that are awaiting payment OR partially paid
-                $query->where('status', 'awaiting_payment')
+                // Show surgeries that are awaiting payment OR partially paid OR cancelled
+                $query->whereIn('status', ['Pending Payment', 'pending_payment', 'awaiting_payment', 'Scheduled', 'scheduled'])
                       ->orWhere('payment_status', 'partially_paid')
-                      ->orWhere('payment_status', 'pending');
+                      ->orWhere('payment_status', 'pending')
+                      ->orWhereIn('status', ['Cancelled', 'cancelled']);
             })
-            ->when($statusFilter && $statusFilter !== 'all', function ($query) use ($statusFilter) {
-                if ($statusFilter !== 'awaiting_payment') {
-                    $query->where('status', $statusFilter);
+            ->when($filters['status'] ?? null, function ($query) use ($filters) {
+                $status = $filters['status'];
+                // Support both new and old status formats
+                if ($status === 'Pending Payment') {
+                    $query->whereIn('status', ['Pending Payment', 'pending_payment', 'awaiting_payment']);
+                } elseif ($status === 'Cancelled') {
+                    $query->whereIn('status', ['Cancelled', 'cancelled']);
+                } elseif ($status === 'In Progress') {
+                    $query->whereIn('status', ['In Progress', 'in_progress']);
+                } elseif ($status === 'Completed') {
+                    $query->whereIn('status', ['Completed', 'completed']);
+                } elseif ($status === 'Scheduled') {
+                    $query->whereIn('status', ['Scheduled', 'scheduled']);
+                } else {
+                    $query->where('status', $status);
                 }
             })
             ->when($filters['search'] ?? null, function ($query) use ($filters) {
@@ -144,6 +157,15 @@ class SurgeryPaymentController extends Controller
 
         DB::beginTransaction();
         try {
+            // CRITICAL: When payment is made, automatically change status to "In Progress"
+            $newStatus = $surgery->status;
+            if ($newPaidTotal > 0 && in_array($paymentStatus, ['paid', 'partially_paid'])) {
+                // Only change to In Progress if currently Pending Payment or Scheduled
+                if (in_array($surgery->status, ['Pending Payment', 'pending_payment', 'awaiting_payment', 'Scheduled', 'scheduled'])) {
+                    $newStatus = 'In Progress';
+                }
+            }
+
             // Update surgery with payment details
             $surgery->update([
                 'discount' => $discount,
@@ -152,7 +174,7 @@ class SurgeryPaymentController extends Controller
                 'payment_status' => $paymentStatus,
                 'payment_received_by' => Auth::id(),
                 'payment_date' => now(),
-                'status' => $paymentStatus === 'paid' ? 'completed' : 'awaiting_payment',
+                'status' => $newStatus, // Auto-update status to In Progress when payment is made
                 'receptionist_id' => Auth::id(),
                 'notes' => $validated['payment_notes'] ?? $surgery->notes,
                 'financial_account_id' => $account->id,
@@ -193,9 +215,9 @@ class SurgeryPaymentController extends Controller
             DB::commit();
 
             return redirect()->route('surgery-payments.index')
-                ->with('success', $paymentStatus === 'paid'
+                ->with('success', '✅ ' . ($paymentStatus === 'paid'
                     ? 'Payment confirmed successfully. Surgery team has been notified.'
-                    : 'Partial payment recorded successfully.');
+                    : 'Partial payment recorded successfully.'));
 
         } catch (\Exception $e) {
             DB::rollBack();

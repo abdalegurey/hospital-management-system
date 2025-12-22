@@ -15,7 +15,7 @@
         </div>  
 
         <!-- Statistics Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+        <div class="grid grid-cols-1 md:grid-cols-{{ isset($stats['cancelled']) && $stats['cancelled'] > 0 ? '5' : '4' }} gap-6 mb-6">
             <!-- Pending Requests -->
             <div class="bg-yellow-50 border-l-4 border-yellow-500 p-6 rounded-lg shadow">
                 <div class="flex items-center justify-between">
@@ -59,11 +59,24 @@
                     <i class="fas fa-calendar-alt text-4xl text-purple-300"></i>
                 </div>
             </div>
+
+            <!-- Cancelled Requests -->
+            @if(isset($stats['cancelled']) && $stats['cancelled'] > 0)
+            <div class="bg-red-50 border-l-4 border-red-500 p-6 rounded-lg shadow">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-red-700 font-medium">Cancelled</p>
+                        <p class="text-3xl font-bold text-red-900 mt-2">{{ $stats['cancelled'] }}</p>
+                    </div>
+                    <i class="fas fa-ban text-4xl text-red-300"></i>
+                </div>
+            </div>
+            @endif
         </div>
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-4 mb-6">
-            <form method="GET" action="{{ route('lab-requests.my-requests') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <form method="GET" action="{{ route('lab-requests.my-requests') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Search Patient</label>
                     <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" 
@@ -72,9 +85,27 @@
                 </div>
 
                 <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                    <select name="status" class="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                        <option value="">All Statuses</option>
+                        @if(isset($statusOptions))
+                            @foreach($statusOptions as $value => $label)
+                                <option value="{{ $value }}" {{ ($filters['status'] ?? '') === $value ? 'selected' : '' }}>{{ $label }}</option>
+                            @endforeach
+                        @else
+                            <option value="Scheduled" {{ ($filters['status'] ?? '') === 'Scheduled' ? 'selected' : '' }}>Scheduled</option>
+                            <option value="Pending Payment" {{ ($filters['status'] ?? '') === 'Pending Payment' ? 'selected' : '' }}>Pending Payment</option>
+                            <option value="In Progress" {{ ($filters['status'] ?? '') === 'In Progress' ? 'selected' : '' }}>In Progress</option>
+                            <option value="Completed" {{ ($filters['status'] ?? '') === 'Completed' ? 'selected' : '' }}>Completed</option>
+                            <option value="Cancelled" {{ ($filters['status'] ?? '') === 'Cancelled' ? 'selected' : '' }}>Cancelled</option>
+                        @endif
+                    </select>
+                </div>
+
+                <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Payment Status</label>
                     <select name="payment_status" class="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
-                        <option value="">All Statuses</option>
+                        <option value="">All Payment Statuses</option>
                         <option value="Pending Payment" {{ ($filters['payment_status'] ?? '') === 'Pending Payment' ? 'selected' : '' }}>Pending Payment</option>
                         <option value="Paid" {{ ($filters['payment_status'] ?? '') === 'Paid' ? 'selected' : '' }}>Paid</option>
                         <option value="Unpaid" {{ ($filters['payment_status'] ?? '') === 'Unpaid' ? 'selected' : '' }}>Unpaid</option>
@@ -112,6 +143,7 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">ID</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Patient</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tests</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payment Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Result Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Result Docs</th>
@@ -151,6 +183,39 @@
                                         <span class="text-gray-400">No tests</span>
                                     @endif
                                 </div>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                @if($request->status === \App\Models\LabRequest::STATUS_CANCELLED)
+                                    <div class="space-y-1">
+                                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
+                                            <i class="fas fa-ban mr-1"></i>Cancelled
+                                        </span>
+                                        @if($request->cancelledBy)
+                                            <div class="text-xs text-gray-600 mt-1">
+                                                <i class="fas fa-user-times mr-1"></i>By: {{ $request->cancelledBy->name }}
+                                            </div>
+                                        @endif
+                                        @if($request->cancelled_at)
+                                            <div class="text-xs text-gray-500">
+                                                <i class="fas fa-calendar-times mr-1"></i>{{ $request->cancelled_at->format('M d, Y h:i A') }}
+                                            </div>
+                                        @endif
+                                    </div>
+                                @else
+                                    @php
+                                        // Standardized status badge colors
+                                        $statusClasses = [
+                                            'Pending Payment' => 'bg-orange-100 text-orange-800',
+                                            'In Progress' => 'bg-blue-100 text-blue-800',
+                                            'Completed' => 'bg-green-100 text-green-800',
+                                            'Scheduled' => 'bg-gray-100 text-gray-800',
+                                        ];
+                                        $statusClass = $statusClasses[$request->status] ?? 'bg-gray-100 text-gray-800';
+                                    @endphp
+                                    <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full {{ $statusClass }}">
+                                        {{ $request->status }}
+                                    </span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full 
@@ -215,14 +280,16 @@
                                         <i class="fas fa-print"></i>
                                     </a>
 
-                                    <!-- Edit (only if not paid/completed) -->
-                                    @can('update', $request)
-                                        <a href="{{ route('lab-requests.edit', $request) }}" 
-                                           class="bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 transition" 
-                                           title="Edit">
-                                            <i class="fas fa-edit"></i>
-                                        </a>
-                                    @endcan
+                                    <!-- Edit (only if not paid/completed/cancelled) -->
+                                    @if($request->status !== \App\Models\LabRequest::STATUS_CANCELLED)
+                                        @can('update', $request)
+                                            <a href="{{ route('lab-requests.edit', $request) }}" 
+                                               class="bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 transition" 
+                                               title="Edit">
+                                                <i class="fas fa-edit"></i>
+                                            </a>
+                                        @endcan
+                                    @endif
 
                                     <!-- View Results (if completed) -->
                                     @if($request->result_status === 'Completed')
@@ -233,8 +300,9 @@
                                         </a>
                                     @endif
 
-                                    <!-- Delete (only if not paid/completed) -->
-                                    @can('delete', $request)
+                                    <!-- Delete (only if not paid/completed/cancelled) -->
+                                    @if($request->status !== \App\Models\LabRequest::STATUS_CANCELLED)
+                                        @can('delete', $request)
                                         <form action="{{ route('lab-requests.destroy', $request) }}" 
                                               method="POST" 
                                               class="inline-block"
@@ -247,7 +315,8 @@
                                                 <i class="fas fa-trash"></i>
                                             </button>
                                         </form>
-                                    @endcan
+                                        @endcan
+                                    @endif
 
                                     <!-- Status indicators when not editable/deletable -->
                                     @cannot('update', $request)

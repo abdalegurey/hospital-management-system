@@ -52,46 +52,37 @@ class LabRequestController extends Controller
             $query->whereIn('payment_status', ['Unpaid', 'Partial', 'Unpaid Allowed', 'Pending Payment']);
         }
 
-        // Filters
+        // Filters - Enhanced search
         if ($request->filled('search')) {
-            $query->whereHas('patient', function($q) use ($request) {
-                $q->where('first_name', 'like', "%{$request->search}%")
-                  ->orWhere('last_name', 'like', "%{$request->search}%");
+            $search = $request->search;
+            $query->where(function($q) use ($search) {
+                // Search patient name, phone, email
+                $q->whereHas('patient', function($patientQuery) use ($search) {
+                    $patientQuery->where('first_name', 'like', "%{$search}%")
+                                 ->orWhere('last_name', 'like', "%{$search}%")
+                                 ->orWhere('phone', 'like', "%{$search}%")
+                                 ->orWhere('email', 'like', "%{$search}%");
+                })
+                // Search doctor name
+                ->orWhereHas('doctor', function($doctorQuery) use ($search) {
+                    $doctorQuery->where('first_name', 'like', "%{$search}%")
+                                ->orWhere('last_name', 'like', "%{$search}%");
+                })
+                // Search test names via testDetails relationship
+                ->orWhereHas('testDetails', function($testQuery) use ($search) {
+                    $testQuery->where('test_name', 'like', "%{$search}%");
+                })
+                // Search custom test name
+                ->orWhere('custom_test_name', 'like', "%{$search}%")
+                // Search request ID
+                ->orWhere('id', 'like', "%{$search}%");
             });
         }
 
-        // Status filter - but always include important payment statuses for Receptionists
+        // Status filter – strict: show ONLY the selected status
+        // This avoids impossible combinations like "Cancelled" with non‑cancelled rows
         if ($request->filled('status') && $request->status !== '') {
-            if (in_array($user->role, ['Receptionist', 'Admin'])) {
-                // For Receptionist/Admin: Show records matching status OR important payment statuses
-                // Always show: Unpaid Allowed (approved), Unpaid (unapproved), and Partial (NOT Paid)
-                $query->where(function($q) use ($request) {
-                    $q->where('status', $request->status)
-                      ->orWhere(function($q2) {
-                          // Show Unpaid Allowed (approved unpaid) regardless of status
-                          $q2->where('payment_status', 'Unpaid Allowed')
-                             ->where('approved_unpaid', true);
-                      })
-                      ->orWhere(function($q3) {
-                          // Show Unpaid (unapproved) regardless of status
-                          $q3->where('payment_status', 'Unpaid')
-                             ->where(function($q4) {
-                                 $q4->where('approved_unpaid', false)
-                                    ->orWhereNull('approved_unpaid');
-                             });
-                      })
-                      ->orWhere(function($q5) {
-                          // Show Partial payments regardless of status
-                          $q5->where('payment_status', 'Partial');
-                      })
-                      ->orWhere(function($q6) {
-                          // Show Pending Payment regardless of status
-                          $q6->where('payment_status', 'Pending Payment');
-                      });
-                });
-            } else {
-                $query->where('status', $request->status);
-            }
+            $query->where('status', $request->status);
         }
 
         // Payment status filter
@@ -109,7 +100,17 @@ class LabRequestController extends Controller
 
         $requests = $query->orderBy('requested_at', 'desc')->paginate(15);
         $filters = $request->only(['search', 'status', 'payment_status', 'from_date', 'to_date']);
-        $statusOptions = LabRequest::statusOptionsForSelect();
+        // Standardized status options
+        $statusOptions = [
+            LabRequest::STATUS_SCHEDULED => 'Scheduled',
+            LabRequest::STATUS_PENDING_PAYMENT => 'Pending Payment',
+            LabRequest::STATUS_IN_PROGRESS => 'In Progress',
+            LabRequest::STATUS_COMPLETED => 'Completed',
+            LabRequest::STATUS_CANCELLED => 'Cancelled',
+        ];
+
+        // Eager load cancelledBy for cancellation details
+        $query->with('cancelledBy');
 
         return view('lab-requests.index', compact('requests', 'filters', 'statusOptions'));
     }
@@ -397,7 +398,7 @@ class LabRequestController extends Controller
         }
 
         return redirect()->route('lab-requests.show', $labRequest)
-            ->with('success', $message);
+            ->with('success', '✅ ' . $message);
     }
 
     /**
@@ -427,6 +428,7 @@ class LabRequestController extends Controller
             'creator',
             'paymentReceiver',
             'labTechnician',
+            'cancelledBy',
         ]);
         
         return view('lab-requests.show', compact('labRequest'));
@@ -528,11 +530,21 @@ class LabRequestController extends Controller
         }
         
         // Update lab request
+        // CRITICAL: When payment is made, automatically change status to "In Progress"
+        $newStatus = $labRequest->status;
+        if ($newPaidAmount > 0 && in_array($paymentStatus, ['Paid', 'Partial'])) {
+            // Only change to In Progress if currently Pending Payment or Scheduled
+            if (in_array($labRequest->status, [LabRequest::STATUS_PENDING_PAYMENT, LabRequest::STATUS_SCHEDULED])) {
+                $newStatus = LabRequest::STATUS_IN_PROGRESS;
+            }
+        }
+
         $updateData = [
             'discount' => $discount,
             'paid_amount' => $newPaidAmount,
             'payment_method' => $validated['payment_method'] ?? null,
             'payment_notes' => $validated['payment_notes'] ?? null,
+            'status' => $newStatus, // Auto-update status to In Progress when payment is made
             'payment_status' => $paymentStatus,
             'approved_unpaid' => $approvedUnpaid,
             'receptionist_id' => $labRequest->receptionist_id ?: auth()->id(),
@@ -607,7 +619,7 @@ class LabRequestController extends Controller
         }
 
         return redirect()->route('lab-tests.payments.index')
-            ->with('success', $message);
+            ->with('success', '✅ ' . $message);
     }
 
     /**
@@ -643,7 +655,7 @@ class LabRequestController extends Controller
             'paid_amount' => $labRequest->paid_amount,
         ]);
 
-        return redirect()->back()->with('success', 'Payment confirmed! Request is now processing and visible to Lab Technician.');
+        return redirect()->back()->with('success', '✅ Payment confirmed! Request is now processing and visible to Lab Technician.');
     }
 
     /**
@@ -673,7 +685,7 @@ class LabRequestController extends Controller
             'new_status' => $newStatus,
         ]);
 
-        return back()->with('success', 'Lab request status updated to ' . $newStatus . '.');
+        return back()->with('success', '✅ Lab request status updated to ' . $newStatus . '!');
     }
 
     /**
@@ -826,7 +838,7 @@ class LabRequestController extends Controller
         }
 
         $doctorId = auth()->user()->doctor->id;
-        $query = LabRequest::with(['patient', 'doctor', 'labResults'])
+        $query = LabRequest::with(['patient', 'doctor', 'labResults', 'cancelledBy'])
             ->ownedBy($doctorId);
 
         // Filters
@@ -835,6 +847,11 @@ class LabRequestController extends Controller
                 $q->where('first_name', 'like', "%{$request->search}%")
                   ->orWhere('last_name', 'like', "%{$request->search}%");
             });
+        }
+
+        // Status filter
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
         }
 
         if ($request->filled('payment_status')) {
@@ -850,20 +867,42 @@ class LabRequestController extends Controller
         }
 
         $requests = $query->orderBy('requested_at', 'desc')->paginate(15);
-        $filters = $request->only(['search', 'payment_status', 'from_date', 'to_date']);
+        $filters = $request->only(['search', 'status', 'payment_status', 'from_date', 'to_date']);
 
-        // Statistics
-        $stats = [
-            'pending' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Pending Payment')->count(),
-            'unpaid' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Unpaid')->count(),
-            'paid' => LabRequest::ownedBy($doctorId)->where('payment_status', 'Paid')->count(),
-            'completed' => LabRequest::ownedBy($doctorId)
-                ->whereIn('result_status', ['completed', 'Completed'])
-                ->count(),
-            'total_month' => LabRequest::ownedBy($doctorId)->whereMonth('requested_at', now()->month)->count(),
+        // Status options for filter dropdown
+        $statusOptions = [
+            LabRequest::STATUS_SCHEDULED => 'Scheduled',
+            LabRequest::STATUS_PENDING_PAYMENT => 'Pending Payment',
+            LabRequest::STATUS_IN_PROGRESS => 'In Progress',
+            LabRequest::STATUS_COMPLETED => 'Completed',
+            LabRequest::STATUS_CANCELLED => 'Cancelled',
         ];
 
-        return view('lab-requests.my-requests', compact('requests', 'filters', 'stats'));
+        // Statistics - Exclude cancelled requests from active counts
+        $stats = [
+            'pending' => LabRequest::ownedBy($doctorId)
+                ->where('status', LabRequest::STATUS_PENDING_PAYMENT)
+                ->count(),
+            'unpaid' => LabRequest::ownedBy($doctorId)
+                ->where('payment_status', 'Unpaid')
+                ->where('status', '!=', LabRequest::STATUS_CANCELLED)
+                ->count(),
+            'paid' => LabRequest::ownedBy($doctorId)
+                ->where('payment_status', 'Paid')
+                ->where('status', '!=', LabRequest::STATUS_CANCELLED)
+                ->count(),
+            'completed' => LabRequest::ownedBy($doctorId)
+                ->where('status', LabRequest::STATUS_COMPLETED)
+                ->count(),
+            'total_month' => LabRequest::ownedBy($doctorId)
+                ->whereMonth('requested_at', now()->month)
+                ->count(),
+            'cancelled' => LabRequest::ownedBy($doctorId)
+                ->where('status', LabRequest::STATUS_CANCELLED)
+                ->count(),
+        ];
+
+        return view('lab-requests.my-requests', compact('requests', 'filters', 'stats', 'statusOptions'));
     }
 
     /**
@@ -876,7 +915,7 @@ class LabRequestController extends Controller
 
         $patients = Patient::orderBy('first_name')->get();
         $tests = LabTestManagement::active()->orderBy('category')->orderBy('test_name')->get()->groupBy('category');
-        $labRequest->load(['patient', 'doctor']);
+        $labRequest->load(['patient', 'doctor', 'followUp']);
 
         return view('lab-requests.edit', compact('labRequest', 'patients', 'tests'));
     }
@@ -894,6 +933,8 @@ class LabRequestController extends Controller
             'selected_tests' => 'required|array|min:1',
             'selected_tests.*' => 'exists:lab_tests_management,id',
             'doctor_notes' => 'nullable|string',
+            'follow_up_days' => 'nullable|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
 
         // Recalculate total
@@ -907,8 +948,46 @@ class LabRequestController extends Controller
             'doctor_notes' => $validated['doctor_notes'],
         ]);
 
+        // Handle follow-up update/create
+        if (auth()->user()->role === 'Doctor') {
+            $followUpService = app(\App\Services\FollowUpService::class);
+            
+            if ($validated['follow_up_days'] ?? null) {
+                // Update or create follow-up
+                if ($labRequest->followUp) {
+                    // Update existing follow-up
+                    $labRequest->followUp->update([
+                        'follow_up_days' => $validated['follow_up_days'],
+                        'instructions' => $validated['follow_up_instructions'] ?? null,
+                        'follow_up_date' => $labRequest->requested_at->copy()->addDays($validated['follow_up_days']),
+                    ]);
+                } else {
+                    // Create new follow-up
+                    $followUpService->createFollowUp(
+                        action: $labRequest,
+                        patientId: $labRequest->patient_id,
+                        doctorId: $labRequest->doctor_id,
+                        followUpDays: $validated['follow_up_days'],
+                        instructions: $validated['follow_up_instructions'] ?? null,
+                        actionDate: $labRequest->requested_at
+                    );
+                }
+            } else {
+                // Remove follow-up if days is empty
+                if ($labRequest->followUp) {
+                    $labRequest->followUp->delete();
+                }
+            }
+        }
+
+        $message = 'Lab request updated successfully! New total: $' . number_format($total, 2);
+        if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
+            $followUpDate = $labRequest->requested_at->copy()->addDays($validated['follow_up_days'])->format('M d, Y');
+            $message .= " Follow-up to review results set for {$followUpDate}.";
+        }
+
         return redirect()->route('lab-requests.my-requests')
-            ->with('success', 'Lab request updated successfully! New total: $' . number_format($total, 2));
+            ->with('success', '✅ ' . $message);
     }
 
     /**
@@ -923,7 +1002,7 @@ class LabRequestController extends Controller
         $labRequest->delete();
 
         return redirect()->route('lab-requests.my-requests')
-            ->with('success', "Lab request #{$requestId} has been deleted successfully.");
+            ->with('success', "✅ Lab request #{$requestId} has been deleted successfully!");
     }
 
     /**
@@ -974,7 +1053,7 @@ class LabRequestController extends Controller
             $validated['recheck_notes']
         ));
 
-        return redirect()->back()->with('success', 'Lab result recheck requested successfully. Lab Technicians have been notified.');
+        return redirect()->back()->with('success', '✅ Lab result recheck requested successfully. Lab Technicians have been notified.');
     }
 
     /**
@@ -1102,5 +1181,55 @@ class LabRequestController extends Controller
         $totalPaidFiltered = $totalPaidFilteredQuery->sum('paid_amount');
 
         return view('lab-requests.payments-history', compact('requests', 'filters', 'totalPaid', 'totalPaidFiltered'));
+    }
+
+    /**
+     * Cancel a lab request (Receptionist only)
+     */
+    public function cancel(Request $request, LabRequest $labRequest)
+    {
+        // Only Receptionist can cancel
+        if (Auth::user()->role !== 'Receptionist') {
+            abort(403, 'Only Receptionist can cancel lab requests.');
+        }
+
+        // Validate cancellation rules
+        if (!$labRequest->canBeCancelled()) {
+            return back()->with('error', 'This request cannot be cancelled. It may have been paid, is in progress, or already completed.');
+        }
+
+        $validated = $request->validate([
+            'cancellation_reason' => 'required|string|min:10|max:1000',
+        ]);
+
+        // Update request status
+        $labRequest->status = LabRequest::STATUS_CANCELLED;
+        $labRequest->cancellation_reason = $validated['cancellation_reason'];
+        $labRequest->cancelled_at = now();
+        $labRequest->cancelled_by = Auth::id();
+        $labRequest->save();
+
+        // Log cancellation
+        \Illuminate\Support\Facades\Log::info('Lab Request Cancelled', [
+            'request_id' => $labRequest->id,
+            'request_type' => 'Lab Request',
+            'cancelled_by' => Auth::user()->name . ' (ID: ' . Auth::id() . ')',
+            'cancellation_reason' => $validated['cancellation_reason'],
+            'cancelled_at' => now()->toDateTimeString(),
+            'patient_id' => $labRequest->patient_id,
+            'doctor_id' => $labRequest->doctor_id,
+        ]);
+
+        // Log status change
+        StatusChangeLog::create([
+            'lab_request_id' => $labRequest->id,
+            'old_status' => $labRequest->getOriginal('status'),
+            'new_status' => LabRequest::STATUS_CANCELLED,
+            'changed_by' => Auth::id(),
+            'notes' => 'Cancelled by Receptionist. Reason: ' . $validated['cancellation_reason'],
+        ]);
+
+        return redirect()->route('lab-requests.index')
+            ->with('success', '✅ Lab request #' . $labRequest->id . ' has been cancelled successfully.');
     }
 }

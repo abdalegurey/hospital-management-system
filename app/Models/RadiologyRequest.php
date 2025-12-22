@@ -35,6 +35,9 @@ class RadiologyRequest extends Model
         'status',
         'priority',
         'is_stat',
+        'cancellation_reason',
+        'cancelled_at',
+        'cancelled_by',
     ];
 
     protected $casts = [
@@ -47,6 +50,7 @@ class RadiologyRequest extends Model
         'total_amount' => 'decimal:2',
         'amount_paid' => 'decimal:2',
         'is_stat' => 'boolean',
+        'cancelled_at' => 'datetime',
     ];
 
     protected static function boot()
@@ -108,6 +112,11 @@ class RadiologyRequest extends Model
     public function paymentReceivedBy()
     {
         return $this->belongsTo(User::class, 'payment_received_by');
+    }
+
+    public function cancelledBy()
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
     }
 
     // Single result relationship (for backward compatibility)
@@ -205,6 +214,58 @@ class RadiologyRequest extends Model
     public function isServed(): bool
     {
         return $this->additionalRadiologyRequests()->exists();
+    }
+
+    // Standardized status constants
+    public const STATUS_REQUESTED = 'Requested';
+    public const STATUS_SCHEDULED = 'Scheduled';
+    public const STATUS_PENDING_PAYMENT = 'Pending Payment';
+    public const STATUS_IN_PROGRESS = 'In Progress';
+    public const STATUS_REPORT_READY = 'Report Ready';
+    public const STATUS_COMPLETED = 'Completed';
+    public const STATUS_CANCELLED = 'Cancelled';
+
+    public const STATUS_OPTIONS = [
+        self::STATUS_REQUESTED,
+        self::STATUS_SCHEDULED,
+        self::STATUS_PENDING_PAYMENT,
+        self::STATUS_IN_PROGRESS,
+        self::STATUS_REPORT_READY,
+        self::STATUS_COMPLETED,
+        self::STATUS_CANCELLED,
+    ];
+
+    /**
+     * Check if this radiology request can be cancelled
+     * Only Receptionist can cancel when status is Requested, Scheduled, or Pending Payment
+     */
+    public function canBeCancelled(): bool
+    {
+        // Already cancelled or completed - cannot cancel
+        if (in_array($this->status, [self::STATUS_CANCELLED, self::STATUS_COMPLETED])) {
+            return false;
+        }
+
+        // Cannot cancel if payment has been made
+        if ($this->amount_paid > 0 || $this->payment_status === 'Paid' || $this->payment_status === 'Partial') {
+            return false;
+        }
+
+        // Cannot cancel if processing has started
+        if (in_array($this->status, [self::STATUS_IN_PROGRESS, self::STATUS_REPORT_READY])) {
+            return false;
+        }
+
+        // Can cancel ONLY if status is Requested, Scheduled, or Pending Payment
+        return in_array($this->status, [self::STATUS_REQUESTED, self::STATUS_SCHEDULED, self::STATUS_PENDING_PAYMENT, 'Pending', null]);
+    }
+
+    /**
+     * Check if this radiology request is cancelled
+     */
+    public function isCancelled(): bool
+    {
+        return $this->status === 'Cancelled';
     }
 }
 

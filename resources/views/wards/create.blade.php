@@ -44,9 +44,15 @@
                         <input type="number" name="capacity" value="{{ old('capacity', 0) }}" min="0" class="mt-1 block w-full rounded border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500" required />
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700">Occupied Beds</label>
-                        <input type="number" name="occupied_beds" value="{{ old('occupied_beds', 0) }}" min="0" class="mt-1 block w-full rounded border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500" />
+                        <label class="block text-sm font-medium text-gray-700">Price Per Day ($)</label>
+                        <input type="number" name="price_per_day" value="{{ old('price_per_day', 5.00) }}" min="0" step="0.01" class="mt-1 block w-full rounded border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500" required />
+                        <p class="mt-1 text-xs text-gray-500">Mandatory field. This price will be used to calculate admission costs.</p>
                     </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">Occupied Beds</label>
+                    <input type="number" name="occupied_beds" value="{{ old('occupied_beds', 0) }}" min="0" class="mt-1 block w-full rounded border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500" />
                 </div>
 
                 <div>

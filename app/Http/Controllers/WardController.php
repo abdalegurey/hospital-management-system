@@ -4,9 +4,21 @@ namespace App\Http\Controllers;
 
 use App\Models\Ward;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class WardController extends Controller
 {
+    public function __construct()
+    {
+        // Only Admin can delete all wards
+        $this->middleware(function ($request, $next) {
+            if ($request->routeIs('wards.delete-all') && Auth::user()->role !== 'Admin') {
+                abort(403, 'Only Admin can delete all wards.');
+            }
+            return $next($request);
+        });
+    }
     /**
      * Display a listing of the resource.
      */
@@ -64,7 +76,9 @@ class WardController extends Controller
      */
     public function edit(Ward $ward)
     {
-        return view('wards.edit', compact('ward'));
+        // Load admissions for this ward
+        $admissions = $ward->admissions()->with(['patient', 'doctor'])->orderBy('admission_date', 'desc')->get();
+        return view('wards.edit', compact('ward', 'admissions'));
     }
 
     /**
@@ -76,6 +90,7 @@ class WardController extends Controller
             'name' => 'required|string|max:255',
             'type' => 'required|string|max:100',
             'capacity' => 'required|integer|min:0',
+            'price_per_day' => 'required|numeric|min:0',
             'occupied_beds' => 'nullable|integer|min:0',
             'location' => 'nullable|string|max:255',
             'description' => 'nullable|string',
@@ -102,6 +117,11 @@ class WardController extends Controller
      */
     public function destroy(Ward $ward)
     {
+        // Only Admin can delete individual wards
+        if (Auth::user()->role !== 'Admin') {
+            abort(403, 'Only Admin can delete wards.');
+        }
+
         if ((int) $ward->occupied_beds > 0) {
             return redirect()->route('wards.index')
                 ->with('error', 'Cannot delete a ward with occupied beds');
@@ -111,5 +131,36 @@ class WardController extends Controller
 
         return redirect()->route('wards.index')
             ->with('success', 'Ward deleted successfully');
+    }
+
+    /**
+     * Delete ALL wards and admissions (RESET FEATURE - Admin Only)
+     */
+    public function deleteAll()
+    {
+        if (Auth::user()->role !== 'Admin') {
+            abort(403, 'Only Admin can delete all wards and admissions.');
+        }
+
+        DB::beginTransaction();
+        try {
+            // Delete all admissions first (to avoid foreign key constraints)
+            DB::table('admissions')->delete();
+            
+            // Reset all ward capacities
+            DB::table('wards')->update(['occupied_beds' => 0]);
+            
+            // Delete all wards
+            DB::table('wards')->delete();
+
+            DB::commit();
+
+            return redirect()->route('wards.index')
+                ->with('success', '✅ All wards and admissions have been deleted. All capacity data has been reset.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return redirect()->route('wards.index')
+                ->with('error', 'Failed to delete all wards: ' . $e->getMessage());
+        }
     }
 }

@@ -62,7 +62,7 @@ class DoctorController extends Controller
         ]);
 
         return redirect()->route('doctors.index')
-            ->with('success', 'Doctor added successfully');
+            ->with('success', '✅ Doctor added successfully!');
     }
 
     public function show(Doctor $doctor)
@@ -99,14 +99,14 @@ class DoctorController extends Controller
         ]);
 
         return redirect()->route('doctors.index')
-            ->with('success', 'Doctor updated successfully');
+            ->with('success', '✅ Doctor updated successfully!');
     }
 
     public function destroy(Doctor $doctor)
     {
         $doctor->delete();
         return redirect()->route('doctors.index')
-            ->with('success', 'Doctor deleted successfully');
+            ->with('success', '✅ Doctor deleted successfully!');
     }
 
     /**
@@ -483,7 +483,7 @@ class DoctorController extends Controller
         
         $query = \App\Models\Surgery::where('doctor_id', $user->doctor->id)
             ->whereNotNull('returned_lab_result_id')
-            ->with(['patient', 'returnedLabResult'])
+            ->with(['patient', 'returnedLabResult', 'cancelledBy'])
             ->orderBy('created_at', 'desc');
 
         // Search filter

@@ -93,7 +93,7 @@ class AdmissionPaymentController extends Controller
 
             return redirect()
                 ->route('admissions.billing', $admission)
-                ->with('success', $successMessage);
+                ->with('success', '✅ ' . $successMessage);
         } catch (\Exception $e) {
             return redirect()
                 ->back()
@@ -118,7 +118,7 @@ class AdmissionPaymentController extends Controller
 
         return redirect()
             ->route('admissions.billing', $admission)
-            ->with('success', 'Discount of ₹' . number_format($validated['discount'], 2) . ' applied successfully.');
+            ->with('success', '✅ Discount of ₹' . number_format($validated['discount'], 2) . ' applied successfully!');
     }
 
     /**

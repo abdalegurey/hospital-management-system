@@ -20,6 +20,24 @@ class AdmissionController extends Controller
     public function __construct(InvoiceService $invoiceService)
     {
         $this->invoiceService = $invoiceService;
+        
+        // Role-based access control
+        $this->middleware(function ($request, $next) {
+            $user = Auth::user();
+            $route = $request->route()->getName();
+            
+            // Only Admin can delete all admissions
+            if ($route === 'admissions.delete-all' && $user->role !== 'Admin') {
+                abort(403, 'Only Admin can delete all admissions.');
+            }
+            
+            // Only Admin can delete individual admissions
+            if ($route === 'admissions.destroy' && $user->role !== 'Admin') {
+                abort(403, 'Only Admin can delete admissions.');
+            }
+            
+            return $next($request);
+        });
     }
 
     /**
@@ -57,6 +75,11 @@ class AdmissionController extends Controller
      */
     public function store(Request $request)
     {
+        // Only Doctor and Admin can admit patients
+        if (!in_array(Auth::user()->role, ['Doctor', 'Admin'])) {
+            abort(403, 'Only Doctors and Admins can admit patients.');
+        }
+
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
@@ -65,7 +88,8 @@ class AdmissionController extends Controller
             'ward_id' => 'required|exists:wards,id',
             'bed_number' => 'nullable|string|max:50',
             'admission_date' => 'nullable|date',
-            'status' => 'nullable|in:Admitted,Under Observation,Recovering,Ready for Discharge,Discharged,Transferred',
+            'expected_discharge_date' => 'nullable|date|after:admission_date',
+            'status' => 'nullable|in:Admitted,Under Observation,Recovering,Ready for Discharge,Discharged,Early Discharge,Transferred',
             'admission_notes' => 'nullable|string',
             'nightly_rate' => 'nullable|numeric|min:0',
             'follow_up_days' => 'nullable|integer|min:1|max:365',
@@ -76,10 +100,25 @@ class AdmissionController extends Controller
         $validated['status'] = $validated['status'] ?? 'Admitted';
         $validated['admitted_by'] = Auth::id();
         
-        // Initialize billing fields
-        $validated['nightly_rate'] = $validated['nightly_rate'] ?? 10.00; // Default: $10 per night
+        // Get ward to access price per day and check capacity
+        $ward = Ward::findOrFail($validated['ward_id']);
+        if (!$ward->hasAvailableBeds()) {
+            return back()->withErrors(['ward_id' => 'Ward is full. No available beds.'])->withInput();
+        }
+        
+        // Calculate total cost automatically based on ward price per day and duration
+        $admissionDate = \Carbon\Carbon::parse($validated['admission_date']);
+        $expectedDischargeDate = $validated['expected_discharge_date'] 
+            ? \Carbon\Carbon::parse($validated['expected_discharge_date'])
+            : $admissionDate->copy()->addDays(1); // Default 1 day if not set
+        
+        $days = max(1, $admissionDate->diffInDays($expectedDischargeDate));
+        $pricePerDay = $ward->price_per_day ?? 5.00; // Default $5 if not set
+        
+        // Initialize billing fields with auto-calculated values
+        $validated['nightly_rate'] = $pricePerDay; // Store ward price per day
         $validated['discount'] = 0;
-        $validated['total_amount'] = $validated['nightly_rate']; // Initial: 1 night
+        $validated['total_amount'] = $days * $pricePerDay; // Auto-calculated: days × price per day
         $validated['amount_paid'] = 0;
         $validated['payment_status'] = 'Unpaid';
 
@@ -94,8 +133,8 @@ class AdmissionController extends Controller
             }
         }
 
-        // increment ward occupancy
-        Ward::where('id', $validated['ward_id'])->increment('occupied_beds');
+        // Increment ward occupancy using model method
+        $ward->occupyBed();
 
         // ✅ Dispatch event - Ward Dashboard receives update in real-time
         AdmissionCreated::dispatch($admission);
@@ -113,17 +152,18 @@ class AdmissionController extends Controller
             );
         }
 
-        $message = 'Patient admitted successfully and ward notified';
+        $message = 'Patient admitted successfully!';
         if ($admission->returned_lab_result_id) {
-            $message .= '. Lab result #' . $admission->returned_lab_result_id . ' status updated to "Served".';
+            $message .= ' Lab result #' . $admission->returned_lab_result_id . ' status updated to "Served".';
         }
         if ($validated['follow_up_days'] ?? null) {
             $followUpDate = \Carbon\Carbon::parse($admission->admission_date)->addDays($validated['follow_up_days'])->format('M d, Y');
             $message .= " Post-discharge follow-up set for {$followUpDate}.";
         }
+        $message .= ' Ward capacity updated automatically.';
 
         return redirect()->route('admissions.show', $admission)
-            ->with('success', $message);
+            ->with('success', '✅ ' . $message);
     }
 
     /**
@@ -148,6 +188,9 @@ class AdmissionController extends Controller
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::orderBy('first_name')->get();
         $wards = Ward::where('is_active', true)->orderBy('name')->get();
+        
+        // Load follow-up relationship
+        $admission->load('followUp');
 
         return view('admissions.edit', compact('admission', 'patients', 'doctors', 'wards'));
     }
@@ -157,26 +200,62 @@ class AdmissionController extends Controller
      */
     public function update(Request $request, Admission $admission)
     {
+        // Only Doctor and Admin can edit admissions
+        if (!in_array(Auth::user()->role, ['Doctor', 'Admin'])) {
+            abort(403, 'Only Doctors and Admins can edit admissions.');
+        }
+
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
             'ward_id' => 'required|exists:wards,id',
             'bed_number' => 'nullable|string|max:50',
             'admission_date' => 'required|date',
+            'expected_discharge_date' => 'nullable|date|after:admission_date',
             'discharge_date' => 'nullable|date',
-            'status' => 'required|in:Admitted,Under Observation,Recovering,Ready for Discharge,Discharged,Transferred',
+            'status' => 'required|in:Admitted,Under Observation,Recovering,Ready for Discharge,Discharged,Early Discharge,Transferred',
             'admission_notes' => 'nullable|string',
             'discharge_notes' => 'nullable|string',
+            'follow_up_days' => 'nullable|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
 
         $originalWardId = $admission->ward_id;
         $originalStatus = $admission->status;
+        $originalAdmissionDate = $admission->admission_date;
+        $originalExpectedDischargeDate = $admission->expected_discharge_date;
+        $originalDischargeDate = $admission->discharge_date;
 
         // If status becomes Discharged and discharge_date not set, set now and user
         if ($validated['status'] === 'Discharged' && empty($validated['discharge_date'])) {
             $validated['discharge_date'] = now();
             $validated['discharged_by'] = Auth::id();
         }
+
+        // Get ward to access price per day
+        $ward = Ward::findOrFail($validated['ward_id']);
+        $pricePerDay = $ward->price_per_day ?? 5.00;
+
+        // Recalculate total cost if dates changed
+        $admissionDate = \Carbon\Carbon::parse($validated['admission_date']);
+        $dischargeDate = isset($validated['discharge_date']) 
+            ? \Carbon\Carbon::parse($validated['discharge_date'])
+            : ($validated['expected_discharge_date'] 
+                ? \Carbon\Carbon::parse($validated['expected_discharge_date'])
+                : null);
+        
+        // Use discharge date if set, otherwise use expected discharge date, otherwise calculate from admission date
+        if ($dischargeDate) {
+            $endDate = $dischargeDate;
+        } elseif (isset($validated['expected_discharge_date'])) {
+            $endDate = \Carbon\Carbon::parse($validated['expected_discharge_date']);
+        } else {
+            $endDate = $admissionDate->copy()->addDays(1); // Default 1 day
+        }
+        
+        $days = max(1, $admissionDate->diffInDays($endDate));
+        $validated['nightly_rate'] = $pricePerDay;
+        $validated['total_amount'] = $days * $pricePerDay; // Auto-recalculate: days × price per day
 
         $admission->update($validated);
 
@@ -186,58 +265,168 @@ class AdmissionController extends Controller
             Ward::where('id', $admission->ward_id)->increment('occupied_beds');
         }
 
-        // If newly discharged and was not discharged before, decrement occupancy
-        if ($originalStatus !== 'Discharged' && $admission->status === 'Discharged') {
-            Ward::where('id', $admission->ward_id)->decrement('occupied_beds');
+        // Handle capacity changes when status changes
+        $wasActive = !in_array($originalStatus, ['Discharged', 'Early Discharge', 'Cancelled']);
+        $isNowDischarged = in_array($admission->status, ['Discharged', 'Early Discharge']);
+        
+        if ($wasActive && $isNowDischarged && $admission->ward) {
+            $admission->ward->releaseBed();
+        } elseif (!$wasActive && !$isNowDischarged && $admission->ward) {
+            if (!$admission->ward->occupyBed()) {
+                // Rollback if ward is full
+                $admission->status = $originalStatus;
+                $admission->save();
+                return back()->withErrors(['ward_id' => 'Ward is full. Cannot change status.'])->withInput();
+            }
+        }
+
+        // Handle follow-up update/create
+        if (auth()->user()->role === 'Doctor') {
+            $followUpService = app(\App\Services\FollowUpService::class);
+            
+            if ($validated['follow_up_days'] ?? null) {
+                // Update or create follow-up
+                if ($admission->followUp) {
+                    // Update existing follow-up
+                    $admission->followUp->update([
+                        'follow_up_days' => $validated['follow_up_days'],
+                        'instructions' => $validated['follow_up_instructions'] ?? null,
+                        'follow_up_date' => \Carbon\Carbon::parse($admission->admission_date)->addDays($validated['follow_up_days']),
+                    ]);
+                } else {
+                    // Create new follow-up
+                    $followUpService->createFollowUp(
+                        action: $admission,
+                        patientId: $admission->patient_id,
+                        doctorId: $admission->doctor_id,
+                        followUpDays: $validated['follow_up_days'],
+                        instructions: $validated['follow_up_instructions'] ?? null,
+                        actionDate: \Carbon\Carbon::parse($admission->admission_date)
+                    );
+                }
+            } else {
+                // Remove follow-up if days is empty
+                if ($admission->followUp) {
+                    $admission->followUp->delete();
+                }
+            }
+        }
+
+        $message = 'Admission updated successfully!';
+        if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
+            $followUpDate = \Carbon\Carbon::parse($admission->admission_date)->addDays($validated['follow_up_days'])->format('M d, Y');
+            $message .= " Post-discharge follow-up set for {$followUpDate}.";
         }
 
         return redirect()->route('admissions.show', $admission)
-            ->with('success', 'Admission updated successfully');
+            ->with('success', '✅ ' . $message);
     }
 
     /**
      * Update admission status (e.g., discharge patient)
+     * Nurses and Doctors can update status
      */
     public function updateStatus(Request $request, Admission $admission)
     {
+        // Only Nurse, Doctor, and Admin can update status
+        if (!in_array(Auth::user()->role, ['Nurse', 'Doctor', 'Admin'])) {
+            abort(403, 'Only Nurses, Doctors, and Admins can update admission status.');
+        }
+
         $validated = $request->validate([
-            'status' => 'required|in:Admitted,Under Observation,Recovering,Ready for Discharge,Discharged,Transferred',
+            'status' => 'required|in:Admitted,Under Observation,Recovering,Ready for Discharge,Discharged,Early Discharge,Transferred',
             'discharge_notes' => 'nullable|string',
         ]);
 
         $oldStatus = $admission->status;
-        $admission->update([
-            'status' => $validated['status'],
-            'discharge_notes' => $validated['discharge_notes'],
-        ]);
+        $newStatus = $validated['status'];
+        
+        // Use model method to handle capacity changes
+        if (!$admission->updateStatusWithCapacity($newStatus, Auth::id())) {
+            return back()->withErrors(['status' => 'Failed to update status. Ward may be full.'])->withInput();
+        }
+
+        $admission->discharge_notes = $validated['discharge_notes'] ?? $admission->discharge_notes;
+        
+        // Recalculate total cost if status changed to Discharged or Early Discharge
+        if (in_array($newStatus, ['Discharged', 'Early Discharge']) && $admission->discharge_date) {
+            $admission->updateTotalAmount();
+        }
+        
+        $admission->save();
 
         // ✅ If patient is being discharged, auto-generate invoice
-        if ($validated['status'] === 'Discharged' && $oldStatus !== 'Discharged') {
+        if (in_array($newStatus, ['Discharged', 'Early Discharge']) && !in_array($oldStatus, ['Discharged', 'Early Discharge'])) {
             $daysAdmitted = $admission->admission_date->diffInDays(now());
             $this->invoiceService->generateAdmissionInvoice($admission, max($daysAdmitted, 1));
-            
-            // Decrement ward occupancy
-            Ward::where('id', $admission->ward_id)->decrement('occupied_beds');
+        }
+
+        $message = 'Admission status updated successfully!';
+        if ($newStatus === 'Early Discharge') {
+            $message .= ' Ward capacity has been freed immediately.';
         }
 
         return redirect()->route('admissions.show', $admission)
-            ->with('success', 'Admission status updated successfully');
+            ->with('success', '✅ ' . $message);
     }
 
     /**
      * Remove the specified resource from storage.
+     * Only Admin can delete admissions
      */
     public function destroy(Admission $admission)
     {
-        // If admission is not discharged, free the bed
-        if ($admission->status !== 'Discharged') {
-            Ward::where('id', $admission->ward_id)->decrement('occupied_beds');
+        if (Auth::user()->role !== 'Admin') {
+            abort(403, 'Only Admin can delete admissions.');
+        }
+
+        // If admission is active, free the bed
+        if ($admission->isActive() && $admission->ward) {
+            $admission->ward->releaseBed();
         }
 
         $admission->delete();
 
         return redirect()->route('admissions.index')
-            ->with('success', 'Admission deleted successfully');
+            ->with('success', '✅ Admission deleted successfully!');
+    }
+
+    /**
+     * Delete ALL admissions (RESET FEATURE - Admin Only)
+     */
+    public function deleteAll()
+    {
+        if (Auth::user()->role !== 'Admin') {
+            abort(403, 'Only Admin can delete all admissions.');
+        }
+
+        DB::beginTransaction();
+        try {
+            // Free all ward capacities for active admissions first
+            $admissions = Admission::whereNotIn('status', ['Discharged', 'Early Discharge', 'Cancelled'])
+                ->get();
+            
+            foreach ($admissions as $admission) {
+                if ($admission->ward) {
+                    $admission->ward->releaseBed();
+                }
+            }
+
+            // Delete all admissions
+            DB::table('admissions')->delete();
+
+            // Ensure all ward capacities are reset to 0 (safety measure)
+            DB::table('wards')->update(['occupied_beds' => 0]);
+
+            DB::commit();
+
+            return redirect()->route('admissions.index')
+                ->with('success', '✅ All admissions have been deleted. All ward capacities have been reset to 0.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return redirect()->route('admissions.index')
+                ->with('error', 'Failed to delete all admissions: ' . $e->getMessage());
+        }
     }
 
     /**

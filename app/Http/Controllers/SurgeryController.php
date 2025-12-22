@@ -29,7 +29,7 @@ class SurgeryController extends Controller
     {
         $filters = $request->only(['search', 'status', 'start_date', 'end_date']);
         
-        $surgeries = Surgery::with(['patient', 'doctor', 'appointment'])
+        $surgeries = Surgery::with(['patient', 'doctor', 'appointment', 'cancelledBy'])
             ->when($filters['search'] ?? null, function ($query) use ($filters) {
                 $query->where('surgery_type', 'like', "%{$filters['search']}%")
                     ->orWhereHas('patient', function ($q) use ($filters) {
@@ -117,8 +117,8 @@ class SurgeryController extends Controller
         // Remove price from validated (we use surgery_cost in database)
         unset($validated['price']);
 
-        // default workflow
-        $validated['status'] = 'awaiting_payment';
+        // CRITICAL: Default status must be "Pending Payment" for new requests
+        $validated['status'] = 'Pending Payment';
         
         // Ensure appointment_id is null if not provided
         if (empty($validated['appointment_id'])) {
@@ -162,7 +162,7 @@ class SurgeryController extends Controller
         }
 
         return redirect()->route('surgeries.show', $surgery)
-            ->with('success', $message);
+            ->with('success', '✅ ' . $message);
     }
 
     /**
@@ -170,7 +170,7 @@ class SurgeryController extends Controller
      */
     public function show(Surgery $surgery)
     {
-        $surgery->load(['patient', 'doctor', 'appointment', 'files', 'voiceNotes']);
+        $surgery->load(['patient', 'doctor', 'appointment', 'files', 'voiceNotes', 'cancelledBy']);
         return view('surgeries.show', compact('surgery'));
     }
 
@@ -179,7 +179,7 @@ class SurgeryController extends Controller
      */
     public function edit(Surgery $surgery)
     {
-        $surgery->load(['patient', 'doctor']);
+        $surgery->load(['patient', 'doctor', 'followUp']);
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::orderBy('first_name')->get();
 
@@ -203,6 +203,8 @@ class SurgeryController extends Controller
             'estimated_duration' => 'nullable|integer|min:15',
             'operation_room' => 'nullable|string|max:100',
             'notes' => 'nullable|string',
+            'follow_up_days' => 'nullable|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
 
         // Map price to surgery_cost if price is provided
@@ -220,8 +222,48 @@ class SurgeryController extends Controller
 
         $surgery->update($validated);
 
+        // Handle follow-up update/create
+        if (auth()->user()->role === 'Doctor') {
+            $followUpService = app(\App\Services\FollowUpService::class);
+            
+            if ($validated['follow_up_days'] ?? null) {
+                $surgeryDate = $surgery->surgery_date ?? now();
+                // Update or create follow-up
+                if ($surgery->followUp) {
+                    // Update existing follow-up
+                    $surgery->followUp->update([
+                        'follow_up_days' => $validated['follow_up_days'],
+                        'instructions' => $validated['follow_up_instructions'] ?? null,
+                        'follow_up_date' => \Carbon\Carbon::parse($surgeryDate)->addDays($validated['follow_up_days']),
+                    ]);
+                } else {
+                    // Create new follow-up
+                    $followUpService->createFollowUp(
+                        action: $surgery,
+                        patientId: $surgery->patient_id,
+                        doctorId: $surgery->doctor_id,
+                        followUpDays: $validated['follow_up_days'],
+                        instructions: $validated['follow_up_instructions'] ?? null,
+                        actionDate: \Carbon\Carbon::parse($surgeryDate)
+                    );
+                }
+            } else {
+                // Remove follow-up if days is empty
+                if ($surgery->followUp) {
+                    $surgery->followUp->delete();
+                }
+            }
+        }
+
+        $message = 'Surgery updated successfully!';
+        if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
+            $surgeryDate = $surgery->surgery_date ?? now();
+            $followUpDate = \Carbon\Carbon::parse($surgeryDate)->addDays($validated['follow_up_days'])->format('M d, Y');
+            $message .= " Post-surgery follow-up set for {$followUpDate}.";
+        }
+
         return redirect()->route('surgeries.show', $surgery)
-            ->with('success', 'Surgery updated successfully');
+            ->with('success', '✅ ' . $message);
     }
 
     /**
@@ -239,7 +281,7 @@ class SurgeryController extends Controller
         \App\Services\NotificationService::notifyDoctorSurgeryPaid($surgery);
         // optionally create invoice item
         $this->invoiceService->generateSurgeryInvoice($surgery);
-        return redirect()->route('surgeries.show', $surgery)->with('success', 'Payment confirmed. Surgery marked as completed.');
+        return redirect()->route('surgeries.show', $surgery)->with('success', '✅ Payment confirmed. Surgery marked as completed!');
     }
 
     /**
@@ -303,7 +345,7 @@ class SurgeryController extends Controller
         }
 
         return redirect()->route('surgeries.show', $surgery)
-            ->with('success', 'Surgery status updated successfully');
+            ->with('success', '✅ Surgery status updated successfully!');
     }
 
     /**
@@ -333,7 +375,7 @@ class SurgeryController extends Controller
             ]);
         }
 
-        return back()->with('success', 'Surgery file uploaded successfully');
+        return back()->with('success', '✅ Surgery file uploaded successfully!');
     }
 
     /**
@@ -344,16 +386,57 @@ class SurgeryController extends Controller
         Storage::disk('public')->delete($file->file_path);
         $file->delete();
 
-        return back()->with('success', 'Surgery file deleted successfully');
+        return back()->with('success', '✅ Surgery file deleted successfully!');
     }
 
     /**
      * Delete surgery
      */
+    /**
+     * Cancel a surgery request (Receptionist only)
+     */
+    public function cancel(Request $request, Surgery $surgery)
+    {
+        // Only Receptionist can cancel
+        if (Auth::user()->role !== 'Receptionist') {
+            abort(403, 'Only Receptionist can cancel surgery requests.');
+        }
+
+        // Validate cancellation rules
+        if (!$surgery->canBeCancelled()) {
+            return back()->with('error', 'This surgery cannot be cancelled. It may have been paid, is in progress, or already completed.');
+        }
+
+        $validated = $request->validate([
+            'cancellation_reason' => 'required|string|max:1000',
+        ]);
+
+        // Update surgery status
+        $surgery->status = 'cancelled';
+        $surgery->cancellation_reason = $validated['cancellation_reason'];
+        $surgery->cancelled_at = now();
+        $surgery->cancelled_by = Auth::id();
+        $surgery->save();
+
+        // Log cancellation
+        \Illuminate\Support\Facades\Log::info('Surgery Request Cancelled', [
+            'request_id' => $surgery->id,
+            'request_type' => 'Surgery Request',
+            'cancelled_by' => Auth::user()->name . ' (ID: ' . Auth::id() . ')',
+            'cancellation_reason' => $validated['cancellation_reason'],
+            'cancelled_at' => now()->toDateTimeString(),
+            'patient_id' => $surgery->patient_id,
+            'doctor_id' => $surgery->doctor_id,
+        ]);
+
+        return redirect()->route('surgeries.index')
+            ->with('success', '✅ Surgery request #' . $surgery->id . ' has been cancelled successfully.');
+    }
+
     public function destroy(Surgery $surgery)
     {
         $surgery->delete();
         return redirect()->route('surgeries.index')
-            ->with('success', 'Surgery deleted successfully');
+            ->with('success', '✅ Surgery deleted successfully!');
     }
 }

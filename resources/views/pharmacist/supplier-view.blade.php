@@ -15,7 +15,7 @@
                 <p class="text-gray-600">{{ $supplier->company_name }}</p>
             </div>
             @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
-                <a href="{{ route('supplier-returns.create', ['supplier_id' => $supplier->id]) }}" 
+                <a href="{{ route('pharmacist.supplier-returns.create', ['supplier_id' => $supplier->id]) }}" 
                    class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
                     <i class="fas fa-undo mr-2"></i>
                     Return Stock

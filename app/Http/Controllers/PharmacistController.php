@@ -468,15 +468,26 @@ class PharmacistController extends Controller
         $month = $request->input('month');
         $search = $request->input('search');
         $saleType = $request->input('sale_type');
+        $category = $request->input('category');
+        $fromDate = $request->input('from_date');
+        $toDate = $request->input('to_date');
 
-        $query = PharmacySale::with(['prescription.patient', 'patient', 'pharmacist', 'medicine', 'invoice.financialAccount', 'invoice.payments', 'financialAccount', 'returns']);
+        $query = PharmacySale::with(['prescription.patient', 'patient', 'pharmacist', 'medicine.category', 'invoice.financialAccount', 'invoice.payments', 'financialAccount', 'returns']);
 
-        // Filter by year
-        $query->whereYear('sold_at', $year);
+        // Filter by date range if provided (takes priority over year/month)
+        if ($fromDate && $toDate) {
+            $query->whereBetween('sold_at', [
+                Carbon::parse($fromDate)->startOfDay(),
+                Carbon::parse($toDate)->endOfDay()
+            ]);
+        } else {
+            // Filter by year
+            $query->whereYear('sold_at', $year);
 
-        // Filter by month if provided
-        if ($month) {
-            $query->whereMonth('sold_at', $month);
+            // Filter by month if provided
+            if ($month) {
+                $query->whereMonth('sold_at', $month);
+            }
         }
 
         // Filter by sale type
@@ -484,18 +495,34 @@ class PharmacistController extends Controller
             $query->where('sale_type', $saleType);
         }
 
+        // Filter by category (Pharmacy or Supermarket)
+        if ($category) {
+            $query->whereHas('medicine.category', function($q) use ($category) {
+                $q->where('name', $category);
+            });
+        }
+
         // Search
         if ($search) {
             $query->where(function($q) use ($search) {
                 $q->where('medicine_name', 'LIKE', "%{$search}%")
                     ->orWhere('customer_name', 'LIKE', "%{$search}%")
+                    ->orWhereHas('medicine', function($medicineQuery) use ($search) {
+                        $medicineQuery->where('name', 'LIKE', "%{$search}%")
+                            ->orWhere('generic_name', 'LIKE', "%{$search}%")
+                            ->orWhere('sku', 'LIKE', "%{$search}%");
+                    })
                     ->orWhereHas('patient', function($patientQuery) use ($search) {
                         $patientQuery->where('first_name', 'LIKE', "%{$search}%")
-                            ->orWhere('last_name', 'LIKE', "%{$search}%");
+                            ->orWhere('last_name', 'LIKE', "%{$search}%")
+                            ->orWhere('phone', 'LIKE', "%{$search}%")
+                            ->orWhere('email', 'LIKE', "%{$search}%");
                     })
                     ->orWhereHas('prescription.patient', function($patientQuery) use ($search) {
                         $patientQuery->where('first_name', 'LIKE', "%{$search}%")
-                            ->orWhere('last_name', 'LIKE', "%{$search}%");
+                            ->orWhere('last_name', 'LIKE', "%{$search}%")
+                            ->orWhere('phone', 'LIKE', "%{$search}%")
+                            ->orWhere('email', 'LIKE', "%{$search}%");
                     });
             });
         }
@@ -517,6 +544,9 @@ class PharmacistController extends Controller
             'month',
             'search',
             'saleType',
+            'category',
+            'fromDate',
+            'toDate',
             'dailyTotal',
             'monthlyTotal',
             'yearlyTotal',
@@ -776,7 +806,7 @@ class PharmacistController extends Controller
             DB::commit();
 
             return redirect()->route('pharmacist.invoice', $invoice)
-                ->with('success', 'Invoice sale processed successfully!');
+                ->with('success', '✅ Invoice sale saved successfully!');
                 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -941,7 +971,7 @@ class PharmacistController extends Controller
             DB::commit();
 
             return redirect()->route('pharmacist.invoice-sale')
-                ->with('success', 'Invoice updated successfully!');
+                ->with('success', '✅ Invoice updated successfully!');
                 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -1143,7 +1173,7 @@ class PharmacistController extends Controller
             ]);
 
             return redirect()->route('pharmacist.walk-in-receipt')
-                ->with('success', 'Walk-in sale processed successfully!');
+                ->with('success', '✅ Walk-in sale saved successfully!');
                 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -1257,7 +1287,7 @@ class PharmacistController extends Controller
             DB::commit();
 
             return redirect()->route('pharmacist.walk-in-sale')
-                ->with('success', 'Walk-in sale updated successfully!');
+                ->with('success', '✅ Walk-in sale updated successfully!');
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -1300,7 +1330,7 @@ class PharmacistController extends Controller
             DB::commit();
 
             return redirect()->route('pharmacist.walk-in-sale')
-                ->with('success', 'Walk-in sale deleted successfully and stock restored.');
+                ->with('success', '✅ Walk-in sale deleted successfully and stock restored.');
                 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -1313,7 +1343,7 @@ class PharmacistController extends Controller
      */
     public function inventory()
     {
-        $medicines = Medicine::with('category')
+        $medicines = Medicine::with(['category', 'typeOfMedicine'])
             ->orderBy('name')
             ->get();
 
@@ -1354,6 +1384,7 @@ class PharmacistController extends Controller
         $validated = $request->validate([
             'restore_type' => 'required|in:full,partial',
             'quantity'     => 'required|integer|min:1',
+            'reason'       => 'nullable|string|max:500',
             'notes'        => 'nullable|string|max:500',
         ]);
 
@@ -1372,10 +1403,10 @@ class PharmacistController extends Controller
 
         // Perform restore via service (handles stock update + logging)
         $service = app(\App\Services\InventoryRestoreService::class);
-        $service->restore($medicine, $validated['quantity'], $validated['restore_type'], $validated['notes'] ?? null);
+        $service->restore($medicine, $validated['quantity'], $validated['restore_type'], $validated['reason'] ?? null, $validated['notes'] ?? null);
 
         return redirect()->route('pharmacist.inventory')
-            ->with('success', "Inventory restored successfully for {$medicine->name}.");
+            ->with('success', "✅ Inventory restored successfully for {$medicine->name}.");
     }
 
     /**
@@ -1871,7 +1902,7 @@ class PharmacistController extends Controller
      */
     public function transactions(Request $request)
     {
-        $query = PharmacyTransaction::with(['medicine', 'pharmacist']);
+        $query = PharmacyTransaction::with(['medicine.typeOfMedicine', 'pharmacist']);
 
         // Filters
         if ($request->filled('type')) {
@@ -1880,6 +1911,13 @@ class PharmacistController extends Controller
 
         if ($request->filled('medicine_id')) {
             $query->where('medicine_id', $request->medicine_id);
+        }
+
+        // Filter by medicine type (type_of_medicine_id)
+        if ($request->filled('type_of_medicine_id')) {
+            $query->whereHas('medicine', function($q) use ($request) {
+                $q->where('type_of_medicine_id', $request->type_of_medicine_id);
+            });
         }
 
         // Filter by sale type (for OUT transactions only)
@@ -1905,8 +1943,9 @@ class PharmacistController extends Controller
 
         $transactions = $query->orderBy('transaction_date', 'desc')->paginate(20);
         $medicines = Medicine::orderBy('name')->get();
+        $typeOfMedicines = \App\Models\TypeOfMedicine::active()->orderBy('type_name')->get();
 
-        return view('pharmacist.transactions', compact('transactions', 'medicines'));
+        return view('pharmacist.transactions', compact('transactions', 'medicines', 'typeOfMedicines'));
     }
 
     /**
@@ -2511,7 +2550,7 @@ class PharmacistController extends Controller
             DB::commit();
 
             return redirect()->route('pharmacist.returns')
-                ->with('success', "✅ Return processed successfully! Refund of ₹" . number_format($refundAmount, 2) . " deducted from {$financialAccount->account_name} account.");
+                ->with('success', "✅ Successfully returned! Refund of ₹" . number_format($refundAmount, 2) . " deducted from {$financialAccount->account_name} account.");
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -3252,6 +3291,7 @@ class PharmacistController extends Controller
             'return_type' => 'required|in:partial,full',
             'return_quantity' => 'required|integer|min:1',
             'reason' => 'nullable|string|max:500',
+            'notes' => 'nullable|string|max:1000',
         ]);
 
         // If full return, set quantity to available amount
@@ -3268,11 +3308,11 @@ class PharmacistController extends Controller
                 $purchase,
                 $validated['return_quantity'],
                 $validated['reason'] ?? null,
-                null // notes field removed, using reason instead
+                $validated['notes'] ?? null
             );
 
             return redirect()->route('pharmacist.purchases.view', $purchase)
-                ->with('success', "Purchase return processed successfully. Return #: {$purchaseReturn->return_number}");
+                ->with('success', "✅ Purchase return processed successfully. Return #: {$purchaseReturn->return_number}");
                 
         } catch (\Exception $e) {
             return back()

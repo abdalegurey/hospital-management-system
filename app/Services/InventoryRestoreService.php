@@ -13,9 +13,9 @@ class InventoryRestoreService
      * Handle full or partial inventory return for a medicine.
      * This DECREASES stock and total_cost (returning items out of inventory).
      */
-    public function restore(Medicine $medicine, int $quantity, string $restoreType = 'partial', ?string $notes = null): InventoryRestore
+    public function restore(Medicine $medicine, int $quantity, string $restoreType = 'partial', ?string $reason = null, ?string $notes = null): InventoryRestore
     {
-        return DB::transaction(function () use ($medicine, $quantity, $restoreType, $notes) {
+        return DB::transaction(function () use ($medicine, $quantity, $restoreType, $reason, $notes) {
             $previousQty  = $medicine->stock_quantity;
             $previousCost = $medicine->total_cost ?? 0;
 
@@ -37,6 +37,7 @@ class InventoryRestoreService
                 'medicine_id'          => $medicine->id,
                 'restored_quantity'    => $quantity,
                 'restore_type'         => $restoreType,
+                'reason'               => $reason,
                 'previous_quantity'    => $previousQty,
                 'new_quantity'        => $newQty,
                 'previous_total_cost'  => $previousCost,

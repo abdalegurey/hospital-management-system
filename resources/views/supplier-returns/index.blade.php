@@ -10,7 +10,7 @@
         </div>
         <div class="flex gap-3">
             @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
-                <a href="{{ route('supplier-returns.create') }}" 
+                <a href="{{ route('pharmacist.supplier-returns.create') }}" 
                    class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
                     <i class="fas fa-plus mr-2"></i>
                     New Return
@@ -67,7 +67,7 @@
 
     <!-- Filters -->
     <div class="bg-white rounded-lg shadow p-6 mb-6">
-        <form method="GET" action="{{ route('supplier-returns.index') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <form method="GET" action="{{ route('pharmacist.supplier-returns.index') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">Search</label>
                 <input type="text" name="search" value="{{ request('search') }}" 
@@ -110,7 +110,7 @@
                 <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg">
                     <i class="fas fa-search mr-2"></i>Filter
                 </button>
-                <a href="{{ route('supplier-returns.index') }}" class="bg-gray-500 hover:bg-gray-600 text-white px-6 py-2 rounded-lg">
+                <a href="{{ route('pharmacist.supplier-returns.index') }}" class="bg-gray-500 hover:bg-gray-600 text-white px-6 py-2 rounded-lg">
                     <i class="fas fa-redo mr-2"></i>Reset
                 </a>
             </div>
@@ -172,7 +172,7 @@
                                 <span class="text-sm text-gray-600">{{ $return->processedBy->name ?? 'System' }}</span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
-                                <a href="{{ route('supplier-returns.show', $return) }}" 
+                                <a href="{{ route('pharmacist.supplier-returns.show', $return) }}" 
                                    class="text-indigo-600 hover:text-indigo-800 text-sm">
                                     <i class="fas fa-eye mr-1"></i>View
                                 </a>
@@ -195,4 +195,5 @@
     </div>
 </div>
 @endsection
+
 

@@ -8,6 +8,50 @@
             <p class="text-gray-600 mt-2">Register a patient for hospital admission</p>
         </div>
 
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-6 bg-gradient-to-r from-green-50 to-green-100 border-l-4 border-green-500 text-green-800 px-6 py-4 rounded-lg shadow-xl" role="alert" id="success-message" style="animation: slideDown 0.5s ease-out;">
+                <div class="flex items-center">
+                    <i class="fas fa-check-circle mr-4 text-green-500 text-2xl"></i>
+                    <div class="flex-1">
+                        <span class="font-bold text-lg block">{{ session('success') }}</span>
+                    </div>
+                </div>
+            </div>
+            <style>
+                @keyframes slideDown {
+                    from {
+                        opacity: 0;
+                        transform: translateY(-20px);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0);
+                    }
+                }
+            </style>
+            <script>
+                // Scroll to top immediately to ensure message is visible
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                // Highlight the message
+                setTimeout(function() {
+                    const msg = document.getElementById('success-message');
+                    if (msg) {
+                        msg.style.transition = 'all 0.3s';
+                        msg.style.boxShadow = '0 10px 25px rgba(34, 197, 94, 0.3)';
+                    }
+                }, 100);
+            </script>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border-l-4 border-red-500 text-red-700 px-4 py-3 rounded shadow-lg" role="alert">
+                <div class="flex items-center">
+                    <i class="fas fa-exclamation-circle mr-3 text-red-500 text-xl"></i>
+                    <span class="font-semibold">{{ session('error') }}</span>
+                </div>
+            </div>
+        @endif
+
         @if ($errors->any())
             <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6">
                 <h3 class="font-bold">Please fix the following errors:</h3>
@@ -74,8 +118,18 @@
                             class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('ward_id') border-red-500 @enderror">
                         <option value="">-- Select Ward --</option>
                         @foreach($wards as $ward)
-                            <option value="{{ $ward->id }}" @selected(old('ward_id') == $ward->id)>
-                                {{ $ward->name }} (Capacity: {{ $ward->total_beds }}, Free: {{ $ward->total_beds - $ward->occupied_beds }})
+                            @php
+                                $wardText = $ward->name . ' (Capacity: ' . $ward->capacity . ', Available: ' . $ward->available_beds;
+                                if(in_array(auth()->user()->role, ['Receptionist', 'Admin'])) {
+                                    $wardText .= ', Price: $' . number_format($ward->price_per_day ?? 5.00, 2) . '/day';
+                                }
+                                $wardText .= ')';
+                                if(!$ward->hasAvailableBeds()) {
+                                    $wardText .= ' - FULL';
+                                }
+                            @endphp
+                            <option value="{{ $ward->id }}" @selected(old('ward_id') == $ward->id) {{ !$ward->hasAvailableBeds() ? 'disabled' : '' }} data-price="{{ $ward->price_per_day ?? 5.00 }}">
+                                {{ $wardText }}
                             </option>
                         @endforeach
                     </select>
@@ -121,16 +175,51 @@
                               placeholder="Additional medical notes...">{{ old('doctor_notes') }}</textarea>
                 </div>
 
-                <!-- Estimated Stay -->
-                <div class="mb-6">
-                    <label for="estimated_stay_days" class="block text-sm font-medium text-gray-700 mb-2">
-                        Estimated Length of Stay (Days)
-                    </label>
-                    <input type="number" name="estimated_stay_days" id="estimated_stay_days" min="1"
-                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                           placeholder="e.g., 5"
-                           value="{{ old('estimated_stay_days') }}">
+                <!-- Admission Date and Expected Discharge Date -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                    <div>
+                        <label for="admission_date" class="block text-sm font-medium text-gray-700 mb-2">
+                            Admission Date
+                        </label>
+                        <input type="datetime-local" name="admission_date" id="admission_date"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                               value="{{ old('admission_date', now()->format('Y-m-d\TH:i')) }}">
+                    </div>
+                    <div>
+                        <label for="expected_discharge_date" class="block text-sm font-medium text-gray-700 mb-2">
+                            Expected Discharge Date
+                        </label>
+                        <input type="datetime-local" name="expected_discharge_date" id="expected_discharge_date"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                               value="{{ old('expected_discharge_date') }}">
+                        <p class="mt-1 text-xs text-gray-500">Patient will be automatically discharged on this date</p>
+                    </div>
                 </div>
+
+                <!-- Auto-calculated Cost Display (Hidden from Doctors - Only Receptionist and Admin) -->
+                @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
+                <div class="mb-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-4 border border-blue-200" id="cost-calculation" style="display: none;">
+                    <h4 class="text-sm font-semibold text-gray-700 mb-3">Estimated Admission Cost (Auto-calculated)</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="bg-white rounded p-3 shadow-sm">
+                            <div class="text-xs text-gray-500 mb-1">Price Per Day</div>
+                            <div class="text-lg font-bold text-green-700" id="display-price-per-day">$0.00</div>
+                        </div>
+                        <div class="bg-white rounded p-3 shadow-sm">
+                            <div class="text-xs text-gray-500 mb-1">Number of Days</div>
+                            <div class="text-lg font-bold text-gray-800" id="display-days">0 days</div>
+                        </div>
+                        <div class="bg-white rounded p-3 shadow-sm border-2 border-green-300">
+                            <div class="text-xs text-gray-500 mb-1">Total Cost</div>
+                            <div class="text-2xl font-bold text-green-700" id="display-total-cost">$0.00</div>
+                        </div>
+                    </div>
+                    <p class="mt-2 text-xs text-gray-500">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        Cost is automatically calculated based on selected ward's price per day and admission duration.
+                    </p>
+                </div>
+                @endif
 
                 <!-- Room Preference -->
                 <div class="mb-6">
@@ -165,6 +254,54 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const wardSelect = document.getElementById('ward_id');
+    const admissionDateInput = document.getElementById('admission_date');
+    const expectedDischargeDateInput = document.getElementById('expected_discharge_date');
+    const costCalculationDiv = document.getElementById('cost-calculation');
+    const displayPricePerDay = document.getElementById('display-price-per-day');
+    const displayDays = document.getElementById('display-days');
+    const displayTotalCost = document.getElementById('display-total-cost');
+
+    // Ward prices (from backend)
+    const wardPrices = {
+        @foreach($wards as $ward)
+        {{ $ward->id }}: {{ $ward->price_per_day ?? 5.00 }},
+        @endforeach
+    };
+
+    function calculateCost() {
+        const wardId = wardSelect.value;
+        const admissionDate = admissionDateInput.value;
+        const expectedDischargeDate = expectedDischargeDateInput.value;
+
+        if (!wardId || !admissionDate || !expectedDischargeDate) {
+            costCalculationDiv.style.display = 'none';
+            return;
+        }
+
+        const pricePerDay = wardPrices[wardId] || 5.00;
+        const startDate = new Date(admissionDate);
+        const endDate = new Date(expectedDischargeDate);
+        const days = Math.max(1, Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24)));
+        const totalCost = days * pricePerDay;
+
+        displayPricePerDay.textContent = '$' + pricePerDay.toFixed(2);
+        displayDays.textContent = days + (days === 1 ? ' day' : ' days');
+        displayTotalCost.textContent = '$' + totalCost.toFixed(2);
+        costCalculationDiv.style.display = 'block';
+    }
+
+    wardSelect.addEventListener('change', calculateCost);
+    admissionDateInput.addEventListener('change', calculateCost);
+    expectedDischargeDateInput.addEventListener('change', calculateCost);
+
+    // Calculate on page load if values are pre-filled
+    calculateCost();
+});
+</script>
 @endsection
 
 

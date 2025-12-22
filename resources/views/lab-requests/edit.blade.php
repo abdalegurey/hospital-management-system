@@ -11,6 +11,18 @@
             </p>
         </div>
 
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('success') }}</span>
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('error') }}</span>
+            </div>
+        @endif
+
         @if ($errors->any())
             <div class="bg-red-100 border-l-4 border-red-500 text-red-700 px-4 py-3 rounded mb-6">
                 <h3 class="font-bold">Please fix the following errors:</h3>
@@ -78,7 +90,7 @@
                         </thead>
                         <tbody class="bg-white divide-y divide-gray-200">
                             @foreach($selectedTestObjects as $index => $test)
-                            <tr class="hover:bg-gray-50">
+                            <tr class="hover:bg-gray-50 transition-colors" data-test-id="{{ $test->id }}">
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                                     {{ $index + 1 }}
                                 </td>
@@ -100,15 +112,15 @@
                                     <div class="flex items-center justify-center gap-2">
                                         <button type="button" 
                                                 onclick="editTest({{ $test->id }})"
-                                                class="px-3 py-1 bg-blue-600 text-white text-xs font-medium rounded hover:bg-blue-700 transition"
-                                                title="Edit Test">
+                                                class="px-3 py-1 bg-blue-600 text-white text-xs font-medium rounded hover:bg-blue-700 transition shadow-sm"
+                                                title="Edit Test - Scroll to test in selection">
                                             <i class="fas fa-edit mr-1"></i>Edit
                                         </button>
                                         <button type="button" 
-                                                onclick="removeTest({{ $test->id }})"
-                                                class="px-3 py-1 bg-red-600 text-white text-xs font-medium rounded hover:bg-red-700 transition"
-                                                title="Remove Test">
-                                            <i class="fas fa-times-circle mr-1"></i>Remove
+                                                onclick="deleteTest({{ $test->id }}, '{{ addslashes($test->test_name) }}')"
+                                                class="px-3 py-1 bg-red-600 text-white text-xs font-medium rounded hover:bg-red-700 transition shadow-sm"
+                                                title="Delete Test from Selection">
+                                            <i class="fas fa-trash mr-1"></i>Delete
                                         </button>
                                     </div>
                                 </td>
@@ -192,6 +204,21 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Follow-Up Section (OPTIONAL - Only for Doctors) -->
+            @if(auth()->user()->role === 'Doctor')
+                @php
+                    $hasFollowUp = $labRequest->followUp && $labRequest->followUp->follow_up_days;
+                    $followUpDays = old('follow_up_days', $labRequest->followUp ? $labRequest->followUp->follow_up_days : null);
+                    $followUpInstructions = old('follow_up_instructions', $labRequest->followUp ? $labRequest->followUp->instructions : '');
+                @endphp
+                @include('components.follow-up-form', [
+                    'showByDefault' => $hasFollowUp ? true : false,
+                    'helpText' => 'If the patient needs to return to review lab results, specify the number of days. Free consultation within the period.',
+                    'followUpDays' => $followUpDays,
+                    'followUpInstructions' => $followUpInstructions,
+                ])
+            @endif
 
             <!-- Action Buttons -->
             <div class="flex gap-3">
@@ -292,48 +319,133 @@ document.addEventListener('DOMContentLoaded', function() {
     updateSummary();
 });
 
-// Function to remove test from selection
-function removeTest(testId) {
-    if (confirm('Are you sure you want to remove this test from the selection?')) {
+// Function to delete test from selection
+function deleteTest(testId, testName) {
+    const confirmMessage = `Are you sure you want to delete "${testName}" from the selection?\n\nThis will remove the test from the lab request. This action cannot be undone.`;
+    
+    if (confirm(confirmMessage)) {
         const checkbox = document.querySelector(`input[type="checkbox"][value="${testId}"]`);
         if (checkbox) {
+            // Uncheck the checkbox
             checkbox.checked = false;
             checkbox.dispatchEvent(new Event('change'));
             
-            // Reload page to update table
-            setTimeout(() => {
-                window.location.reload();
-            }, 300);
+            // Find and remove the table row
+            const testRow = document.querySelector(`tr[data-test-id="${testId}"]`);
+            if (testRow) {
+                // Add fade-out animation
+                testRow.style.transition = 'opacity 0.3s ease-out, transform 0.3s ease-out';
+                testRow.style.opacity = '0';
+                testRow.style.transform = 'translateX(-20px)';
+                
+                // Remove row after animation
+                setTimeout(() => {
+                    testRow.remove();
+                    updateSummary();
+                    
+                    // Show success message
+                    showNotification(`Test "${testName}" has been removed from the selection.`, 'success');
+                    
+                    // Reload page to sync with backend
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 500);
+                }, 300);
+            } else {
+                // If row not found, just update and reload
+                updateSummary();
+                showNotification(`Test "${testName}" has been removed from the selection.`, 'success');
+                setTimeout(() => {
+                    window.location.reload();
+                }, 300);
+            }
+        } else {
+            alert('Test checkbox not found. Please refresh the page and try again.');
         }
     }
+}
+
+// Function to show notification
+function showNotification(message, type = 'info') {
+    const notification = document.createElement('div');
+    notification.className = `fixed top-4 right-4 px-6 py-3 rounded-lg shadow-lg z-50 ${
+        type === 'success' ? 'bg-green-500 text-white' : 
+        type === 'error' ? 'bg-red-500 text-white' : 
+        'bg-blue-500 text-white'
+    }`;
+    notification.innerHTML = `
+        <div class="flex items-center gap-2">
+            <i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-exclamation-circle' : 'fa-info-circle'}"></i>
+            <span>${message}</span>
+        </div>
+    `;
+    document.body.appendChild(notification);
+    
+    // Remove after 3 seconds
+    setTimeout(() => {
+        notification.style.transition = 'opacity 0.3s';
+        notification.style.opacity = '0';
+        setTimeout(() => notification.remove(), 300);
+    }, 3000);
+}
+
+// Function to remove test from selection (kept for backward compatibility)
+function removeTest(testId) {
+    const checkbox = document.querySelector(`input[type="checkbox"][value="${testId}"]`);
+    const testName = checkbox ? checkbox.dataset.name || 'Test' : 'Test';
+    deleteTest(testId, testName);
 }
 
 // Function to edit test (scroll to test in selection area and highlight it)
 function editTest(testId) {
     const checkbox = document.querySelector(`input[type="checkbox"][value="${testId}"]`);
     if (checkbox) {
-        // Scroll to the test checkbox
+        // Scroll to the test checkbox smoothly
         checkbox.scrollIntoView({ behavior: 'smooth', block: 'center' });
         
-        // Highlight the test label
+        // Highlight the test label with animation
         const label = checkbox.closest('label');
         if (label) {
+            // Add highlight styles
+            label.style.transition = 'all 0.3s ease';
             label.style.backgroundColor = '#dbeafe';
             label.style.borderColor = '#3b82f6';
             label.style.borderWidth = '3px';
+            label.style.boxShadow = '0 0 10px rgba(59, 130, 246, 0.5)';
+            
+            // Pulse animation
+            let pulseCount = 0;
+            const pulseInterval = setInterval(() => {
+                if (pulseCount < 2) {
+                    label.style.transform = 'scale(1.02)';
+                    setTimeout(() => {
+                        label.style.transform = 'scale(1)';
+                    }, 200);
+                    pulseCount++;
+                } else {
+                    clearInterval(pulseInterval);
+                }
+            }, 400);
             
             // Remove highlight after 3 seconds
             setTimeout(() => {
+                label.style.transition = 'all 0.5s ease';
                 label.style.backgroundColor = '';
                 label.style.borderColor = '';
                 label.style.borderWidth = '';
+                label.style.boxShadow = '';
+                label.style.transform = '';
             }, 3000);
         }
         
         // Focus on the checkbox
         checkbox.focus();
+        
+        // Show notification
+        const testName = checkbox.dataset.name || 'Test';
+        showNotification(`Editing: ${testName} - Scroll to test in selection area`, 'info');
     } else {
-        alert('Test not found in the selection area.');
+        showNotification('Test not found in the selection area.', 'error');
     }
 }
 </script>

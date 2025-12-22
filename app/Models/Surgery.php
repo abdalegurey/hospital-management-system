@@ -35,6 +35,9 @@ class Surgery extends Model
         'estimated_duration',
         'status',
         'notes',
+        'cancellation_reason',
+        'cancelled_at',
+        'cancelled_by',
     ];
 
     protected $casts = [
@@ -46,6 +49,7 @@ class Surgery extends Model
         'scheduled_date' => 'datetime',
         'scheduled_time' => 'datetime',
         'payment_date' => 'datetime',
+        'cancelled_at' => 'datetime',
     ];
 
     /**
@@ -126,6 +130,11 @@ class Surgery extends Model
     public function receptionist()
     {
         return $this->belongsTo(User::class, 'receptionist_id');
+    }
+
+    public function cancelledBy()
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
     }
 
     /**
@@ -292,11 +301,13 @@ class Surgery extends Model
      */
     public static function getStatusOptions(): array
     {
+        // Standardized statuses matching LabRequest
         return [
-            'scheduled' => 'Scheduled',
-            'in_progress' => 'In Progress',
-            'completed' => 'Completed',
-            'cancelled' => 'Cancelled',
+            'Scheduled' => 'Scheduled',
+            'Pending Payment' => 'Pending Payment',
+            'In Progress' => 'In Progress',
+            'Completed' => 'Completed',
+            'Cancelled' => 'Cancelled',
         ];
     }
 
@@ -359,5 +370,42 @@ class Surgery extends Model
     {
         return $query->where('scheduled_date', '>=', now())
                      ->whereIn('status', ['scheduled', 'in_progress']);
+    }
+
+    /**
+     * Check if surgery can be cancelled
+     * Only if: Status is scheduled/pending/awaiting_payment, No payment made, No processing started
+     */
+    /**
+     * Check if this surgery can be cancelled
+     * Only Receptionist can cancel when status is Pending Payment or Scheduled
+     */
+    public function canBeCancelled(): bool
+    {
+        // Already cancelled or completed - cannot cancel
+        if (in_array($this->status, ['Cancelled', 'cancelled', 'Completed', 'completed'])) {
+            return false;
+        }
+
+        // Cannot cancel if payment has been made
+        if ($this->amount_paid > 0 || $this->payment_status === 'paid' || $this->payment_status === 'partially_paid') {
+            return false;
+        }
+
+        // Cannot cancel if processing has started
+        if (in_array($this->status, ['In Progress', 'in_progress'])) {
+            return false;
+        }
+
+        // Can cancel ONLY if status is Scheduled or Pending Payment (support both old and new formats)
+        return in_array($this->status, ['Scheduled', 'scheduled', 'Pending Payment', 'pending_payment', 'awaiting_payment']);
+    }
+
+    /**
+     * Check if this surgery is cancelled
+     */
+    public function isCancelled(): bool
+    {
+        return in_array($this->status, ['Cancelled', 'cancelled']);
     }
 }

@@ -122,7 +122,7 @@ class InvoiceController extends Controller
             return $invoice->fresh(['patient', 'items', 'payments']);
         });
 
-        return redirect()->route('invoices.show', $invoice)->with('success', 'Invoice created successfully.');
+        return redirect()->route('invoices.show', $invoice)->with('success', '✅ Invoice created successfully!');
     }
 
     public function show(Invoice $invoice)
@@ -155,7 +155,7 @@ class InvoiceController extends Controller
         $invoice->calculateBalance();
         $invoice->save();
 
-        return back()->with('success', 'Payment recorded.');
+        return back()->with('success', '✅ Payment recorded successfully!');
     }
 
     public function pdf(Invoice $invoice)

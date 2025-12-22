@@ -170,11 +170,31 @@
                     <label for="reason" class="block text-sm font-medium text-gray-700 mb-2">
                         Reason for Return
                     </label>
-                    <textarea id="reason" 
-                              name="reason" 
+                    <select id="reason" 
+                            name="reason" 
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                        <option value="">Select a reason...</option>
+                        <option value="Defective Items" {{ old('reason') == 'Defective Items' ? 'selected' : '' }}>Defective Items</option>
+                        <option value="Wrong Item Received" {{ old('reason') == 'Wrong Item Received' ? 'selected' : '' }}>Wrong Item Received</option>
+                        <option value="Expired/Expiring Soon" {{ old('reason') == 'Expired/Expiring Soon' ? 'selected' : '' }}>Expired/Expiring Soon</option>
+                        <option value="Overstocked" {{ old('reason') == 'Overstocked' ? 'selected' : '' }}>Overstocked</option>
+                        <option value="Quality Issues" {{ old('reason') == 'Quality Issues' ? 'selected' : '' }}>Quality Issues</option>
+                        <option value="Damaged During Transport" {{ old('reason') == 'Damaged During Transport' ? 'selected' : '' }}>Damaged During Transport</option>
+                        <option value="Order Error" {{ old('reason') == 'Order Error' ? 'selected' : '' }}>Order Error</option>
+                        <option value="Other" {{ old('reason') == 'Other' ? 'selected' : '' }}>Other</option>
+                    </select>
+                </div>
+
+                <!-- Additional Notes (Optional) -->
+                <div>
+                    <label for="notes" class="block text-sm font-medium text-gray-700 mb-2">
+                        Additional Notes (Optional)
+                    </label>
+                    <textarea id="notes" 
+                              name="notes" 
                               rows="3"
                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                              placeholder="Reason for return, reference purchase/transaction, etc.">{{ old('reason') }}</textarea>
+                              placeholder="Any additional information about this return...">{{ old('notes') }}</textarea>
                 </div>
 
                 <!-- Submit Button -->

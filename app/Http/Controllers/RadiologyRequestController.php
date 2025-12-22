@@ -26,7 +26,7 @@ class RadiologyRequestController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
-        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'appointment']);
+        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'appointment', 'cancelledBy']);
 
         // Filter by role
         if ($user->role === 'Doctor') {
@@ -50,28 +50,58 @@ class RadiologyRequestController extends Controller
             $query->where('status', $request->status);
         }
 
-        // Search
+        // Enhanced search
         if ($request->has('search')) {
             $search = $request->search;
             $query->where(function($q) use ($search) {
                 $q->where('request_number', 'like', "%{$search}%")
-                  ->orWhereHas('patient', function($q) use ($search) {
-                      $q->where('first_name', 'like', "%{$search}%")
-                        ->orWhere('last_name', 'like', "%{$search}%")
-                        ->orWhere('phone', 'like', "%{$search}%");
+                  ->orWhereHas('patient', function($patientQuery) use ($search) {
+                      $patientQuery->where('first_name', 'like', "%{$search}%")
+                                   ->orWhere('last_name', 'like', "%{$search}%")
+                                   ->orWhere('phone', 'like', "%{$search}%")
+                                   ->orWhere('email', 'like', "%{$search}%");
                   })
-                  ->orWhereHas('radiologyTest', function($q) use ($search) {
-                      $q->where('test_name', 'like', "%{$search}%")
-                        ->orWhere('name', 'like', "%{$search}%");
-                  });
+                  ->orWhereHas('doctor', function($doctorQuery) use ($search) {
+                      $doctorQuery->where('first_name', 'like', "%{$search}%")
+                                  ->orWhere('last_name', 'like', "%{$search}%");
+                  })
+                  ->orWhereHas('radiologyTest', function($testQuery) use ($search) {
+                      $testQuery->where('test_name', 'like', "%{$search}%")
+                                ->orWhere('name', 'like', "%{$search}%");
+                  })
+                  ->orWhereHas('radiologyTests', function($testQuery) use ($search) {
+                      $testQuery->where('test_name', 'like', "%{$search}%")
+                                ->orWhere('name', 'like', "%{$search}%");
+                  })
+                  ->orWhere('id', 'like', "%{$search}%");
             });
+        }
+
+        // Date range filters
+        if ($request->filled('from_date')) {
+            $query->whereDate('requested_at', '>=', $request->from_date);
+        }
+        if ($request->filled('to_date')) {
+            $query->whereDate('requested_at', '<=', $request->to_date);
         }
 
         $requests = $query->orderByDesc('created_at')->paginate(20);
 
+        // Status options for filter dropdown
+        $statusOptions = [
+            RadiologyRequest::STATUS_REQUESTED => 'Requested',
+            RadiologyRequest::STATUS_SCHEDULED => 'Scheduled',
+            RadiologyRequest::STATUS_PENDING_PAYMENT => 'Pending Payment',
+            RadiologyRequest::STATUS_IN_PROGRESS => 'In Progress',
+            RadiologyRequest::STATUS_REPORT_READY => 'Report Ready',
+            RadiologyRequest::STATUS_COMPLETED => 'Completed',
+            RadiologyRequest::STATUS_CANCELLED => 'Cancelled',
+        ];
+
         return view('radiology.requests.index', [
             'requests' => $requests,
-            'filters' => $request->only(['search', 'payment_status', 'status']),
+            'filters' => $request->only(['search', 'payment_status', 'status', 'from_date', 'to_date']),
+            'statusOptions' => $statusOptions,
         ]);
     }
 
@@ -255,11 +285,11 @@ class RadiologyRequestController extends Controller
         if ($user->role === 'Doctor') {
             $validated['doctor_id'] = $user->doctor->id ?? $validated['doctor_id'];
             $validated['payment_status'] = 'Pending Payment'; // Goes to Receptionist for payment
-            $validated['status'] = 'Requested'; // Status is 'Requested', payment_status tracks payment
+            $validated['status'] = RadiologyRequest::STATUS_REQUESTED; // CRITICAL: Doctor creates → Status = Requested
         } elseif ($user->role === 'Receptionist') {
             $validated['receptionist_id'] = $user->id;
             $validated['payment_status'] = 'Unpaid';
-            $validated['status'] = 'Requested';
+            $validated['status'] = RadiologyRequest::STATUS_REQUESTED; // Receptionist creates → Status = Requested
         }
 
         // Handle returned_radiology_result_id if provided (for additional radiology requests)
@@ -283,7 +313,7 @@ class RadiologyRequestController extends Controller
             'discount' => $discount,
             'total_amount' => $totalAmount,
             'payment_status' => $validated['payment_status'] ?? 'Unpaid',
-            'status' => $validated['status'] ?? 'Requested',
+            'status' => $validated['status'] ?? RadiologyRequest::STATUS_REQUESTED, // Default status is Requested
             'priority' => $validated['priority'],
             'is_stat' => $validated['is_stat'] ?? false,
         ]);
@@ -339,7 +369,7 @@ class RadiologyRequestController extends Controller
         }
 
         return redirect()->route('radiology.requests.show', $radiologyRequest)
-            ->with('success', 'Radiology request created successfully with ' . count($selectedTestIds) . ' test(s)' . ($followUpMessage ?? ''));
+            ->with('success', '✅ Radiology request created successfully with ' . count($selectedTestIds) . ' test(s)' . ($followUpMessage ?? '') . '!');
     }
 
     /**
@@ -359,11 +389,13 @@ class RadiologyRequestController extends Controller
             'doctor', 
             'receptionist', 
             'radiologyTest.department', 
+            'radiologyTests',
             'equipment', 
             'appointment', 
             'result.radiologist',
             'result.equipment',
-            'result.technician'
+            'result.technician',
+            'cancelledBy'
         ]);
 
         return view('radiology.requests.show', [
@@ -378,8 +410,28 @@ class RadiologyRequestController extends Controller
     {
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::where('is_available', true)->orderBy('first_name')->get();
-        $tests = RadiologyTest::where('is_active', true)->with('department')->orderBy('name')->get();
+        $allTests = RadiologyTest::where('is_active', true)->with('department')->orderBy('name')->get();
         $equipment = RadiologyEquipment::where('status', 'Operational')->with('department')->get();
+        
+        // Get appointments for the patient
+        $appointments = Appointment::where('patient_id', $radiologyRequest->patient_id)
+            ->with(['patient', 'doctor'])
+            ->orderBy('appointment_date', 'desc')
+            ->get();
+
+        // Group tests by department (like in create method)
+        $tests = $allTests->groupBy(function($test) {
+            return $test->department ? $test->department->name : 'General';
+        });
+
+        // Load existing selected tests and follow-up
+        $radiologyRequest->load(['radiologyTests', 'followUp']);
+        $selectedTestIds = $radiologyRequest->radiologyTests->pluck('id')->toArray();
+        
+        // If no multi-tests, use single test for backward compatibility
+        if (empty($selectedTestIds) && $radiologyRequest->radiology_test_id) {
+            $selectedTestIds = [$radiologyRequest->radiology_test_id];
+        }
 
         return view('radiology.requests.edit', [
             'request' => $radiologyRequest,
@@ -387,6 +439,8 @@ class RadiologyRequestController extends Controller
             'doctors' => $doctors,
             'tests' => $tests,
             'equipment' => $equipment,
+            'appointments' => $appointments,
+            'selectedTestIds' => $selectedTestIds,
         ]);
     }
 
@@ -399,7 +453,9 @@ class RadiologyRequestController extends Controller
             'patient_id' => 'required|exists:patients,id',
             'appointment_id' => 'nullable|exists:appointments,id',
             'doctor_id' => 'nullable|exists:doctors,id',
-            'radiology_test_id' => 'required|exists:radiology_tests,id',
+            'radiology_test_id' => 'nullable|exists:radiology_tests,id', // Made nullable for multi-test support
+            'radiology_test_ids' => 'required_without:radiology_test_id|array', // Multi-test support
+            'radiology_test_ids.*' => 'exists:radiology_tests,id',
             'radiology_equipment_id' => 'nullable|exists:radiology_equipment,id',
             'clinical_history' => 'nullable|string',
             'indication' => 'nullable|string',
@@ -413,16 +469,34 @@ class RadiologyRequestController extends Controller
             'status' => 'required|in:Requested,Scheduled,In Progress,Completed,Cancelled,Report Ready',
         ]);
 
-        $test = RadiologyTest::findOrFail($validated['radiology_test_id']);
-        $testPrice = $validated['test_price'] ?? $test->standard_price;
+        // Get selected test IDs (support both single and multi-test)
+        $selectedTestIds = !empty($validated['radiology_test_ids']) 
+            ? $validated['radiology_test_ids'] 
+            : (!empty($validated['radiology_test_id']) ? [$validated['radiology_test_id']] : []);
+        
+        if (empty($selectedTestIds)) {
+            return back()->withErrors(['radiology_test_ids' => 'Please select at least one radiology test.'])->withInput();
+        }
+
+        // Get all selected tests
+        $selectedTests = RadiologyTest::whereIn('id', $selectedTestIds)->get();
+        
+        // Calculate total amount from all tests
+        $totalAmount = $selectedTests->sum(function($test) {
+            return $test->price ?? $test->standard_price ?? 0;
+        });
         $discount = $validated['discount'] ?? 0;
-        $totalAmount = $testPrice - $discount;
+        $totalAmount = $totalAmount - $discount;
+        
+        // For backward compatibility, set first test as radiology_test_id
+        $firstTest = $selectedTests->first();
+        $testPrice = $firstTest->price ?? $firstTest->standard_price ?? 0;
 
         $radiologyRequest->update([
             'patient_id' => $validated['patient_id'],
             'appointment_id' => $validated['appointment_id'] ?? null,
             'doctor_id' => $validated['doctor_id'] ?? null,
-            'radiology_test_id' => $validated['radiology_test_id'],
+            'radiology_test_id' => $firstTest->id, // For backward compatibility
             'radiology_equipment_id' => $validated['radiology_equipment_id'] ?? null,
             'clinical_history' => $validated['clinical_history'] ?? null,
             'indication' => $validated['indication'] ?? null,
@@ -435,8 +509,22 @@ class RadiologyRequestController extends Controller
             'is_stat' => $validated['is_stat'] ?? false,
         ]);
 
+        // Update multi-test attachments
+        // First, detach any existing tests
+        $radiologyRequest->radiologyTests()->detach();
+        
+        // Then attach only the selected tests
+        foreach ($selectedTests as $test) {
+            $testPrice = $test->price ?? $test->standard_price ?? 0;
+            $radiologyRequest->radiologyTests()->attach($test->id, [
+                'test_price' => $testPrice,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
         return redirect()->route('radiology.requests.show', $radiologyRequest)
-            ->with('success', 'Radiology request updated successfully');
+            ->with('success', '✅ Radiology request updated successfully!');
     }
 
     /**
@@ -447,7 +535,7 @@ class RadiologyRequestController extends Controller
         $radiologyRequest->delete();
 
         return redirect()->route('radiology.requests.index')
-            ->with('success', 'Radiology request deleted successfully');
+            ->with('success', '✅ Radiology request deleted successfully!');
     }
 
     /**
@@ -517,7 +605,7 @@ class RadiologyRequestController extends Controller
             abort(403, 'Access denied. Only Receptionist and Admin can view radiology payments.');
         }
 
-        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'receptionist', 'appointment'])
+        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'radiologyTests', 'receptionist', 'appointment', 'cancelledBy'])
             ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment']);
 
         // Filters
@@ -635,9 +723,21 @@ class RadiologyRequestController extends Controller
         $pendingAmount = RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment'])
             ->sum('total_amount');
 
+        // Status options for filter dropdown
+        $statusOptions = [
+            RadiologyRequest::STATUS_REQUESTED => 'Requested',
+            RadiologyRequest::STATUS_SCHEDULED => 'Scheduled',
+            RadiologyRequest::STATUS_PENDING_PAYMENT => 'Pending Payment',
+            RadiologyRequest::STATUS_IN_PROGRESS => 'In Progress',
+            RadiologyRequest::STATUS_REPORT_READY => 'Report Ready',
+            RadiologyRequest::STATUS_COMPLETED => 'Completed',
+            RadiologyRequest::STATUS_CANCELLED => 'Cancelled',
+        ];
+
         return view('radiology.payments.index', compact(
             'radiologyRequests',
             'filters',
+            'statusOptions',
             'todayRevenue',
             'todayCount',
             'monthRevenue',
@@ -732,13 +832,22 @@ class RadiologyRequestController extends Controller
                 'financial_account_id' => $account->id,
             ];
 
-            // CRITICAL FIX: If Paid or Partial, automatically move to Radiologist queue
-            // Always set status to 'Scheduled' for Paid/Partial to ensure it appears in queue
+            // CRITICAL: When payment is made, automatically change status to "In Progress"
+            // This is MANDATORY - manual status change is NOT allowed here
             if (in_array($paymentStatus, ['Paid', 'Partial'])) {
-                $updateData['status'] = 'Scheduled'; // This ensures it appears in Radiologist queue
+                // Only change to In Progress if currently Requested, Scheduled, or Pending Payment
+                if (in_array($radiologyRequest->status, [
+                    RadiologyRequest::STATUS_REQUESTED, 
+                    RadiologyRequest::STATUS_SCHEDULED, 
+                    RadiologyRequest::STATUS_PENDING_PAYMENT,
+                    'Pending', // Support old status format
+                    'Scheduled' // Support old status format
+                ])) {
+                    $updateData['status'] = RadiologyRequest::STATUS_IN_PROGRESS;
+                }
             } else {
-                // If Unpaid, keep it in reception queue
-                $updateData['status'] = 'Requested';
+                // If Unpaid, set to Pending Payment
+                $updateData['status'] = RadiologyRequest::STATUS_PENDING_PAYMENT;
             }
 
             // Update the request in a single operation
@@ -772,7 +881,7 @@ class RadiologyRequestController extends Controller
         }
 
         return redirect()->route('radiology.payments.index')
-            ->with('success', $message);
+            ->with('success', '✅ ' . $message);
     }
 
     /**
@@ -843,6 +952,56 @@ class RadiologyRequestController extends Controller
             'radiologyRequests' => $radiologyRequests,
             'filters' => $filters
         ]);
+    }
+
+    /**
+     * Cancel a radiology request (Receptionist only)
+     */
+    public function cancel(Request $request, RadiologyRequest $radiologyRequest)
+    {
+        // Authorization: Only Receptionist can cancel
+        if (!in_array(Auth::user()->role, ['Receptionist', 'Admin'])) {
+            abort(403, 'Only Receptionists or Admins can cancel radiology requests.');
+        }
+
+        // Check if the request can be cancelled based on its status and payment
+        if (!$radiologyRequest->canBeCancelled()) {
+            return back()->with('error', 'This radiology request cannot be cancelled due to its current status or payment.');
+        }
+
+        $validated = $request->validate([
+            'cancellation_reason' => 'required|string|max:1000',
+        ]);
+
+        \Illuminate\Support\Facades\DB::beginTransaction();
+        try {
+            $radiologyRequest->update([
+                'status' => RadiologyRequest::STATUS_CANCELLED,
+                'cancellation_reason' => $validated['cancellation_reason'],
+                'cancelled_at' => now(),
+                'cancelled_by' => Auth::id(),
+            ]);
+
+            // Log the status change (if StatusChangeLog model exists)
+            if (class_exists(\App\Models\StatusChangeLog::class)) {
+                \App\Models\StatusChangeLog::create([
+                    'loggable_type' => RadiologyRequest::class,
+                    'loggable_id' => $radiologyRequest->id,
+                    'user_id' => Auth::id(),
+                    'old_status' => $radiologyRequest->getOriginal('status'),
+                    'new_status' => RadiologyRequest::STATUS_CANCELLED,
+                    'reason' => 'Cancelled by Receptionist: ' . $validated['cancellation_reason'],
+                ]);
+            }
+
+            \Illuminate\Support\Facades\DB::commit();
+            return redirect()->route('radiology.requests.index')
+                ->with('success', '✅ Radiology Request #' . $radiologyRequest->id . ' has been cancelled successfully.');
+
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\DB::rollBack();
+            return back()->with('error', 'Failed to cancel radiology request: ' . $e->getMessage());
+        }
     }
 }
 

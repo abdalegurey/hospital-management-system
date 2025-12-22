@@ -12,7 +12,8 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
-        // $schedule->command('inspire')->hourly();
+        // Auto-discharge admissions when expected discharge date is reached
+        $schedule->command('admissions:auto-discharge')->daily();
     }
 
     /**

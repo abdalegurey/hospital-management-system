@@ -3,6 +3,18 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('success') }}</span>
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('error') }}</span>
+            </div>
+        @endif
+
         <!-- Header -->
         <div class="mb-6 flex items-center justify-between">
             <div>
@@ -37,13 +49,6 @@
                             <div class="text-xs opacity-90">Add stock to existing medicines</div>
                         </div>
                     </a>
-                    <div class="px-6 py-3 bg-purple-600 text-white rounded-lg shadow-lg flex items-center gap-3 font-semibold">
-                        <i class="fas fa-undo text-2xl"></i>
-                        <div class="text-left">
-                            <div class="text-base font-bold">Restore Inventory</div>
-                            <div class="text-xs opacity-90">Use Restore button in table below</div>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>
@@ -258,13 +263,6 @@
                                        class="px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200 font-medium text-xs"
                                        title="Restock Medicine">
                                         <i class="fas fa-plus-circle mr-1"></i>Restock
-                                    </a>
-
-                                    <!-- Restore Inventory Button -->
-                                    <a href="{{ route('pharmacist.inventory.restore', $medicine->id) }}"
-                                       class="px-2 py-1 bg-purple-100 text-purple-700 rounded hover:bg-purple-200 font-medium text-xs"
-                                       title="Restore Inventory (Full / Partial)">
-                                        <i class="fas fa-undo mr-1"></i>Restore
                                     </a>
                                     
                                     <!-- Delete Button -->

@@ -3,6 +3,24 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-4 bg-green-100 border-l-4 border-green-500 text-green-700 px-4 py-3 rounded shadow-lg" role="alert">
+                <div class="flex items-center">
+                    <i class="fas fa-check-circle mr-3 text-green-500 text-xl"></i>
+                    <span class="font-semibold">{{ session('success') }}</span>
+                </div>
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border-l-4 border-red-500 text-red-700 px-4 py-3 rounded shadow-lg" role="alert">
+                <div class="flex items-center">
+                    <i class="fas fa-exclamation-circle mr-3 text-red-500 text-xl"></i>
+                    <span class="font-semibold">{{ session('error') }}</span>
+                </div>
+            </div>
+        @endif
+
         <div class="mb-6">
             <h1 class="text-3xl font-bold">Create Prescription</h1>
             <p class="text-gray-600 mt-2">Prescribe medicines to your patient</p>

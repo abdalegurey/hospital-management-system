@@ -104,7 +104,7 @@ class PaymentController extends Controller
         }
 
         return redirect()->route('payments.index')
-            ->with('success', 'Payment recorded successfully');
+            ->with('success', '✅ Payment recorded successfully!');
     }
 
     /**
@@ -144,7 +144,7 @@ class PaymentController extends Controller
         $payment->update($validated);
 
         return redirect()->route('payments.show', $payment)
-            ->with('success', 'Payment updated successfully');
+            ->with('success', '✅ Payment updated successfully!');
     }
 
     /**
@@ -166,7 +166,7 @@ class PaymentController extends Controller
         }
 
         return redirect()->route('payments.index')
-            ->with('success', 'Payment deleted successfully');
+            ->with('success', '✅ Payment deleted successfully!');
     }
 
     /**

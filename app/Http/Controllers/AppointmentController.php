@@ -235,8 +235,8 @@ class AppointmentController extends Controller
             AppointmentScheduled::dispatch($appointment);
             
             $message = $followUpInfo['type'] === 'follow_up' 
-                ? 'New appointment scheduled (Follow-up period expired - Fee charged)' 
-                : 'Appointment scheduled successfully';
+                ? '✅ New appointment scheduled successfully (Follow-up period expired - Fee charged)!' 
+                : '✅ Appointment scheduled successfully!';
             
             return redirect()->route('appointments.show', $appointment)
                 ->with('success', $message);
@@ -341,7 +341,7 @@ class AppointmentController extends Controller
         $appointment->update($validated);
 
         return redirect()->route('appointments.show', $appointment)
-            ->with('success', 'Appointment updated successfully');
+            ->with('success', '✅ Appointment updated successfully!');
     }
 
     /**
@@ -437,7 +437,7 @@ class AppointmentController extends Controller
                 $message .= ' Remaining balance: $' . number_format($remaining, 2);
             }
 
-            return back()->with('success', $message);
+            return back()->with('success', '✅ ' . $message);
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Failed to process payment: ' . $e->getMessage());
@@ -498,7 +498,7 @@ class AppointmentController extends Controller
         $appointment->payment_status = $paymentStatus;
         $appointment->save();
 
-        return back()->with('success', 'Payment status updated to ' . $paymentStatus . ' successfully.');
+        return back()->with('success', '✅ Payment status updated to ' . $paymentStatus . ' successfully!');
     }
 
     /**
@@ -534,7 +534,7 @@ class AppointmentController extends Controller
             AppointmentStarted::dispatch($appointment);
         }
 
-        return back()->with('success', 'Appointment status updated to ' . $newStatus . '.');
+        return back()->with('success', '✅ Appointment status updated to ' . $newStatus . '!');
     }
 
     /**
@@ -555,7 +555,7 @@ class AppointmentController extends Controller
             $validated['follow_up_instructions']
         );
 
-        return back()->with('success', 'Follow-up scheduled for ' . $validated['follow_up_days'] . ' days from now.');
+        return back()->with('success', '✅ Follow-up scheduled for ' . $validated['follow_up_days'] . ' days from now!');
     }
 
     /**
@@ -581,7 +581,7 @@ class AppointmentController extends Controller
     {
         $appointment->delete();
         return redirect()->route('appointments.index')
-            ->with('success', 'Appointment cancelled successfully');
+            ->with('success', '✅ Appointment cancelled successfully!');
     }
 
     /**

@@ -9,7 +9,7 @@
             <p class="text-gray-600 mt-1">Return inventory items back to supplier and update purchase history</p>
         </div>
         <div class="flex gap-3">
-            <a href="{{ route('supplier-returns.index') }}" 
+            <a href="{{ route('pharmacist.supplier-returns.index') }}" 
                class="bg-gray-500 hover:bg-gray-600 text-white px-5 py-2 rounded-lg shadow transition flex items-center">
                 <i class="fas fa-list mr-2"></i> View All Returns
             </a>
@@ -67,7 +67,7 @@
             </div>
         @endif
 
-        <form action="{{ route('supplier-returns.store') }}" method="POST" id="returnForm">
+        <form action="{{ route('pharmacist.supplier-returns.store') }}" method="POST" id="returnForm">
             @csrf
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -214,7 +214,7 @@
                     <i class="fas fa-undo mr-2"></i>
                     Process Stock Return
                 </button>
-                <a href="{{ route('supplier-returns.index') }}" 
+                <a href="{{ route('pharmacist.supplier-returns.index') }}" 
                    class="bg-gray-500 hover:bg-gray-600 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
                     Cancel
                 </a>
@@ -293,4 +293,5 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 @endsection
+
 

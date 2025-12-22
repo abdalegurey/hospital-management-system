@@ -90,7 +90,7 @@ class FinancialAccountController extends Controller
         }
 
         return redirect()->route('financial-accounts.show', $account)
-            ->with('success', 'Financial account created successfully.');
+            ->with('success', '✅ Financial account created successfully!');
     }
 
     /**
@@ -167,7 +167,7 @@ class FinancialAccountController extends Controller
         ]);
 
         return redirect()->route('financial-accounts.show', $account)
-            ->with('success', 'Account updated successfully.');
+            ->with('success', '✅ Account updated successfully!');
     }
 
     /**
@@ -187,7 +187,7 @@ class FinancialAccountController extends Controller
         $statusText = $newStatus === 'active' ? 'enabled' : 'disabled';
         
         return redirect()->back()
-            ->with('success', "Account {$statusText} successfully.");
+            ->with('success', "✅ Account {$statusText} successfully!");
     }
 
     /**
@@ -258,7 +258,7 @@ class FinancialAccountController extends Controller
         });
 
         return redirect()->back()
-            ->with('success', 'Account balance adjusted successfully.');
+            ->with('success', '✅ Account balance adjusted successfully!');
     }
 
     /**
@@ -275,6 +275,7 @@ class FinancialAccountController extends Controller
         return response()->json($accounts);
     }
 }
+
 
 
 

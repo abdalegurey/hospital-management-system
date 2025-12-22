@@ -50,12 +50,13 @@
 
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Medicine Type</label>
-                    <select name="medicine_type" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                    <select name="type_of_medicine_id" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                         <option value="">All Types</option>
-                        <option value="syrup" {{ request('medicine_type') === 'syrup' ? 'selected' : '' }}>Syrup / Sharoobo</option>
-                        <option value="tablet" {{ request('medicine_type') === 'tablet' ? 'selected' : '' }}>Tablet / Pills / Kaniiniyaal</option>
-                        <option value="injection" {{ request('medicine_type') === 'injection' ? 'selected' : '' }}>Injection / Irbado</option>
-                        <option value="iv_fluid" {{ request('medicine_type') === 'iv_fluid' ? 'selected' : '' }}>IV Fluid / Drip / Faleembo</option>
+                        @foreach($typeOfMedicines as $type)
+                            <option value="{{ $type->id }}" {{ request('type_of_medicine_id') == $type->id ? 'selected' : '' }}>
+                                {{ $type->type_name }}
+                            </option>
+                        @endforeach
                     </select>
                 </div>
 
@@ -77,7 +78,7 @@
                 </div>
             </form>
 
-            @if(request()->anyFilled(['type', 'sale_type', 'medicine_id', 'medicine_type', 'from_date', 'to_date']))
+            @if(request()->anyFilled(['type', 'sale_type', 'medicine_id', 'type_of_medicine_id', 'from_date', 'to_date']))
                 <div class="mt-4 text-center">
                     <a href="{{ route('pharmacist.transactions') }}" class="text-blue-600 hover:text-blue-800 text-sm font-medium">
                         <i class="fas fa-redo mr-1"></i>Clear Filters
@@ -129,17 +130,26 @@
                                 <div class="text-xs text-gray-500">{{ $transaction->medicine->sku ?? 'N/A' }}</div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                @php
-                                    $type = $transaction->medicine->medicine_type ?? null;
-                                    $typeLabel = match($type) {
-                                        'syrup' => 'Syrup / Sharoobo',
-                                        'tablet' => 'Tablet / Pills / Kaniiniyaal',
-                                        'injection' => 'Injection / Irbado',
-                                        'iv_fluid' => 'IV Fluid / Drip / Faleembo',
-                                        default => '—',
-                                    };
-                                @endphp
-                                {{ $typeLabel }}
+                                @if($transaction->medicine->typeOfMedicine)
+                                    <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-semibold">
+                                        {{ $transaction->medicine->typeOfMedicine->type_name }}
+                                    </span>
+                                @elseif($transaction->medicine->medicine_type)
+                                    @php
+                                        $typeLabel = match($transaction->medicine->medicine_type) {
+                                            'syrup' => 'Syrup / Sharoobo',
+                                            'tablet' => 'Tablet / Pills / Kaniiniyaal',
+                                            'injection' => 'Injection / Irbado',
+                                            'iv_fluid' => 'IV Fluid / Drip / Faleembo',
+                                            default => '—',
+                                        };
+                                    @endphp
+                                    <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-xs font-semibold">
+                                        {{ $typeLabel }}
+                                    </span>
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                 {{ $transaction->batch_number ?? 'N/A' }}

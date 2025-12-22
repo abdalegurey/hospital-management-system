@@ -23,6 +23,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::post('appointments/{appointment}/status', [App\Http\Controllers\AppointmentController::class, 'updateStatus'])->name('appointments.status');
     Route::post('appointments/{appointment}/process-payment', [App\Http\Controllers\AppointmentController::class, 'processPayment'])->name('appointments.process-payment');
     Route::put('appointments/{appointment}/update-payment-status', [App\Http\Controllers\AppointmentController::class, 'updatePaymentStatus'])->name('appointments.update-payment-status');
+    Route::post('appointments/{appointment}/set-follow-up', [App\Http\Controllers\AppointmentController::class, 'setFollowUp'])->name('appointments.set-follow-up');
     Route::get('appointments/{appointment}/pdf', [App\Http\Controllers\AppointmentController::class, 'generatePdf'])->name('appointments.pdf');
     Route::get('appointments/{appointment}/invoice-pdf', [App\Http\Controllers\AppointmentController::class, 'generateInvoicePdf'])->name('appointments.invoice-pdf');
 
@@ -64,6 +65,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::post('lab-requests/{labRequest}/approval-status', [App\Http\Controllers\LabRequestController::class, 'updateApprovalStatus'])->name('lab-requests.approval-status'); // Must be before wildcard route
     Route::post('lab-requests/{labRequest}/mark-paid', [App\Http\Controllers\LabRequestController::class, 'markAsPaid'])->name('lab-requests.mark-paid'); // Must be before wildcard route
     Route::post('lab-requests/{labRequest}/collect-payment', [App\Http\Controllers\LabRequestController::class, 'processPayment'])->name('lab-requests.collect-payment'); // Must be before wildcard route
+    Route::post('lab-requests/{labRequest}/cancel', [App\Http\Controllers\LabRequestController::class, 'cancel'])->name('lab-requests.cancel'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/edit', [App\Http\Controllers\LabRequestController::class, 'edit'])->name('lab-requests.edit'); // Must be before wildcard route
     Route::put('lab-requests/{labRequest}', [App\Http\Controllers\LabRequestController::class, 'update'])->name('lab-requests.update'); // Must be before wildcard route
     Route::delete('lab-requests/{labRequest}', [App\Http\Controllers\LabRequestController::class, 'destroy'])->name('lab-requests.destroy'); // Must be before wildcard route
@@ -111,6 +113,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::get('surgeries/{surgery}/invoice-print', [App\Http\Controllers\SurgeryController::class, 'viewInvoice'])->name('surgeries.invoice-print');
     Route::get('surgeries/{surgery}/letter-print', [App\Http\Controllers\SurgeryController::class, 'viewLetter'])->name('surgeries.letter-print');
     Route::post('surgeries/{surgery}/confirm-payment', [App\Http\Controllers\SurgeryController::class, 'confirmPayment'])->name('surgeries.confirmPayment');
+    Route::post('surgeries/{surgery}/cancel', [App\Http\Controllers\SurgeryController::class, 'cancel'])->name('surgeries.cancel');
     Route::resource('surgeries', App\Http\Controllers\SurgeryController::class);
     Route::get('surgery-payments', [App\Http\Controllers\SurgeryPaymentController::class, 'index'])->name('surgery-payments.index');
     Route::get('surgery-payments/history', [App\Http\Controllers\SurgeryPaymentController::class, 'paymentsHistory'])->name('surgery-payments.history');
@@ -129,6 +132,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::resource('requests', App\Http\Controllers\RadiologyRequestController::class);
         
         // Additional routes that use {radiologyRequest} parameter
+        Route::post('requests/{radiologyRequest}/cancel', [App\Http\Controllers\RadiologyRequestController::class, 'cancel'])->name('requests.cancel'); // Must be before wildcard route
         Route::get('requests/{radiologyRequest}/payment', [App\Http\Controllers\RadiologyRequestController::class, 'showPayment'])->name('requests.payment');
         Route::post('requests/{radiologyRequest}/payment', [App\Http\Controllers\RadiologyRequestController::class, 'processPayment'])->name('requests.payment.process');
         Route::get('requests/{radiologyRequest}/pdf', [App\Http\Controllers\RadiologyRequestController::class, 'generatePdf'])->name('requests.pdf');
@@ -281,10 +285,12 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
 
     // Ward & Admission Routes
     Route::resource('wards', App\Http\Controllers\WardController::class);
+    Route::post('wards/delete-all', [App\Http\Controllers\WardController::class, 'deleteAll'])->name('wards.delete-all');
     Route::get('admissions/{admission}/payment', [App\Http\Controllers\AdmissionController::class, 'payment'])->name('admissions.payment');
     Route::post('admissions/{admission}/process-payment', [App\Http\Controllers\AdmissionController::class, 'processPayment'])->name('admissions.process-payment');
     Route::get('admissions/export/pdf', [App\Http\Controllers\AdmissionController::class, 'exportPdf'])->name('admissions.export-pdf');
     Route::get('admissions/{admission}/pdf', [App\Http\Controllers\AdmissionController::class, 'generatePdf'])->name('admissions.pdf');
+    Route::post('admissions/delete-all', [App\Http\Controllers\AdmissionController::class, 'deleteAll'])->name('admissions.delete-all');
     Route::resource('admissions', App\Http\Controllers\AdmissionController::class);
 
     // Departments Routes

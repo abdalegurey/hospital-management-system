@@ -3,6 +3,50 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-6 bg-gradient-to-r from-green-50 to-green-100 border-l-4 border-green-500 text-green-800 px-6 py-4 rounded-lg shadow-xl" role="alert" id="success-message" style="animation: slideDown 0.5s ease-out;">
+                <div class="flex items-center">
+                    <i class="fas fa-check-circle mr-4 text-green-500 text-2xl"></i>
+                    <div class="flex-1">
+                        <span class="font-bold text-lg block">{{ session('success') }}</span>
+                    </div>
+                </div>
+            </div>
+            <style>
+                @keyframes slideDown {
+                    from {
+                        opacity: 0;
+                        transform: translateY(-20px);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0);
+                    }
+                }
+            </style>
+            <script>
+                // Scroll to top immediately to ensure message is visible
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                // Highlight the message
+                setTimeout(function() {
+                    const msg = document.getElementById('success-message');
+                    if (msg) {
+                        msg.style.transition = 'all 0.3s';
+                        msg.style.boxShadow = '0 10px 25px rgba(34, 197, 94, 0.3)';
+                    }
+                }, 100);
+            </script>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border-l-4 border-red-500 text-red-700 px-4 py-3 rounded shadow-lg" role="alert">
+                <div class="flex items-center">
+                    <i class="fas fa-exclamation-circle mr-3 text-red-500 text-xl"></i>
+                    <span class="font-semibold">{{ session('error') }}</span>
+                </div>
+            </div>
+        @endif
+
         <div class="flex justify-between items-center mb-6">
             <h1 class="text-3xl font-bold">Surgery Details</h1>
             <div class="flex gap-2">
@@ -37,10 +81,10 @@
                             @if($surgery->status === 'Scheduled') bg-blue-100 text-blue-800
                             @elseif($surgery->status === 'In Progress') bg-orange-100 text-orange-800
                             @elseif($surgery->status === 'Completed') bg-green-100 text-green-800
-                            @elseif($surgery->status === 'Cancelled') bg-red-100 text-red-800
+                            @elseif($surgery->status === 'cancelled' || $surgery->status === 'Cancelled') bg-red-100 text-red-800
                             @else bg-gray-100 text-gray-800
                             @endif">
-                            {{ $surgery->status }}
+                            {{ ucfirst(str_replace('_', ' ', $surgery->status)) }}
                         </span>
                     </p>
                 </div>
@@ -62,10 +106,56 @@
                 </div>
             @endif
 
+            <!-- Cancellation Details (Read-only for Doctor) -->
+            @if($surgery->status === 'cancelled' || $surgery->status === 'Cancelled')
+                <div class="bg-red-50 border-l-4 border-red-500 p-6 rounded-lg mb-6">
+                    <div class="flex items-start">
+                        <i class="fas fa-ban text-3xl text-red-600 mr-4 mt-1"></i>
+                        <div class="flex-1">
+                            <h3 class="font-bold text-lg text-red-900 mb-3">⚠️ Request Cancelled</h3>
+                            <div class="space-y-2 text-sm">
+                                @if($surgery->cancelledBy)
+                                    <p class="text-red-800">
+                                        <strong><i class="fas fa-user-times mr-2"></i>Cancelled by:</strong> 
+                                        {{ $surgery->cancelledBy->name }} (Receptionist)
+                                    </p>
+                                @endif
+                                @if($surgery->cancelled_at)
+                                    <p class="text-red-800">
+                                        <strong><i class="fas fa-calendar-times mr-2"></i>Cancelled on:</strong> 
+                                        {{ $surgery->cancelled_at->format('M d, Y h:i A') }}
+                                    </p>
+                                @endif
+                                @if($surgery->cancellation_reason)
+                                    <div class="mt-3 p-3 bg-white rounded border border-red-200">
+                                        <p class="text-red-900 font-semibold mb-1">
+                                            <i class="fas fa-comment-alt mr-2"></i>Cancellation Reason:
+                                        </p>
+                                        <p class="text-red-800">{{ $surgery->cancellation_reason }}</p>
+                                    </div>
+                                @endif
+                                @if(auth()->user()->role === 'Doctor')
+                                    <p class="text-red-600 text-xs mt-3 italic">
+                                        <i class="fas fa-info-circle mr-1"></i>
+                                        This request was cancelled by a Receptionist. You cannot edit or reverse this cancellation.
+                                    </p>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            @endif
+
             <!-- Action Buttons -->
             <div class="mt-8 flex gap-2 mb-6">
                 @can('is_surgery_staff')
-                    @if($surgery->status !== 'Completed' && $surgery->status !== 'Cancelled')
+                    @if(auth()->user()->role === 'Receptionist' && $surgery->canBeCancelled())
+                        <button onclick="openCancelModal({{ $surgery->id }}, 'surgery')" 
+                                class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg shadow-lg transition">
+                            <i class="fas fa-times-circle mr-2"></i>Cancel Surgery Request
+                        </button>
+                    @endif
+                    @if($surgery->status !== 'Completed' && $surgery->status !== 'cancelled' && $surgery->status !== 'Cancelled')
                         <form method="POST" action="{{ route('surgeries.status', $surgery) }}" class="inline">
                             @csrf
                             <input type="hidden" name="status" value="@if($surgery->status === 'Scheduled') In Progress @else Completed @endif">
@@ -157,7 +247,93 @@
             form.classList.toggle('hidden');
         });
     });
+
+    // Cancel Modal Functions
+    function openCancelModal(requestId, requestType) {
+        document.getElementById('cancelRequestId').value = requestId;
+        document.getElementById('cancelRequestType').value = requestType;
+        const form = document.getElementById('cancelForm');
+        
+        if (requestType === 'lab-request') {
+            form.action = "{{ url('/lab-requests') }}/" + requestId + "/cancel";
+        } else if (requestType === 'surgery') {
+            form.action = "{{ url('/surgeries') }}/" + requestId + "/cancel";
+        }
+        
+        document.getElementById('cancelModal').classList.remove('hidden');
+    }
+
+    function closeCancelModal() {
+        document.getElementById('cancelModal').classList.add('hidden');
+        document.getElementById('cancelForm').reset();
+    }
+
+    window.onclick = function(event) {
+        const cancelModal = document.getElementById('cancelModal');
+        if (event.target === cancelModal) {
+            closeCancelModal();
+        }
+    }
 </script>
+
+<!-- Cancel Request Modal -->
+<div id="cancelModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 hidden overflow-y-auto h-full w-full z-50">
+    <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+        <div class="mt-3">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold text-red-900">⚠️ Cancel Surgery Request</h3>
+                <button onclick="closeCancelModal()" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            
+            <form id="cancelForm" method="POST" action="" class="space-y-4">
+                @csrf
+                <input type="hidden" id="cancelRequestId" name="request_id">
+                <input type="hidden" id="cancelRequestType" name="request_type">
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        Cancellation Reason <span class="text-red-500">*</span>
+                    </label>
+                    <textarea name="cancellation_reason" 
+                              rows="4" 
+                              required
+                              minlength="10"
+                              maxlength="1000"
+                              class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                              placeholder="Please provide a detailed reason for cancellation (minimum 10 characters)..."></textarea>
+                    <p class="mt-1 text-xs text-gray-500">Minimum 10 characters required</p>
+                </div>
+                
+                <div class="bg-yellow-50 border-l-4 border-yellow-400 p-3 mb-4">
+                    <div class="flex">
+                        <div class="flex-shrink-0">
+                            <i class="fas fa-exclamation-triangle text-yellow-400"></i>
+                        </div>
+                        <div class="ml-3">
+                            <p class="text-sm text-yellow-700">
+                                <strong>Warning:</strong> This action cannot be undone. The surgery will be marked as cancelled.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="flex gap-3">
+                    <button type="button" 
+                            onclick="closeCancelModal()" 
+                            class="flex-1 bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700">
+                        <i class="fas fa-times mr-2"></i>Cancel
+                    </button>
+                    <button type="submit" 
+                            class="flex-1 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">
+                        <i class="fas fa-ban mr-2"></i>Confirm Cancellation
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 @endsection
 
 

@@ -8,6 +8,18 @@
             <p class="text-gray-600 mt-2">Update prescription details</p>
         </div>
 
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('success') }}</span>
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('error') }}</span>
+            </div>
+        @endif
+
         @if ($errors->any())
             <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6">
                 <h3 class="font-bold">Please fix the following errors:</h3>
@@ -71,7 +83,7 @@
                         @if($prescription->medicines_data && is_array($prescription->medicines_data))
                             @foreach($prescription->medicines_data as $index => $medicine)
                                 <div class="medicine-row border border-gray-200 p-4 rounded-lg bg-gray-50">
-                                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                    <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
                                         <!-- Medicine Name (Text Input) -->
                                         <div>
                                             <label class="block text-xs font-medium text-gray-700 mb-1">Medicine</label>
@@ -79,6 +91,23 @@
                                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
                                                    placeholder="e.g., Paracetamol"
                                                    value="{{ old('medicines.'.$index.'.name', $medicine['name']) }}">
+                                        </div>
+
+                                        <!-- Type of Medicine -->
+                                        <div>
+                                            <label class="block text-xs font-medium text-gray-700 mb-1">Type of Medicine <span class="text-red-500">*</span></label>
+                                            <select name="medicines[{{ $index }}][type_of_medicine_id]" required
+                                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 @error('medicines.'.$index.'.type_of_medicine_id') border-red-500 @enderror">
+                                                <option value="">Select type</option>
+                                                @foreach($typeOfMedicines as $type)
+                                                    <option value="{{ $type->id }}" @selected(old('medicines.'.$index.'.type_of_medicine_id', $medicine['type_of_medicine_id'] ?? '') == $type->id)>
+                                                        {{ $type->type_name }}
+                                                    </option>
+                                                @endforeach
+                                            </select>
+                                            @error('medicines.'.$index.'.type_of_medicine_id')
+                                                <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                                            @enderror
                                         </div>
 
                                         <!-- Quantity -->
@@ -126,12 +155,27 @@
                             @endforeach
                         @else
                             <div class="medicine-row border border-gray-200 p-4 rounded-lg bg-gray-50">
-                                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
                                     <div>
                                         <label class="block text-xs font-medium text-gray-700 mb-1">Medicine</label>
                                         <input type="text" name="medicines[0][name]" required 
                                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
                                                placeholder="e.g., Paracetamol">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Type of Medicine <span class="text-red-500">*</span></label>
+                                        <select name="medicines[0][type_of_medicine_id]" required
+                                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 @error('medicines.0.type_of_medicine_id') border-red-500 @enderror">
+                                            <option value="">Select type</option>
+                                            @foreach($typeOfMedicines as $type)
+                                                <option value="{{ $type->id }}" @selected(old('medicines.0.type_of_medicine_id') == $type->id)>
+                                                    {{ $type->type_name }}
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                        @error('medicines.0.type_of_medicine_id')
+                                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                                        @enderror
                                     </div>
                                     <div>
                                         <label class="block text-xs font-medium text-gray-700 mb-1">Quantity</label>
@@ -181,6 +225,21 @@
                               placeholder="Any special notes for pharmacy...">{{ old('notes', $prescription->notes) }}</textarea>
                 </div>
 
+                <!-- Follow-Up Section (OPTIONAL - Only for Doctors) -->
+                @if(auth()->user()->role === 'Doctor')
+                    @php
+                        $hasFollowUp = $prescription->followUp && $prescription->followUp->follow_up_days;
+                        $followUpDays = old('follow_up_days', $prescription->followUp ? $prescription->followUp->follow_up_days : null);
+                        $followUpInstructions = old('follow_up_instructions', $prescription->followUp ? $prescription->followUp->instructions : '');
+                    @endphp
+                    @include('components.follow-up-form', [
+                        'showByDefault' => $hasFollowUp ? true : false,
+                        'helpText' => 'If the patient needs to return for a follow-up consultation, specify the number of days. Free consultation within the period.',
+                        'followUpDays' => $followUpDays,
+                        'followUpInstructions' => $followUpInstructions,
+                    ])
+                @endif
+
                 <!-- Buttons -->
                 <div class="flex justify-end gap-4">
                     <a href="{{ route('prescriptions.show', $prescription) }}" class="bg-gray-600 text-white px-6 py-2 rounded-lg hover:bg-gray-700 transition">
@@ -205,12 +264,22 @@ document.addEventListener('DOMContentLoaded', function() {
     addBtn.addEventListener('click', function() {
         const medicineRow = `
             <div class="medicine-row border border-gray-200 p-4 rounded-lg bg-gray-50">
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Medicine</label>
                         <input type="text" name="medicines[${medicineCount}][name]" required 
                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
                                placeholder="e.g., Paracetamol">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">Type of Medicine <span class="text-red-500">*</span></label>
+                        <select name="medicines[${medicineCount}][type_of_medicine_id]" required
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
+                            <option value="">Select type</option>
+                            @foreach($typeOfMedicines as $type)
+                                <option value="{{ $type->id }}">{{ $type->type_name }}</option>
+                            @endforeach
+                        </select>
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Quantity</label>

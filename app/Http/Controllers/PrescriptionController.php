@@ -176,10 +176,11 @@ class PrescriptionController extends Controller
         // Use policy authorization
         $this->authorize('update', $prescription);
 
-        $prescription->load(['patient', 'doctor']);
+        $prescription->load(['patient', 'doctor', 'followUp']);
         $patients = Patient::orderBy('first_name')->get();
+        $typeOfMedicines = \App\Models\TypeOfMedicine::active()->orderBy('type_name')->get();
 
-        return view('prescriptions.edit', compact('prescription', 'patients'));
+        return view('prescriptions.edit', compact('prescription', 'patients', 'typeOfMedicines'));
     }
 
     /**
@@ -196,18 +197,22 @@ class PrescriptionController extends Controller
             'notes' => 'nullable|string',
             'medicines' => 'required|array|min:1',
             'medicines.*.name' => 'required|string|max:255',
-            'medicines.*.type' => 'required|string|in:syrup,injection,iv_fluid,tablet',
+            'medicines.*.type_of_medicine_id' => 'required|exists:type_of_medicines,id',
             'medicines.*.dosage' => 'required|string|max:100',
             'medicines.*.quantity' => 'required|integer|min:1',
             'medicines.*.frequency' => 'required|string|max:100',
             'medicines.*.instructions' => 'nullable|string',
+            'follow_up_days' => 'nullable|integer|min:1|max:365',
+            'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
 
-        // Store medicines as JSON array
+        // Store medicines as JSON array with type_of_medicine_id
         $medicinesData = array_map(function($medicine) {
+            $typeOfMedicine = \App\Models\TypeOfMedicine::find($medicine['type_of_medicine_id']);
             return [
                 'name' => $medicine['name'],
-                'type' => $medicine['type'],
+                'type_of_medicine_id' => $medicine['type_of_medicine_id'],
+                'type_name' => $typeOfMedicine ? $typeOfMedicine->type_name : 'N/A',
                 'quantity' => $medicine['quantity'],
                 'dosage' => $medicine['dosage'],
                 'frequency' => $medicine['frequency'],
@@ -222,11 +227,49 @@ class PrescriptionController extends Controller
             'notes' => $validated['notes'],
         ]);
 
+        // Handle follow-up update/create
+        if (auth()->user()->role === 'Doctor') {
+            $followUpService = app(\App\Services\FollowUpService::class);
+            
+            if ($validated['follow_up_days'] ?? null) {
+                // Update or create follow-up
+                if ($prescription->followUp) {
+                    // Update existing follow-up
+                    $prescription->followUp->update([
+                        'follow_up_days' => $validated['follow_up_days'],
+                        'instructions' => $validated['follow_up_instructions'] ?? null,
+                        'follow_up_date' => $prescription->created_at->copy()->addDays($validated['follow_up_days']),
+                    ]);
+                } else {
+                    // Create new follow-up
+                    $followUpService->createFollowUp(
+                        action: $prescription,
+                        patientId: $prescription->patient_id,
+                        doctorId: $prescription->doctor_id,
+                        followUpDays: $validated['follow_up_days'],
+                        instructions: $validated['follow_up_instructions'] ?? null,
+                        actionDate: $prescription->created_at
+                    );
+                }
+            } else {
+                // Remove follow-up if days is empty
+                if ($prescription->followUp) {
+                    $prescription->followUp->delete();
+                }
+            }
+        }
+
         // Dispatch event to notify pharmacist of prescription update
         event(new \App\Events\PrescriptionUpdated($prescription));
 
+        $message = 'Prescription updated successfully! The pharmacist will see the changes.';
+        if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
+            $followUpDate = $prescription->created_at->copy()->addDays($validated['follow_up_days'])->format('M d, Y');
+            $message .= " Follow-up set for {$followUpDate}.";
+        }
+
         return redirect()->route('prescriptions.show', $prescription)
-            ->with('success', 'Prescription updated successfully! The pharmacist will see the changes.');
+            ->with('success', '✅ ' . $message);
     }
 
     /**
@@ -276,7 +319,7 @@ class PrescriptionController extends Controller
         ]);
 
         return redirect()->route('prescriptions.show', $prescription)
-            ->with('success', 'Prescription marked as dispensed');
+            ->with('success', '✅ Prescription marked as dispensed successfully!');
     }
 
     /**
@@ -294,7 +337,7 @@ class PrescriptionController extends Controller
         $prescription->delete();
 
         return redirect()->route('prescriptions.index')
-            ->with('success', "Prescription #{$prescriptionId} has been deleted successfully.");
+            ->with('success', "✅ Prescription #{$prescriptionId} has been deleted successfully!");
     }
 
     /**

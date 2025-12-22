@@ -132,11 +132,11 @@
                                 <!-- Services Provided -->
                                 <td class="px-6 py-4 text-sm">
                                     @php
-                                        // Count services for this appointment
-                                        $prescriptionsCount = \App\Models\Prescription::where('appointment_id', $appointment->id)->count();
-                                        $labRequestsCount = \App\Models\LabRequest::where('appointment_id', $appointment->id)->count();
-                                        $radiologyRequestsCount = \App\Models\RadiologyRequest::where('appointment_id', $appointment->id)->count();
-                                        $surgeriesCount = \App\Models\Surgery::where('appointment_id', $appointment->id)->count();
+                                        // Count ALL services for this PATIENT (complete overview)
+                                        $prescriptionsCount = \App\Models\Prescription::where('patient_id', $appointment->patient_id)->count();
+                                        $labRequestsCount = \App\Models\LabRequest::where('patient_id', $appointment->patient_id)->count();
+                                        $radiologyRequestsCount = \App\Models\RadiologyRequest::where('patient_id', $appointment->patient_id)->count();
+                                        $surgeriesCount = \App\Models\Surgery::where('patient_id', $appointment->patient_id)->count();
                                         $admissionsCount = \App\Models\Admission::where('patient_id', $appointment->patient_id)->count();
                                         
                                         $totalServices = $prescriptionsCount + $labRequestsCount + $radiologyRequestsCount + $surgeriesCount + $admissionsCount;

@@ -3,6 +3,18 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <!-- Success/Error Messages -->
+        @if(session('success'))
+            <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('success') }}</span>
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
+                <span class="block sm:inline">{{ session('error') }}</span>
+            </div>
+        @endif
+
         <!-- Header -->
         <div class="flex justify-between items-center mb-6">
             <div>
@@ -275,20 +287,21 @@
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     @php
+                                        // Standardized status badge colors
                                         $statusClasses = [
-                                            \App\Models\LabRequest::STATUS_PENDING_PAYMENT => 'bg-yellow-100 text-yellow-800',
-                                            \App\Models\LabRequest::STATUS_IN_PROGRESS => 'bg-blue-100 text-blue-800',
-                                            \App\Models\LabRequest::STATUS_COMPLETED => 'bg-green-100 text-green-800',
-                                            \App\Models\LabRequest::STATUS_CANCELLED => 'bg-red-100 text-red-800',
-                                            \App\Models\LabRequest::STATUS_SCHEDULED => 'bg-purple-100 text-purple-800',
+                                            'Pending Payment' => 'bg-orange-100 text-orange-800',
+                                            'In Progress' => 'bg-blue-100 text-blue-800',
+                                            'Completed' => 'bg-green-100 text-green-800',
+                                            'Cancelled' => 'bg-red-100 text-red-800',
+                                            'Scheduled' => 'bg-gray-100 text-gray-800',
                                         ];
 
                                         $statusIcons = [
-                                            \App\Models\LabRequest::STATUS_PENDING_PAYMENT => 'fa-clock',
-                                            \App\Models\LabRequest::STATUS_IN_PROGRESS => 'fa-spinner',
-                                            \App\Models\LabRequest::STATUS_COMPLETED => 'fa-check-circle',
-                                            \App\Models\LabRequest::STATUS_CANCELLED => 'fa-ban',
-                                            \App\Models\LabRequest::STATUS_SCHEDULED => 'fa-calendar-alt',
+                                            'Pending Payment' => 'fa-clock',
+                                            'In Progress' => 'fa-spinner',
+                                            'Completed' => 'fa-check-circle',
+                                            'Cancelled' => 'fa-ban',
+                                            'Scheduled' => 'fa-calendar-alt',
                                         ];
                                         $statusClass = $statusClasses[$request->status] ?? 'bg-gray-100 text-gray-800';
                                         $statusIcon = $statusIcons[$request->status] ?? 'fa-circle';
@@ -330,39 +343,64 @@
                                         }
                                     @endphp
                                     <div class="space-y-1">
-                                        <span class="px-3 py-1 rounded-full text-xs font-semibold {{ $statusClass }}">
-                                            <i class="fas {{ $statusIcon }}"></i> {{ $request->status }}
-                                        </span>
-                                        <div>
-                                            <span class="px-2 py-1 rounded-full text-xs font-semibold {{ $paymentStatusClass }}">
-                                                <i class="fas {{ $paymentStatusIcon }}"></i> {{ $request->payment_status }}
+                                        @if($request->status === \App\Models\LabRequest::STATUS_CANCELLED)
+                                            <div class="space-y-1">
+                                                <span class="px-3 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800">
+                                                    <i class="fas fa-ban"></i> Cancelled
+                                                </span>
+                                                @if($request->cancelledBy)
+                                                    <div class="text-xs text-gray-600 mt-1">
+                                                        <i class="fas fa-user-times mr-1"></i>By: {{ $request->cancelledBy->name }}
+                                                    </div>
+                                                @endif
+                                                @if($request->cancelled_at)
+                                                    <div class="text-xs text-gray-500">
+                                                        <i class="fas fa-calendar-times mr-1"></i>{{ $request->cancelled_at->format('M d, Y h:i A') }}
+                                                    </div>
+                                                @endif
+                                                @if($request->cancellation_reason)
+                                                    <div class="text-xs text-gray-600 mt-1 italic">
+                                                        <i class="fas fa-comment-alt mr-1"></i>{{ Str::limit($request->cancellation_reason, 50) }}
+                                                    </div>
+                                                @endif
+                                            </div>
+                                            {{-- Don't show payment status for cancelled requests --}}
+                                        @else
+                                            <span class="px-3 py-1 rounded-full text-xs font-semibold {{ $statusClass }}">
+                                                <i class="fas {{ $statusIcon }}"></i> {{ $request->status }}
                                             </span>
-                                            @if($request->payment_status === 'Unpaid Allowed' && $request->approved_unpaid)
-                                                <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-purple-200 text-purple-900 border border-purple-400">
-                                                    <i class="fas fa-check-circle"></i> ✓ APPROVED BY RECEPTIONIST
-                                                </div>
-                                            @endif
-                                            @if($request->payment_status === 'Unpaid')
-                                                <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-red-200 text-red-900 border border-red-400">
-                                                    <i class="fas fa-times-circle"></i> NOT APPROVED
-                                                </div>
-                                            @endif
-                                            @if($request->payment_status === 'Pending Payment')
-                                                <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-red-200 text-red-900 border border-red-400">
-                                                    <i class="fas fa-times-circle"></i> UNPAID
-                                                </div>
-                                            @endif
-                                            @if($request->payment_status === 'Partial')
-                                                <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-orange-200 text-orange-900 border border-orange-400">
-                                                    <i class="fas fa-exclamation-circle"></i> PARTIAL PAYMENT
-                                                </div>
-                                            @endif
-                                            @if($labTechMessage)
-                                                <div class="mt-1 text-xs font-semibold {{ $paymentStatusClass }} px-2 py-1 rounded">
-                                                    {{ $labTechMessage }}
-                                                </div>
-                                            @endif
-                                        </div>
+                                            {{-- Show payment status only for non-cancelled requests --}}
+                                            <div class="mt-1">
+                                                <span class="px-2 py-1 rounded-full text-xs font-semibold {{ $paymentStatusClass }}">
+                                                    <i class="fas {{ $paymentStatusIcon }}"></i> {{ $request->payment_status }}
+                                                </span>
+                                                @if($request->payment_status === 'Unpaid Allowed' && $request->approved_unpaid)
+                                                    <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-purple-200 text-purple-900 border border-purple-400">
+                                                        <i class="fas fa-check-circle"></i> ✓ APPROVED BY RECEPTIONIST
+                                                    </div>
+                                                @endif
+                                                @if($request->payment_status === 'Unpaid')
+                                                    <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-red-200 text-red-900 border border-red-400">
+                                                        <i class="fas fa-times-circle"></i> NOT APPROVED
+                                                    </div>
+                                                @endif
+                                                @if($request->payment_status === 'Pending Payment')
+                                                    <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-red-200 text-red-900 border border-red-400">
+                                                        <i class="fas fa-times-circle"></i> UNPAID
+                                                    </div>
+                                                @endif
+                                                @if($request->payment_status === 'Partial')
+                                                    <div class="mt-1 px-2 py-1 rounded text-xs font-bold bg-orange-200 text-orange-900 border border-orange-400">
+                                                        <i class="fas fa-exclamation-circle"></i> PARTIAL PAYMENT
+                                                    </div>
+                                                @endif
+                                                @if($labTechMessage)
+                                                    <div class="mt-1 text-xs font-semibold {{ $paymentStatusClass }} px-2 py-1 rounded">
+                                                        {{ $labTechMessage }}
+                                                    </div>
+                                                @endif
+                                            </div>
+                                        @endif
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-center text-sm">
@@ -371,15 +409,25 @@
                                         <i class="fas fa-eye"></i> View
                                     </a>
                                     
-                                    @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && in_array($request->payment_status, ['Unpaid', 'Pending Payment', 'Partial', 'Unpaid Allowed']))
-                                        <button onclick="openPaymentModal({{ $request->id }}, {{ $request->total_amount }}, {{ $request->paid_amount ?? 0 }}, {{ $request->discount ?? 0 }})" 
-                                                class="text-blue-600 hover:text-blue-900 font-medium mr-2">
-                                            <i class="fas fa-money-bill-wave"></i> Collect Payment
+                                    {{-- Don't show payment actions for cancelled requests --}}
+                                    @if($request->status !== \App\Models\LabRequest::STATUS_CANCELLED)
+                                        @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && in_array($request->payment_status, ['Unpaid', 'Pending Payment', 'Partial', 'Unpaid Allowed']))
+                                            <button onclick="openPaymentModal({{ $request->id }}, {{ $request->total_amount }}, {{ $request->paid_amount ?? 0 }}, {{ $request->discount ?? 0 }})" 
+                                                    class="text-blue-600 hover:text-blue-900 font-medium mr-2">
+                                                <i class="fas fa-money-bill-wave"></i> Collect Payment
+                                            </button>
+                                            <a href="{{ route('lab-requests.invoice-print', $request) }}" target="_blank"
+                                               class="text-red-600 hover:text-red-900 font-medium">
+                                                <i class="fas fa-file-pdf"></i> Invoice PDF
+                                            </a>
+                                        @endif
+                                    @endif
+
+                                    @if(auth()->user()->role === 'Receptionist' && $request->canBeCancelled())
+                                        <button onclick="openCancelModal({{ $request->id }}, 'lab-request')" 
+                                                class="text-red-600 hover:text-red-900 font-medium mr-2">
+                                            <i class="fas fa-times-circle"></i> Cancel
                                         </button>
-                                        <a href="{{ route('lab-requests.invoice-print', $request) }}" target="_blank"
-                                           class="text-red-600 hover:text-red-900 font-medium">
-                                            <i class="fas fa-file-pdf"></i> Invoice PDF
-                                        </a>
                                     @endif
                                     
                                     @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']) && 
@@ -391,22 +439,30 @@
                                         </a>
                                     @endif
 
-                                    @can('lab_request.update_status')
-                                        <form method="POST" action="{{ route('lab-requests.status', $request) }}" class="mt-3 space-y-2 text-left">
-                                            @csrf
-                                            <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Update Status</label>
-                                            <div class="flex items-center gap-2">
-                                                <select name="status" class="px-2 py-1 text-sm border border-gray-300 rounded">
-                                                    @foreach(($statusOptions ?? \App\Models\LabRequest::statusOptionsForSelect()) as $value => $label)
-                                                        <option value="{{ $value }}" @selected($request->status === $value)>{{ $label }}</option>
-                                                    @endforeach
-                                                </select>
-                                                <button type="submit" class="px-3 py-1 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700">
-                                                    Update
-                                                </button>
-                                            </div>
-                                        </form>
-                                    @endcan
+                                    @if($request->status !== \App\Models\LabRequest::STATUS_CANCELLED && $request->status !== \App\Models\LabRequest::STATUS_COMPLETED)
+                                        @can('lab_request.update_status')
+                                            <form method="POST" action="{{ route('lab-requests.status', $request) }}" class="mt-3 space-y-2 text-left">
+                                                @csrf
+                                                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Update Status</label>
+                                                <div class="flex items-center gap-2">
+                                                    <select name="status" class="px-2 py-1 text-sm border border-gray-300 rounded">
+                                                        @foreach(($statusOptions ?? [
+                                                            'Scheduled' => 'Scheduled',
+                                                            'Pending Payment' => 'Pending Payment',
+                                                            'In Progress' => 'In Progress',
+                                                            'Completed' => 'Completed',
+                                                            'Cancelled' => 'Cancelled',
+                                                        ]) as $value => $label)
+                                                            <option value="{{ $value }}" @selected($request->status === $value)>{{ $label }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                    <button type="submit" class="px-3 py-1 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700">
+                                                        Update
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        @endcan
+                                    @endif
                                 </td>
                             </tr>
                         @empty
@@ -727,6 +783,119 @@ window.onclick = function(event) {
     if (event.target === modal) {
         closePaymentModal();
     }
+}
+
+// Cancel Modal Functions
+function openCancelModal(requestId, requestType) {
+    document.getElementById('cancelRequestId').value = requestId;
+    document.getElementById('cancelRequestType').value = requestType;
+    document.getElementById('cancelModal').classList.remove('hidden');
+}
+
+function closeCancelModal() {
+    document.getElementById('cancelModal').classList.add('hidden');
+    document.getElementById('cancelForm').reset();
+}
+
+// Close cancel modal when clicking outside
+window.onclick = function(event) {
+    const paymentModal = document.getElementById('paymentModal');
+    const cancelModal = document.getElementById('cancelModal');
+    if (event.target === paymentModal) {
+        closePaymentModal();
+    }
+    if (event.target === cancelModal) {
+        closeCancelModal();
+    }
+}
+</script>
+
+<!-- Cancel Request Modal -->
+<div id="cancelModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 hidden overflow-y-auto h-full w-full z-50">
+    <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+        <div class="mt-3">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold text-red-900">⚠️ Cancel Request</h3>
+                <button onclick="closeCancelModal()" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            
+            <form id="cancelForm" method="POST" action="" class="space-y-4">
+                @csrf
+                <input type="hidden" id="cancelRequestId" name="request_id">
+                <input type="hidden" id="cancelRequestType" name="request_type">
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        Cancellation Reason <span class="text-red-500">*</span>
+                    </label>
+                    <textarea name="cancellation_reason" 
+                              rows="4" 
+                              required
+                              minlength="10"
+                              maxlength="1000"
+                              class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                              placeholder="Please provide a detailed reason for cancellation (minimum 10 characters)..."></textarea>
+                    <p class="mt-1 text-xs text-gray-500">Minimum 10 characters required</p>
+                </div>
+                
+                <div class="bg-yellow-50 border-l-4 border-yellow-400 p-3 mb-4">
+                    <div class="flex">
+                        <div class="flex-shrink-0">
+                            <i class="fas fa-exclamation-triangle text-yellow-400"></i>
+                        </div>
+                        <div class="ml-3">
+                            <p class="text-sm text-yellow-700">
+                                <strong>Warning:</strong> This action cannot be undone. The request will be marked as cancelled.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="flex gap-3">
+                    <button type="button" 
+                            onclick="closeCancelModal()" 
+                            class="flex-1 bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700">
+                        <i class="fas fa-times mr-2"></i>Cancel
+                    </button>
+                    <button type="submit" 
+                            class="flex-1 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">
+                        <i class="fas fa-ban mr-2"></i>Confirm Cancellation
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+// Update cancel form action based on request type
+document.getElementById('cancelRequestType').addEventListener('change', function() {
+    const requestId = document.getElementById('cancelRequestId').value;
+    const requestType = this.value;
+    const form = document.getElementById('cancelForm');
+    
+    if (requestType === 'lab-request') {
+        form.action = "{{ url('/lab-requests') }}/" + requestId + "/cancel";
+    } else if (requestType === 'surgery') {
+        form.action = "{{ url('/surgeries') }}/" + requestId + "/cancel";
+    }
+});
+
+// Set form action when modal opens
+function openCancelModal(requestId, requestType) {
+    document.getElementById('cancelRequestId').value = requestId;
+    document.getElementById('cancelRequestType').value = requestType;
+    const form = document.getElementById('cancelForm');
+    
+    if (requestType === 'lab-request') {
+        form.action = "{{ url('/lab-requests') }}/" + requestId + "/cancel";
+    } else if (requestType === 'surgery') {
+        form.action = "{{ url('/surgeries') }}/" + requestId + "/cancel";
+    }
+    
+    document.getElementById('cancelModal').classList.remove('hidden');
 }
 </script>
 
