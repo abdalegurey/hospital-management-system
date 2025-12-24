@@ -357,7 +357,8 @@ class LabTestController extends Controller
     {
         $labTest->load(['patient', 'doctor', 'appointment', 'requestItems.testCategory']);
         
-        $pdf = \PDF::loadView('lab-tests.request-pdf', compact('labTest'));
+        $pdf = \PDF::loadView('lab-tests.request-pdf', compact('labTest'))
+            ->setPaper('a5', 'portrait');
         return $pdf->stream('Lab_Request_' . $labTest->id . '.pdf');
     }
 
@@ -373,7 +374,8 @@ class LabTestController extends Controller
 
         $labTest->load(['patient', 'doctor', 'appointment', 'requestItems.testCategory', 'technicianUser']);
         
-        $pdf = \PDF::loadView('lab-tests.result-pdf', compact('labTest'));
+        $pdf = \PDF::loadView('lab-tests.result-pdf', compact('labTest'))
+            ->setPaper('a5', 'portrait');
         return $pdf->stream('Lab_Result_' . $labTest->id . '.pdf');
     }
 }

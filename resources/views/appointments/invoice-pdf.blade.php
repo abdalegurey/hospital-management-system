@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Appointment Invoice - #{{ $appointment->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Appointment Invoice - #' . $appointment->id)
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -14,22 +14,21 @@
             font-size: 12px;
             line-height: 1.4;
             color: #333;
-            padding: 20px;
         }
-        .header {
+        .invoice-header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
             color: white;
-            margin-bottom: 30px;
+            margin-bottom: 20px;
             border-radius: 5px;
         }
-        .header h1 {
-            font-size: 28px;
+        .invoice-header h1 {
+            font-size: 24px;
             margin-bottom: 5px;
         }
-        .header p {
-            font-size: 14px;
+        .invoice-header p {
+            font-size: 12px;
             opacity: 0.9;
         }
         .invoice-info {
@@ -163,9 +162,10 @@
             font-size: 10px;
         }
     </style>
-</head>
-<body>
-    <div class="header">
+@endsection
+
+@section('content')
+    <div class="invoice-header">
         <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
         <p>Appointment Invoice</p>
     </div>
@@ -327,14 +327,14 @@
     </div>
     @endif
 
-    <div class="footer">
-        <p><strong>Hospital Management System</strong></p>
-        <p>Invoice Generated on {{ now()->format('M d, Y H:i:s') }}</p>
-        <p>This is a computer-generated invoice and does not require a signature.</p>
-        @if($appointment->paymentReceiver)
-        <p>Processed by: {{ $appointment->paymentReceiver->name }}</p>
-        @endif
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p><strong>Hospital Management System</strong></p>
+    <p>Invoice Generated on {{ now()->format('M d, Y H:i:s') }}</p>
+    <p>This is a computer-generated invoice and does not require a signature.</p>
+    @if($appointment->paymentReceiver)
+    <p>Processed by: {{ $appointment->paymentReceiver->name }}</p>
+    @endif
+@endsection
 

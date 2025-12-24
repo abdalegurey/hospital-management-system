@@ -1,15 +1,13 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Admissions Payment Report</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Admissions Payment Report')
+
+@section('styles')
+<style>
         body { 
-            font-family: DejaVu Sans, Arial, sans-serif; 
+            font-family: 'DejaVu Sans', Arial, sans-serif; 
             font-size: 10px; 
             color: #333; 
-            margin: 0;
-            padding: 10px;
         }
         .header {
             text-align: center;
@@ -104,8 +102,9 @@
             color: #666;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <div class="header">
         <h1>🏥 Patient Admissions Payment Report</h1>
         <p>Generated on: {{ date('F d, Y h:i A') }}</p>
@@ -136,6 +135,16 @@
                 ${{ number_format($totalAmount - $totalPaid, 2) }}
             </div>
         </div>
+        <div class="summary-row">
+            <div class="summary-cell">Total Equipment Cost</div>
+            <div class="summary-value">${{ number_format($totalEquipment ?? 0, 2) }}</div>
+            <div class="summary-cell"></div>
+            <div class="summary-value"></div>
+            <div class="summary-cell"></div>
+            <div class="summary-value"></div>
+            <div class="summary-cell"></div>
+            <div class="summary-value"></div>
+        </div>
     </div>
 
     <!-- Admissions Table -->
@@ -145,15 +154,16 @@
                 <th style="width: 5%;">ID</th>
                 <th style="width: 12%;">Patient</th>
                 <th style="width: 10%;">Doctor</th>
-                <th style="width: 10%;">Ward</th>
-                <th style="width: 6%;">Bed #</th>
+                <th style="width: 9%;">Ward</th>
+                <th style="width: 5%;">Bed #</th>
                 <th style="width: 8%;">Admission Date</th>
                 <th style="width: 8%;">Discharge Date</th>
                 <th style="width: 6%;">Days</th>
                 <th style="width: 7%;">Rate/Night</th>
+                <th style="width: 8%;">Equipment</th>
                 <th style="width: 8%;">Total Amount</th>
-                <th style="width: 8%;">Amount Paid</th>
-                <th style="width: 8%;">Balance</th>
+                <th style="width: 7%;">Amount Paid</th>
+                <th style="width: 7%;">Balance</th>
                 <th style="width: 6%;">Status</th>
             </tr>
         </thead>
@@ -162,7 +172,9 @@
                 @php
                     $daysAdmitted = $admission->admission_date->diffInDays($admission->discharge_date ?? now());
                     $daysAdmitted = max($daysAdmitted, 1);
-                    $totalAmount = $daysAdmitted * $admission->nightly_rate;
+                    $wardTotal = $daysAdmitted * $admission->nightly_rate;
+                    $equipmentTotal = $admission->equipmentUsages->sum('total_cost');
+                    $totalAmount = $admission->total_amount ?? ($wardTotal + $equipmentTotal);
                     $amountPaid = $admission->amount_paid ?? 0;
                     $balance = max(0, $totalAmount - $amountPaid);
                     $paymentStatus = $admission->payment_status ?? 'Unpaid';
@@ -177,6 +189,7 @@
                     <td>{{ $admission->discharge_date ? $admission->discharge_date->format('M d, Y') : 'Active' }}</td>
                     <td class="text-center">{{ $daysAdmitted }}</td>
                     <td class="text-right">${{ number_format($admission->nightly_rate, 2) }}</td>
+                    <td class="text-right">${{ number_format($equipmentTotal, 2) }}</td>
                     <td class="text-right"><strong>${{ number_format($totalAmount, 2) }}</strong></td>
                     <td class="text-right" style="color: #059669; font-weight: bold;">${{ number_format($amountPaid, 2) }}</td>
                     <td class="text-right" style="color: {{ $balance > 0 ? '#dc2626' : '#059669' }}; font-weight: bold;">
@@ -202,12 +215,12 @@
         </tbody>
     </table>
 
-    <div class="footer">
-        <p>This is a computer-generated report. No signature required.</p>
-        <p>Page 1 of 1</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>This is a computer-generated report. No signature required.</p>
+    <p>Page 1 of 1</p>
+@endsection
 
 
 

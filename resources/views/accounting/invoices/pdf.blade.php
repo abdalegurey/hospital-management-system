@@ -1,9 +1,12 @@
-<html>
-<head>
-    <style>
-        body { font-family: DejaVu Sans, sans-serif; font-size: 12px; margin: 20px; }
+@extends('layouts.pdf')
+
+@section('title', 'Invoice ' . ($invoice->invoice_number ?? 'INV-' . $invoice->id))
+
+@section('styles')
+<style>
+        body { font-family: 'DejaVu Sans', sans-serif; font-size: 12px; }
         .header { text-align: center; margin-bottom: 30px; }
-        .header h1 { margin: 0; font-size: 24px; }
+        .header h1 { margin: 0; font-size: 20px; }
         .header p { margin: 5px 0; color: #666; }
         .invoice-info { display: table; width: 100%; margin-bottom: 20px; }
         .invoice-info-left { display: table-cell; width: 50%; vertical-align: top; }
@@ -22,8 +25,9 @@
         .status-partial { background-color: #fef3c7; color: #92400e; }
         .footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid #ddd; text-align: center; color: #666; font-size: 10px; }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <div class="header">
         <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
         <p>Invoice</p>
@@ -145,12 +149,12 @@
     </div>
     @endif
 
-    <div class="footer">
-        <p>Generated on {{ now()->format('M d, Y H:i') }} | Hospital Management System</p>
-        <p>This is a computer-generated invoice and does not require a signature.</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Generated on {{ now()->format('M d, Y H:i') }} | Hospital Management System</p>
+    <p>This is a computer-generated invoice and does not require a signature.</p>
+@endsection
 
 
 

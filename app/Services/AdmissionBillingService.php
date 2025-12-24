@@ -12,20 +12,82 @@ class AdmissionBillingService
     /**
      * Calculate the total bill for an admission
      * Formula: nights * nightly_rate - discount
+     * If admission is discharged, uses stored total_amount and recalculates components for display
      */
     public function calculateBill(Admission $admission): array
     {
-        $nights = $admission->calculateNights();
-        $subtotal = $nights * $admission->nightly_rate;
-        $totalAmount = max(0, $subtotal - $admission->discount);
-        $amountPaid = $admission->amount_paid;
+        // Ensure equipment relationships are loaded
+        if (!$admission->relationLoaded('equipmentUsages')) {
+            $admission->load('equipmentUsages');
+        }
+        
+        // Calculate days/nights based on actual discharge date if available
+        $nights = $admission->calculateDays(); // Uses discharge_date if available, otherwise expected_discharge_date or now()
+        $nightlyRate = $admission->nightly_rate ?? ($admission->ward->price_per_day ?? 5.00);
+        
+        // If patient is discharged and total_amount is set, recalculate components correctly
+        if (in_array($admission->status, ['Discharged', 'Early Discharge']) && $admission->discharge_date && $admission->total_amount > 0) {
+            // For discharged patients, recalculate components based on actual discharge date
+            // Count calendar days: Dec 22 to Dec 23 = 2 days
+            $admissionDate = $admission->admission_date;
+            $dischargeDate = $admission->discharge_date;
+            $start = $admissionDate->copy()->startOfDay();
+            $end = $dischargeDate->copy()->startOfDay();
+            $nights = max(1, $start->diffInDays($end) + 1); // Add 1 to count both start and end days
+            
+            // Recalculate ward subtotal: nights × nightly_rate
+            $wardSubtotal = $nights * $nightlyRate;
+            
+            // Recalculate equipment costs based on actual discharge date
+            // Formula: equipment_price × (discharge_date - admission_date) for per_day equipment
+            $equipmentTotal = 0;
+            foreach ($admission->equipmentUsages as $usage) {
+                $equipment = $usage->equipment;
+                if (!$equipment) {
+                    continue;
+                }
+                
+                // Calculate usage duration based on admission → discharge
+                if ($usage->usage_type === 'per_day') {
+                    // Equipment used per day: multiply price by total days
+                    $usageDuration = $nights;
+                } else {
+                    // Equipment used per hour: multiply price by total hours
+                    $usageDuration = $nights * 24; // Convert days to hours
+                }
+                
+                // Compute: equipment_cost = equipment_price × usage_duration
+                $equipmentCost = $equipment->rental_price * $usageDuration;
+                $equipmentTotal += $equipmentCost;
+            }
+            
+            // Calculate subtotal from components (ward + equipment)
+            $subtotal = $wardSubtotal + $equipmentTotal;
+            
+            // Apply discount if any
+            $totalAmount = max(0, $subtotal - ((float)$admission->discount ?? 0));
+            
+            // Use recalculated components directly - they match what was calculated during discharge
+        } else {
+            // Calculate dynamically for non-discharged patients
+            $wardSubtotal = $nights * $nightlyRate;
+            $equipmentTotal = $admission->equipmentUsages->sum(function($usage) {
+                return (float)($usage->total_cost ?? 0);
+            });
+            $subtotal = $wardSubtotal + $equipmentTotal;
+            $totalAmount = max(0, $subtotal - ((float)$admission->discount ?? 0));
+        }
+        
+        $amountPaid = $admission->amount_paid ?? 0;
         $balance = max(0, $totalAmount - $amountPaid);
 
         return [
             'nights' => $nights,
-            'nightly_rate' => $admission->nightly_rate,
+            'nightly_rate' => $nightlyRate,
+            'ward_subtotal' => $wardSubtotal,
+            'equipment_total' => $equipmentTotal,
             'subtotal' => $subtotal,
-            'discount' => $admission->discount,
+            'discount' => $admission->discount ?? 0,
             'total_amount' => $totalAmount,
             'total_bill_amount' => $totalAmount, // Alias for consistency
             'amount_paid' => $amountPaid,

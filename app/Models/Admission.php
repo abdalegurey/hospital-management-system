@@ -93,6 +93,11 @@ class Admission extends Model
 		return $this->hasMany(AdmissionPayment::class);
 	}
 
+	public function equipmentUsages()
+	{
+		return $this->hasMany(AdmissionEquipment::class);
+	}
+
 	/**
 	 * Get the follow-up record for this admission (polymorphic).
 	 */
@@ -163,9 +168,20 @@ class Admission extends Model
 		try {
 			$this->status = 'Discharged';
 			$this->discharge_date = $this->expected_discharge_date;
+			
+			// Recalculate billing based on actual discharge date
+			// Calculate days: discharge_date - admission_date
+			$days = max(1, $this->admission_date->diffInDays($this->discharge_date));
+			$pricePerDay = $this->ward->price_per_day ?? $this->nightly_rate ?? 5.00;
+			$wardTotal = $days * $pricePerDay;
+			
+			// Add equipment costs
+			$equipmentTotal = $this->equipmentUsages()->sum('total_cost');
+			$this->total_amount = $wardTotal + $equipmentTotal;
+			
 			$this->save();
 
-			// Free ward capacity
+			// Free ward capacity (remaining capacity increases by 1)
 			if ($this->ward) {
 				$this->ward->releaseBed();
 			}
@@ -194,9 +210,20 @@ class Admission extends Model
 			if ($dischargedBy) {
 				$this->discharged_by = $dischargedBy;
 			}
+			
+			// Recalculate billing based on actual discharge date
+			// Calculate days: discharge_date - admission_date
+			$days = max(1, $this->admission_date->diffInDays($this->discharge_date));
+			$pricePerDay = $this->ward->price_per_day ?? $this->nightly_rate ?? 5.00;
+			$wardTotal = $days * $pricePerDay;
+			
+			// Add equipment costs
+			$equipmentTotal = $this->equipmentUsages()->sum('total_cost');
+			$this->total_amount = $wardTotal + $equipmentTotal;
+			
 			$this->save();
 
-			// Free ward capacity immediately
+			// Free ward capacity immediately (remaining capacity increases by 1)
 			if ($this->ward) {
 				$this->ward->releaseBed();
 			}
@@ -229,7 +256,19 @@ class Admission extends Model
 				}
 			}
 
-			// If moving from active to discharged, free capacity
+			// Recalculate billing when patient is discharged
+			if ($isNowDischarged && $this->discharge_date) {
+				// Calculate days: discharge_date - admission_date
+				$days = max(1, $this->admission_date->diffInDays($this->discharge_date));
+				$pricePerDay = $this->ward->price_per_day ?? $this->nightly_rate ?? 5.00;
+				$wardTotal = $days * $pricePerDay;
+				
+				// Add equipment costs
+				$equipmentTotal = $this->equipmentUsages()->sum('total_cost');
+				$this->total_amount = $wardTotal + $equipmentTotal;
+			}
+
+			// If moving from active to discharged, free capacity (remaining capacity increases by 1)
 			if ($wasActive && $isNowDischarged && $this->ward) {
 				$this->ward->releaseBed();
 			}
@@ -253,11 +292,30 @@ class Admission extends Model
 
 	/**
 	 * Calculate the number of days between admission and discharge (or expected discharge date)
+	 * Counts calendar days (e.g., Dec 22 to Dec 23 = 2 days)
 	 */
 	public function calculateDays(): int
 	{
+		if (!$this->admission_date) {
+			return 1;
+		}
+		
 		$endDate = $this->discharge_date ?? $this->expected_discharge_date ?? now();
-		return max(1, $this->admission_date->diffInDays($endDate));
+		
+		// Count calendar days: if admission is Dec 22 and discharge is Dec 23, that's 2 days
+		// Use startOfDay() to normalize times and count each calendar day
+		$start = $this->admission_date->copy()->startOfDay();
+		$end = $endDate->copy()->startOfDay();
+		
+		// Calculate difference in calendar days
+		$days = $start->diffInDays($end);
+		
+		// Always add 1 because we count both the admission day and discharge day
+		// Example: Dec 22 to Dec 23 = 2 calendar days (Dec 22 is day 1, Dec 23 is day 2)
+		$days = $days + 1;
+		
+		// Ensure minimum 1 day
+		return max(1, $days);
 	}
 
 	/**

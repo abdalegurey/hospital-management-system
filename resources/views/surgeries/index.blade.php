@@ -164,19 +164,43 @@
                                 <span class="px-2 py-1 rounded text-xs font-bold {{ $map[$surgery->status] ?? 'bg-gray-100 text-gray-800' }}">
                                     {{ ucfirst(str_replace('_',' ', $surgery->status)) }}
                                 </span>
-                                @if($surgery->status === 'cancelled' && $surgery->cancelled_at)
-                                    <div class="text-xs text-gray-500 mt-1">
-                                        Cancelled: {{ $surgery->cancelled_at->format('M d, Y') }}
-                                    </div>
+                                @if($surgery->status === 'cancelled')
+                                    @php
+                                        $cancelledByUser = $surgery->cancelledBy ?? null;
+                                    @endphp
+                                    @if($cancelledByUser)
+                                        <div class="text-xs text-gray-800 mt-2 px-2 py-1 bg-gray-100 rounded border-l-2 border-red-500">
+                                            <i class="fas fa-user-times mr-1 text-red-600"></i><strong>Cancelled by:</strong> <span class="font-semibold text-gray-900">{{ $cancelledByUser->name }}</span>
+                                        </div>
+                                    @elseif($surgery->cancelled_by)
+                                        <div class="text-xs text-gray-800 mt-2 px-2 py-1 bg-gray-100 rounded border-l-2 border-red-500">
+                                            <i class="fas fa-user-times mr-1 text-red-600"></i><strong>Cancelled by:</strong> <span class="font-semibold text-gray-900">User ID #{{ $surgery->cancelled_by }}</span>
+                                        </div>
+                                    @else
+                                        <div class="text-xs text-gray-600 mt-2 px-2 py-1 bg-gray-100 rounded border-l-2 border-gray-400">
+                                            <i class="fas fa-user-times mr-1"></i><strong>Cancelled by:</strong> <span class="italic">Unknown</span>
+                                        </div>
+                                    @endif
+                                    @if($surgery->cancelled_at)
+                                        <div class="text-xs text-gray-500 mt-1">
+                                            <i class="fas fa-calendar-times mr-1"></i>{{ $surgery->cancelled_at->format('M d, Y h:i A') }}
+                                        </div>
+                                    @endif
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-center">
                                 <div class="inline-flex gap-2">
                                     <a href="{{ route('surgeries.show', $surgery) }}" class="text-blue-600 hover:text-blue-800" title="View"><i class="fas fa-eye"></i></a>
-                                    <a href="{{ route('surgeries.edit', $surgery) }}" class="text-green-600 hover:text-green-800" title="Edit"><i class="fas fa-edit"></i></a>
+                                    @if($surgery->status !== 'cancelled')
+                                        <a href="{{ route('surgeries.edit', $surgery) }}" class="text-green-600 hover:text-green-800" title="Edit"><i class="fas fa-edit"></i></a>
+                                    @endif
                                     <a href="{{ route('surgeries.letter-print', $surgery) }}" target="_blank" class="text-indigo-600 hover:text-indigo-800" title="Print Letter"><i class="fas fa-file-alt"></i></a>
                                     <a href="{{ route('surgeries.invoice-print', $surgery) }}" target="_blank" class="text-red-600 hover:text-red-800" title="Invoice PDF"><i class="fas fa-file-pdf"></i></a>
-                                    @if($surgery->status !== 'completed')
+                                    @if(in_array(strtolower(auth()->user()->role), ['receptionist', 'admin', 'doctor']))
+                                    <a href="{{ route('surgeries.receptionist-invoice-print', $surgery) }}" target="_blank" class="text-purple-600 hover:text-purple-800" title="Receptionist Invoice"><i class="fas fa-receipt"></i></a>
+                                    <a href="{{ route('surgeries.receptionist-consent-form', $surgery) }}" target="_blank" class="text-teal-600 hover:text-teal-800" title="Consent Form"><i class="fas fa-file-contract"></i></a>
+                                    @endif
+                                    @if(($surgery->status !== 'completed' && $surgery->status !== 'cancelled') && (auth()->user()->role === 'Receptionist' || auth()->user()->role === 'Admin'))
                                         <form method="POST" action="{{ route('surgeries.confirmPayment', $surgery) }}">
                                             @csrf
                                             <button type="submit" class="text-purple-600 hover:text-purple-800" title="Confirm Payment"><i class="fas fa-money-bill-wave"></i></button>
@@ -440,21 +464,41 @@ window.onclick = function(event) {
                                     @endif">
                                     {{ ucfirst(str_replace('_', ' ', $surgery->status)) }}
                                 </span>
-                                @if($surgery->status === 'cancelled' && $surgery->cancelled_at)
-                                    <div class="text-xs text-gray-500 mt-1">
-                                        <i class="fas fa-ban"></i> Cancelled: {{ $surgery->cancelled_at->format('M d, Y') }}
-                                    </div>
+                                @if($surgery->status === 'cancelled')
+                                    @php
+                                        $cancelledByUser = $surgery->cancelledBy ?? null;
+                                    @endphp
+                                    @if($cancelledByUser)
+                                        <div class="text-xs text-gray-800 mt-2 px-2 py-1 bg-gray-100 rounded border-l-2 border-red-500">
+                                            <i class="fas fa-user-times mr-1 text-red-600"></i><strong>Cancelled by:</strong> <span class="font-semibold text-gray-900">{{ $cancelledByUser->name }}</span>
+                                        </div>
+                                    @elseif($surgery->cancelled_by)
+                                        <div class="text-xs text-gray-800 mt-2 px-2 py-1 bg-gray-100 rounded border-l-2 border-red-500">
+                                            <i class="fas fa-user-times mr-1 text-red-600"></i><strong>Cancelled by:</strong> <span class="font-semibold text-gray-900">User ID #{{ $surgery->cancelled_by }}</span>
+                                        </div>
+                                    @else
+                                        <div class="text-xs text-gray-600 mt-2 px-2 py-1 bg-gray-100 rounded border-l-2 border-gray-400">
+                                            <i class="fas fa-user-times mr-1"></i><strong>Cancelled by:</strong> <span class="italic">Unknown</span>
+                                        </div>
+                                    @endif
+                                    @if($surgery->cancelled_at)
+                                        <div class="text-xs text-gray-500 mt-1">
+                                            <i class="fas fa-calendar-times mr-1"></i>{{ $surgery->cancelled_at->format('M d, Y h:i A') }}
+                                        </div>
+                                    @endif
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-sm">
                                 <div class="flex items-center gap-2">
                                     <a href="{{ route('surgeries.show', $surgery) }}" class="text-blue-600 hover:text-blue-900">View</a>
-                                    @if(auth()->user()->role === 'Receptionist' && $surgery->canBeCancelled())
-                                        <button onclick="openCancelModal({{ $surgery->id }}, 'surgery')" 
-                                                class="text-red-600 hover:text-red-900" 
-                                                title="Cancel Surgery">
-                                            <i class="fas fa-times-circle"></i> Cancel
-                                        </button>
+                                    @if(auth()->user()->role === 'Receptionist' || auth()->user()->role === 'Admin')
+                                        @if($surgery->canBeCancelled())
+                                            <button onclick="openCancelModal({{ $surgery->id }}, 'surgery')" 
+                                                    class="text-red-600 hover:text-red-900" 
+                                                    title="Cancel Surgery">
+                                                <i class="fas fa-times-circle"></i> Cancel
+                                            </button>
+                                        @endif
                                     @endif
                                 </div>
                             </td>

@@ -1,14 +1,18 @@
-<html>
-<head>
-    <style>
-        body { font-family: DejaVu Sans, sans-serif; font-size: 12px; }
+@extends('layouts.pdf')
+
+@section('title', 'Invoice ' . $invoice->invoice_number)
+
+@section('styles')
+<style>
+        body { font-family: 'DejaVu Sans', sans-serif; font-size: 12px; }
         .table { width: 100%; border-collapse: collapse; }
         .table th, .table td { border: 1px solid #ddd; padding: 6px; }
         .right { text-align: right; }
         .muted { color: #666; }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <h2>Invoice {{ $invoice->invoice_number }}</h2>
     <table class="table" style="margin-bottom:10px">
         <tr>
@@ -75,8 +79,11 @@
     @if($invoice->notes)
         <p class="muted" style="margin-top:15px"><strong>Notes:</strong> {{ $invoice->notes }}</p>
     @endif
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Hospital Management System | Generated on {{ now()->format('F d, Y h:i A') }}</p>
+@endsection
 
 
 

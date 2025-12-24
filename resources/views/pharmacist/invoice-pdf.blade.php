@@ -1,11 +1,11 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Invoice {{ $invoice->invoice_number }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Invoice ' . $invoice->invoice_number)
+
+@section('styles')
+<style>
         body {
-            font-family: Arial, sans-serif;
+            font-family: 'DejaVu Sans', Arial, sans-serif;
             font-size: 12px;
             color: #333;
         }
@@ -15,11 +15,11 @@
             padding-bottom: 20px;
         }
         .header h1 {
-            font-size: 24px;
+            font-size: 20px;
             margin-bottom: 10px;
         }
         .header h2 {
-            font-size: 18px;
+            font-size: 16px;
             text-align: right;
             margin-bottom: 15px;
         }
@@ -101,8 +101,9 @@
             border-radius: 5px;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <!-- Payment Status Watermark -->
     @if($invoice->payment_status === 'paid')
         <div class="watermark paid">PAID</div>
@@ -323,11 +324,10 @@
     </div>
     @endif
 
-    <!-- Footer -->
-    <div class="footer">
-        <p style="margin: 5px 0;"><strong>Thank you for your business!</strong></p>
-        <p style="margin: 5px 0;">This is a computer-generated invoice.</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p style="margin: 5px 0;"><strong>Thank you for your business!</strong></p>
+    <p style="margin: 5px 0;">This is a computer-generated invoice.</p>
+@endsection
 

@@ -755,12 +755,35 @@
         <!-- ⚙️ MASTER DATA -->
         <!-- ============================================ -->
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">⚙️ Master Data</li>
-
+        
         <!-- Type of Medicines -->
         <li class="relative">
           <a href="{{ route('type-of-medicines.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-pills text-xl mr-4"></i>
             <span>💊 Type of Medicines</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'HR_Manager']))
+        <!-- ============================================ -->
+        <!-- 🛠 Equipment Management -->
+        <!-- ============================================ -->
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">🛠 Equipment Management</li>
+
+        <!-- Equipment List -->
+        <li class="relative">
+          <a href="{{ route('equipment.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('equipment.index') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-tools text-xl mr-4"></i>
+            <span>Equipment List</span>
+          </a>
+        </li>
+
+        <!-- Add Equipment -->
+        <li class="relative">
+          <a href="{{ route('equipment.create') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('equipment.create') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-plus-circle text-xl mr-4"></i>
+            <span>Add Equipment</span>
           </a>
         </li>
       @endif

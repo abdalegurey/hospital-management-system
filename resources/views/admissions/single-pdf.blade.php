@@ -1,15 +1,13 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Admission #{{ $admission->id }} - {{ $admission->patient->first_name }} {{ $admission->patient->last_name }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Admission #' . $admission->id . ' - ' . $admission->patient->first_name . ' ' . $admission->patient->last_name)
+
+@section('styles')
+<style>
         body { 
-            font-family: DejaVu Sans, Arial, sans-serif; 
+            font-family: 'DejaVu Sans', Arial, sans-serif; 
             font-size: 11px; 
             color: #333; 
-            margin: 0;
-            padding: 15px;
         }
         .header {
             text-align: center;
@@ -142,8 +140,9 @@
             color: #666;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <div class="header">
         <h1>🏥 Patient Admission Report</h1>
         <p>Hospital Management System</p>
@@ -179,7 +178,7 @@
             <span style="background-color: rgba(255,255,255,0.25); padding: 4px 12px; border-radius: 6px; font-weight: bold; font-size: 15px;">
                 {{ strtoupper($admission->payment_status) }}
             </span>
-            @if($balance > 0)
+            @if(($canSeeFinancials ?? false) && $balance > 0)
                 <span style="margin-left: 10px; background-color: rgba(255,255,255,0.2); padding: 4px 12px; border-radius: 6px;">
                     Balance: ${{ number_format($balance, 2) }}
                 </span>
@@ -321,11 +320,73 @@
         </div>
     </div>
 
+    <!-- Equipment Usage -->
+    @if(($canSeeFinancials ?? false) && $admission->equipmentUsages && $admission->equipmentUsages->count() > 0)
+    <div class="section">
+        <div class="section-title">Equipment Usage</div>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 30%;">Equipment</th>
+                    <th style="width: 15%;">Usage Type</th>
+                    <th style="width: 15%;">Quantity</th>
+                    <th style="width: 20%;">Unit Price</th>
+                    <th style="width: 20%;">Total Cost</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($admission->equipmentUsages as $usage)
+                    <tr>
+                        <td>{{ optional($usage->equipment)->name ?? 'N/A' }}</td>
+                        <td>
+                            @if($usage->usage_type === 'per_day')
+                                Per Day
+                            @elseif($usage->usage_type === 'per_hour')
+                                Per Hour
+                            @else
+                                {{ ucfirst($usage->usage_type) }}
+                            @endif
+                        </td>
+                        <td class="text-center">{{ $usage->quantity }}</td>
+                        <td class="text-right">${{ number_format($usage->unit_price ?? 0, 2) }}</td>
+                        <td class="text-right">${{ number_format($usage->total_cost ?? 0, 2) }}</td>
+                    </tr>
+                @endforeach
+                <tr style="background-color: #F9FAFB; font-weight: bold;">
+                    <td colspan="4" class="text-right">Total Equipment Charges:</td>
+                    <td class="text-right">${{ number_format($equipmentTotal ?? 0, 2) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    @endif
+
     <!-- Payment Summary -->
+    @if($canSeeFinancials ?? false)
     <div class="section">
         <div class="section-title">Payment Summary</div>
         <div class="summary-box">
             <table>
+                <tr>
+                    <td style="padding: 12px; text-align: right; font-weight: bold; color: #374151;">Ward Subtotal:</td>
+                    <td style="padding: 12px; text-align: right; font-weight: bold; color: #1F2937;">
+                        ${{ number_format($wardSubtotal ?? 0, 2) }}
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding: 12px; text-align: right; font-weight: bold; color: #374151;">Equipment Charges:</td>
+                    <td style="padding: 12px; text-align: right; font-weight: bold; color: #1F2937;">
+                        ${{ number_format($equipmentTotal ?? 0, 2) }}
+                    </td>
+                </tr>
+                @if(($discount ?? 0) > 0)
+                <tr style="background-color: #FEF3C7;">
+                    <td style="padding: 12px; text-align: right; font-weight: bold; color: #92400e;">Discount:</td>
+                    <td style="padding: 12px; text-align: right; font-weight: bold; color: #92400e;">
+                        - ${{ number_format($discount, 2) }}
+                    </td>
+                </tr>
+                @endif
                 <tr>
                     <td style="padding: 12px; text-align: right; font-weight: bold; color: #374151;">Total Amount:</td>
                     <td style="padding: 12px; text-align: right; font-size: 16px; font-weight: bold; color: #1F2937;">${{ number_format($totalAmount, 2) }}</td>
@@ -379,9 +440,10 @@
             </table>
         </div>
     </div>
+    @endif
 
     <!-- Payment History -->
-    @if($paymentHistory->count() > 0)
+    @if(($canSeeFinancials ?? false) && $paymentHistory->count() > 0)
     <div class="section">
         <div class="section-title">Payment History</div>
         <table>
@@ -438,10 +500,10 @@
     </div>
     @endif
 
-    <div class="footer">
-        <p>This is a computer-generated report. No signature required.</p>
-        <p>Page 1 of 1</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>This is a computer-generated report. No signature required.</p>
+    <p>Page 1 of 1</p>
+@endsection
 

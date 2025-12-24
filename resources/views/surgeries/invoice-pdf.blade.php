@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Surgery Invoice - #{{ $surgery->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Surgery Invoice - #' . $surgery->id)
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -14,22 +14,21 @@
             font-size: 12px;
             line-height: 1.4;
             color: #333;
-            padding: 20px;
         }
-        .header {
+        .invoice-header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%);
             color: white;
-            margin-bottom: 30px;
+            margin-bottom: 20px;
             border-radius: 5px;
         }
-        .header h1 {
-            font-size: 28px;
+        .invoice-header h1 {
+            font-size: 24px;
             margin-bottom: 5px;
         }
-        .header p {
-            font-size: 14px;
+        .invoice-header p {
+            font-size: 12px;
             opacity: 0.9;
         }
         .invoice-info {
@@ -162,9 +161,10 @@
             font-size: 10px;
         }
     </style>
-</head>
-<body>
-    <div class="header">
+@endsection
+
+@section('content')
+    <div class="invoice-header">
         <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
         <p>Surgery Invoice</p>
     </div>
@@ -337,8 +337,14 @@
         <p>Processed by: {{ $surgery->paymentReceivedBy->name ?? (($surgery->paymentReceivedBy->first_name ?? '') . ' ' . ($surgery->paymentReceivedBy->last_name ?? '')) }}</p>
         @endif
     </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Hospital Management System | Generated on {{ now()->format('F d, Y h:i A') }}</p>
+    <p>This is a computer-generated invoice. No signature required.</p>
+@endsection
+
+
 
 
 

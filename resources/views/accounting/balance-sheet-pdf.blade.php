@@ -1,15 +1,13 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Balance Sheet - {{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('F d, Y') }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Balance Sheet - ' . \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('F d, Y'))
+
+@section('styles')
+<style>
         body {
-            font-family: DejaVu Sans, Arial, sans-serif;
+            font-family: 'DejaVu Sans', Arial, sans-serif;
             font-size: 11px;
             color: #333;
-            margin: 0;
-            padding: 20px;
         }
         .header {
             text-align: center;
@@ -19,12 +17,12 @@
         }
         .header h1 {
             margin: 0;
-            font-size: 24px;
+            font-size: 20px;
             font-weight: bold;
             color: #4F46E5;
         }
         .header .subtitle {
-            font-size: 14px;
+            font-size: 12px;
             color: #666;
             margin-top: 5px;
         }
@@ -172,8 +170,9 @@
             color: #78350F;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <div class="header">
         <h1>⚖️ BALANCE SHEET</h1>
         <p class="subtitle">Hospital Management System</p>
@@ -315,12 +314,14 @@
         </ul>
     </div>
 
-    <div class="footer">
-        <p>This is a computer-generated financial statement.</p>
-        <p>Hospital Management System | Accounting Department</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>This is a computer-generated financial statement.</p>
+    <p>Hospital Management System | Accounting Department</p>
+@endsection
+
+
 
 
 

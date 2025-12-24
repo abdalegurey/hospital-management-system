@@ -127,6 +127,38 @@ class LabRequest extends Model
         return $this->belongsTo(User::class, 'cancelled_by');
     }
 
+    /**
+     * Get the user who cancelled this request, with fallback to StatusChangeLog
+     */
+    public function getCancelledByUserAttribute()
+    {
+        // First try the direct relationship
+        if ($this->cancelled_by) {
+            if ($this->relationLoaded('cancelledBy') && $this->cancelledBy) {
+                return $this->cancelledBy;
+            }
+            // If relationship not loaded, return the user directly
+            return User::find($this->cancelled_by);
+        }
+
+        // Fallback: Try to find from StatusChangeLog
+        if ($this->status === self::STATUS_CANCELLED) {
+            $cancellationLog = $this->statusChangeLogs()
+                ->where('new_status', self::STATUS_CANCELLED)
+                ->orderBy('created_at', 'desc')
+                ->first();
+
+            if ($cancellationLog && $cancellationLog->receptionist_id) {
+                if ($cancellationLog->relationLoaded('receptionist') && $cancellationLog->receptionist) {
+                    return $cancellationLog->receptionist;
+                }
+                return User::find($cancellationLog->receptionist_id);
+            }
+        }
+
+        return null;
+    }
+
     public function patient()
     {
         return $this->belongsTo(Patient::class);

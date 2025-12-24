@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Pharmacy Sales Report - {{ $year }}{{ $month ? ' - ' . \Carbon\Carbon::create(null, $month, 1)->format('F') : '' }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Pharmacy Sales Report - ' . $year . ($month ? ' - ' . \Carbon\Carbon::create(null, $month, 1)->format('F') : ''))
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -15,19 +15,19 @@
             line-height: 1.4;
             color: #333;
         }
-        .header {
+        .report-header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #10b981 0%, #059669 100%);
             color: white;
             margin-bottom: 20px;
         }
-        .header h1 {
-            font-size: 22px;
+        .report-header h1 {
+            font-size: 18px;
             margin-bottom: 5px;
         }
-        .header p {
-            font-size: 12px;
+        .report-header p {
+            font-size: 11px;
             opacity: 0.9;
         }
         .summary-section {
@@ -107,10 +107,11 @@
             border-top: 1px solid #e5e7eb;
         }
     </style>
-</head>
-<body>
-    <!-- Header -->
-    <div class="header">
+@endsection
+
+@section('content')
+    <!-- Report Title Header -->
+    <div class="report-header">
         <h1>💊 Pharmacy Sales Report</h1>
         <p>{{ $year }}{{ $month ? ' - ' . \Carbon\Carbon::create(null, $month, 1)->format('F') : '' }}</p>
     </div>
@@ -187,13 +188,11 @@
             </tr>
         </tbody>
     </table>
+@endsection
 
-    <!-- Footer -->
-    <div class="footer">
-        Generated on {{ now()->format('F d, Y h:i A') }} | Hospital Management System | Confidential Report
-    </div>
-</body>
-</html>
+@section('footer')
+    <p>Hospital Management System | Generated on {{ now()->format('F d, Y h:i A') }} | Confidential Report</p>
+@endsection
 
 
 

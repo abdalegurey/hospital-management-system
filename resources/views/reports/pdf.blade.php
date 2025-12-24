@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Hospital Analytics Report</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Hospital Analytics Report')
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -15,19 +15,19 @@
             line-height: 1.6;
             color: #333;
         }
-        .header {
+        .report-header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             color: white;
-            margin-bottom: 30px;
+            margin-bottom: 20px;
         }
-        .header h1 {
-            font-size: 24px;
+        .report-header h1 {
+            font-size: 20px;
             margin-bottom: 5px;
         }
-        .header p {
-            font-size: 14px;
+        .report-header p {
+            font-size: 12px;
             opacity: 0.9;
         }
         .date-range {
@@ -153,10 +153,11 @@
             page-break-after: always;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <!-- Header -->
-    <div class="header">
+    <div class="report-header">
         <h1>🏥 Hospital Analytics Report</h1>
         <p>Comprehensive Performance & Revenue Analysis</p>
     </div>
@@ -379,8 +380,11 @@
     <div class="footer">
         Generated on {{ now()->format('F d, Y h:i A') }} | Hospital Management System | Confidential Report
     </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Generated on {{ now()->format('F d, Y h:i A') }} | Hospital Management System | Confidential Report</p>
+@endsection
 
 
 

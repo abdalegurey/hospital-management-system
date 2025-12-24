@@ -187,6 +187,18 @@
                                            title="View / Print Invoice">
                                             <i class="fas fa-file-pdf"></i>
                                         </a>
+                                        <a href="{{ route('surgeries.receptionist-invoice-print', $surgery) }}" 
+                                           target="_blank"
+                                           class="px-3 py-2 bg-purple-600 text-white rounded hover:bg-purple-700"
+                                           title="Receptionist Invoice">
+                                            <i class="fas fa-receipt"></i>
+                                        </a>
+                                        <a href="{{ route('surgeries.receptionist-consent-form', $surgery) }}" 
+                                           target="_blank"
+                                           class="px-3 py-2 bg-teal-600 text-white rounded hover:bg-teal-700"
+                                           title="Consent Form (No Payment)">
+                                            <i class="fas fa-file-contract"></i>
+                                        </a>
                                         @if(auth()->user()->role === 'Receptionist' && $surgery->canBeCancelled())
                                             <button onclick="openCancelModal('{{ $surgery->uuid }}', 'surgery')" 
                                                     class="px-3 py-2 bg-orange-600 text-white rounded hover:bg-orange-700"

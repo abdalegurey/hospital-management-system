@@ -1,21 +1,19 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Patient Details - {{ $patient->first_name }} {{ $patient->last_name }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Patient Details - ' . $patient->first_name . ' ' . $patient->last_name)
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
         }
         body {
-            font-family: 'Arial', sans-serif;
+            font-family: 'DejaVu Sans', Arial, sans-serif;
             font-size: 12px;
             line-height: 1.6;
             color: #333;
-            padding: 20px;
         }
         .header {
             text-align: center;
@@ -25,7 +23,7 @@
         }
         .header h1 {
             color: #2563eb;
-            font-size: 24px;
+            font-size: 20px;
             margin-bottom: 5px;
         }
         .header p {
@@ -108,8 +106,9 @@
             font-style: italic;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <div class="header">
         <h1>Hospital Management System</h1>
         <p>Patient Details Report</p>
@@ -296,11 +295,11 @@
     </div>
     @endif
 
-    <div class="footer">
-        <p><strong>Hospital Management System</strong></p>
-        <p>This is a confidential medical document. Handle with care.</p>
-        <p>Document ID: PATIENT-{{ $patient->id }}-{{ now()->timestamp }}</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p><strong>Hospital Management System</strong></p>
+    <p>This is a confidential medical document. Handle with care.</p>
+    <p>Document ID: PATIENT-{{ $patient->id }}-{{ now()->timestamp }}</p>
+@endsection
 

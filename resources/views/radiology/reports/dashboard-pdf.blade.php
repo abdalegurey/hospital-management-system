@@ -1,11 +1,11 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Radiology Statistics Report</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Radiology Statistics Report')
+
+@section('styles')
+<style>
         body {
-            font-family: Arial, sans-serif;
+            font-family: 'DejaVu Sans', Arial, sans-serif;
             font-size: 12px;
             color: #333;
         }
@@ -17,7 +17,7 @@
         }
         .header h1 {
             margin: 0;
-            font-size: 24px;
+            font-size: 20px;
             color: #1a202c;
         }
         .header p {
@@ -149,12 +149,14 @@
         </table>
     </div>
 
-    <div class="footer">
-        <p>This report was generated automatically by the Hospital Management System.</p>
-        <p>For questions or concerns, please contact the system administrator.</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>This report was generated automatically by the Hospital Management System.</p>
+    <p>For questions or concerns, please contact the system administrator.</p>
+@endsection
+
+
 
 
 

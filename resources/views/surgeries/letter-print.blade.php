@@ -28,8 +28,18 @@
             color: #333;
             line-height: 1.6;
             margin: 0;
-            padding: 20px;
+            padding: 0;
             background: #fff;
+        }
+        /* MANDATORY: Header Image - Full-width (100%), auto height, no margins */
+        .pdf-header-image {
+            width: 100% !important;
+            max-width: 100% !important;
+            height: auto !important;
+            display: block;
+            margin: 0 !important;
+            padding: 0 !important;
+            border-bottom: 2px solid #e5e7eb;
         }
         .print-header {
             text-align: center;
@@ -49,6 +59,9 @@
         .print-header button:hover {
             background: #4338CA;
         }
+        .content-wrapper {
+            padding: 20px;
+        }
         .header {
             text-align: center;
             border-bottom: 3px solid #0ea5e9;
@@ -56,13 +69,13 @@
             margin-bottom: 30px;
         }
         .hospital-name {
-            font-size: 24px;
+            font-size: 20px;
             font-weight: bold;
             color: #0ea5e9;
             margin: 0;
         }
         .hospital-info {
-            font-size: 10px;
+            font-size: 9px;
             color: #666;
             margin-top: 5px;
         }
@@ -160,19 +173,23 @@
     </style>
 </head>
 <body>
-    <div class="print-header no-print">
-        <button onclick="window.print()">
-            <i class="fas fa-print"></i> Print Letter
-        </button>
-        <button onclick="window.close()">
-            <i class="fas fa-times"></i> Close
-        </button>
-    </div>
+    <!-- MANDATORY: Header Image - Full-width (100%), spans entire page width -->
+    <img src="{{ asset('assets/images/Screenshot 2025-12-24 101443.png') }}" alt="Hospital Header" class="pdf-header-image">
 
-    <div class="header">
-        <div class="hospital-name">HOSPITAL MANAGEMENT SYSTEM</div>
-        <div class="hospital-info">
-            Medical Center | Healthcare Services<br>
+    <div class="content-wrapper">
+        <div class="print-header no-print">
+            <button onclick="window.print()">
+                <i class="fas fa-print"></i> Print Letter
+            </button>
+            <button onclick="window.close()">
+                <i class="fas fa-times"></i> Close
+            </button>
+        </div>
+
+        <div class="header">
+            <div class="hospital-name">HOSPITAL MANAGEMENT SYSTEM</div>
+            <div class="hospital-info">
+                Medical Center | Healthcare Services<br>
             Contact: +123-456-7890 | Email: info@hospital.com
         </div>
     </div>
@@ -407,6 +424,21 @@
         </div>
         <div class="signature-box">
             <div class="signature-line">
+                <strong>Responsible Patient Signature</strong><br>
+                {{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}<br>
+                <small style="color: #666;">Patient ID: #{{ $surgery->patient_id }}</small>
+            </div>
+        </div>
+    </div>
+    <div class="signature-section" style="margin-top: 20px;">
+        <div class="signature-box">
+            <div class="signature-line">
+                <strong>Date</strong><br>
+                {{ now()->format('M d, Y') }}
+            </div>
+        </div>
+        <div class="signature-box">
+            <div class="signature-line">
                 <strong>Date</strong><br>
                 {{ now()->format('M d, Y') }}
             </div>
@@ -421,8 +453,11 @@
         <p>Processed by: {{ $surgery->paymentReceivedBy->name ?? (($surgery->paymentReceivedBy->first_name ?? '') . ' ' . ($surgery->paymentReceivedBy->last_name ?? '')) }}</p>
         @endif
     </div>
+    </div>
 </body>
 </html>
+
+
 
 
 

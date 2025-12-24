@@ -40,18 +40,23 @@
         </div>
 
         <div class="bg-white shadow rounded-lg overflow-hidden">
+            <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-gray-50">
                     <tr>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Patient</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Doctor</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Ward</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Equipment</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Bed #</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Admission Date</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expected Discharge</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Discharge Date</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
                         @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment</th>
+                        @endif
+                        @if(auth()->user()->role === 'Receptionist')
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Collect Payment</th>
                         @endif
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                     </tr>
@@ -59,21 +64,52 @@
                 <tbody class="bg-white divide-y divide-gray-200">
                     @forelse($admissions as $admission)
                     @php
-                        $ward = $admission->ward;
-                        $pricePerDay = $ward->price_per_day ?? $admission->nightly_rate ?? 5.00;
-                        $endDate = $admission->discharge_date ?? $admission->expected_discharge_date ?? now();
-                        $daysAdmitted = max(1, $admission->admission_date->diffInDays($endDate));
-                        $totalAmount = $daysAdmitted * $pricePerDay;
+                        // Prefer stored total_amount (includes ward, equipment, and any discounts)
+                        $totalAmount = $admission->total_amount ?? 0;
                         $amountPaid = $admission->amount_paid ?? 0;
+
+                        // Fallback: approximate from ward if total_amount not set
+                        if ($totalAmount <= 0 && $admission->ward) {
+                            $ward = $admission->ward;
+                            $pricePerDay = $ward->price_per_day ?? $admission->nightly_rate ?? 5.00;
+                            $endDate = $admission->discharge_date ?? $admission->expected_discharge_date ?? now();
+                            $daysAdmitted = max(1, $admission->admission_date->diffInDays($endDate));
+                            $totalAmount = $daysAdmitted * $pricePerDay;
+                        }
                     @endphp
                     <tr>
                         <td class="px-6 py-4 whitespace-nowrap text-sm">{{ $admission->patient->first_name }} {{ $admission->patient->last_name }}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm">Dr. {{ $admission->doctor->first_name }}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm">{{ $admission->ward->name }}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm">
+                            @php
+                                $equipmentNames = $admission->equipmentUsages
+                                    ? $admission->equipmentUsages->map(function ($usage) {
+                                        return optional($usage->equipment)->name;
+                                    })->filter()->unique()->values()->all()
+                                    : [];
+                            @endphp
+                            @if(count($equipmentNames))
+                                <span title="{{ implode(', ', $equipmentNames) }}">
+                                    {{ implode(', ', array_slice($equipmentNames, 0, 2)) }}
+                                    @if(count($equipmentNames) > 2)
+                                        +{{ count($equipmentNames) - 2 }} more
+                                    @endif
+                                </span>
+                            @else
+                                <span class="text-gray-400">None</span>
+                            @endif
+                        </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm">{{ $admission->bed_number ?? 'N/A' }}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm">{{ $admission->admission_date->format('M d, Y') }}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm">
-                            @if($admission->expected_discharge_date)
+                            @if(in_array($admission->status, ['Discharged', 'Early Discharge']) && $admission->discharge_date)
+                                {{-- Show actual discharge date if patient is discharged --}}
+                                <span class="text-green-700 font-semibold">
+                                    {{ $admission->discharge_date->format('M d, Y') }}
+                                </span>
+                            @elseif($admission->expected_discharge_date)
+                                {{-- Show expected discharge date if not yet discharged --}}
                                 <span class="{{ $admission->isDischargeDateReached() && $admission->isActive() ? 'text-red-600 font-semibold' : 'text-gray-700' }}">
                                     {{ $admission->expected_discharge_date->format('M d, Y') }}
                                 </span>
@@ -122,12 +158,23 @@
                             </div>
                         </td>
                         @endif
+                        @if(auth()->user()->role === 'Receptionist')
+                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                @if($admission->payment_status !== 'Paid')
+                                    <a href="{{ route('admissions.payment', $admission) }}" class="inline-flex items-center px-3 py-1 bg-indigo-600 text-white text-xs rounded hover:bg-indigo-700">
+                                        <i class="fas fa-dollar-sign mr-1"></i> Collect
+                                    </a>
+                                @else
+                                    <span class="text-xs text-gray-400">Paid</span>
+                                @endif
+                            </td>
+                        @endif
                         <td class="px-6 py-4 whitespace-nowrap text-sm">
                             <div class="flex items-center gap-2">
                                 <a href="{{ route('admissions.show', $admission) }}" class="text-blue-600 hover:text-blue-900">
                                     <i class="fas fa-eye"></i> View
                                 </a>
-                                @if(in_array(auth()->user()->role, ['Doctor', 'Admin']))
+                                @if(auth()->user()->role === 'Doctor' || Gate::check('is_receptionist'))
                                     <a href="{{ route('admissions.edit', $admission) }}" class="text-green-600 hover:text-green-900">
                                         <i class="fas fa-edit"></i> Edit
                                     </a>
@@ -138,11 +185,6 @@
                                    title="Download PDF">
                                     <i class="fas fa-file-pdf"></i> PDF
                                 </a>
-                                @if(auth()->user()->role === 'Receptionist' && $admission->payment_status !== 'Paid')
-                                    <a href="{{ route('admissions.payment', $admission) }}" class="text-indigo-600 hover:text-indigo-900">
-                                        <i class="fas fa-dollar-sign mr-1"></i>Collect Payment
-                                    </a>
-                                @endif
                             </div>
                         </td>
                     </tr>
@@ -151,6 +193,7 @@
                     @endforelse
                 </tbody>
             </table>
+            </div>
         </div>
 
         <div class="mt-4">{{ $admissions->links() }}</div>

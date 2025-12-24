@@ -28,8 +28,18 @@
             color: #333;
             line-height: 1.6;
             margin: 0;
-            padding: 20px;
+            padding: 0;
             background: #fff;
+        }
+        /* MANDATORY: Header Image - Full-width (100%), auto height, no margins */
+        .pdf-header-image {
+            width: 100% !important;
+            max-width: 100% !important;
+            height: auto !important;
+            display: block;
+            margin: 0 !important;
+            padding: 0 !important;
+            border-bottom: 2px solid #e5e7eb;
         }
         .print-header {
             text-align: center;
@@ -49,6 +59,9 @@
         .print-header button:hover {
             background: #4338CA;
         }
+        .content-wrapper {
+            padding: 20px;
+        }
         .header {
             text-align: center;
             border-bottom: 3px solid #10B981;
@@ -56,13 +69,13 @@
             margin-bottom: 20px;
         }
         .hospital-name {
-            font-size: 24px;
+            font-size: 20px;
             font-weight: bold;
             color: #10B981;
             margin: 0;
         }
         .hospital-info {
-            font-size: 10px;
+            font-size: 9px;
             color: #666;
             margin-top: 5px;
         }
@@ -217,23 +230,27 @@
     </style>
 </head>
 <body>
-    <div class="print-header no-print">
-        <button onclick="window.print()">
-            <i class="fas fa-print"></i> Print Document
-        </button>
-        <button onclick="window.close()">
-            <i class="fas fa-times"></i> Close
-        </button>
-    </div>
+    <!-- MANDATORY: Header Image - Full-width (100%), spans entire page width -->
+    <img src="{{ asset('assets/images/Screenshot 2025-12-24 101443.png') }}" alt="Hospital Header" class="pdf-header-image">
 
-    <div class="header">
-        <h1 class="hospital-name">🏥 HOSPITAL MANAGEMENT SYSTEM</h1>
-        <p class="hospital-info">
-            Medical Center | Healthcare Services<br>
-            Phone: (123) 456-7890 | Email: info@hospital.com<br>
-            Laboratory Department
-        </p>
-    </div>
+    <div class="content-wrapper">
+        <div class="print-header no-print">
+            <button onclick="window.print()">
+                <i class="fas fa-print"></i> Print Document
+            </button>
+            <button onclick="window.close()">
+                <i class="fas fa-times"></i> Close
+            </button>
+        </div>
+
+        <div class="header">
+            <h1 class="hospital-name">🏥 HOSPITAL MANAGEMENT SYSTEM</h1>
+            <p class="hospital-info">
+                Medical Center | Healthcare Services<br>
+                Phone: (123) 456-7890 | Email: info@hospital.com<br>
+                Laboratory Department
+            </p>
+        </div>
 
     <div class="document-title">LABORATORY TEST REQUEST & RESULTS REPORT</div>
 
@@ -488,8 +505,11 @@
         <p>Lab Request ID: #{{ $labRequest->id }}</p>
         <p>This is a computer-generated document. Digital signatures are electronically verified.</p>
     </div>
+    </div>
 </body>
 </html>
+
+
 
 
 

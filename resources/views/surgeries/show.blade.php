@@ -51,7 +51,16 @@
             <h1 class="text-3xl font-bold">Surgery Details</h1>
             <div class="flex gap-2">
                 <a href="{{ route('surgeries.letter-print', $surgery) }}" target="_blank" class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700">
-                    <i class="fas fa-file-alt mr-2"></i>Print Letter
+                    <i class="fas fa-file-alt mr-2"></i> Print Letter
+                </a>
+                <a href="{{ route('surgeries.patient-letter-print', $surgery) }}" target="_blank" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                    <i class="fas fa-user-check mr-2"></i> Patient Letter (With Signatures)
+                </a>
+                <a href="{{ route('surgeries.receptionist-invoice-print', $surgery) }}" target="_blank" class="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700">
+                    <i class="fas fa-receipt mr-2"></i> Receptionist Invoice
+                </a>
+                <a href="{{ route('surgeries.receptionist-consent-form', $surgery) }}" target="_blank" class="px-4 py-2 bg-teal-600 text-white rounded hover:bg-teal-700">
+                    <i class="fas fa-file-contract mr-2"></i> Consent Form
                 </a>
                 <a href="{{ route('surgeries.index') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
                     <i class="fas fa-arrow-left mr-2"></i>Back to Surgeries
@@ -74,7 +83,7 @@
                 <div>
                     <h2 class="text-lg font-semibold mb-4">Surgery Information</h2>
                     <p class="text-gray-600"><strong>Surgery Type:</strong> {{ $surgery->surgery_type }}</p>
-                    <p class="text-gray-600"><strong>Scheduled Date:</strong> {{ $surgery->scheduled_date->format('M d, Y H:i') }}</p>
+                    <p class="text-gray-600"><strong>Scheduled Date:</strong> {{ $surgery->scheduled_date ? $surgery->scheduled_date->format('M d, Y H:i') : ($surgery->surgery_date ? $surgery->surgery_date->format('M d, Y') : 'Not scheduled') }}</p>
                     <p class="text-gray-600"><strong>Doctor:</strong> Dr. {{ $surgery->doctor->first_name }} {{ $surgery->doctor->last_name }}</p>
                     <p class="text-gray-600"><strong>Status:</strong> 
                         <span class="px-2 py-1 rounded-full text-xs font-medium

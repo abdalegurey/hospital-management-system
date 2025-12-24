@@ -49,9 +49,18 @@
 
         <div class="flex justify-between items-center mb-6">
             <h1 class="text-2xl font-bold">Admission Details</h1>
-            <div>
-                <a href="{{ route('admissions.edit', $admission) }}" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700">Edit</a>
-                <a href="{{ route('admissions.index') }}" class="ml-3 text-blue-600 hover:text-blue-800">Back</a>
+            <div class="flex space-x-3">
+                @if(auth()->user()->role === 'Doctor' || Gate::check('is_receptionist'))
+                    <a href="{{ route('admissions.edit', $admission) }}" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700">
+                        <i class="fas fa-edit mr-1"></i> Edit
+                    </a>
+                @endif
+                @if(Gate::check('is_receptionist') && !in_array($admission->status, ['Discharged', 'Early Discharge']))
+                    <a href="{{ route('admissions.discharge', $admission) }}" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
+                        <i class="fas fa-sign-out-alt mr-1"></i> Discharge Patient
+                    </a>
+                @endif
+                <a href="{{ route('admissions.index') }}" class="text-blue-600 hover:text-blue-800 px-4 py-2">Back</a>
             </div>
         </div>
 
@@ -106,52 +115,96 @@
                 <div>Discharged by: {{ optional($admission->dischargedBy)->name ?? '-' }}</div>
             </div>
 
-            <!-- Payment Calculation Section (Hidden from Doctors - Only Receptionist and Admin) -->
-            @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
+            <!-- Payment Calculation Section (Receptionist View - Full Details) -->
+            @if(Gate::check('is_receptionist') || auth()->user()->role === 'Admin')
                 <div class="border-t pt-6 mt-6">
-                    <h3 class="text-lg font-semibold mb-4 text-gray-800">Admission Payment Details</h3>
+                    <h3 class="text-lg font-semibold mb-4 text-gray-800">
+                        <i class="fas fa-dollar-sign text-green-600 mr-2"></i>
+                        Admission Billing Details
+                    </h3>
                     <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6 border border-blue-200">
                         @php
+                            // Use billing service for consistent calculations
+                            $billingService = app(\App\Services\AdmissionBillingService::class);
+                            $billing = $billingService->calculateBill($admission);
+                            
                             $ward = $admission->ward;
-                            $pricePerDay = $ward->price_per_day ?? $admission->nightly_rate ?? 5.00;
-                            $endDate = $admission->discharge_date ?? $admission->expected_discharge_date ?? now();
-                            $days = max(1, $admission->admission_date->diffInDays($endDate));
-                            $totalCost = $days * $pricePerDay;
+                            $pricePerDay = $billing['nightly_rate'];
+                            $days = $billing['nights'];
+                            $wardCost = $billing['ward_subtotal'];
+                            $equipmentTotal = $billing['equipment_total'];
+                            $grandTotal = $billing['total_amount'];
                         @endphp
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                             <div class="bg-white rounded-lg p-4 shadow-sm">
-                                <div class="text-xs text-gray-500 uppercase mb-1">Ward</div>
-                                <div class="text-lg font-semibold text-gray-800">{{ $ward->name }}</div>
-                            </div>
-                            <div class="bg-white rounded-lg p-4 shadow-sm">
-                                <div class="text-xs text-gray-500 uppercase mb-1">Price Per Day</div>
-                                <div class="text-lg font-semibold text-green-700">${{ number_format($pricePerDay, 2) }}</div>
-                            </div>
-                            <div class="bg-white rounded-lg p-4 shadow-sm">
-                                <div class="text-xs text-gray-500 uppercase mb-1">Admission Start Date</div>
+                                <div class="text-xs text-gray-500 uppercase mb-1">Admission Date</div>
                                 <div class="text-lg font-semibold text-gray-800">{{ $admission->admission_date->format('M d, Y H:i') }}</div>
                             </div>
                             <div class="bg-white rounded-lg p-4 shadow-sm">
-                                <div class="text-xs text-gray-500 uppercase mb-1">Expected Discharge Date</div>
+                                <div class="text-xs text-gray-500 uppercase mb-1">Discharge Date</div>
                                 <div class="text-lg font-semibold text-gray-800">
-                                    {{ $admission->expected_discharge_date ? $admission->expected_discharge_date->format('M d, Y H:i') : 'N/A' }}
+                                    {{ $admission->discharge_date ? $admission->discharge_date->format('M d, Y H:i') : 'Not Discharged' }}
                                 </div>
+                            </div>
+                            <div class="bg-white rounded-lg p-4 shadow-sm">
+                                <div class="text-xs text-gray-500 uppercase mb-1">Total Days Stayed</div>
+                                <div class="text-lg font-semibold text-blue-700">{{ $days }} {{ $days == 1 ? 'day' : 'days' }}</div>
+                            </div>
+                            <div class="bg-white rounded-lg p-4 shadow-sm">
+                                <div class="text-xs text-gray-500 uppercase mb-1">Ward Price Per Day</div>
+                                <div class="text-lg font-semibold text-green-700">${{ number_format($pricePerDay, 2) }}</div>
                             </div>
                         </div>
-                        <div class="bg-white rounded-lg p-4 shadow-sm border-2 border-blue-300">
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="text-sm text-gray-600">Number of Days:</span>
-                                <span class="text-lg font-bold text-gray-800">{{ $days }} {{ $days == 1 ? 'day' : 'days' }}</span>
+
+                        <!-- Ward Cost -->
+                        <div class="bg-white rounded-lg p-4 shadow-sm mb-4">
+                            <div class="flex justify-between items-center">
+                                <span class="text-sm font-medium text-gray-700">Ward Total Cost:</span>
+                                <span class="text-lg font-bold text-green-700">${{ number_format($wardCost, 2) }}</span>
                             </div>
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="text-sm text-gray-600">Price Per Day:</span>
-                                <span class="text-lg font-bold text-gray-800">${{ number_format($pricePerDay, 2) }}</span>
+                        </div>
+
+                        <!-- Equipment Costs -->
+                        @if($admission->equipmentUsages && $admission->equipmentUsages->count() > 0)
+                        <div class="bg-white rounded-lg p-4 shadow-sm mb-4">
+                            <div class="text-sm font-medium text-gray-700 mb-3">Equipment Used:</div>
+                            <div class="space-y-2">
+                                @foreach($admission->equipmentUsages as $usage)
+                                    @php
+                                        // Recalculate equipment cost based on actual days for display
+                                        $equipment = $usage->equipment;
+                                        if ($equipment) {
+                                            if ($usage->usage_type === 'per_day') {
+                                                $usageDuration = $days;
+                                            } else {
+                                                $usageDuration = $days * 24; // Convert to hours
+                                            }
+                                            $recalculatedCost = $equipment->rental_price * $usageDuration;
+                                        } else {
+                                            $recalculatedCost = $usage->total_cost ?? 0;
+                                        }
+                                    @endphp
+                                    <div class="flex justify-between items-center text-sm">
+                                        <span class="text-gray-600">
+                                            {{ optional($usage->equipment)->name ?? 'N/A' }} 
+                                            ({{ $usage->usage_type === 'per_day' ? 'Per Day' : 'Per Hour' }})
+                                        </span>
+                                        <span class="font-semibold text-gray-900">${{ number_format($recalculatedCost, 2) }}</span>
+                                    </div>
+                                @endforeach
                             </div>
-                            <div class="border-t pt-2 mt-2">
-                                <div class="flex justify-between items-center">
-                                    <span class="text-base font-semibold text-gray-700">Total Admission Cost:</span>
-                                    <span class="text-2xl font-bold text-green-700">${{ number_format($totalCost, 2) }}</span>
-                                </div>
+                            <div class="flex justify-between items-center mt-3 border-t pt-2">
+                                <span class="text-sm font-medium text-gray-700">Equipment Total Cost:</span>
+                                <span class="text-lg font-bold text-green-700">${{ number_format($equipmentTotal, 2) }}</span>
+                            </div>
+                        </div>
+                        @endif
+
+                        <!-- Grand Total -->
+                        <div class="bg-white rounded-lg p-4 shadow-sm border-2 border-green-300">
+                            <div class="flex justify-between items-center">
+                                <span class="text-lg font-bold text-gray-900">Final Total Amount:</span>
+                                <span class="text-2xl font-bold text-green-700">${{ number_format($grandTotal, 2) }}</span>
                             </div>
                             @if($admission->discount > 0)
                                 <div class="flex justify-between items-center mt-2 text-red-600">
@@ -159,20 +212,29 @@
                                     <span class="text-sm font-semibold">-${{ number_format($admission->discount, 2) }}</span>
                                 </div>
                                 <div class="flex justify-between items-center mt-2 border-t pt-2">
-                                    <span class="text-base font-semibold">Final Amount:</span>
-                                    <span class="text-xl font-bold text-green-700">${{ number_format($totalCost - $admission->discount, 2) }}</span>
+                                    <span class="text-base font-semibold">Amount After Discount:</span>
+                                    <span class="text-xl font-bold text-green-700">${{ number_format($grandTotal - $admission->discount, 2) }}</span>
                                 </div>
                             @endif
                         </div>
+
                         <div class="mt-4 text-xs text-gray-500">
                             <i class="fas fa-info-circle mr-1"></i>
-                            This cost is automatically calculated based on ward price per day and admission duration.
                             @if($admission->discharge_date)
                                 <span class="text-green-600 font-semibold">Final calculation based on actual discharge date.</span>
                             @else
-                                <span class="text-yellow-600 font-semibold">Estimated cost based on expected discharge date.</span>
+                                <span class="text-yellow-600 font-semibold">Estimated cost. Final amount will be calculated when patient is discharged.</span>
                             @endif
                         </div>
+
+                        @if(!$admission->discharge_date && Gate::check('is_receptionist'))
+                        <div class="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                            <p class="text-sm text-yellow-800">
+                                <i class="fas fa-exclamation-triangle mr-2"></i>
+                                <strong>Action Required:</strong> Patient has not been discharged yet. Click "Discharge Patient" button above to complete discharge and finalize billing.
+                            </p>
+                        </div>
+                        @endif
                     </div>
                 </div>
             @endif

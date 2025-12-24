@@ -1,12 +1,12 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Lab Results #{{ $labRequest->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Lab Results #' . $labRequest->id)
+
+@section('styles')
+<style>
         body {
-            font-family: Arial, sans-serif;
-            font-size: 12px;
+            font-family: 'DejaVu Sans', Arial, sans-serif;
+            font-size: 11px;
             color: #333;
             line-height: 1.6;
         }
@@ -17,13 +17,13 @@
             margin-bottom: 20px;
         }
         .hospital-name {
-            font-size: 24px;
+            font-size: 18px;
             font-weight: bold;
             color: #10B981;
             margin: 0;
         }
         .hospital-info {
-            font-size: 10px;
+            font-size: 9px;
             color: #666;
             margin-top: 5px;
         }
@@ -166,8 +166,9 @@
             margin: 20px 0;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <div class="header">
         <h1 class="hospital-name">🏥 HOSPITAL MANAGEMENT SYSTEM</h1>
         <p class="hospital-info">
@@ -367,12 +368,12 @@
         </div>
     </div>
 
-    <div class="footer">
-        Generated on {{ now()->format('M d, Y h:i A') }} | Lab Request #{{ $labRequest->id }} | Results Report<br>
-        This is a computer-generated document. Digital signatures are electronically verified.
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Generated on {{ now()->format('M d, Y h:i A') }} | Lab Request #{{ $labRequest->id }} | Results Report</p>
+    <p>This is a computer-generated document. Digital signatures are electronically verified.</p>
+@endsection
 
 
 

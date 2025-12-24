@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Prescription #{{ $prescription->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Prescription #' . $prescription->id)
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -11,25 +11,24 @@
         }
         body {
             font-family: 'DejaVu Sans', Arial, sans-serif;
-            font-size: 12px;
+            font-size: 11px;
             line-height: 1.6;
             color: #333;
-            padding: 20px;
         }
         .header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             color: white;
-            margin-bottom: 30px;
+            margin-bottom: 20px;
             border-radius: 5px;
         }
         .header h1 {
-            font-size: 24px;
+            font-size: 18px;
             margin-bottom: 5px;
         }
         .header p {
-            font-size: 14px;
+            font-size: 12px;
             opacity: 0.9;
         }
         .info-section {
@@ -164,8 +163,9 @@
             font-size: 11px;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <!-- Header -->
     <div class="header">
         <h1>💊 MEDICAL PRESCRIPTION</h1>
@@ -288,13 +288,12 @@
         </div>
     </div>
 
-    <!-- Footer -->
-    <div class="footer">
-        Generated on {{ now()->format('F d, Y h:i A') }}<br>
-        Hospital Management System | This is a computer-generated prescription
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Generated on {{ now()->format('F d, Y h:i A') }}</p>
+    <p>Hospital Management System | This is a computer-generated prescription</p>
+@endsection
 
 
 

@@ -499,12 +499,12 @@ class DashboardController extends Controller
                 if ($paymentStatusFilter !== 'all') {
                     if ($paymentStatusFilter === 'paid') {
                         // Fully paid: amount_paid >= (surgery_cost - discount)
-                        $query->whereRaw('amount_paid >= ((COALESCE(surgery_cost, price, 0)) - COALESCE(discount, 0)) - 0.01')
+                        $query->whereRaw('amount_paid >= ((COALESCE(surgery_cost, 0)) - COALESCE(discount, 0)) - 0.01')
                               ->where('amount_paid', '>', 0);
                     } elseif ($paymentStatusFilter === 'partial') {
                         // Partially paid: amount_paid > 0 AND amount_paid < (surgery_cost - discount)
                         $query->where('amount_paid', '>', 0)
-                              ->whereRaw('amount_paid < ((COALESCE(surgery_cost, price, 0)) - COALESCE(discount, 0)) - 0.01');
+                              ->whereRaw('amount_paid < ((COALESCE(surgery_cost, 0)) - COALESCE(discount, 0)) - 0.01');
                     } elseif ($paymentStatusFilter === 'unpaid') {
                         // Unpaid: amount_paid is 0 or null
                         $query->where(function($q) {

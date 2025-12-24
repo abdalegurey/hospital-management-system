@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Purchase Report - {{ $dateRange }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Purchase Report - ' . $dateRange)
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -15,19 +15,19 @@
             line-height: 1.4;
             color: #333;
         }
-        .header {
+        .report-header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
             color: white;
             margin-bottom: 20px;
         }
-        .header h1 {
-            font-size: 22px;
+        .report-header h1 {
+            font-size: 18px;
             margin-bottom: 5px;
         }
-        .header p {
-            font-size: 12px;
+        .report-header p {
+            font-size: 11px;
             opacity: 0.9;
         }
         .summary-section {
@@ -107,10 +107,11 @@
             border-top: 1px solid #e5e7eb;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <!-- Header -->
-    <div class="header">
+    <div class="report-header">
         <h1>🛒 Medicine Purchase Report</h1>
         <p>{{ $dateRange }}</p>
     </div>
@@ -176,8 +177,11 @@
     <div class="footer">
         Generated on {{ now()->format('F d, Y h:i A') }} | Hospital Management System | Confidential Report
     </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Hospital Management System | Generated on {{ now()->format('F d, Y h:i A') }}</p>
+@endsection
 
 
 

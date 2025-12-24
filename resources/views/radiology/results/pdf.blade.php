@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Radiology Result #{{ $radiologyRequest->request_number ?? $radiologyRequest->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Radiology Result #' . ($radiologyRequest->request_number ?? $radiologyRequest->id))
+
+@section('styles')
+<style>
         @media print {
             body {
                 margin: 0;
@@ -17,12 +17,10 @@
             }
         }
         body {
-            font-family: Arial, sans-serif;
+            font-family: 'DejaVu Sans', Arial, sans-serif;
             font-size: 12px;
             color: #333;
             line-height: 1.6;
-            margin: 0;
-            padding: 20px;
         }
         .header {
             text-align: center;
@@ -31,13 +29,13 @@
             margin-bottom: 20px;
         }
         .hospital-name {
-            font-size: 24px;
+            font-size: 20px;
             font-weight: bold;
             color: #10B981;
             margin: 0;
         }
         .hospital-info {
-            font-size: 10px;
+            font-size: 9px;
             color: #666;
             margin-top: 5px;
         }
@@ -116,8 +114,9 @@
             text-align: center;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <div class="header">
         <h1 class="hospital-name">Hospital Management System</h1>
         <div class="hospital-info">
@@ -344,12 +343,14 @@
     </div>
     @endif
 
-    <div class="footer">
-        <p>Generated on {{ now()->format('M d, Y h:i A') }}</p>
-        <p>This is a system-generated document.</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Generated on {{ now()->format('M d, Y h:i A') }}</p>
+    <p>This is a system-generated document.</p>
+@endsection
+
+
 
 
 

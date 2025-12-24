@@ -30,7 +30,7 @@ class LabRequestController extends Controller
     public function index(Request $request)
     {
         $user = auth()->user();
-        $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'labResults']);
+        $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'labResults', 'cancelledBy', 'statusChangeLogs.receptionist']);
 
         // Role-based filtering
         if ($user->role === 'Doctor') {
@@ -676,7 +676,20 @@ class LabRequestController extends Controller
             return back()->with('info', 'Lab request is already marked as ' . $newStatus . '.');
         }
 
-        $labRequest->update(['status' => $newStatus]);
+        // Prepare update data
+        $updateData = ['status' => $newStatus];
+
+        // If status is being changed to Cancelled, set cancellation fields
+        if ($newStatus === LabRequest::STATUS_CANCELLED && $currentStatus !== LabRequest::STATUS_CANCELLED) {
+            $updateData['cancelled_by'] = Auth::id();
+            $updateData['cancelled_at'] = now();
+            // Only set cancellation_reason if not already set (preserve existing reason)
+            if (empty($labRequest->cancellation_reason)) {
+                $updateData['cancellation_reason'] = 'Cancelled via status update by ' . Auth::user()->name;
+            }
+        }
+
+        $labRequest->update($updateData);
 
         StatusChangeLog::create([
             'receptionist_id' => Auth::id(),
@@ -765,7 +778,7 @@ class LabRequestController extends Controller
         // Check if print parameter is set for direct printing
         if (request()->has('print')) {
             $pdf = PDF::loadView('lab-requests.pdf', compact('labRequest'))
-                ->setPaper('a4', 'portrait')
+                ->setPaper('a5', 'portrait')
                 ->setOption('enable-javascript', true)
                 ->setOption('javascript-delay', 1000);
             
@@ -773,7 +786,7 @@ class LabRequestController extends Controller
         }
         
         $pdf = PDF::loadView('lab-requests.pdf', compact('labRequest'))
-            ->setPaper('a4', 'portrait');
+            ->setPaper('a5', 'portrait');
         
         return $pdf->stream('Lab_Request_' . $labRequest->id . '.pdf');
     }
@@ -822,7 +835,8 @@ class LabRequestController extends Controller
 
         $labRequest->load(['patient', 'doctor', 'labResults.labTest', 'labResults.technician']);
         
-        $pdf = PDF::loadView('lab-results.pdf', compact('labRequest'));
+        $pdf = PDF::loadView('lab-results.pdf', compact('labRequest'))
+            ->setPaper('a5', 'portrait');
         
         return $pdf->stream('Lab_Results_' . $labRequest->id . '.pdf');
     }
@@ -838,7 +852,7 @@ class LabRequestController extends Controller
         }
 
         $doctorId = auth()->user()->doctor->id;
-        $query = LabRequest::with(['patient', 'doctor', 'labResults', 'cancelledBy'])
+        $query = LabRequest::with(['patient', 'doctor', 'labResults', 'cancelledBy', 'statusChangeLogs.receptionist'])
             ->ownedBy($doctorId);
 
         // Filters

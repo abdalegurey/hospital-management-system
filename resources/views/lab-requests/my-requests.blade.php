@@ -190,9 +190,20 @@
                                         <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
                                             <i class="fas fa-ban mr-1"></i>Cancelled
                                         </span>
-                                        @if($request->cancelledBy)
-                                            <div class="text-xs text-gray-600 mt-1">
-                                                <i class="fas fa-user-times mr-1"></i>By: {{ $request->cancelledBy->name }}
+                                        @php
+                                            $cancelledByUser = $request->cancelledByUser ?? ($request->cancelledBy ?? null);
+                                        @endphp
+                                        @if($cancelledByUser)
+                                            <div class="text-xs text-gray-800 mt-2 px-2 py-1 bg-gray-100 rounded border-l-2 border-red-500">
+                                                <i class="fas fa-user-times mr-1 text-red-600"></i><strong>Cancelled by:</strong> <span class="font-semibold text-gray-900">{{ $cancelledByUser->name }}</span>
+                                            </div>
+                                        @elseif($request->cancelled_by)
+                                            <div class="text-xs text-gray-800 mt-2 px-2 py-1 bg-gray-100 rounded border-l-2 border-red-500">
+                                                <i class="fas fa-user-times mr-1 text-red-600"></i><strong>Cancelled by:</strong> <span class="font-semibold text-gray-900">User ID #{{ $request->cancelled_by }}</span>
+                                            </div>
+                                        @else
+                                            <div class="text-xs text-gray-600 mt-2 px-2 py-1 bg-gray-100 rounded border-l-2 border-gray-400">
+                                                <i class="fas fa-user-times mr-1"></i><strong>Cancelled by:</strong> <span class="italic">Unknown</span>
                                             </div>
                                         @endif
                                         @if($request->cancelled_at)

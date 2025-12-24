@@ -46,22 +46,45 @@
                 <h3 class="text-lg font-semibold text-gray-900 mb-4">Payment Summary</h3>
                 
                 @php
-                    $daysAdmitted = $admission->admission_date->diffInDays($admission->discharge_date ?? now());
-                    $daysAdmitted = max($daysAdmitted, 1);
-                    // Always calculate: nightly_rate × days
-                    $totalAmount = $daysAdmitted * $admission->nightly_rate;
-                    $amountPaid = $admission->amount_paid ?? 0;
-                    $balance = $totalAmount - $amountPaid;
+                    // Always use billing service data (it handles discharged vs non-discharged correctly)
+                    if (isset($billing) && is_array($billing)) {
+                        $daysAdmitted   = $billing['nights'] ?? 1;
+                        $nightlyRate    = $billing['nightly_rate'] ?? ($admission->nightly_rate ?? ($admission->ward->price_per_day ?? 5.00));
+                        $wardSubtotal   = $billing['ward_subtotal'] ?? 0;
+                        $equipmentTotal = $billing['equipment_total'] ?? 0;
+                        $totalAmount    = $billing['total_amount'] ?? 0;
+                        $amountPaid     = $billing['amount_paid'] ?? 0;
+                        $balance        = $billing['balance'] ?? 0;
+                    } else {
+                        // Fallback: calculate from admission
+                        $daysAdmitted = $admission->admission_date->diffInDays($admission->discharge_date ?? now());
+                        $daysAdmitted = max($daysAdmitted, 1);
+                        $nightlyRate  = $admission->nightly_rate ?? ($admission->ward->price_per_day ?? 5.00);
+                        $wardSubtotal = $daysAdmitted * $nightlyRate;
+                        $equipmentTotal = $admission->equipmentUsages ? $admission->equipmentUsages->sum('total_cost') : 0;
+                        $subtotal = $wardSubtotal + $equipmentTotal;
+                        $totalAmount = max(0, $subtotal - ($admission->discount ?? 0));
+                        $amountPaid = $admission->amount_paid ?? 0;
+                        $balance = max(0, $totalAmount - $amountPaid);
+                    }
                 @endphp
 
                 <div class="space-y-3">
                     <div class="flex justify-between items-center py-2 border-b">
-                        <span class="text-gray-600">Nightly Rate:</span>
-                        <span class="font-semibold text-gray-900">${{ number_format($admission->nightly_rate, 2) }}</span>
+                        <span class="text-gray-600">Nightly Rate (Ward):</span>
+                        <span class="font-semibold text-gray-900">${{ number_format($nightlyRate, 2) }}</span>
                     </div>
                     <div class="flex justify-between items-center py-2 border-b">
                         <span class="text-gray-600">Days Admitted:</span>
                         <span class="font-semibold text-gray-900">{{ $daysAdmitted }} days</span>
+                    </div>
+                    <div class="flex justify-between items-center py-2 border-b">
+                        <span class="text-gray-600">Ward Subtotal:</span>
+                        <span class="font-semibold text-gray-900">${{ number_format($wardSubtotal, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center py-2 border-b">
+                        <span class="text-gray-600">Equipment Charges:</span>
+                        <span class="font-semibold text-gray-900">${{ number_format($equipmentTotal, 2) }}</span>
                     </div>
                     <div class="flex justify-between items-center py-2 border-b">
                         <span class="text-gray-600">Total Amount:</span>
@@ -73,7 +96,7 @@
                     </div>
                     <div class="flex justify-between items-center py-3 bg-yellow-50 px-4 rounded-lg">
                         <span class="text-lg font-semibold text-gray-900">Balance Due:</span>
-                        <span class="text-2xl font-bold text-red-600">${{ number_format($balance, 2) }}</span>
+                        <span class="text-2xl font-bold text-red-600" id="balance-due-text">${{ number_format($balance, 2) }}</span>
                     </div>
                 </div>
             </div>
@@ -103,8 +126,44 @@
                                 required
                             >
                         </div>
-                        <p class="mt-1 text-sm text-gray-500">Maximum: ${{ number_format($balance, 2) }}</p>
+                        <p class="mt-1 text-sm text-gray-500" id="max-amount-text">Maximum: ${{ number_format($balance, 2) }}</p>
                         @error('amount_paid')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <!-- Discount (optional) -->
+                    <div>
+                        <label for="discount" class="block text-sm font-semibold text-gray-700 mb-2">
+                            <i class="fas fa-tag text-yellow-500 mr-2"></i>
+                            Discount (optional)
+                        </label>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div class="relative">
+                                <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500 text-lg">$</span>
+                                <input
+                                    type="number"
+                                    name="discount"
+                                    id="discount"
+                                    step="0.01"
+                                    min="0"
+                                    max="{{ $balance }}"
+                                    value="0"
+                                    class="pl-8 block w-full rounded-lg border-gray-300 shadow-sm focus:ring-indigo-500 focus:border-indigo-500 text-lg"
+                                >
+                            </div>
+                            <div>
+                                <input
+                                    type="text"
+                                    name="discount_reason"
+                                    id="discount_reason"
+                                    class="block w-full rounded-lg border-gray-300 shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                                    placeholder="Reason for discount (optional)"
+                                >
+                            </div>
+                        </div>
+                        <p class="mt-1 text-xs text-gray-500">Discount reduces the total amount and balance due for this admission.</p>
+                        @error('discount')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror
                     </div>
@@ -208,3 +267,44 @@
 </div>
 
 @endsection
+
+@push('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const originalBalance = {{ $balance }};
+    const discountInput = document.getElementById('discount');
+    const amountInput = document.getElementById('amount_paid');
+    const balanceText = document.getElementById('balance-due-text');
+    const maxText = document.getElementById('max-amount-text');
+
+    if (!discountInput || !amountInput || !balanceText || !maxText) {
+        return;
+    }
+
+    function formatMoney(value) {
+        return value.toFixed(2);
+    }
+
+    function recalcFromDiscount() {
+        let discount = parseFloat(discountInput.value || '0');
+        if (isNaN(discount) || discount < 0) {
+            discount = 0;
+        }
+        if (discount > originalBalance) {
+            discount = originalBalance;
+            discountInput.value = formatMoney(discount);
+        }
+
+        const newBalance = Math.max(originalBalance - discount, 0);
+
+        amountInput.max = newBalance;
+        amountInput.value = newBalance;
+
+        balanceText.textContent = '$' + formatMoney(newBalance);
+        maxText.textContent = 'Maximum: $' + formatMoney(newBalance);
+    }
+
+    discountInput.addEventListener('input', recalcFromDiscount);
+});
+</script>
+@endpush

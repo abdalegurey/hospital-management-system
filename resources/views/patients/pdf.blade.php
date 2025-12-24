@@ -1,15 +1,13 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Patient Summary - {{ $patient->name }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Patient Summary - ' . ($patient->name ?? ($patient->first_name . ' ' . $patient->last_name)))
+
+@section('styles')
+<style>
         body {
-            font-family: "Helvetica Neue", Arial, sans-serif;
+            font-family: 'DejaVu Sans', "Helvetica Neue", Arial, sans-serif;
             font-size: 12px;
             color: #1f2937;
-            margin: 0;
-            padding: 32px;
             background-color: #f8fafc;
         }
         .header {
@@ -19,7 +17,7 @@
             border-bottom: 3px solid #2563eb;
         }
         .header h1 {
-            font-size: 24px;
+            font-size: 20px;
             margin-bottom: 6px;
             color: #1d4ed8;
         }
@@ -258,10 +256,10 @@
         @endif
     </div>
 
-    <div class="footer">
-        <p><strong>Hospital Management System</strong> — Confidential patient record</p>
-        <p>Document ID: PAT-{{ $patient->id }}-{{ now()->format('YmdHis') }}</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p><strong>Hospital Management System</strong> — Confidential patient record</p>
+    <p>Document ID: PAT-{{ $patient->id }}-{{ now()->format('YmdHis') }}</p>
+@endsection
 

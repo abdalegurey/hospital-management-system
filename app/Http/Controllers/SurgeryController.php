@@ -12,6 +12,7 @@ use App\Services\InvoiceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
 
 class SurgeryController extends Controller
 {
@@ -28,13 +29,19 @@ class SurgeryController extends Controller
     public function index(Request $request)
     {
         $filters = $request->only(['search', 'status', 'start_date', 'end_date']);
-        
+
+        // Normalize search term (trim extra spaces/tabs)
+        $search = isset($filters['search'])
+            ? trim(preg_replace('/\s+/', ' ', $filters['search']))
+            : null;
+
         $surgeries = Surgery::with(['patient', 'doctor', 'appointment', 'cancelledBy'])
-            ->when($filters['search'] ?? null, function ($query) use ($filters) {
-                $query->where('surgery_type', 'like', "%{$filters['search']}%")
-                    ->orWhereHas('patient', function ($q) use ($filters) {
-                        $q->where('first_name', 'like', "%{$filters['search']}%")
-                          ->orWhere('last_name', 'like', "%{$filters['search']}%");
+            ->when($search, function ($query) use ($search) {
+                $query->where('surgery_type', 'like', "%{$search}%")
+                    ->orWhereHas('patient', function ($q) use ($search) {
+                        $q->where('first_name', 'like', "%{$search}%")
+                          ->orWhere('last_name', 'like', "%{$search}%")
+                          ->orWhere(DB::raw("CONCAT(first_name, ' ', last_name)"), 'like', "%{$search}%");
                     });
             })
             ->when($filters['status'] ?? null, function ($query) use ($filters) {
@@ -92,7 +99,7 @@ class SurgeryController extends Controller
             'price' => 'nullable|numeric|min:0.01', // Accept price for backward compatibility
             'surgery_date' => 'nullable|date',
             'scheduled_time' => 'nullable|date_format:H:i',
-            'scheduled_date' => 'nullable|date|after:now',
+            'scheduled_date' => 'nullable|date',
             'estimated_duration' => 'nullable|integer|min:15',
             'operation_room' => 'nullable|string|max:100',
             'notes' => 'nullable|string',
@@ -318,6 +325,38 @@ class SurgeryController extends Controller
     }
 
     /**
+     * Display Receptionist-Specific Surgery Invoice for Printing
+     */
+    public function viewReceptionistInvoice(Surgery $surgery)
+    {
+        // Access control: Only Receptionist, Admin, and Doctor can view
+        $user = auth()->user();
+        if (!in_array(strtolower($user->role), ['receptionist', 'admin', 'doctor'])) {
+            abort(403, 'Unauthorized access. Only Receptionist, Admin, and Doctor can view this document.');
+        }
+        
+        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy']);
+        
+        return view('surgeries.receptionist-invoice-print', compact('surgery'));
+    }
+
+    /**
+     * Display Surgery Consent/Details Form (NO PAYMENT) for Printing
+     */
+    public function viewReceptionistConsentForm(Surgery $surgery)
+    {
+        // Access control: Only Receptionist, Admin, and Doctor can view
+        $user = auth()->user();
+        if (!in_array(strtolower($user->role), ['receptionist', 'admin', 'doctor'])) {
+            abort(403, 'Unauthorized access. Only Receptionist, Admin, and Doctor can view this document.');
+        }
+        
+        $surgery->load(['patient', 'doctor', 'receptionist']);
+        
+        return view('surgeries.receptionist-consent-form', compact('surgery'));
+    }
+
+    /**
      * Display Surgery Letter for Printing
      */
     public function viewLetter(Surgery $surgery)
@@ -325,6 +364,16 @@ class SurgeryController extends Controller
         $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy']);
         
         return view('surgeries.letter-print', compact('surgery'));
+    }
+
+    /**
+     * Display Patient-Specific Surgery Letter for Printing
+     */
+    public function viewPatientLetter(Surgery $surgery)
+    {
+        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy']);
+        
+        return view('surgeries.patient-letter-print', compact('surgery'));
     }
 
     /**

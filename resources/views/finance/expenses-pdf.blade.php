@@ -1,15 +1,13 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Expense Receipt - {{ $expense->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Expense Receipt - ' . $expense->id)
+
+@section('styles')
+<style>
         body {
-            font-family: Arial, sans-serif;
+            font-family: 'DejaVu Sans', Arial, sans-serif;
             font-size: 12px;
             color: #333;
-            margin: 0;
-            padding: 20px;
         }
         .header {
             text-align: center;
@@ -19,7 +17,7 @@
         }
         .header h1 {
             margin: 0;
-            font-size: 24px;
+            font-size: 20px;
             color: #1a202c;
         }
         .header p {
@@ -142,8 +140,13 @@
         <p>This is a computer-generated document. No signature required.</p>
         <p>Generated on {{ now()->format('M d, Y h:i A') }}</p>
     </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Hospital Management System | Generated on {{ now()->format('F d, Y h:i A') }}</p>
+@endsection
+
+
 
 
 

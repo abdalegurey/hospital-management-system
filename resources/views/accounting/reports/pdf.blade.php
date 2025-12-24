@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Financial Report - {{ $accountingReport->report_number ?? $accountingReport->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Financial Report - ' . ($accountingReport->report_number ?? $accountingReport->id))
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -14,22 +14,21 @@
             font-size: 10px;
             line-height: 1.4;
             color: #333;
-            padding: 20px;
         }
-        .header {
+        .report-header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             color: white;
             margin-bottom: 20px;
             border-radius: 5px;
         }
-        .header h1 {
-            font-size: 24px;
+        .report-header h1 {
+            font-size: 20px;
             margin-bottom: 5px;
         }
-        .header p {
-            font-size: 12px;
+        .report-header p {
+            font-size: 11px;
             opacity: 0.9;
         }
         .report-info {
@@ -156,9 +155,10 @@
             vertical-align: top;
         }
     </style>
-</head>
-<body>
-    <div class="header">
+@endsection
+
+@section('content')
+    <div class="report-header">
         <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
         <p>Financial Report</p>
     </div>
@@ -313,13 +313,13 @@
         </table>
     </div>
 
-    <div class="footer">
-        <p><strong>Hospital Management System</strong></p>
-        <p>Report Generated on {{ now()->format('M d, Y H:i:s') }}</p>
-        <p>This is a computer-generated financial report and does not require a signature.</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p><strong>Hospital Management System</strong></p>
+    <p>Report Generated on {{ now()->format('M d, Y H:i:s') }}</p>
+    <p>This is a computer-generated financial report and does not require a signature.</p>
+@endsection
 
 
 

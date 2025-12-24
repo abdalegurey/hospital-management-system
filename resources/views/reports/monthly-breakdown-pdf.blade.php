@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Monthly Revenue Breakdown - {{ $year }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Monthly Revenue Breakdown - ' . $year)
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -15,19 +15,19 @@
             line-height: 1.4;
             color: #333;
         }
-        .header {
+        .report-header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             color: white;
             margin-bottom: 20px;
         }
-        .header h1 {
-            font-size: 22px;
+        .report-header h1 {
+            font-size: 20px;
             margin-bottom: 5px;
         }
-        .header p {
-            font-size: 12px;
+        .report-header p {
+            font-size: 11px;
             opacity: 0.9;
         }
         .summary-section {
@@ -142,10 +142,11 @@
             page-break-after: always;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <!-- Header -->
-    <div class="header">
+    <div class="report-header">
         <h1>📅 Monthly Revenue Breakdown</h1>
         <p>Detailed Patient, Lab, Surgery, Radiology, and Admission Revenue Report for {{ $year }}</p>
         @if($month)
@@ -362,12 +363,11 @@
         </table>
     @endif
 
-    <!-- Footer -->
-    <div class="footer">
-        Generated on {{ now()->format('F d, Y h:i A') }} | Hospital Management System | Confidential Financial Report
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Generated on {{ now()->format('F d, Y h:i A') }} | Hospital Management System | Confidential Financial Report</p>
+@endsection
 
 
 

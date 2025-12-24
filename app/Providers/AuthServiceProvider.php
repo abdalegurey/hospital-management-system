@@ -18,6 +18,7 @@ class AuthServiceProvider extends ServiceProvider
         \App\Models\Prescription::class => \App\Policies\PrescriptionPolicy::class,
         \App\Models\LabRequest::class => \App\Policies\LabRequestPolicy::class,
         \App\Models\FinancialAccount::class => \App\Policies\FinancialAccountPolicy::class,
+        \App\Models\Equipment::class => \App\Policies\EquipmentPolicy::class,
     ];
 
     /**
@@ -56,6 +57,9 @@ class AuthServiceProvider extends ServiceProvider
         
         // Patient gate
         Gate::define('is_patient', fn($user) => $user->role === 'Patient');
+        
+        // Equipment management gate - ONLY Admin and HR_Manager
+        Gate::define('equipment.manage', fn($user) => in_array($user->role, ['Admin', 'HR_Manager'], true));
         
         // Combined gates for multiple roles
         // Per access rules: only Admin and Receptionist manage patient records

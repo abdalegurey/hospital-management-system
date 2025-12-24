@@ -1,13 +1,12 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Lab Request Sheet #{{ $labTest->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Lab Request Sheet #' . $labTest->id)
+
+@section('styles')
+<style>
         body {
-            font-family: Arial, sans-serif;
-            font-size: 11px;
-            margin: 20px;
+            font-family: 'DejaVu Sans', Arial, sans-serif;
+            font-size: 10px;
         }
         .header {
             text-align: center;
@@ -16,13 +15,13 @@
             margin-bottom: 15px;
         }
         .header h1 {
-            font-size: 20px;
+            font-size: 16px;
             font-weight: bold;
             margin: 0 0 5px 0;
             color: #003366;
         }
         .header .contact {
-            font-size: 10px;
+            font-size: 9px;
             margin: 3px 0;
         }
         .patient-info {
@@ -99,8 +98,9 @@
             color: #065f46;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <!-- Header -->
     <div class="header">
         <h1>HOREEYE MULTISPECIALITY HOSPITAL</h1>
@@ -197,6 +197,5 @@
         ✓ Lab Technician: Process test only after payment confirmation<br>
         ✓ Results will be sent back to the requesting doctor
     </div>
-</body>
-</html>
+@endsection
 

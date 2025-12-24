@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Financial Report - {{ $periodLabel }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Financial Report - ' . $periodLabel)
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -13,22 +13,21 @@
             font-family: 'DejaVu Sans', Arial, sans-serif;
             font-size: 11px;
             color: #333;
-            padding: 20px;
         }
-        .header {
+        .report-header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #1f2937 0%, #374151 100%);
             color: white;
-            margin-bottom: 30px;
+            margin-bottom: 20px;
             border-radius: 5px;
         }
-        .header h1 {
-            font-size: 24px;
+        .report-header h1 {
+            font-size: 20px;
             margin-bottom: 5px;
         }
-        .header p {
-            font-size: 12px;
+        .report-header p {
+            font-size: 11px;
             opacity: 0.9;
         }
         .stats-grid {
@@ -492,6 +491,10 @@
         <p>This is a computer-generated report and does not require a signature.</p>
         <p>Report Period: {{ $periodLabel }} | Generated: {{ $generatedAt }}</p>
     </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p><strong>Hospital Management System - Financial Report</strong></p>
+    <p>Report Period: {{ $periodLabel }} | Generated: {{ $generatedAt }}</p>
+@endsection
 

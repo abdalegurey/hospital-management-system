@@ -3,8 +3,13 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
+        <!-- MANDATORY: Header Image - Full-width (100%), spans entire page width -->
+        <div class="pharmacy-header-image hidden print:block mb-4" style="display: none;">
+            <img src="{{ asset('assets/images/Screenshot 2025-12-24 101443.png') }}" alt="Hospital Header" style="width: 100% !important; max-width: 100% !important; height: auto !important; display: block; margin: 0 !important; padding: 0 !important; border-bottom: 2px solid #e5e7eb;">
+        </div>
+        
         <!-- Header -->
-        <div class="mb-6 flex items-center justify-between">
+        <div class="mb-6 flex items-center justify-between no-print">
             <div>
                 <h2 class="text-3xl font-bold text-gray-900">🧾 Invoice #{{ $invoice->invoice_number }}</h2>
                 <p class="text-gray-600 mt-1">{{ ucfirst($invoice->sale_type) }} Sale Invoice</p>
@@ -201,6 +206,29 @@
 @media print {
     .no-print {
         display: none !important;
+    }
+    .pharmacy-header-image {
+        display: block !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        margin-bottom: 15px !important;
+    }
+    .pharmacy-header-image img {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        display: block !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border-bottom: 2px solid #e5e7eb !important;
+    }
+    @page {
+        margin: 0;
+    }
+    body {
+        margin: 0;
+        padding: 0;
     }
 }
 </style>

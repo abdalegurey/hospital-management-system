@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Receipt - {{ $payment->receipt_number ?? 'REC-' . $payment->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Receipt - ' . ($payment->receipt_number ?? 'REC-' . $payment->id))
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
@@ -14,22 +14,21 @@
             font-size: 12px;
             line-height: 1.4;
             color: #333;
-            padding: 20px;
         }
-        .header {
+        .receipt-header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #059669 0%, #047857 100%);
             color: white;
-            margin-bottom: 30px;
+            margin-bottom: 20px;
             border-radius: 5px;
         }
-        .header h1 {
-            font-size: 28px;
+        .receipt-header h1 {
+            font-size: 24px;
             margin-bottom: 5px;
         }
-        .header p {
-            font-size: 14px;
+        .receipt-header p {
+            font-size: 12px;
             opacity: 0.9;
         }
         .receipt-info {
@@ -110,9 +109,10 @@
             font-weight: bold;
         }
     </style>
-</head>
-<body>
-    <div class="header">
+@endsection
+
+@section('content')
+    <div class="receipt-header">
         <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
         <p>Payment Receipt</p>
     </div>
@@ -208,13 +208,14 @@
     </div>
 
     <div class="footer">
-        <p><strong>Hospital Management System</strong></p>
-        <p>Receipt Generated on {{ now()->format('M d, Y H:i:s') }}</p>
-        <p>This is a computer-generated receipt and does not require a signature.</p>
-        <p style="margin-top: 10px;">For inquiries, please contact the hospital administration.</p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p><strong>Hospital Management System</strong></p>
+    <p>Receipt Generated on {{ now()->format('M d, Y H:i:s') }}</p>
+    <p>This is a computer-generated receipt and does not require a signature.</p>
+    <p style="margin-top: 10px;">For inquiries, please contact the hospital administration.</p>
+@endsection
 
 
 

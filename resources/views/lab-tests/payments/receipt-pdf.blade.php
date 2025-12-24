@@ -1,21 +1,19 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Lab Test Payment Receipt - #{{ $payment->id }}</title>
-    <style>
+@extends('layouts.pdf')
+
+@section('title', 'Lab Test Payment Receipt - #' . $payment->id)
+
+@section('styles')
+<style>
         * {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
         }
         body {
-            font-family: 'Arial', sans-serif;
+            font-family: 'DejaVu Sans', Arial, sans-serif;
             font-size: 12px;
             line-height: 1.6;
             color: #333;
-            padding: 20px;
         }
         .header {
             text-align: center;
@@ -25,12 +23,12 @@
         }
         .header h1 {
             color: #2563eb;
-            font-size: 24px;
+            font-size: 20px;
             margin-bottom: 5px;
         }
         .header h2 {
             color: #666;
-            font-size: 16px;
+            font-size: 14px;
             margin-bottom: 10px;
         }
         .receipt-id {
@@ -239,13 +237,14 @@
     </div>
 
     <div class="footer">
-        <p><strong>Hospital Management System</strong></p>
-        <p>This is an official payment receipt. Please keep for your records.</p>
-        <p>Receipt ID: LABT-{{ $payment->id }}-{{ now()->timestamp }}</p>
-        <p><em>This is a computer-generated receipt and does not require a signature.</em></p>
-    </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p><strong>Hospital Management System</strong></p>
+    <p>This is an official payment receipt. Please keep for your records.</p>
+    <p>Receipt ID: LABT-{{ $payment->id }}-{{ now()->timestamp }}</p>
+    <p><em>This is a computer-generated receipt and does not require a signature.</em></p>
+@endsection
 
 
 

@@ -27,8 +27,19 @@
             font-size: 12px;
             line-height: 1.4;
             color: #333;
-            padding: 20px;
+            padding: 0;
+            margin: 0;
             background: #fff;
+        }
+        /* MANDATORY: Header Image - Full-width (100%), auto height, no margins */
+        .pdf-header-image {
+            width: 100% !important;
+            max-width: 100% !important;
+            height: auto !important;
+            display: block;
+            margin: 0 !important;
+            padding: 0 !important;
+            border-bottom: 2px solid #e5e7eb;
         }
         .print-header {
             text-align: center;
@@ -48,20 +59,23 @@
         .print-header button:hover {
             background: #4338CA;
         }
+        .content-wrapper {
+            padding: 20px;
+        }
         .header {
             text-align: center;
-            padding: 20px;
+            padding: 15px;
             background: linear-gradient(135deg, #059669 0%, #047857 100%);
             color: white;
-            margin-bottom: 30px;
+            margin-bottom: 20px;
             border-radius: 5px;
         }
         .header h1 {
-            font-size: 28px;
+            font-size: 24px;
             margin-bottom: 5px;
         }
         .header p {
-            font-size: 14px;
+            font-size: 12px;
             opacity: 0.9;
         }
         .invoice-info {
@@ -196,19 +210,23 @@
     </style>
 </head>
 <body>
-    <div class="print-header no-print">
-        <button onclick="window.print()">
-            <i class="fas fa-print"></i> Print Invoice
-        </button>
-        <button onclick="window.close()">
-            <i class="fas fa-times"></i> Close
-        </button>
-    </div>
+    <!-- MANDATORY: Header Image - Full-width (100%), spans entire page width -->
+    <img src="{{ asset('assets/images/Screenshot 2025-12-24 101443.png') }}" alt="Hospital Header" class="pdf-header-image">
 
-    <div class="header">
-        <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
-        <p>Lab Test Invoice</p>
-    </div>
+    <div class="content-wrapper">
+        <div class="print-header no-print">
+            <button onclick="window.print()">
+                <i class="fas fa-print"></i> Print Invoice
+            </button>
+            <button onclick="window.close()">
+                <i class="fas fa-times"></i> Close
+            </button>
+        </div>
+
+        <div class="header">
+            <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
+            <p>Lab Test Invoice</p>
+        </div>
 
     <div class="invoice-info">
         <div class="invoice-info-left">
@@ -371,6 +389,7 @@
         @if($labRequest->paymentReceiver)
         <p>Processed by: {{ $labRequest->paymentReceiver->name }}</p>
         @endif
+    </div>
     </div>
 </body>
 </html>

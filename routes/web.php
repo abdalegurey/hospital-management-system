@@ -111,7 +111,10 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::get('surgeries/{surgery}/pdf', [App\Http\Controllers\SurgeryController::class, 'pdf'])->name('surgeries.pdf');
     Route::get('surgeries/{surgery}/invoice-pdf', [App\Http\Controllers\SurgeryController::class, 'generateInvoicePDF'])->name('surgeries.invoice-pdf');
     Route::get('surgeries/{surgery}/invoice-print', [App\Http\Controllers\SurgeryController::class, 'viewInvoice'])->name('surgeries.invoice-print');
+    Route::get('surgeries/{surgery}/receptionist-invoice-print', [App\Http\Controllers\SurgeryController::class, 'viewReceptionistInvoice'])->name('surgeries.receptionist-invoice-print');
+    Route::get('surgeries/{surgery}/receptionist-consent-form', [App\Http\Controllers\SurgeryController::class, 'viewReceptionistConsentForm'])->name('surgeries.receptionist-consent-form');
     Route::get('surgeries/{surgery}/letter-print', [App\Http\Controllers\SurgeryController::class, 'viewLetter'])->name('surgeries.letter-print');
+    Route::get('surgeries/{surgery}/patient-letter-print', [App\Http\Controllers\SurgeryController::class, 'viewPatientLetter'])->name('surgeries.patient-letter-print');
     Route::post('surgeries/{surgery}/confirm-payment', [App\Http\Controllers\SurgeryController::class, 'confirmPayment'])->name('surgeries.confirmPayment');
     Route::post('surgeries/{surgery}/cancel', [App\Http\Controllers\SurgeryController::class, 'cancel'])->name('surgeries.cancel');
     Route::resource('surgeries', App\Http\Controllers\SurgeryController::class);
@@ -119,6 +122,19 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::get('surgery-payments/history', [App\Http\Controllers\SurgeryPaymentController::class, 'paymentsHistory'])->name('surgery-payments.history');
     Route::get('surgery-payments/{surgery}', [App\Http\Controllers\SurgeryPaymentController::class, 'show'])->name('surgery-payments.show');
     Route::post('surgery-payments/{surgery}', [App\Http\Controllers\SurgeryPaymentController::class, 'processPayment'])->name('surgery-payments.process');
+
+    // Equipment Management (STRICT: Admin & HR_Manager only)
+    Route::middleware(['can:equipment.manage'])->group(function () {
+        Route::resource('equipment', App\Http\Controllers\EquipmentController::class)->names([
+            'index' => 'equipment.index',
+            'create' => 'equipment.create',
+            'store' => 'equipment.store',
+            'show' => 'equipment.show',
+            'edit' => 'equipment.edit',
+            'update' => 'equipment.update',
+            'destroy' => 'equipment.destroy',
+        ]);
+    });
 
     // Radiology Routes
     Route::prefix('radiology')->name('radiology.')->group(function () {
@@ -288,6 +304,8 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::post('wards/delete-all', [App\Http\Controllers\WardController::class, 'deleteAll'])->name('wards.delete-all');
     Route::get('admissions/{admission}/payment', [App\Http\Controllers\AdmissionController::class, 'payment'])->name('admissions.payment');
     Route::post('admissions/{admission}/process-payment', [App\Http\Controllers\AdmissionController::class, 'processPayment'])->name('admissions.process-payment');
+    Route::get('admissions/{admission}/discharge', [App\Http\Controllers\AdmissionController::class, 'showDischargeForm'])->name('admissions.discharge');
+    Route::post('admissions/{admission}/discharge', [App\Http\Controllers\AdmissionController::class, 'processDischarge'])->name('admissions.process-discharge');
     Route::get('admissions/export/pdf', [App\Http\Controllers\AdmissionController::class, 'exportPdf'])->name('admissions.export-pdf');
     Route::get('admissions/{admission}/pdf', [App\Http\Controllers\AdmissionController::class, 'generatePdf'])->name('admissions.pdf');
     Route::post('admissions/delete-all', [App\Http\Controllers\AdmissionController::class, 'deleteAll'])->name('admissions.delete-all');

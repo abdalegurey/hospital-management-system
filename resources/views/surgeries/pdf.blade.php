@@ -1,17 +1,18 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Surgery #{{ $surgery->id }}</title>
-    <style>
-        body { font-family: DejaVu Sans, Arial, sans-serif; font-size: 12px; color:#333; }
+@extends('layouts.pdf')
+
+@section('title', 'Surgery #' . $surgery->id)
+
+@section('styles')
+<style>
+        body { font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 12px; color:#333; }
         h1 { font-size: 20px; margin-bottom: 10px; }
         .row { display: flex; justify-content: space-between; }
         .box { padding: 10px; border: 1px solid #ddd; margin-bottom: 8px; }
         .label { color:#666; font-size: 11px; }
     </style>
-    </head>
-<body>
+@endsection
+
+@section('content')
     <h1>🩺 Surgery Report</h1>
     <div class="box">
         <div class="row">
@@ -124,7 +125,10 @@
             </div>
         </div>
     </div>
-</body>
-</html>
+@endsection
+
+@section('footer')
+    <p>Hospital Management System | Generated on {{ now()->format('F d, Y h:i A') }}</p>
+@endsection
 
 

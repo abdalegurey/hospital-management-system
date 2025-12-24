@@ -98,11 +98,7 @@
                         <input type="time" name="scheduled_time" value="{{ old('scheduled_time', optional($surgery->scheduled_time)->format('H:i')) }}" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                     </div>
                 </div>
-                <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Scheduled Date & Time (Alternative)</label>
-                        <input type="datetime-local" name="scheduled_date" value="{{ old('scheduled_date', optional($surgery->scheduled_date)->format('Y-m-d\TH:i')) }}" class="w-full px-4 py-2 border border-gray-300 rounded-md">
-                    </div>
+                <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Operation Room</label>
                         <input type="text" name="operation_room" value="{{ old('operation_room', $surgery->operation_room) }}" placeholder="e.g., Room 3A" class="w-full px-4 py-2 border border-gray-300 rounded-md">

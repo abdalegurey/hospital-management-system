@@ -814,7 +814,8 @@ class AppointmentController extends Controller
     {
         $appointment->load(['patient', 'doctor', 'department', 'prescriptions', 'labTests', 'surgeries']);
         
-        $pdf = Pdf::loadView('appointments.pdf', compact('appointment'));
+        $pdf = Pdf::loadView('appointments.pdf', compact('appointment'))
+            ->setPaper('a5', 'portrait');
         
         $fileName = 'Appointment_' . $appointment->id . '_' . $appointment->patient->first_name . '_' . $appointment->patient->last_name . '.pdf';
         

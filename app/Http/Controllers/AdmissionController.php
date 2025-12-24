@@ -6,11 +6,14 @@ use App\Models\Admission;
 use App\Models\Doctor;
 use App\Models\Patient;
 use App\Models\Ward;
+use App\Models\Equipment;
+use App\Models\AdmissionEquipment;
 use App\Events\AdmissionCreated;
 use App\Services\InvoiceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Barryvdh\DomPDF\Facade\Pdf;
 
 class AdmissionController extends Controller
@@ -45,7 +48,12 @@ class AdmissionController extends Controller
      */
     public function index()
     {
-        $admissions = Admission::with(['patient', 'doctor', 'ward'])
+        $admissions = Admission::with([
+                'patient',
+                'doctor',
+                'ward',
+                'equipmentUsages.equipment',
+            ])
             ->orderBy('created_at', 'desc')
             ->paginate(10);
 
@@ -60,6 +68,7 @@ class AdmissionController extends Controller
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::orderBy('first_name')->get();
         $wards = Ward::where('is_active', true)->orderBy('name')->get();
+        $equipmentList = Equipment::where('status', Equipment::STATUS_AVAILABLE)->orderBy('name')->get();
 
         $prefill = [
             'patient_id' => $request->get('patient_id'),
@@ -67,7 +76,7 @@ class AdmissionController extends Controller
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
         ];
 
-        return view('admissions.create', compact('patients', 'doctors', 'wards', 'prefill'));
+        return view('admissions.create', compact('patients', 'doctors', 'wards', 'equipmentList', 'prefill'));
     }
 
     /**
@@ -80,23 +89,50 @@ class AdmissionController extends Controller
             abort(403, 'Only Doctors and Admins can admit patients.');
         }
 
-        $validated = $request->validate([
+        // For Doctor role, only admission_date is mandatory (NO discharge date at creation)
+        $isDoctor = Auth::user()->role === 'Doctor';
+        
+        $rules = [
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
             'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
             'returned_radiology_result_id' => 'nullable|exists:radiology_results,id',
             'ward_id' => 'required|exists:wards,id',
             'bed_number' => 'nullable|string|max:50',
-            'admission_date' => 'nullable|date',
-            'expected_discharge_date' => 'nullable|date|after:admission_date',
             'status' => 'nullable|in:Admitted,Under Observation,Recovering,Ready for Discharge,Discharged,Early Discharge,Transferred',
             'admission_notes' => 'nullable|string',
             'nightly_rate' => 'nullable|numeric|min:0',
             'follow_up_days' => 'nullable|integer|min:1|max:365',
             'follow_up_instructions' => 'nullable|string|max:1000',
+            // Equipment usage (optional)
+            'equipment' => 'array',
+            'equipment.*.equipment_id' => 'required_with:equipment|exists:equipment,id',
+            'equipment.*.usage_type' => 'required_with:equipment|in:per_day,per_hour',
+            'equipment.*.quantity' => 'required_with:equipment|integer|min:1',
+        ];
+
+        // Add date validation rules based on role
+        // Doctor MUST enter admission_date, but MUST NOT enter discharge_date
+        if ($isDoctor) {
+            $rules['admission_date'] = 'required|date';
+            $rules['expected_discharge_date'] = 'nullable|date|after:admission_date'; // Optional for Doctor
+            $rules['discharge_date'] = 'prohibited'; // Doctor cannot set discharge date
+        } else {
+            $rules['admission_date'] = 'nullable|date';
+            $rules['expected_discharge_date'] = 'nullable|date|after:admission_date';
+            $rules['discharge_date'] = 'nullable|date|after:admission_date';
+        }
+
+        $validated = $request->validate($rules, [
+            'admission_date.required' => 'The admission date is required for Doctor role.',
+            'discharge_date.prohibited' => 'Doctors cannot set discharge date. Only Receptionist can discharge patients.',
+            'expected_discharge_date.after' => 'The expected discharge date must be after the admission date.',
         ]);
 
-        $validated['admission_date'] = $validated['admission_date'] ?? now();
+        // Set defaults only if not Doctor (Doctor must provide admission_date)
+        if (!$isDoctor) {
+            $validated['admission_date'] = $validated['admission_date'] ?? now();
+        }
         $validated['status'] = $validated['status'] ?? 'Admitted';
         $validated['admitted_by'] = Auth::id();
         
@@ -106,23 +142,47 @@ class AdmissionController extends Controller
             return back()->withErrors(['ward_id' => 'Ward is full. No available beds.'])->withInput();
         }
         
-        // Calculate total cost automatically based on ward price per day and duration
-        $admissionDate = \Carbon\Carbon::parse($validated['admission_date']);
-        $expectedDischargeDate = $validated['expected_discharge_date'] 
-            ? \Carbon\Carbon::parse($validated['expected_discharge_date'])
-            : $admissionDate->copy()->addDays(1); // Default 1 day if not set
-        
-        $days = max(1, $admissionDate->diffInDays($expectedDischargeDate));
+        // For initial admission, we don't calculate final billing yet (no discharge date)
+        // Billing will be calculated when Receptionist discharges the patient
         $pricePerDay = $ward->price_per_day ?? 5.00; // Default $5 if not set
         
-        // Initialize billing fields with auto-calculated values
+        // Initialize billing fields - final calculation happens on discharge
         $validated['nightly_rate'] = $pricePerDay; // Store ward price per day
         $validated['discount'] = 0;
-        $validated['total_amount'] = $days * $pricePerDay; // Auto-calculated: days × price per day
+        $validated['total_amount'] = 0; // Will be calculated on discharge
         $validated['amount_paid'] = 0;
         $validated['payment_status'] = 'Unpaid';
 
         $admission = Admission::create($validated);
+
+        // Handle equipment usages - store them but don't calculate final cost yet
+        // Equipment cost will be recalculated based on actual discharge date
+        foreach ($request->input('equipment', []) as $row) {
+            if (empty($row['equipment_id']) || empty($row['usage_type']) || empty($row['quantity'])) {
+                continue;
+            }
+            $equipment = Equipment::where('id', $row['equipment_id'])
+                ->where('status', Equipment::STATUS_AVAILABLE)
+                ->first();
+            if (!$equipment) {
+                continue; // skip non-available or invalid equipment
+            }
+            // Store equipment assignment - actual cost calculation happens on discharge
+            // For now, store with initial quantity (will be recalculated on discharge)
+            $quantity = max(1, (int) $row['quantity']);
+            $unitPrice = $equipment->rental_price;
+            // Temporary cost - will be recalculated on discharge based on actual duration
+            $totalCost = $unitPrice * $quantity;
+
+            AdmissionEquipment::create([
+                'admission_id' => $admission->id,
+                'equipment_id' => $equipment->id,
+                'usage_type' => $row['usage_type'],
+                'quantity' => $quantity,
+                'unit_price' => $unitPrice,
+                'total_cost' => $totalCost, // Will be recalculated on discharge
+            ]);
+        }
 
         // ✅ Automatically mark the lab result as "served" if this admission is linked to a processed lab result
         if ($admission->returned_lab_result_id) {
@@ -171,7 +231,7 @@ class AdmissionController extends Controller
      */
     public function show(Admission $admission)
     {
-        $admission->load(['patient', 'doctor', 'ward', 'admittedBy', 'dischargedBy', 'paymentReceivedBy', 'payments']);
+        $admission->load(['patient', 'doctor', 'ward', 'admittedBy', 'dischargedBy', 'paymentReceivedBy', 'payments', 'equipmentUsages.equipment']);
         
         // Calculate billing
         $billingService = app(\App\Services\AdmissionBillingService::class);
@@ -188,11 +248,12 @@ class AdmissionController extends Controller
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::orderBy('first_name')->get();
         $wards = Ward::where('is_active', true)->orderBy('name')->get();
+        $equipmentList = Equipment::where('status', Equipment::STATUS_AVAILABLE)->orderBy('name')->get();
         
-        // Load follow-up relationship
-        $admission->load('followUp');
+        // Load follow-up relationship and equipment
+        $admission->load(['followUp', 'equipmentUsages.equipment']);
 
-        return view('admissions.edit', compact('admission', 'patients', 'doctors', 'wards'));
+        return view('admissions.edit', compact('admission', 'patients', 'doctors', 'wards', 'equipmentList'));
     }
 
     /**
@@ -200,9 +261,9 @@ class AdmissionController extends Controller
      */
     public function update(Request $request, Admission $admission)
     {
-        // Only Doctor and Admin can edit admissions
-        if (!in_array(Auth::user()->role, ['Doctor', 'Admin'])) {
-            abort(403, 'Only Doctors and Admins can edit admissions.');
+        // Doctor, Admin, and Receptionist can edit admissions
+        if (!in_array(Auth::user()->role, ['Doctor', 'Admin', 'Receptionist'])) {
+            abort(403, 'Only Doctors, Admins, and Receptionists can edit admissions.');
         }
 
         $validated = $request->validate([
@@ -212,12 +273,19 @@ class AdmissionController extends Controller
             'bed_number' => 'nullable|string|max:50',
             'admission_date' => 'required|date',
             'expected_discharge_date' => 'nullable|date|after:admission_date',
-            'discharge_date' => 'nullable|date',
+            'discharge_date' => 'prohibited', // Cannot be set via edit form - only via discharge form
             'status' => 'required|in:Admitted,Under Observation,Recovering,Ready for Discharge,Discharged,Early Discharge,Transferred',
             'admission_notes' => 'nullable|string',
             'discharge_notes' => 'nullable|string',
             'follow_up_days' => 'nullable|integer|min:1|max:365',
             'follow_up_instructions' => 'nullable|string|max:1000',
+            // Equipment usage (optional)
+            'equipment' => 'array',
+            'equipment.*.equipment_id' => 'required_with:equipment|exists:equipment,id',
+            'equipment.*.usage_type' => 'required_with:equipment|in:per_day,per_hour',
+            'equipment.*.quantity' => 'required_with:equipment|integer|min:1',
+        ], [
+            'discharge_date.prohibited' => 'Discharge date cannot be set through edit form. Please use the discharge form to discharge patients.',
         ]);
 
         $originalWardId = $admission->ward_id;
@@ -254,10 +322,48 @@ class AdmissionController extends Controller
         }
         
         $days = max(1, $admissionDate->diffInDays($endDate));
+        $wardTotal = $days * $pricePerDay;
         $validated['nightly_rate'] = $pricePerDay;
-        $validated['total_amount'] = $days * $pricePerDay; // Auto-recalculate: days × price per day
+        $validated['total_amount'] = $wardTotal; // Base ward cost
 
         $admission->update($validated);
+
+        // Handle equipment updates
+        // Delete existing equipment associations
+        AdmissionEquipment::where('admission_id', $admission->id)->delete();
+
+        // Add new equipment associations
+        $equipmentTotal = 0;
+        foreach ($request->input('equipment', []) as $row) {
+            if (empty($row['equipment_id']) || empty($row['usage_type']) || empty($row['quantity'])) {
+                continue;
+            }
+            $equipment = Equipment::where('id', $row['equipment_id'])
+                ->where('status', Equipment::STATUS_AVAILABLE)
+                ->first();
+            if (!$equipment) {
+                continue; // skip non-available or invalid equipment
+            }
+            $quantity = max(1, (int) $row['quantity']);
+            $unitPrice = $equipment->rental_price;
+            $totalCost = $unitPrice * $quantity;
+
+            AdmissionEquipment::create([
+                'admission_id' => $admission->id,
+                'equipment_id' => $equipment->id,
+                'usage_type' => $row['usage_type'],
+                'quantity' => $quantity,
+                'unit_price' => $unitPrice,
+                'total_cost' => $totalCost,
+            ]);
+
+            $equipmentTotal += $totalCost;
+        }
+
+        // Update total amount with equipment costs (ward + equipment)
+        // Note: Discount is applied separately when calculating final bill via AdmissionBillingService
+        $admission->total_amount = $wardTotal + $equipmentTotal;
+        $admission->save();
 
         // Adjust ward occupancy if ward changed
         if ($originalWardId !== (int) $admission->ward_id) {
@@ -323,8 +429,138 @@ class AdmissionController extends Controller
     }
 
     /**
-     * Update admission status (e.g., discharge patient)
-     * Nurses and Doctors can update status
+     * Show discharge form (Receptionist only)
+     */
+    public function showDischargeForm(Admission $admission)
+    {
+        // Only Receptionist and Admin can discharge patients
+        if (!Gate::check('is_receptionist') && Auth::user()->role !== 'Admin') {
+            abort(403, 'Only Receptionists can discharge patients.');
+        }
+
+        // Cannot discharge if already discharged
+        if (in_array($admission->status, ['Discharged', 'Early Discharge'])) {
+            return redirect()->route('admissions.show', $admission)
+                ->with('error', 'Patient is already discharged.');
+        }
+
+        $admission->load(['patient', 'doctor', 'ward', 'equipmentUsages.equipment']);
+        
+        // Prepare equipment data for JavaScript
+        $equipmentData = $admission->equipmentUsages->map(function($usage) {
+            return [
+                'name' => optional($usage->equipment)->name ?? 'N/A',
+                'price' => optional($usage->equipment)->rental_price ?? 0,
+                'usage_type' => $usage->usage_type,
+            ];
+        })->values()->toArray();
+        
+        return view('admissions.discharge', compact('admission', 'equipmentData'));
+    }
+
+    /**
+     * Process discharge (Receptionist only)
+     */
+    public function processDischarge(Request $request, Admission $admission)
+    {
+        // Only Receptionist and Admin can discharge patients
+        if (!Gate::check('is_receptionist') && Auth::user()->role !== 'Admin') {
+            abort(403, 'Only Receptionists can discharge patients.');
+        }
+
+        // Cannot discharge if already discharged
+        if (in_array($admission->status, ['Discharged', 'Early Discharge'])) {
+            return redirect()->route('admissions.show', $admission)
+                ->with('error', 'Patient is already discharged.');
+        }
+
+        $validated = $request->validate([
+            'discharge_date' => 'required|date|after_or_equal:admission_date',
+            'discharge_notes' => 'nullable|string|max:1000',
+        ], [
+            'discharge_date.required' => 'Discharge date is required.',
+            'discharge_date.after_or_equal' => 'Discharge date cannot be before admission date.',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $admissionDate = \Carbon\Carbon::parse($admission->admission_date);
+            $dischargeDate = \Carbon\Carbon::parse($validated['discharge_date']);
+
+            // Calculate total days: discharge_date - admission_date
+            // Count calendar days: if admission is Dec 22 and discharge is Dec 23, that's 2 days
+            $start = $admissionDate->copy()->startOfDay();
+            $end = $dischargeDate->copy()->startOfDay();
+            $totalDays = max(1, $start->diffInDays($end) + 1); // Add 1 to count both start and end days
+
+            // Get ward price per day
+            $ward = $admission->ward;
+            $pricePerDay = $ward->price_per_day ?? $admission->nightly_rate ?? 5.00;
+
+            // Calculate ward cost: total_days × ward_price_per_day
+            $wardCost = $totalDays * $pricePerDay;
+
+            // Calculate equipment costs based on actual duration
+            $equipmentTotal = 0;
+            foreach ($admission->equipmentUsages as $usage) {
+                $equipment = $usage->equipment;
+                if (!$equipment) {
+                    continue;
+                }
+
+                // Calculate usage duration based on admission → discharge
+                if ($usage->usage_type === 'per_day') {
+                    // Equipment used per day: multiply price by total days
+                    $usageDuration = $totalDays;
+                } else {
+                    // Equipment used per hour: multiply price by total hours
+                    $usageDuration = $totalDays * 24; // Convert days to hours
+                }
+
+                // Compute: equipment_cost = equipment_price × usage_duration
+                $equipmentCost = $equipment->rental_price * $usageDuration;
+
+                // Update the equipment usage record with actual cost
+                $usage->update([
+                    'quantity' => $usageDuration,
+                    'unit_price' => $equipment->rental_price,
+                    'total_cost' => $equipmentCost,
+                ]);
+
+                $equipmentTotal += $equipmentCost;
+            }
+
+            // Calculate grand total: ward_cost + equipment_cost
+            $grandTotal = $wardCost + $equipmentTotal;
+
+            // Update admission
+            $admission->discharge_date = $dischargeDate;
+            $admission->discharged_by = Auth::id();
+            $admission->discharge_notes = $validated['discharge_notes'] ?? null;
+            $admission->status = 'Discharged';
+            $admission->nightly_rate = $pricePerDay; // Ensure nightly_rate is set
+            $admission->total_amount = $grandTotal; // Set final total amount
+            $admission->save();
+
+            // Update ward capacity (remaining capacity increases by 1)
+            if ($ward) {
+                $ward->releaseBed();
+            }
+
+            DB::commit();
+
+            return redirect()->route('admissions.show', $admission)
+                ->with('success', 'Patient discharged successfully! Total amount calculated: $' . number_format($grandTotal, 2));
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withErrors(['error' => 'Failed to discharge patient: ' . $e->getMessage()])->withInput();
+        }
+    }
+
+    /**
+     * Update admission status (e.g., update status)
+     * Nurses and Doctors can update status (but NOT discharge - only Receptionist can discharge)
      */
     public function updateStatus(Request $request, Admission $admission)
     {
@@ -341,6 +577,11 @@ class AdmissionController extends Controller
         $oldStatus = $admission->status;
         $newStatus = $validated['status'];
         
+        // STRICT: Doctors and Nurses CANNOT discharge patients (only Receptionist can)
+        if (in_array($newStatus, ['Discharged', 'Early Discharge']) && !Gate::check('is_receptionist') && Auth::user()->role !== 'Admin') {
+            abort(403, 'Only Receptionists can discharge patients. Please contact Receptionist to discharge this patient.');
+        }
+        
         // Use model method to handle capacity changes
         if (!$admission->updateStatusWithCapacity($newStatus, Auth::id())) {
             return back()->withErrors(['status' => 'Failed to update status. Ward may be full.'])->withInput();
@@ -349,6 +590,7 @@ class AdmissionController extends Controller
         $admission->discharge_notes = $validated['discharge_notes'] ?? $admission->discharge_notes;
         
         // Recalculate total cost if status changed to Discharged or Early Discharge
+        // Note: This should only happen if Receptionist discharged via discharge form
         if (in_array($newStatus, ['Discharged', 'Early Discharge']) && $admission->discharge_date) {
             $admission->updateTotalAmount();
         }
@@ -434,17 +676,27 @@ class AdmissionController extends Controller
      */
     public function payment(Admission $admission)
     {
-        // Always calculate total: nightly_rate × days
-        $daysAdmitted = $admission->admission_date->diffInDays($admission->discharge_date ?? now());
-        $daysAdmitted = max($daysAdmitted, 1);
-        $admission->calculated_total = $daysAdmitted * $admission->nightly_rate;
+        // Load all necessary relationships for accurate billing calculation
+        $admission->load([
+            'equipmentUsages.equipment',
+            'ward',
+            'patient',
+            'doctor'
+        ]);
+        
+        // Refresh admission to ensure we have latest data (especially if just discharged)
+        $admission->refresh();
+        
+        // Use centralized billing service so totals match discharge calculation (ward + equipment)
+        $billingService = app(\App\Services\AdmissionBillingService::class);
+        $billing = $billingService->calculateBill($admission);
 
         // Get active accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
             ->orderBy('account_name')
             ->get();
 
-        return view('admissions.payment', compact('admission', 'accounts'));
+        return view('admissions.payment', compact('admission', 'accounts', 'billing'));
     }
 
     /**
@@ -457,18 +709,26 @@ class AdmissionController extends Controller
             'payment_method' => 'required|string',
             'payment_notes' => 'nullable|string',
             'financial_account_id' => 'required|exists:financial_accounts,id',
+            'discount' => 'nullable|numeric|min:0',
+            'discount_reason' => 'nullable|string|max:500',
         ]);
 
-        // Always calculate: nightly_rate × days
-        $daysAdmitted = $admission->admission_date->diffInDays($admission->discharge_date ?? now());
-        $daysAdmitted = max($daysAdmitted, 1);
-        $totalAmount = $daysAdmitted * $admission->nightly_rate;
+        // Optionally apply a discount before recalculating totals
+        if (!empty($validated['discount']) && $validated['discount'] > 0) {
+            $admission->discount += $validated['discount'];
+            $admission->save();
+        }
+
+        // Use billing service so payments are based on full amount (ward + equipment) minus discount
+        $billingService = app(\App\Services\AdmissionBillingService::class);
+        $billing = $billingService->calculateBill($admission->fresh());
+        $totalAmount = $billing['total_amount'];
 
         $currentPaid = $admission->amount_paid ?? 0;
         $newTotalPaid = $currentPaid + $validated['amount_paid'];
 
-        // Determine payment status
-        if ($newTotalPaid >= $totalAmount) {
+        // Determine payment status against full total
+        if ($newTotalPaid >= $totalAmount - 0.01) {
             $paymentStatus = 'Paid';
         } elseif ($newTotalPaid > 0) {
             $paymentStatus = 'Partial';
@@ -521,7 +781,7 @@ class AdmissionController extends Controller
      */
     public function exportPdf(Request $request)
     {
-        $admissions = Admission::with(['patient', 'doctor', 'ward'])
+        $admissions = Admission::with(['patient', 'doctor', 'ward', 'equipmentUsages'])
             ->orderBy('created_at', 'desc')
             ->get();
 
@@ -534,17 +794,28 @@ class AdmissionController extends Controller
         $totalAmount = 0;
         $totalPaid = 0;
         $totalUnpaid = 0;
+        $totalEquipment = 0;
         
         foreach ($admissions as $admission) {
             $daysAdmitted = $admission->admission_date->diffInDays($admission->discharge_date ?? now());
             $daysAdmitted = max($daysAdmitted, 1);
-            $admissionTotal = $daysAdmitted * $admission->nightly_rate;
+
+            // Ward-only cost
+            $wardTotal = $daysAdmitted * $admission->nightly_rate;
+
+            // Equipment cost for this admission
+            $equipmentTotal = $admission->equipmentUsages->sum('total_cost');
+
+            // Grand total for admission (prefer stored total_amount if present)
+            $admissionTotal = $admission->total_amount ?? ($wardTotal + $equipmentTotal);
+
             $amountPaid = $admission->amount_paid ?? 0;
             $unpaid = $admissionTotal - $amountPaid;
             
             $totalAmount += $admissionTotal;
             $totalPaid += $amountPaid;
             $totalUnpaid += max(0, $unpaid);
+            $totalEquipment += $equipmentTotal;
         }
 
         $pdf = Pdf::loadView('admissions.pdf', compact(
@@ -555,7 +826,8 @@ class AdmissionController extends Controller
             'unpaidAdmissions',
             'totalAmount',
             'totalPaid',
-            'totalUnpaid'
+            'totalUnpaid',
+            'totalEquipment'
         ))->setPaper('a4', 'landscape');
 
         return $pdf->download('admissions-payment-report-' . date('Y-m-d') . '.pdf');
@@ -566,14 +838,30 @@ class AdmissionController extends Controller
      */
     public function generatePdf(Admission $admission)
     {
-        $admission->load(['patient', 'doctor', 'ward', 'paymentReceivedBy', 'admittedBy', 'dischargedBy']);
+        $admission->load([
+            'patient',
+            'doctor',
+            'ward',
+            'paymentReceivedBy',
+            'admittedBy',
+            'dischargedBy',
+            'equipmentUsages.equipment',
+        ]);
         
-        // Calculate admission details
-        $daysAdmitted = $admission->admission_date->diffInDays($admission->discharge_date ?? now());
-        $daysAdmitted = max($daysAdmitted, 1);
-        $totalAmount = $daysAdmitted * $admission->nightly_rate;
-        $amountPaid = $admission->amount_paid ?? 0;
-        $balance = max(0, $totalAmount - $amountPaid);
+        $user = Auth::user();
+        $canSeeFinancials = $user && in_array($user->role, ['Admin', 'Receptionist']);
+
+        // Use centralized billing service so PDF matches billing/payment screens
+        $billingService = app(\App\Services\AdmissionBillingService::class);
+        $billing = $billingService->calculateBill($admission);
+
+        $daysAdmitted   = $billing['nights'];
+        $wardSubtotal   = $billing['ward_subtotal'];
+        $equipmentTotal = $billing['equipment_total'];
+        $discount       = $billing['discount'];
+        $totalAmount    = $billing['total_amount'];
+        $amountPaid     = $billing['amount_paid'];
+        $balance        = $billing['balance'];
         
         // Get payment history if available
         $paymentHistory = DB::table('admission_payments')
@@ -584,11 +872,15 @@ class AdmissionController extends Controller
         $pdf = Pdf::loadView('admissions.single-pdf', compact(
             'admission',
             'daysAdmitted',
+            'wardSubtotal',
+            'equipmentTotal',
+            'discount',
             'totalAmount',
             'amountPaid',
             'balance',
-            'paymentHistory'
-        ))->setPaper('a4', 'portrait');
+            'paymentHistory',
+            'canSeeFinancials'
+        ))->setPaper('a5', 'portrait');
 
         $fileName = 'Admission-' . $admission->id . '-' . $admission->patient->first_name . '-' . $admission->patient->last_name . '-' . date('Y-m-d') . '.pdf';
         
