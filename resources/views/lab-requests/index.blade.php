@@ -128,6 +128,22 @@
                     <input type="date" name="to_date" value="{{ $filters['to_date'] ?? '' }}" 
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
                 </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Source</label>
+                    <select name="source" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                        <option value="">All Sources</option>
+                        <option value="appointment" @selected(($filters['source'] ?? '') === 'appointment')>Appointment</option>
+                        <option value="walk-in" @selected(($filters['source'] ?? '') === 'walk-in')>Walk-in</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Created By</label>
+                    <select name="created_by" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                        <option value="">All</option>
+                        <option value="doctor" @selected(($filters['created_by'] ?? '') === 'doctor')>Doctor</option>
+                        <option value="receptionist" @selected(($filters['created_by'] ?? '') === 'receptionist')>Receptionist</option>
+                    </select>
+                </div>
                 <div class="flex items-end gap-2">
                     <button type="submit" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 shadow">
                         <i class="fas fa-filter mr-2"></i>Filter
@@ -147,7 +163,7 @@
                         <tr>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">ID</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Patient</th>
-                            <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Doctor</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Source / Created By</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Receptionist</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Tests</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Total</th>
@@ -198,22 +214,44 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm">
-                                    <div class="font-semibold text-gray-900">{{ $request->patient->first_name }} {{ $request->patient->last_name }}</div>
-                                    <div class="text-xs text-gray-500">ID: #{{ $request->patient->id }}</div>
-                                    @if($request->patient->phone)
+                                    <div class="font-semibold text-gray-900">{{ $request->patient?->first_name ?? 'N/A' }} {{ $request->patient?->last_name ?? '' }}</div>
+                                    <div class="text-xs text-gray-500">ID: #{{ $request->patient_id ?? 'N/A' }}</div>
+                                    @if($request->patient?->phone)
                                         <div class="text-xs text-blue-600 mt-1">
                                             <i class="fas fa-phone mr-1"></i>{{ $request->patient->phone }}
                                         </div>
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm">
-                                    {{-- Display doctor name if doctor_id is not null --}}
-                                    @if($request->doctor_id && $request->doctor)
-                                        <div class="font-semibold text-gray-900">Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}</div>
+                                    {{-- Display source and doctor/receptionist info --}}
+                                    @if($request->appointment_id)
+                                        {{-- From Appointment --}}
+                                        <div class="font-semibold text-gray-900">
+                                            <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                                <i class="fas fa-calendar-check mr-1"></i>Appointment
+                                            </span>
+                                        </div>
+                                        @if($request->doctor_id && $request->doctor)
+                                            <div class="text-xs text-gray-600 mt-1">Dr. {{ $request->doctor->first_name }} {{ $request->doctor->last_name }}</div>
+                                        @elseif($request->doctor_id && $request->doctor_name)
+                                            <div class="text-xs text-gray-600 mt-1">Dr. {{ $request->doctor_name }}</div>
+                                        @endif
+                                    @elseif($request->receptionist_id)
+                                        {{-- Walk-in (Receptionist) --}}
+                                        <div class="font-semibold text-gray-900">
+                                            <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                                <i class="fas fa-walking mr-1"></i>Walk-in
+                                            </span>
+                                        </div>
+                                        @if($request->receptionist)
+                                            <div class="text-xs text-gray-600 mt-1">{{ $request->receptionist->name }}</div>
+                                        @elseif($request->receptionist_name)
+                                            <div class="text-xs text-gray-600 mt-1">{{ $request->receptionist_name }}</div>
+                                        @endif
+                                    @elseif($request->doctor_id)
+                                        {{-- Doctor without appointment --}}
+                                        <div class="font-semibold text-gray-900">Dr. {{ $request->doctor->first_name ?? $request->doctor_name ?? 'N/A' }} {{ $request->doctor->last_name ?? '' }}</div>
                                         <div class="text-xs text-gray-500">{{ $request->doctor->specialization ?? 'Doctor' }}</div>
-                                    @elseif($request->doctor_id && $request->doctor_name)
-                                        <div class="font-semibold text-gray-900">Dr. {{ $request->doctor_name }}</div>
-                                        <div class="text-xs text-gray-500">Doctor</div>
                                     @else
                                         <span class="text-gray-500">—</span>
                                     @endif

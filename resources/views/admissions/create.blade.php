@@ -70,6 +70,34 @@
                 @if(!empty($prefill['returned_lab_result_id']))
                     <input type="hidden" name="returned_lab_result_id" value="{{ $prefill['returned_lab_result_id'] }}">
                 @endif
+                
+                {{-- Hidden field for JavaScript tracking (dropdown has the name attribute) --}}
+                <input type="hidden" id="appointment_id_hidden" value="{{ old('appointment_id', $prefill['appointment_id'] ?? request()->get('appointment_id') ?? '') }}">
+
+                <!-- Appointment Selection (Optional) -->
+                <div class="mb-6">
+                    <label for="appointment_id" class="block text-sm font-medium text-gray-700 mb-2">
+                        Link to Appointment (Optional)
+                    </label>
+                    <select name="appointment_id" id="appointment_id" 
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        <option value="">-- No Appointment --</option>
+                        @foreach($appointments ?? [] as $appointment)
+                            <option value="{{ $appointment->id }}" 
+                                    data-patient-id="{{ $appointment->patient_id }}"
+                                    data-doctor-id="{{ $appointment->doctor_id }}"
+                                    @selected(old('appointment_id', $prefill['appointment_id'] ?? request()->get('appointment_id')) == $appointment->id)>
+                                {{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }} - 
+                                Dr. {{ $appointment->doctor?->first_name ?? '' }} {{ $appointment->doctor?->last_name ?? '' }} - 
+                                {{ $appointment->appointment_date->format('M d, Y H:i') }}
+                                @if($appointment->global_appointment_code)
+                                    ({{ $appointment->global_appointment_code }})
+                                @endif
+                            </option>
+                        @endforeach
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1">Selecting an appointment will auto-fill patient and doctor</p>
+                </div>
 
                 <!-- Patient Selection -->
                 <div class="mb-6">
@@ -338,6 +366,61 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    // Auto-fill patient and doctor when appointment is selected
+    const appointmentSelect = document.getElementById('appointment_id');
+    const patientSelect = document.getElementById('patient_id');
+    const doctorSelect = document.getElementById('doctor_id');
+    const appointmentIdHidden = document.getElementById('appointment_id_hidden');
+    
+    if (appointmentSelect) {
+        appointmentSelect.addEventListener('change', function() {
+            const selectedOption = this.options[this.selectedIndex];
+            if (selectedOption && selectedOption.value) {
+                const patientId = selectedOption.getAttribute('data-patient-id');
+                const doctorId = selectedOption.getAttribute('data-doctor-id');
+                
+                // Auto-fill patient
+                if (patientId && patientSelect) {
+                    patientSelect.value = patientId;
+                    // Trigger change event to update any dependent fields
+                    patientSelect.dispatchEvent(new Event('change'));
+                }
+                
+                // Auto-fill doctor
+                if (doctorId && doctorSelect) {
+                    doctorSelect.value = doctorId;
+                    // Trigger change event to update any dependent fields
+                    doctorSelect.dispatchEvent(new Event('change'));
+                }
+                
+                // Sync hidden field
+                if (appointmentIdHidden) {
+                    appointmentIdHidden.value = selectedOption.value;
+                }
+            } else {
+                // Clear hidden field if no appointment selected
+                if (appointmentIdHidden) {
+                    appointmentIdHidden.value = '';
+                }
+            }
+        });
+        
+        // Trigger change on page load if appointment is pre-selected
+        if (appointmentSelect.value) {
+            appointmentSelect.dispatchEvent(new Event('change'));
+        }
+    }
+    
+    // Ensure appointment_id dropdown is set from URL/prefill on page load (duplicate check removed)
+    const appointmentSelectCheck = document.getElementById('appointment_id');
+    const appointmentIdHiddenCheck = document.getElementById('appointment_id_hidden');
+    if (appointmentSelectCheck && appointmentIdHiddenCheck && appointmentIdHiddenCheck.value && !appointmentSelectCheck.value) {
+        // If hidden field has value but dropdown doesn't, set dropdown value
+        appointmentSelectCheck.value = appointmentIdHiddenCheck.value;
+        // Trigger change to auto-fill patient and doctor
+        appointmentSelectCheck.dispatchEvent(new Event('change'));
+    }
+    
     const wardSelect = document.getElementById('ward_id');
     const admissionDateInput = document.getElementById('admission_date');
     const expectedDischargeDateInput = document.getElementById('expected_discharge_date'); // May be null for Doctor role
@@ -549,7 +632,11 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function addEquipmentRow() {
-        if (!equipmentContainer) return;
+        if (!equipmentContainer) {
+            console.error('Equipment container (#equipment-rows) not found');
+            alert('Equipment container not found. Please refresh the page.');
+            return;
+        }
 
         const timestamp = Date.now();
         const costColumn = canSeeCosts ? `
@@ -569,13 +656,32 @@ document.addEventListener('DOMContentLoaded', function() {
         const initialQuantity = initialDays > 0 ? initialDays : 1; // Default to days, or 1 if dates not set
 
         const row = document.createElement('div');
-        row.className = `equipment-row grid grid-cols-1 md:grid-cols-${canSeeCosts ? '4' : '3'} gap-3 items-end mb-3`;
+        const gridCols = canSeeCosts ? '4' : '3';
+        row.className = `equipment-row grid grid-cols-1 md:grid-cols-${gridCols} gap-3 items-end mb-3`;
+        
+        // Build equipment options HTML safely
+        let equipmentOptions = '<option value="">-- Select Equipment --</option>';
+        if (equipmentData && typeof equipmentData === 'object' && Object.keys(equipmentData).length > 0) {
+            try {
+                equipmentOptions += Object.values(equipmentData).map(e => {
+                    if (e && e.id && e.name) {
+                        return `<option value="${e.id}">${e.name}</option>`;
+                    }
+                    return '';
+                }).filter(opt => opt !== '').join('');
+            } catch (err) {
+                console.error('Error building equipment options:', err);
+                equipmentOptions += '<option value="" disabled>Error loading equipment</option>';
+            }
+        } else {
+            equipmentOptions += '<option value="" disabled>No equipment available</option>';
+        }
+        
         row.innerHTML = `
             <div>
                 <label class="block text-xs font-medium text-gray-700">Equipment</label>
                 <select name="equipment[${timestamp}][equipment_id]" class="equipment-select mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
-                    <option value="">-- Select Equipment --</option>
-                    ${Object.keys(equipmentData).length > 0 ? Object.values(equipmentData).map(e => `<option value="${e.id}">${e.name}</option>`).join('') : '<option value="" disabled>No equipment available</option>'}
+                    ${equipmentOptions}
                 </select>
             </div>
             <div>
@@ -662,20 +768,24 @@ document.addEventListener('DOMContentLoaded', function() {
     calculateCost();
 
     // Add equipment row button event listener
-    if (addEquipmentRowBtn && equipmentContainer) {
+    if (addEquipmentRowBtn) {
         addEquipmentRowBtn.addEventListener('click', function(e) {
             e.preventDefault();
             e.stopPropagation();
-            addEquipmentRow();
+            try {
+                if (!equipmentContainer) {
+                    console.error('Equipment container not found');
+                    alert('Equipment container not found. Please refresh the page.');
+                    return;
+                }
+                addEquipmentRow();
+            } catch (error) {
+                console.error('Error adding equipment row:', error);
+                alert('Error adding equipment: ' + error.message);
+            }
         });
     } else {
-        // Debug: Log if elements are missing
-        if (!addEquipmentRowBtn) {
-            console.error('Add Equipment button not found');
-        }
-        if (!equipmentContainer) {
-            console.error('Equipment container not found');
-        }
+        console.error('Add Equipment button not found. Button ID: add-equipment-row');
     }
 });
 </script>

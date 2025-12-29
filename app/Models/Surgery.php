@@ -12,6 +12,7 @@ class Surgery extends Model
     protected $fillable = [
         'uuid',
         'appointment_id',
+        'global_appointment_code',
         'patient_id',
         'doctor_id',
         'returned_lab_result_id',
@@ -71,6 +72,32 @@ class Surgery extends Model
     protected static function boot()
     {
         parent::boot();
+
+        // Auto-generate or copy global_appointment_code
+        static::creating(function ($surgery) {
+            if (empty($surgery->global_appointment_code)) {
+                if ($surgery->appointment_id) {
+                    // If appointment_id is set, copy from appointment
+                    $appointment = Appointment::find($surgery->appointment_id);
+                    if ($appointment && $appointment->global_appointment_code) {
+                        $surgery->global_appointment_code = $appointment->global_appointment_code;
+                    }
+                } else {
+                    // If no appointment_id, generate a surgery specific code
+                    $globalCodeService = app(\App\Services\GlobalAppointmentCodeService::class);
+                    $surgery->global_appointment_code = $globalCodeService->generateSurgeryCode();
+                }
+            }
+        });
+
+        static::updating(function ($surgery) {
+            if ($surgery->isDirty('appointment_id') && $surgery->appointment_id && empty($surgery->global_appointment_code)) {
+                $appointment = Appointment::find($surgery->appointment_id);
+                if ($appointment && $appointment->global_appointment_code) {
+                    $surgery->global_appointment_code = $appointment->global_appointment_code;
+                }
+            }
+        });
 
         // Auto-update payment_status when amount_paid changes
         static::saving(function ($surgery) {

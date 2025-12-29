@@ -12,6 +12,7 @@ class Invoice extends Model
     protected $fillable = [
         'patient_id',
         'appointment_id',
+        'global_appointment_code',
         'invoice_number',
         'total_amount',
         'discount',
@@ -42,6 +43,65 @@ class Invoice extends Model
         'amount_paid' => 'decimal:2',
         'remaining_balance' => 'decimal:2',
     ];
+
+    protected static function boot()
+    {
+        parent::boot();
+
+        // Auto-generate or copy global_appointment_code
+        static::creating(function ($invoice) {
+            // Set created_by and issued_at
+            if (!$invoice->created_by) {
+                $invoice->created_by = auth()->id();
+            }
+            if (!$invoice->issued_at) {
+                $invoice->issued_at = now();
+            }
+            
+            // Generate invoice number
+            if (empty($invoice->invoice_number)) {
+                $invoice->invoice_number = 'INV-' . date('Y') . '-' . str_pad(
+                    static::whereYear('created_at', date('Y'))->count() + 1,
+                    6,
+                    '0',
+                    STR_PAD_LEFT
+                );
+            }
+            
+            // Set default status
+            if (!$invoice->status) {
+                $invoice->status = 'Unpaid';
+            }
+            
+            // Generate or copy global_appointment_code
+            if (empty($invoice->global_appointment_code)) {
+                if ($invoice->appointment_id) {
+                    // If appointment_id is set, copy from appointment
+                    $appointment = Appointment::find($invoice->appointment_id);
+                    if ($appointment && $appointment->global_appointment_code) {
+                        $invoice->global_appointment_code = $appointment->global_appointment_code;
+                    }
+                } else {
+                    // If no appointment_id, generate an invoice specific code
+                    $globalCodeService = app(\App\Services\GlobalAppointmentCodeService::class);
+                    $invoice->global_appointment_code = $globalCodeService->generateInvoiceCode();
+                }
+            }
+        });
+
+        static::updating(function ($invoice) {
+            if ($invoice->isDirty('appointment_id') && $invoice->appointment_id && empty($invoice->global_appointment_code)) {
+                $appointment = Appointment::find($invoice->appointment_id);
+                if ($appointment && $appointment->global_appointment_code) {
+                    $invoice->global_appointment_code = $appointment->global_appointment_code;
+                }
+            }
+        });
+
+        static::saving(function ($invoice) {
+            $invoice->calculateBalance();
+        });
+    }
 
     public function patient()
     {
@@ -125,32 +185,4 @@ class Invoice extends Model
         }
     }
 
-    protected static function boot()
-    {
-        parent::boot();
-
-        static::creating(function ($invoice) {
-            if (!$invoice->created_by) {
-                $invoice->created_by = auth()->id();
-            }
-            if (!$invoice->issued_at) {
-                $invoice->issued_at = now();
-            }
-            if (empty($invoice->invoice_number)) {
-                $invoice->invoice_number = 'INV-' . date('Y') . '-' . str_pad(
-                    static::whereYear('created_at', date('Y'))->count() + 1,
-                    6,
-                    '0',
-                    STR_PAD_LEFT
-                );
-            }
-            if (!$invoice->status) {
-                $invoice->status = 'Unpaid';
-            }
-        });
-
-        static::saving(function ($invoice) {
-            $invoice->calculateBalance();
-        });
-    }
 }

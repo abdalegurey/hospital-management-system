@@ -494,39 +494,115 @@
             </div>
             @endif
 
-            <!-- Doctor Actions (if result is processed) -->
-            @if($request->result && $request->result->report_status === 'Final' && auth()->user()->role === 'Doctor' && auth()->user()->doctor && $request->doctor_id === auth()->user()->doctor->id)
-            <div class="mt-6 pt-6 border-t-2 border-blue-200 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6">
-                <h3 class="text-lg font-bold mb-4 text-gray-900">Medical Actions</h3>
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-                    <a href="{{ route('prescriptions.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
+        @endif
+
+        <!-- Doctor's Medical Decisions (After Radiology Results Processed) -->
+        @if(auth()->user()->role === 'Doctor' && $request->result && ($request->result->report_status ?? '') !== '')
+            <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg shadow-lg p-6 border-2 border-blue-200 mb-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center">
+                        <i class="fas fa-stethoscope text-3xl text-blue-600 mr-3"></i>
+                        <div>
+                            <h2 class="font-bold text-xl text-gray-900">Returned Radiology Results - Medical Actions</h2>
+                            <p class="text-sm text-gray-600">Radiology results have been processed. Take the next medical action based on the results.</p>
+                        </div>
+                    </div>
+                    <div>
+                        @php
+                            // Check if any action has been taken based on this radiology result
+                            $hasAction = false;
+                            if ($request->result) {
+                                // Check if prescription, surgery, admission, lab request, or another radiology request was created from this result
+                                $hasAction = \App\Models\Prescription::where('returned_radiology_result_id', $request->result->id)->exists() ||
+                                            \App\Models\Surgery::where('returned_radiology_result_id', $request->result->id)->exists() ||
+                                            \App\Models\Admission::where('returned_radiology_result_id', $request->result->id)->exists() ||
+                                            \App\Models\LabRequest::where('returned_lab_result_id', $request->id)->exists() ||
+                                            \App\Models\RadiologyRequest::where('returned_radiology_result_id', $request->result->id)->exists();
+                            }
+                            $status = $hasAction ? 'served' : 'unserved';
+                        @endphp
+                        <span class="px-4 py-2 rounded-full text-sm font-bold
+                            {{ $status === 'served' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800' }}">
+                            Status: {{ ucfirst($status) }}
+                        </span>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <!-- Prescribe Medicine -->
+                    <a href="{{ route('prescriptions.create', ['patient_id' => $request->patient_id, 'doctor_id' => optional($request->doctor)->id, 'returned_radiology_result_id' => $request->result->id]) }}" 
                        class="bg-purple-600 hover:bg-purple-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
-                        <i class="fas fa-prescription-bottle text-2xl mb-2"></i>
-                        <p class="font-bold text-sm">Prescribe Medicine</p>
+                        <i class="fas fa-prescription-bottle text-3xl mb-2"></i>
+                        <p class="font-bold">Prescribe Medicine</p>
+                        <p class="text-xs mt-1 opacity-90">Prescribe medication</p>
                     </a>
-                    <a href="{{ route('surgeries.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
-                       class="bg-red-600 hover:bg-red-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
-                        <i class="fas fa-procedures text-2xl mb-2"></i>
-                        <p class="font-bold text-sm">Schedule Surgery</p>
-                    </a>
-                    <a href="{{ route('admissions.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
-                       class="bg-orange-600 hover:bg-orange-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
-                        <i class="fas fa-hospital-user text-2xl mb-2"></i>
-                        <p class="font-bold text-sm">Admit Patient</p>
-                    </a>
-                    <a href="{{ route('lab-requests.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
+                    
+                    <!-- Create Lab Request -->
+                    @php
+                        $latestAppointment = \App\Models\Appointment::where('patient_id', $request->patient_id)
+                            ->orderBy('appointment_date', 'desc')
+                            ->first();
+                        $createLabParams = [
+                            'patient_id' => $request->patient_id,
+                            'doctor_id' => optional($request->doctor)->id,
+                            'returned_radiology_result_id' => $request->result->id
+                        ];
+                        if ($latestAppointment) {
+                            $createLabParams['appointment_id'] = $latestAppointment->id;
+                        }
+                    @endphp
+                    <a href="{{ route('lab-requests.create', $createLabParams) }}" 
                        class="bg-green-600 hover:bg-green-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
-                        <i class="fas fa-flask text-2xl mb-2"></i>
-                        <p class="font-bold text-sm">Request Lab Test</p>
+                        <i class="fas fa-flask text-3xl mb-2"></i>
+                        <p class="font-bold">Create Lab Request</p>
+                        <p class="text-xs mt-1 opacity-90">Order more tests</p>
                     </a>
-                    <a href="{{ route('radiology.requests.create', ['patient_id' => $request->patient_id, 'doctor_id' => $request->doctor_id, 'returned_radiology_result_id' => $request->result->id]) }}"
-                       class="bg-teal-600 hover:bg-teal-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
-                        <i class="fas fa-x-ray text-2xl mb-2"></i>
-                        <p class="font-bold text-sm">Another Radiology</p>
+                    
+                    <!-- Order Surgery -->
+                    <a href="{{ route('surgeries.create', ['patient_id' => $request->patient_id, 'doctor_id' => optional($request->doctor)->id, 'returned_radiology_result_id' => $request->result->id]) }}" 
+                       class="bg-red-600 hover:bg-red-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
+                        <i class="fas fa-procedures text-3xl mb-2"></i>
+                        <p class="font-bold">Order Surgery</p>
+                        <p class="text-xs mt-1 opacity-90">Plan operation</p>
+                    </a>
+                    
+                    <!-- Create Admission -->
+                    <a href="{{ route('admissions.create', ['patient_id' => $request->patient_id, 'doctor_id' => optional($request->doctor)->id, 'appointment_id' => $request->appointment_id, 'returned_radiology_result_id' => $request->result->id]) }}" 
+                       class="bg-orange-600 hover:bg-orange-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
+                        <i class="fas fa-hospital-user text-3xl mb-2"></i>
+                        <p class="font-bold">Create Admission</p>
+                        <p class="text-xs mt-1 opacity-90">In-patient care</p>
+                    </a>
+                </div>
+                
+                <!-- Additional Action: Create Another Radiology Request -->
+                <div class="mt-3 flex justify-center">
+                    @php
+                        $createRadiologyParams = [
+                            'patient_id' => $request->patient_id,
+                            'doctor_id' => optional($request->doctor)->id,
+                            'returned_radiology_result_id' => $request->result->id
+                        ];
+                        if ($latestAppointment) {
+                            $createRadiologyParams['appointment_id'] = $latestAppointment->id;
+                        }
+                    @endphp
+                    <a href="{{ route('radiology.requests.create', $createRadiologyParams) }}" 
+                       class="bg-teal-600 hover:bg-teal-700 text-white px-6 py-3 rounded-lg shadow-lg transition transform hover:scale-105">
+                        <i class="fas fa-x-ray mr-2"></i>Create Another Radiology Request
+                    </a>
+                </div>
+                
+                <!-- Download PDF Button -->
+                <div class="mt-4 flex justify-center">
+                    <a href="{{ route('radiology.requests.result-pdf', $request) }}" 
+                       target="_blank"
+                       class="bg-red-600 hover:bg-red-700 text-white px-6 py-3 rounded-lg shadow-lg transition transform hover:scale-105">
+                        <i class="fas fa-file-pdf mr-2"></i>View/Download PDF Radiology Result
                     </a>
                 </div>
             </div>
-            @endif
+        @endif
         </div>
         @else
         <!-- Pending Results Message -->

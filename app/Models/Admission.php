@@ -13,6 +13,8 @@ class Admission extends Model
 	protected $fillable = [
 		'patient_id',
 		'doctor_id',
+		'appointment_id',
+		'global_appointment_code',
 		'returned_lab_result_id',
 		'returned_radiology_result_id',
 		'ward_id',
@@ -45,6 +47,82 @@ class Admission extends Model
 		'amount_paid' => 'decimal:2',
 	];
 
+	protected static function boot()
+	{
+		parent::boot();
+
+		// Auto-generate or copy global_appointment_code from appointment, lab result, or radiology result
+		static::creating(function ($admission) {
+			if (empty($admission->global_appointment_code)) {
+				// Try from appointment first
+				if ($admission->appointment_id) {
+					$appointment = Appointment::find($admission->appointment_id);
+					if ($appointment && $appointment->global_appointment_code) {
+						$admission->global_appointment_code = $appointment->global_appointment_code;
+						return;
+					}
+				}
+				
+				// Try from lab result
+				if ($admission->returned_lab_result_id) {
+					$labRequest = LabRequest::find($admission->returned_lab_result_id);
+					if ($labRequest && $labRequest->global_appointment_code) {
+						$admission->global_appointment_code = $labRequest->global_appointment_code;
+						return;
+					}
+				}
+				
+				// Try from radiology result
+				if ($admission->returned_radiology_result_id) {
+					$radiologyResult = RadiologyResult::find($admission->returned_radiology_result_id);
+					if ($radiologyResult && $radiologyResult->radiologyRequest && $radiologyResult->radiologyRequest->global_appointment_code) {
+						$admission->global_appointment_code = $radiologyResult->radiologyRequest->global_appointment_code;
+						return;
+					}
+				}
+				
+				// If none of the above, generate an admission specific code
+				$globalCodeService = app(\App\Services\GlobalAppointmentCodeService::class);
+				$admission->global_appointment_code = $globalCodeService->generateAdmissionCode();
+			}
+		});
+
+		static::updating(function ($admission) {
+			if (empty($admission->global_appointment_code)) {
+				// Try from appointment first
+				if ($admission->appointment_id) {
+					$appointment = Appointment::find($admission->appointment_id);
+					if ($appointment && $appointment->global_appointment_code) {
+						$admission->global_appointment_code = $appointment->global_appointment_code;
+						return;
+					}
+				}
+				
+				// Try from lab result
+				if ($admission->returned_lab_result_id) {
+					$labRequest = LabRequest::find($admission->returned_lab_result_id);
+					if ($labRequest && $labRequest->global_appointment_code) {
+						$admission->global_appointment_code = $labRequest->global_appointment_code;
+						return;
+					}
+				}
+				
+				// Try from radiology result
+				if ($admission->returned_radiology_result_id) {
+					$radiologyResult = RadiologyResult::find($admission->returned_radiology_result_id);
+					if ($radiologyResult && $radiologyResult->radiologyRequest && $radiologyResult->radiologyRequest->global_appointment_code) {
+						$admission->global_appointment_code = $radiologyResult->radiologyRequest->global_appointment_code;
+						return;
+					}
+				}
+				
+				// If none of the above, generate an admission specific code
+				$globalCodeService = app(\App\Services\GlobalAppointmentCodeService::class);
+				$admission->global_appointment_code = $globalCodeService->generateAdmissionCode();
+			}
+		});
+	}
+
 	public function patient()
 	{
 		return $this->belongsTo(Patient::class);
@@ -53,6 +131,11 @@ class Admission extends Model
 	public function doctor()
 	{
 		return $this->belongsTo(Doctor::class);
+	}
+
+	public function appointment()
+	{
+		return $this->belongsTo(Appointment::class);
 	}
 
 	/**

@@ -38,6 +38,7 @@ class LabRequest extends Model
 
     protected $fillable = [
         'appointment_id',
+        'global_appointment_code',
         'patient_id',
         'doctor_id',
         'receptionist_id',
@@ -96,6 +97,37 @@ class LabRequest extends Model
         'processed_date' => 'datetime',
         'cancelled_at' => 'datetime',
     ];
+
+    protected static function boot()
+    {
+        parent::boot();
+
+        // Auto-generate or copy global_appointment_code
+        static::creating(function ($labRequest) {
+            if (empty($labRequest->global_appointment_code)) {
+                if ($labRequest->appointment_id) {
+                    // If appointment_id is set, copy from appointment
+                    $appointment = Appointment::find($labRequest->appointment_id);
+                    if ($appointment && $appointment->global_appointment_code) {
+                        $labRequest->global_appointment_code = $appointment->global_appointment_code;
+                    }
+                } else {
+                    // If no appointment_id, generate a lab request specific code
+                    $globalCodeService = app(\App\Services\GlobalAppointmentCodeService::class);
+                    $labRequest->global_appointment_code = $globalCodeService->generateLabRequestCode();
+                }
+            }
+        });
+
+        static::updating(function ($labRequest) {
+            if ($labRequest->isDirty('appointment_id') && $labRequest->appointment_id && empty($labRequest->global_appointment_code)) {
+                $appointment = Appointment::find($labRequest->appointment_id);
+                if ($appointment && $appointment->global_appointment_code) {
+                    $labRequest->global_appointment_code = $appointment->global_appointment_code;
+                }
+            }
+        });
+    }
 
     public function creator()
     {

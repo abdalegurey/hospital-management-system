@@ -255,7 +255,7 @@ class PharmacistController extends Controller
                 ->with('error', 'This prescription has already been processed.');
         }
 
-        // Validate based on payment method
+        // Validate payment method first
         $paymentMethod = $request->input('payment_method');
         
         $validated = $request->validate([
@@ -266,11 +266,24 @@ class PharmacistController extends Controller
             'sales.*.unit_price' => 'required|numeric|min:0',
             'sales.*.notes' => 'nullable|string',
             'payment_method' => 'required|in:direct_payment,invoice',
-            'financial_account_id' => 'required_if:payment_method,direct_payment|exists:financial_accounts,id',
             'discount' => 'nullable|numeric|min:0',
-            'payment_amount' => 'required_if:payment_method,direct_payment|numeric|min:0',
-            'payment_status' => 'required_if:payment_method,direct_payment|in:paid,partially_paid',
         ]);
+        
+        // Conditionally validate financial account and payment fields based on payment method
+        if ($paymentMethod === 'direct_payment') {
+            $additionalValidation = $request->validate([
+                'financial_account_id' => 'required|exists:financial_accounts,id',
+                'payment_amount' => 'required|numeric|min:0',
+                'payment_status' => 'required|in:paid,partially_paid',
+            ]);
+            $validated = array_merge($validated, $additionalValidation);
+        } else {
+            // For invoice, financial_account_id should be null/not provided
+            // Don't validate these fields for invoice payment method
+            $validated['financial_account_id'] = null;
+            $validated['payment_amount'] = null;
+            $validated['payment_status'] = null;
+        }
 
         try {
             DB::beginTransaction();

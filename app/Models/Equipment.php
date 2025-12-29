@@ -50,3 +50,4 @@ class Equipment extends Model
 
 
 
+

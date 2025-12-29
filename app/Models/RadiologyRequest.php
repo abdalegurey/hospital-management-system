@@ -13,6 +13,7 @@ class RadiologyRequest extends Model
     protected $fillable = [
         'request_number',
         'appointment_id',
+        'global_appointment_code',
         'patient_id',
         'doctor_id',
         'receptionist_id',
@@ -65,6 +66,30 @@ class RadiologyRequest extends Model
                     '0',
                     STR_PAD_LEFT
                 );
+            }
+            
+            // Auto-generate or copy global_appointment_code
+            if (empty($request->global_appointment_code)) {
+                if ($request->appointment_id) {
+                    // If appointment_id is set, copy from appointment
+                    $appointment = Appointment::find($request->appointment_id);
+                    if ($appointment && $appointment->global_appointment_code) {
+                        $request->global_appointment_code = $appointment->global_appointment_code;
+                    }
+                } else {
+                    // If no appointment_id, generate a radiology request specific code
+                    $globalCodeService = app(\App\Services\GlobalAppointmentCodeService::class);
+                    $request->global_appointment_code = $globalCodeService->generateRadiologyRequestCode();
+                }
+            }
+        });
+
+        static::updating(function ($request) {
+            if ($request->isDirty('appointment_id') && $request->appointment_id && empty($request->global_appointment_code)) {
+                $appointment = Appointment::find($request->appointment_id);
+                if ($appointment && $appointment->global_appointment_code) {
+                    $request->global_appointment_code = $appointment->global_appointment_code;
+                }
             }
         });
     }

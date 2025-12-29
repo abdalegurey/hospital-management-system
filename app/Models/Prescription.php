@@ -12,6 +12,7 @@ class Prescription extends Model
 
     protected $fillable = [
         'appointment_id',
+        'global_appointment_code',
         'patient_id',
         'doctor_id',
         'returned_lab_result_id',
@@ -28,6 +29,37 @@ class Prescription extends Model
         'medicines_data' => 'array',
         'completed_at' => 'datetime',
     ];
+
+    protected static function boot()
+    {
+        parent::boot();
+
+        // Auto-generate or copy global_appointment_code
+        static::creating(function ($prescription) {
+            if (empty($prescription->global_appointment_code)) {
+                if ($prescription->appointment_id) {
+                    // If appointment_id is set, copy from appointment
+                    $appointment = Appointment::find($prescription->appointment_id);
+                    if ($appointment && $appointment->global_appointment_code) {
+                        $prescription->global_appointment_code = $appointment->global_appointment_code;
+                    }
+                } else {
+                    // If no appointment_id, generate a prescription specific code
+                    $globalCodeService = app(\App\Services\GlobalAppointmentCodeService::class);
+                    $prescription->global_appointment_code = $globalCodeService->generatePrescriptionCode();
+                }
+            }
+        });
+
+        static::updating(function ($prescription) {
+            if ($prescription->isDirty('appointment_id') && $prescription->appointment_id && empty($prescription->global_appointment_code)) {
+                $appointment = Appointment::find($prescription->appointment_id);
+                if ($appointment && $appointment->global_appointment_code) {
+                    $prescription->global_appointment_code = $appointment->global_appointment_code;
+                }
+            }
+        });
+    }
 
     public function appointment()
     {
@@ -62,6 +94,14 @@ class Prescription extends Model
         return $this->belongsToMany(Medicine::class, 'prescription_medicines')
                     ->withPivot('quantity', 'dosage', 'instructions', 'status')
                     ->withTimestamps();
+    }
+
+    /**
+     * Get the pharmacy invoice for this prescription (if exists)
+     */
+    public function pharmacyInvoice()
+    {
+        return $this->hasOne(PharmacyInvoice::class, 'prescription_id');
     }
 
     public function voiceNotes()

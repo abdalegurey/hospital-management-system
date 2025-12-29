@@ -1,0 +1,343 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\PayableInvoice;
+use App\Models\PayablePayment;
+use App\Models\PayableAuditLog;
+use App\Models\FinancialAccount;
+use App\Services\PayablePaymentService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
+
+class PayableInvoiceController extends Controller
+{
+    protected $paymentService;
+
+    public function __construct(PayablePaymentService $paymentService)
+    {
+        $this->middleware(function ($request, $next) {
+            if (!in_array(auth()->user()->role, ['Admin', 'Accountant'])) {
+                abort(403, 'Unauthorized access. Only Admin and Accountant can manage payable invoices.');
+            }
+            return $next($request);
+        });
+
+        $this->paymentService = $paymentService;
+    }
+
+    /**
+     * Display a listing of payable invoices
+     */
+    public function index(Request $request)
+    {
+        $query = PayableInvoice::with(['creator', 'updater'])->latest();
+
+        // Filters
+        if ($request->filled('payment_status')) {
+            $query->where('payment_status', $request->payment_status);
+        }
+
+        if ($request->filled('company_supplier')) {
+            $query->where('company_supplier_name', 'like', '%' . $request->company_supplier . '%');
+        }
+
+        if ($request->filled('date_from')) {
+            $query->whereDate('invoice_date', '>=', $request->date_from);
+        }
+
+        if ($request->filled('date_to')) {
+            $query->whereDate('invoice_date', '<=', $request->date_to);
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function($q) use ($search) {
+                $q->where('invoice_number', 'like', "%{$search}%")
+                  ->orWhere('company_supplier_name', 'like', "%{$search}%")
+                  ->orWhere('service_description', 'like', "%{$search}%");
+            });
+        }
+
+        $invoices = $query->paginate(20);
+
+        // Summary statistics
+        $summary = [
+            'total_invoices' => PayableInvoice::count(),
+            'unpaid_total' => PayableInvoice::unpaid()->sum('remaining_balance'),
+            'partial_total' => PayableInvoice::partial()->sum('remaining_balance'),
+            'paid_total' => PayableInvoice::paid()->count(),
+            'total_liabilities' => PayableInvoice::unpaid()->sum('remaining_balance') + 
+                                   PayableInvoice::partial()->sum('remaining_balance'),
+        ];
+
+        return view('accounting.payable-invoices.index', compact('invoices', 'summary'));
+    }
+
+    /**
+     * Show unpaid invoices
+     */
+    public function unpaid(Request $request)
+    {
+        $query = PayableInvoice::unpaid()->with(['creator'])->latest();
+
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function($q) use ($search) {
+                $q->where('invoice_number', 'like', "%{$search}%")
+                  ->orWhere('company_supplier_name', 'like', "%{$search}%");
+            });
+        }
+
+        $invoices = $query->paginate(20);
+        $totalUnpaid = PayableInvoice::unpaid()->sum('remaining_balance');
+
+        return view('accounting.payable-invoices.unpaid', compact('invoices', 'totalUnpaid'));
+    }
+
+    /**
+     * Show partial invoices
+     */
+    public function partial(Request $request)
+    {
+        $query = PayableInvoice::partial()->with(['creator'])->latest();
+
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function($q) use ($search) {
+                $q->where('invoice_number', 'like', "%{$search}%")
+                  ->orWhere('company_supplier_name', 'like', "%{$search}%");
+            });
+        }
+
+        $invoices = $query->paginate(20);
+        $totalPartial = PayableInvoice::partial()->sum('remaining_balance');
+
+        return view('accounting.payable-invoices.partial', compact('invoices', 'totalPartial'));
+    }
+
+    /**
+     * Show paid invoices
+     */
+    public function paid(Request $request)
+    {
+        $query = PayableInvoice::paid()->with(['creator'])->latest();
+
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function($q) use ($search) {
+                $q->where('invoice_number', 'like', "%{$search}%")
+                  ->orWhere('company_supplier_name', 'like', "%{$search}%");
+            });
+        }
+
+        $invoices = $query->paginate(20);
+        $totalPaid = PayableInvoice::paid()->count();
+
+        return view('accounting.payable-invoices.paid', compact('invoices', 'totalPaid'));
+    }
+
+    /**
+     * Show the form for creating a new payable invoice
+     */
+    public function create()
+    {
+        return view('accounting.payable-invoices.create');
+    }
+
+    /**
+     * Store a newly created payable invoice
+     */
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'company_supplier_name' => 'required|string|max:255',
+            'invoice_number' => 'nullable|string|max:255|unique:payable_invoices,invoice_number',
+            'invoice_date' => 'required|date',
+            'due_date' => 'required|date|after_or_equal:invoice_date',
+            'service_description' => 'required|string',
+            'total_amount' => 'required|numeric|min:0.01',
+            'notes' => 'nullable|string',
+        ]);
+
+        try {
+            $invoice = PayableInvoice::create([
+                'company_supplier_name' => $validated['company_supplier_name'],
+                'invoice_number' => $validated['invoice_number'] ?? null,
+                'invoice_date' => $validated['invoice_date'],
+                'due_date' => $validated['due_date'],
+                'service_description' => $validated['service_description'],
+                'total_amount' => $validated['total_amount'],
+                'amount_paid' => 0,
+                'remaining_balance' => $validated['total_amount'],
+                'payment_status' => 'Unpaid',
+                'notes' => $validated['notes'] ?? null,
+                'created_by' => auth()->id(),
+            ]);
+
+            return redirect()->route('payable-invoices.show', $invoice)
+                ->with('success', 'Payable invoice created successfully.');
+        } catch (\Exception $e) {
+            return back()->withInput()->with('error', 'Failed to create invoice: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Display the specified payable invoice
+     */
+    public function show(PayableInvoice $payableInvoice)
+    {
+        $payableInvoice->load(['payments.financialAccount', 'payments.recordedBy', 'creator', 'updater', 'auditLogs.user']);
+
+        $accounts = FinancialAccount::active()->get();
+
+        return view('accounting.payable-invoices.show', compact('payableInvoice', 'accounts'));
+    }
+
+    /**
+     * Show the form for editing the specified payable invoice
+     */
+    public function edit(PayableInvoice $payableInvoice)
+    {
+        return view('accounting.payable-invoices.edit', compact('payableInvoice'));
+    }
+
+    /**
+     * Update the specified payable invoice
+     */
+    public function update(Request $request, PayableInvoice $payableInvoice)
+    {
+        $validated = $request->validate([
+            'company_supplier_name' => 'required|string|max:255',
+            'invoice_number' => 'required|string|max:255|unique:payable_invoices,invoice_number,' . $payableInvoice->id,
+            'invoice_date' => 'required|date',
+            'due_date' => 'required|date|after_or_equal:invoice_date',
+            'service_description' => 'required|string',
+            'total_amount' => 'required|numeric|min:0.01',
+            'notes' => 'nullable|string',
+        ]);
+
+        try {
+            // If total amount changed, recalculate balance
+            $oldTotal = $payableInvoice->total_amount;
+            $newTotal = $validated['total_amount'];
+
+            if ($oldTotal != $newTotal) {
+                // Recalculate remaining balance
+                $payableInvoice->remaining_balance = max(0, $newTotal - $payableInvoice->amount_paid);
+                $payableInvoice->updatePaymentStatus();
+            }
+
+            $payableInvoice->update([
+                'company_supplier_name' => $validated['company_supplier_name'],
+                'invoice_number' => $validated['invoice_number'],
+                'invoice_date' => $validated['invoice_date'],
+                'due_date' => $validated['due_date'],
+                'service_description' => $validated['service_description'],
+                'total_amount' => $validated['total_amount'],
+                'notes' => $validated['notes'] ?? null,
+                'updated_by' => auth()->id(),
+            ]);
+
+            return redirect()->route('payable-invoices.show', $payableInvoice)
+                ->with('success', 'Payable invoice updated successfully.');
+        } catch (\Exception $e) {
+            return back()->withInput()->with('error', 'Failed to update invoice: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Show payment form
+     */
+    public function showPaymentForm(PayableInvoice $payableInvoice)
+    {
+        if ($payableInvoice->isFullyPaid()) {
+            return back()->with('error', 'This invoice is already fully paid.');
+        }
+
+        $accounts = FinancialAccount::active()->get();
+
+        return view('accounting.payable-invoices.payment', compact('payableInvoice', 'accounts'));
+    }
+
+    /**
+     * Record payment for payable invoice
+     */
+    public function recordPayment(Request $request, PayableInvoice $payableInvoice)
+    {
+        $validated = $request->validate([
+            'payment_amount' => 'required|numeric|min:0.01',
+            'financial_account_id' => 'required|exists:financial_accounts,id',
+            'payment_date' => 'required|date',
+            'notes' => 'nullable|string',
+        ]);
+
+        try {
+            $payment = $this->paymentService->recordPayment(
+                $payableInvoice,
+                $validated['payment_amount'],
+                $validated['financial_account_id'],
+                $validated['payment_date'],
+                $validated['notes'] ?? null
+            );
+
+            return redirect()->route('payable-invoices.show', $payableInvoice)
+                ->with('success', 'Payment recorded successfully.');
+        } catch (\Exception $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * Show payable reports
+     */
+    public function reports(Request $request)
+    {
+        $dateFrom = $request->date_from ?? Carbon::now()->startOfMonth()->toDateString();
+        $dateTo = $request->date_to ?? Carbon::now()->endOfMonth()->toDateString();
+
+        $query = PayableInvoice::byDateRange($dateFrom, $dateTo);
+
+        if ($request->filled('payment_status')) {
+            $query->where('payment_status', $request->payment_status);
+        }
+
+        $invoices = $query->with(['creator'])->get();
+
+        $summary = [
+            'total_invoices' => $invoices->count(),
+            'total_amount' => $invoices->sum('total_amount'),
+            'total_paid' => $invoices->sum('amount_paid'),
+            'total_remaining' => $invoices->sum('remaining_balance'),
+            'unpaid_count' => $invoices->where('payment_status', 'Unpaid')->count(),
+            'partial_count' => $invoices->where('payment_status', 'Partial')->count(),
+            'paid_count' => $invoices->where('payment_status', 'Paid')->count(),
+        ];
+
+        $liabilities = $this->paymentService->getTotalLiabilities();
+
+        return view('accounting.payable-invoices.reports', compact('invoices', 'summary', 'liabilities', 'dateFrom', 'dateTo'));
+    }
+
+    /**
+     * Remove the specified payable invoice
+     */
+    public function destroy(PayableInvoice $payableInvoice)
+    {
+        // Check if invoice has payments
+        if ($payableInvoice->payments()->count() > 0) {
+            return back()->with('error', 'Cannot delete invoice with payment history.');
+        }
+
+        try {
+            PayableAuditLog::logAction('deleted', $payableInvoice, $payableInvoice->toArray(), null);
+            $payableInvoice->delete();
+
+            return redirect()->route('payable-invoices.index')
+                ->with('success', 'Payable invoice deleted successfully.');
+        } catch (\Exception $e) {
+            return back()->with('error', 'Failed to delete invoice: ' . $e->getMessage());
+        }
+    }
+}

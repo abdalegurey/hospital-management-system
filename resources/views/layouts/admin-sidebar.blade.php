@@ -913,6 +913,86 @@
         </li>
       @endif
 
+      @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Patient Debts</li>
+        
+        <!-- Patient Debts -->
+        <li class="relative">
+          <a href="{{ route('patient-debts.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
+            <span>Patient Debts</span>
+          </a>
+        </li>
+
+        <!-- Unpaid Invoices -->
+        <li class="relative">
+          <a href="{{ route('patient-debts.unpaid') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-exclamation-circle text-xl mr-4"></i>
+            <span>Unpaid Invoices</span>
+          </a>
+        </li>
+
+        <!-- Partial Payments -->
+        <li class="relative">
+          <a href="{{ route('patient-debts.partial') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-money-bill-wave text-xl mr-4"></i>
+            <span>Partial Payments</span>
+          </a>
+        </li>
+
+        <!-- Bulk Invoice Printing -->
+        <li class="relative">
+          <a href="{{ route('patient-debts.bulk-print') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-print text-xl mr-4"></i>
+            <span>Bulk Invoice Printing</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Hospital Payables</li>
+        
+        <!-- Hospital Payables -->
+        <li class="relative">
+          <a href="{{ route('payable-invoices.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-building text-xl mr-4"></i>
+            <span>Hospital Payables</span>
+          </a>
+        </li>
+
+        <!-- Payable Invoices -->
+        <li class="relative">
+          <a href="{{ route('payable-invoices.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-invoice text-xl mr-4"></i>
+            <span>Payable Invoices</span>
+          </a>
+        </li>
+
+        <!-- Create Payable Invoice -->
+        <li class="relative">
+          <a href="{{ route('payable-invoices.create') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-plus-circle text-xl mr-4"></i>
+            <span>Create Payable Invoice</span>
+          </a>
+        </li>
+
+        <!-- Record Payment -->
+        <li class="relative">
+          <a href="{{ route('payable-invoices.index') }}?action=record_payment" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-money-check-alt text-xl mr-4"></i>
+            <span>Record Payment</span>
+          </a>
+        </li>
+
+        <!-- Payable Reports -->
+        <li class="relative">
+          <a href="{{ route('payable-invoices.reports') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-bar text-xl mr-4"></i>
+            <span>Payable Reports</span>
+          </a>
+        </li>
+      @endif
+
       @if(auth()->user()->role === 'Admin')
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">System</li>
         

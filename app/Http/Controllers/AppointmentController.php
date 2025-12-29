@@ -62,10 +62,36 @@ class AppointmentController extends Controller
         }
 
         if ($filters['search'] ?? null) {
-            $searchTerm = $filters['search'];
+            $searchTerm = trim($filters['search']);
             $query->where(function ($q) use ($searchTerm) {
+                // Search by reason
                 $q->where('reason', 'like', "%{$searchTerm}%")
-                  ->orWhereHas('patient', function ($q) use ($searchTerm) {
+                  // Search by global appointment code
+                  ->orWhere('global_appointment_code', 'like', "%{$searchTerm}%");
+                
+                // Check for daily appointment number patterns
+                $dailyNumber = null;
+                
+                // Pattern 1: "daily 2", "daily#2", "daily2", "daily #2"
+                if (preg_match('/daily\s*#?\s*(\d+)/i', $searchTerm, $matches)) {
+                    $dailyNumber = (int)$matches[1];
+                }
+                // Pattern 2: Just a number (e.g., "2")
+                elseif (is_numeric($searchTerm)) {
+                    $dailyNumber = (int)$searchTerm;
+                }
+                // Pattern 3: Starts with # followed by number (e.g., "#2")
+                elseif (preg_match('/^#?\s*(\d+)$/', $searchTerm, $matches)) {
+                    $dailyNumber = (int)$matches[1];
+                }
+                
+                // If we found a daily number, search for it
+                if ($dailyNumber !== null) {
+                    $q->orWhere('daily_appointment_number', $dailyNumber);
+                }
+                
+                // Search by patient name
+                $q->orWhereHas('patient', function ($q) use ($searchTerm) {
                       $q->where('first_name', 'like', "%{$searchTerm}%")
                         ->orWhere('last_name', 'like', "%{$searchTerm}%")
                         ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$searchTerm}%"]);
@@ -526,6 +552,7 @@ class AppointmentController extends Controller
         $validated = $request->validate([
             'amount_paid' => 'required|numeric|min:0.01',
             'financial_account_id' => 'required|exists:financial_accounts,id',
+            'payment_method' => 'required|in:Cash,Card,Insurance,Check,Online',
         ]);
 
         $amountPaid = (float) $validated['amount_paid'];
@@ -578,6 +605,7 @@ class AppointmentController extends Controller
             $appointment->payment_date = now();
             $appointment->payment_received_by = $user->id;
             $appointment->financial_account_id = $account->id;
+            $appointment->payment_method = $validated['payment_method'];
             $appointment->save();
 
             // Record financial transaction
@@ -589,7 +617,7 @@ class AppointmentController extends Controller
                 sourceId: $appointment->id,
                 patientId: $appointment->patient_id,
                 doctorId: $appointment->doctor_id,
-                paymentMethod: 'cash', // Default, can be enhanced later
+                paymentMethod: strtolower($validated['payment_method']),
                 description: "Appointment #{$appointment->id} Payment",
                 notes: "Appointment payment"
             );
@@ -785,18 +813,43 @@ class AppointmentController extends Controller
             $query->where('status', $filters['status']);
         }
 
-        // Search by patient name, phone, or id
+        // Search by patient name, phone, id, daily number, or global code
         if (!empty($filters['search'])) {
-            $term = $filters['search'];
+            $term = trim($filters['search']);
             $query->where(function ($q) use ($term) {
-                $q->whereHas('patient', function ($sp) use ($term) {
-                    $sp->where('first_name', 'like', "%$term%")
-                       ->orWhere('last_name', 'like', "%$term%")
-                       ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%$term%"])
-                       ->orWhere('phone', 'like', "%$term%")
-                       ->orWhere('email', 'like', "%$term%")
-                       ->orWhere('id', $term);
-                });
+                // Search by global appointment code
+                $q->where('global_appointment_code', 'like', "%$term%");
+                
+                // Check for daily appointment number patterns
+                $dailyNumber = null;
+                
+                // Pattern 1: "daily 2", "daily#2", "daily2", "daily #2"
+                if (preg_match('/daily\s*#?\s*(\d+)/i', $term, $matches)) {
+                    $dailyNumber = (int)$matches[1];
+                }
+                // Pattern 2: Just a number (e.g., "2")
+                elseif (is_numeric($term)) {
+                    $dailyNumber = (int)$term;
+                }
+                // Pattern 3: Starts with # followed by number (e.g., "#2")
+                elseif (preg_match('/^#?\s*(\d+)$/', $term, $matches)) {
+                    $dailyNumber = (int)$matches[1];
+                }
+                
+                // If we found a daily number, search for it
+                if ($dailyNumber !== null) {
+                    $q->orWhere('daily_appointment_number', $dailyNumber);
+                }
+                
+                // Search by patient
+                $q->orWhereHas('patient', function ($sp) use ($term) {
+                      $sp->where('first_name', 'like', "%$term%")
+                         ->orWhere('last_name', 'like', "%$term%")
+                         ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%$term%"])
+                         ->orWhere('phone', 'like', "%$term%")
+                         ->orWhere('email', 'like', "%$term%")
+                         ->orWhere('id', $term);
+                  });
             });
         }
 

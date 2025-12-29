@@ -53,6 +53,7 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Discharge Date</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
                         @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Discount</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment</th>
                         @endif
                         @if(auth()->user()->role === 'Receptionist')
@@ -139,6 +140,16 @@
                         </td>
                         @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
                         <td class="px-6 py-4 whitespace-nowrap text-sm">
+                            @php
+                                $discount = (float) ($admission->discount ?? 0);
+                            @endphp
+                            @if($discount > 0)
+                                <span class="text-red-600 font-semibold">-${{ number_format($discount, 2) }}</span>
+                            @else
+                                <span class="text-gray-400">$0.00</span>
+                            @endif
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm">
                             <div class="flex flex-col">
                                 <span class="font-semibold text-gray-900">${{ number_format($amountPaid, 2) }} / ${{ number_format($totalAmount, 2) }}</span>
                                 <span class="mt-1 px-2 py-0.5 text-xs font-semibold rounded-full inline-flex items-center w-fit
@@ -189,7 +200,17 @@
                         </td>
                     </tr>
                     @empty
-                    <tr><td colspan="8" class="px-6 py-4 text-center text-gray-500">No admissions found</td></tr>
+                    @php
+                        // Calculate colspan based on user role
+                        $colspan = 9; // Base columns: Patient, Doctor, Ward, Equipment, Bed #, Admission Date, Discharge Date, Status, Actions
+                        if (in_array(auth()->user()->role, ['Receptionist', 'Admin'])) {
+                            $colspan += 2; // Add Discount and Payment columns
+                        }
+                        if (auth()->user()->role === 'Receptionist') {
+                            $colspan += 1; // Add Collect Payment column
+                        }
+                    @endphp
+                    <tr><td colspan="{{ $colspan }}" class="px-6 py-4 text-center text-gray-500">No admissions found</td></tr>
                     @endforelse
                 </tbody>
             </table>

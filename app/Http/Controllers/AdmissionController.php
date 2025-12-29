@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Admission;
+use App\Models\Appointment;
 use App\Models\Doctor;
 use App\Models\Patient;
 use App\Models\Ward;
@@ -69,14 +70,39 @@ class AdmissionController extends Controller
         $doctors = Doctor::orderBy('first_name')->get();
         $wards = Ward::where('is_active', true)->orderBy('name')->get();
         $equipmentList = Equipment::where('status', Equipment::STATUS_AVAILABLE)->orderBy('name')->get();
+        
+        // Get appointments for selection
+        $appointments = Appointment::with(['patient', 'doctor'])
+            ->where('status', 'Scheduled')
+            ->orderBy('appointment_date', 'desc')
+            ->get();
+
+        // Get appointment_id from URL parameter
+        $appointmentIdFromUrl = $request->get('appointment_id');
+        
+        // If appointment_id is in URL, load the appointment to verify it exists
+        $selectedAppointment = null;
+        if ($appointmentIdFromUrl) {
+            $selectedAppointment = Appointment::find($appointmentIdFromUrl);
+            if ($selectedAppointment) {
+                // Auto-fill patient_id and doctor_id from appointment if not already set
+                if (!$request->get('patient_id')) {
+                    $request->merge(['patient_id' => $selectedAppointment->patient_id]);
+                }
+                if (!$request->get('doctor_id')) {
+                    $request->merge(['doctor_id' => $selectedAppointment->doctor_id]);
+                }
+            }
+        }
 
         $prefill = [
             'patient_id' => $request->get('patient_id'),
             'doctor_id' => $request->get('doctor_id'),
+            'appointment_id' => $appointmentIdFromUrl,
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
         ];
 
-        return view('admissions.create', compact('patients', 'doctors', 'wards', 'equipmentList', 'prefill'));
+        return view('admissions.create', compact('patients', 'doctors', 'wards', 'equipmentList', 'appointments', 'prefill'));
     }
 
     /**
@@ -128,6 +154,20 @@ class AdmissionController extends Controller
             'discharge_date.prohibited' => 'Doctors cannot set discharge date. Only Receptionist can discharge patients.',
             'expected_discharge_date.after' => 'The expected discharge date must be after the admission date.',
         ]);
+
+        // Handle appointment_id - Laravel validation with 'nullable' removes empty strings
+        $rawAppointmentId = $request->input('appointment_id');
+        if ($rawAppointmentId !== null && $rawAppointmentId !== '' && $rawAppointmentId !== '0') {
+            $validated['appointment_id'] = (int) $rawAppointmentId;
+            
+            // Verify the appointment exists
+            $appointment = Appointment::find($validated['appointment_id']);
+            if (!$appointment) {
+                return back()->withErrors(['appointment_id' => 'Selected appointment does not exist.'])->withInput();
+            }
+        } else {
+            $validated['appointment_id'] = null;
+        }
 
         // Set defaults only if not Doctor (Doctor must provide admission_date)
         if (!$isDoctor) {
@@ -846,6 +886,7 @@ class AdmissionController extends Controller
             'admittedBy',
             'dischargedBy',
             'equipmentUsages.equipment',
+            'appointment.doctor',
         ]);
         
         $user = Auth::user();

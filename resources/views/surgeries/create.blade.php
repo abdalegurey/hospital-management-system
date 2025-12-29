@@ -71,6 +71,31 @@
                     <input type="hidden" name="returned_lab_result_id" value="{{ $prefill['returned_lab_result_id'] }}">
                 @endif
 
+                <!-- Appointment Selection (Optional) -->
+                <div class="mb-6">
+                    <label for="appointment_id" class="block text-sm font-medium text-gray-700 mb-2">
+                        Link to Appointment (Optional)
+                    </label>
+                    <select name="appointment_id" id="appointment_id" 
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        <option value="">-- No Appointment --</option>
+                        @foreach($appointments as $appointment)
+                            <option value="{{ $appointment->id }}" 
+                                    data-patient-id="{{ $appointment->patient_id }}"
+                                    data-doctor-id="{{ $appointment->doctor_id }}"
+                                    @selected(old('appointment_id', request()->get('appointment_id')) == $appointment->id)>
+                                {{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }} - 
+                                Dr. {{ $appointment->doctor?->first_name ?? '' }} {{ $appointment->doctor?->last_name ?? '' }} - 
+                                {{ $appointment->appointment_date->format('M d, Y H:i') }}
+                                @if($appointment->global_appointment_code)
+                                    ({{ $appointment->global_appointment_code }})
+                                @endif
+                            </option>
+                        @endforeach
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1">Selecting an appointment will auto-fill patient and doctor</p>
+                </div>
+
                 <!-- Patient & Doctor Selection -->
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                     <div>
@@ -247,4 +272,25 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const appointmentSelect = document.getElementById('appointment_id');
+    const patientSelect = document.getElementById('patient_id');
+    const doctorSelect = document.getElementById('doctor_id');
+    
+    // Auto-fill patient and doctor when appointment is selected
+    if (appointmentSelect && patientSelect && doctorSelect) {
+        appointmentSelect.addEventListener('change', function() {
+            const selectedOption = this.options[this.selectedIndex];
+            if (selectedOption.value && selectedOption.dataset.patientId) {
+                patientSelect.value = selectedOption.dataset.patientId;
+            }
+            if (selectedOption.value && selectedOption.dataset.doctorId) {
+                doctorSelect.value = selectedOption.dataset.doctorId;
+            }
+        });
+    }
+});
+</script>
 @endsection

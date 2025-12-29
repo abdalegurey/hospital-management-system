@@ -130,10 +130,33 @@ class DoctorController extends Controller
 
         // Search filter
         if (!empty($filters['search'])) {
-            $searchTerm = $filters['search'];
+            $searchTerm = trim($filters['search']);
             $query->where(function ($q) use ($searchTerm) {
                 $q->where('reason', 'like', "%{$searchTerm}%")
-                  ->orWhereHas('patient', function ($q) use ($searchTerm) {
+                  ->orWhere('global_appointment_code', 'like', "%{$searchTerm}%");
+                
+                // Check for daily appointment number patterns
+                $dailyNumber = null;
+                
+                // Pattern 1: "daily 2", "daily#2", "daily2", "daily #2"
+                if (preg_match('/daily\s*#?\s*(\d+)/i', $searchTerm, $matches)) {
+                    $dailyNumber = (int)$matches[1];
+                }
+                // Pattern 2: Just a number (e.g., "2")
+                elseif (is_numeric($searchTerm)) {
+                    $dailyNumber = (int)$searchTerm;
+                }
+                // Pattern 3: Starts with # followed by number (e.g., "#2")
+                elseif (preg_match('/^#?\s*(\d+)$/', $searchTerm, $matches)) {
+                    $dailyNumber = (int)$matches[1];
+                }
+                
+                // If we found a daily number, search for it
+                if ($dailyNumber !== null) {
+                    $q->orWhere('daily_appointment_number', $dailyNumber);
+                }
+                
+                $q->orWhereHas('patient', function ($q) use ($searchTerm) {
                       $q->where('first_name', 'like', "%{$searchTerm}%")
                         ->orWhere('last_name', 'like', "%{$searchTerm}%")
                         ->orWhere('phone', 'like', "%{$searchTerm}%")

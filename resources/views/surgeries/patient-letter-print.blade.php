@@ -224,6 +224,27 @@
             PATIENT SURGERY CONSENT LETTER
         </div>
 
+        <!-- Global Code and Daily # -->
+        <div class="appointment-codes">
+            @php
+                $appointment = $surgery->appointment;
+                $globalCode = $surgery->global_appointment_code;
+                $dailyNumber = $appointment ? $appointment->daily_appointment_number : null;
+            @endphp
+            
+            @if($globalCode)
+            <div class="global-code">
+                Global Appointment Code: {{ $globalCode }}
+            </div>
+            @endif
+            
+            @if($dailyNumber && $appointment)
+            <div class="daily-number">
+                Daily Appointment #{{ $dailyNumber }} (Dr. {{ $appointment->doctor->first_name ?? '' }} {{ $appointment->doctor->last_name ?? '' }})
+            </div>
+            @endif
+        </div>
+
         <!-- Patient Information Section -->
         <div class="patient-section">
             <h2><i class="fas fa-user-injured"></i> Patient Information</h2>
@@ -238,6 +259,23 @@
                         <span class="info-value"><strong>#{{ $surgery->patient_id }}</strong></span>
                     </div>
                 </div>
+                @php
+                    $appointment = $surgery->appointment;
+                    $globalCode = $surgery->global_appointment_code;
+                    $dailyNumber = $appointment ? $appointment->daily_appointment_number : null;
+                @endphp
+                @if($globalCode)
+                <div class="info-row">
+                    <div class="info-cell">
+                        <span class="info-label">Global Code:</span>
+                        <span class="info-value"><strong style="color: #dc2626;">{{ $globalCode }}</strong></span>
+                    </div>
+                    <div class="info-cell">
+                        <span class="info-label">Daily #:</span>
+                        <span class="info-value"><strong style="color: #059669;">#{{ $dailyNumber ?? 'N/A' }}</strong></span>
+                    </div>
+                </div>
+                @endif
                 <div class="info-row">
                     <div class="info-cell">
                         <span class="info-label">Phone Number:</span>

@@ -37,6 +37,12 @@
                             <i class="fas fa-file-pdf mr-2"></i>Download PDF
                         </a>
                     @endcan
+                    @if(in_array(auth()->user()->role, ['Receptionist', 'Admin', 'Doctor', 'Accountant']))
+                        <a href="{{ route('patients.services-summary', $patient) }}"
+                           class="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                            <i class="fas fa-file-alt mr-2"></i>Patient Services Summary
+                        </a>
+                    @endif
                 </div>
             </div>
 
@@ -90,7 +96,14 @@
                                 Schedule Appointment
                                 <i class="fas fa-calendar-plus ml-2"></i>
                             </a>
-                            <a href="{{ route('lab-requests.create', ['patient_id' => $patient->id]) }}"
+                            @php
+                                $latestAppointment = $patient->appointments()->orderBy('appointment_date', 'desc')->first();
+                                $appointmentParams = ['patient_id' => $patient->id];
+                                if ($latestAppointment) {
+                                    $appointmentParams['appointment_id'] = $latestAppointment->id;
+                                }
+                            @endphp
+                            <a href="{{ route('lab-requests.create', $appointmentParams) }}"
                                class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
                                 Create Lab Request
                                 <i class="fas fa-flask ml-2"></i>

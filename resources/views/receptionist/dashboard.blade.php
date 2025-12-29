@@ -393,9 +393,9 @@
                                         {{ $appointment->appointment_date->format('M d, Y') }}
                                         <div class="text-xs text-gray-500">{{ $appointment->appointment_date->format('h:i A') }}</div>
                                     </td>
-                                    <td class="px-4 py-3 text-sm font-semibold">{{ $appointment->patient->first_name }} {{ $appointment->patient->last_name }}</td>
-                                    <td class="px-4 py-3 text-sm">Dr. {{ $appointment->doctor->first_name ?? '' }} {{ $appointment->doctor->last_name ?? '' }}</td>
-                                    <td class="px-4 py-3 text-sm text-gray-600">{{ $appointment->department->name ?? 'N/A' }}</td>
+                                    <td class="px-4 py-3 text-sm font-semibold">{{ $appointment->patient?->first_name ?? '' }} {{ $appointment->patient?->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm">Dr. {{ $appointment->doctor?->first_name ?? '' }} {{ $appointment->doctor?->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-600">{{ $appointment->department?->name ?? 'N/A' }}</td>
                                     <td class="px-4 py-3 text-sm text-right font-bold text-green-600">
                                         ₹{{ number_format($appointment->consultation_fee ?? 0, 2) }}
                                         @if($appointment->payment_status === 'Partial')
@@ -455,7 +455,7 @@
                                         <div class="text-xs text-gray-500">{{ $lab->paid_at ? $lab->paid_at->format('h:i A') : '' }}</div>
                                     </td>
                                     <td class="px-4 py-3 text-sm font-semibold">#{{ $lab->id }}</td>
-                                    <td class="px-4 py-3 text-sm font-semibold">{{ $lab->patient->first_name ?? '' }} {{ $lab->patient->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm font-semibold">{{ $lab->patient?->first_name ?? '' }} {{ $lab->patient?->last_name ?? '' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-600">{{ $testNames ?: ($lab->custom_test_name ?? 'N/A') }}</td>
                                     <td class="px-4 py-3">
                                         <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold {{ $statusBadge[0] }}">
@@ -523,9 +523,9 @@
                                         <div class="text-xs text-gray-500">{{ $surgery->payment_date ? $surgery->payment_date->format('h:i A') : '' }}</div>
                                     </td>
                                     <td class="px-4 py-3 text-sm font-semibold">#{{ $surgery->id }}</td>
-                                    <td class="px-4 py-3 text-sm font-semibold">{{ $surgery->patient->first_name ?? '' }} {{ $surgery->patient->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm font-semibold">{{ $surgery->patient?->first_name ?? '' }} {{ $surgery->patient?->last_name ?? '' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-600">{{ $surgery->surgery_type }}</td>
-                                    <td class="px-4 py-3 text-sm">Dr. {{ $surgery->doctor->first_name ?? '' }} {{ $surgery->doctor->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm">Dr. {{ $surgery->doctor?->first_name ?? '' }} {{ $surgery->doctor?->last_name ?? '' }}</td>
                                     <td class="px-4 py-3">
                                         <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold {{ $statusBadge[0] }}">
                                             <i class="fas {{ $statusBadge[1] }} mr-1"></i>{{ $statusBadge[2] }}
@@ -594,14 +594,14 @@
                                         <div class="text-xs text-gray-500">{{ $radiology->payment_date ? $radiology->payment_date->format('h:i A') : '' }}</div>
                                     </td>
                                     <td class="px-4 py-3 text-sm font-semibold">{{ $radiology->request_number }}</td>
-                                    <td class="px-4 py-3 text-sm font-semibold">{{ $radiology->patient->first_name ?? '' }} {{ $radiology->patient->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm font-semibold">{{ $radiology->patient?->first_name ?? '' }} {{ $radiology->patient?->last_name ?? '' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-600">
                                         {{ Str::limit($testNames, 40) }}
                                         @if(strlen($testNames) > 40)
                                             <span class="text-xs text-gray-500">({{ $radiology->radiologyTests->count() }} tests)</span>
                                         @endif
                                     </td>
-                                    <td class="px-4 py-3 text-sm">Dr. {{ $radiology->doctor->first_name ?? '' }} {{ $radiology->doctor->last_name ?? '' }}</td>
+                                    <td class="px-4 py-3 text-sm">Dr. {{ $radiology->doctor?->first_name ?? '' }} {{ $radiology->doctor?->last_name ?? '' }}</td>
                                     <td class="px-4 py-3">
                                         <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold {{ $statusBadge[0] }}">
                                             <i class="fas {{ $statusBadge[1] }} mr-1"></i>{{ $statusBadge[2] }}

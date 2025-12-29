@@ -98,8 +98,26 @@ class LabRequestController extends Controller
             $query->whereDate('requested_at', '<=', $request->to_date);
         }
 
+        // Filter by source (Appointment or Walk-in)
+        if ($request->filled('source')) {
+            if ($request->source === 'appointment') {
+                $query->whereNotNull('appointment_id');
+            } elseif ($request->source === 'walk-in') {
+                $query->whereNull('appointment_id')->whereNotNull('receptionist_id');
+            }
+        }
+
+        // Filter by created by (Doctor or Receptionist)
+        if ($request->filled('created_by')) {
+            if ($request->created_by === 'doctor') {
+                $query->whereNotNull('doctor_id');
+            } elseif ($request->created_by === 'receptionist') {
+                $query->whereNotNull('receptionist_id');
+            }
+        }
+
         $requests = $query->orderBy('requested_at', 'desc')->paginate(15);
-        $filters = $request->only(['search', 'status', 'payment_status', 'from_date', 'to_date']);
+        $filters = $request->only(['search', 'status', 'payment_status', 'from_date', 'to_date', 'source', 'created_by']);
         // Standardized status options
         $statusOptions = [
             LabRequest::STATUS_SCHEDULED => 'Scheduled',
@@ -140,8 +158,30 @@ class LabRequestController extends Controller
             ->orderBy('last_name')
             ->get(['id', 'first_name', 'last_name', 'specialization']);
         
+        // Get appointments for selection
+        $appointments = \App\Models\Appointment::with(['patient', 'doctor'])
+            ->where('status', 'Scheduled')
+            ->orderBy('appointment_date', 'desc')
+            ->get();
+        
+        // Get appointment_id from URL parameter
+        $appointmentIdFromUrl = $request->get('appointment_id');
+        
+        // If appointment_id is in URL, load the appointment to verify it exists
+        $selectedAppointment = null;
+        if ($appointmentIdFromUrl) {
+            $selectedAppointment = \App\Models\Appointment::find($appointmentIdFromUrl);
+            if ($selectedAppointment) {
+                // Auto-fill patient_id from appointment if not already set
+                if (!$request->get('patient_id')) {
+                    $request->merge(['patient_id' => $selectedAppointment->patient_id]);
+                }
+            }
+        }
+        
         $prefill = [
             'patient_id' => $request->get('patient_id'),
+            'appointment_id' => $appointmentIdFromUrl,
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
         ];
 
@@ -149,6 +189,7 @@ class LabRequestController extends Controller
             'patients' => $patients,
             'tests' => $tests,
             'doctors' => $doctors,
+            'appointments' => $appointments,
             'prefill' => $prefill,
             'userRole' => $user->role,
         ]);
@@ -170,6 +211,7 @@ class LabRequestController extends Controller
         $isReceptionist = $role === 'Receptionist';
 
         $rules = [
+            'appointment_id' => 'nullable|exists:appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'selected_tests' => 'nullable|array',
             'selected_tests.*' => 'exists:lab_tests_management,id',
@@ -191,18 +233,47 @@ class LabRequestController extends Controller
 
         $validated = $request->validate($rules);
 
+        // CRITICAL FIX: Laravel validation with 'nullable' removes empty strings from $validated
+        // We need to manually add appointment_id back if it exists in the request
+        $rawAppointmentId = $request->input('appointment_id');
+        
+        // Debug: Log what we're working with BEFORE processing
+        \Log::info('LabRequest Store - appointment_id handling BEFORE', [
+            'raw_input' => $rawAppointmentId,
+            'raw_input_type' => gettype($rawAppointmentId),
+            'has_in_request' => $request->has('appointment_id'),
+            'all_request_data' => $request->all(),
+        ]);
+        
+        if ($rawAppointmentId !== null && $rawAppointmentId !== '' && $rawAppointmentId !== '0') {
+            // Valid appointment_id was provided - convert to integer
+            $validated['appointment_id'] = (int) $rawAppointmentId;
+            
+            // Verify the appointment exists
+            $appointment = \App\Models\Appointment::find($validated['appointment_id']);
+            if (!$appointment) {
+                \Log::warning('LabRequest Store - Appointment not found', ['appointment_id' => $validated['appointment_id']]);
+                return back()->withErrors(['appointment_id' => 'Selected appointment does not exist.'])->withInput();
+            }
+        } else {
+            // Empty string or not provided means "-- No Appointment --" was selected
+            $validated['appointment_id'] = null;
+        }
+
+        // Debug: Log what we're working with AFTER processing
+        \Log::info('LabRequest Store - appointment_id handling AFTER', [
+            'raw_input' => $rawAppointmentId,
+            'validated_value' => $validated['appointment_id'] ?? 'NOT SET',
+            'validated_type' => isset($validated['appointment_id']) ? gettype($validated['appointment_id']) : 'not set',
+        ]);
+
         $hasSelectedTests = !empty($validated['selected_tests']);
         $hasCustomTest = !empty($validated['custom_test_name']);
 
+        // Allow both predefined tests and custom test name
         if (!$hasSelectedTests && !$hasCustomTest) {
             return back()
                 ->withErrors(['selected_tests' => 'Select at least one predefined test or provide a custom test name.'])
-                ->withInput();
-        }
-
-        if ($hasSelectedTests && $hasCustomTest) {
-            return back()
-                ->withErrors(['custom_test_name' => 'Provide either predefined tests or a custom test name, not both.'])
                 ->withInput();
         }
 
@@ -210,31 +281,43 @@ class LabRequestController extends Controller
         $marksPaid = $isReceptionist && $request->boolean('mark_paid');
 
         // Business Logic: Only one of doctor_id or receptionist_id should be filled
-        // When doctor creates: doctor_id filled, receptionist_id = NULL
-        // When receptionist creates: receptionist_id filled, doctor_id = NULL
+        // When doctor creates: doctor_id filled, receptionist_id = NULL, appointment_id can exist
+        // When receptionist creates: receptionist_id filled, doctor_id = NULL, appointment_id = NULL (walk-in)
         $doctorId = null;
         $receptionistId = null;
         
         if ($isDoctor) {
             // When doctor creates: set doctor_id, receptionist_id = NULL
+            // Doctor can create with or without appointment
             $doctorId = optional($user->doctor)->id;
             if (!$doctorId) {
                 return back()->withErrors(['patient_id' => 'Doctor profile not found.'])->withInput();
             }
             $receptionistId = null; // Explicitly set to null
+            // appointment_id can remain as is (nullable)
         } elseif ($isReceptionist) {
-            // When receptionist creates: set receptionist_id, doctor_id = NULL
+            // When receptionist creates: FORCE appointment_id = NULL, doctor_id = NULL, receptionist_id = user->id
+            // Receptionist creates walk-in requests (no appointment)
             $receptionistId = $user->id;
             $doctorId = null; // Explicitly set to null for receptionist-created requests
+            $validated['appointment_id'] = null; // FORCE null for receptionist walk-in requests
             // Note: doctor_name can still be stored separately for approval cases, but doctor_id remains null
         }
         
-        // Validation: Ensure only one is filled
+        // Validation: Ensure either appointment_id OR receptionist_id is set (not both null)
+        // This allows: Doctor with appointment, Doctor without appointment, Receptionist without appointment
+        $hasAppointment = !empty($validated['appointment_id']);
+        $hasReceptionist = !empty($receptionistId);
+        $hasDoctor = !empty($doctorId);
+        
+        // Invalid if: no appointment AND no receptionist AND no doctor
+        if (!$hasAppointment && !$hasReceptionist && !$hasDoctor) {
+            return back()->withErrors(['patient_id' => 'Either appointment_id or receptionist_id must be set.'])->withInput();
+        }
+        
+        // Validation: Ensure only one of doctor_id or receptionist_id is filled
         if ($doctorId && $receptionistId) {
             return back()->withErrors(['doctor_id' => 'Only one of doctor_id or receptionist_id can be set.'])->withInput();
-        }
-        if (!$doctorId && !$receptionistId) {
-            return back()->withErrors(['patient_id' => 'Either doctor_id or receptionist_id must be set.'])->withInput();
         }
 
         $labRequest = DB::transaction(function () use ($request, $validated, $selectedTestIds, $hasSelectedTests, $hasCustomTest, $marksPaid, $user, $doctorId, $receptionistId, $isDoctor, $isReceptionist) {
@@ -243,11 +326,14 @@ class LabRequestController extends Controller
             $customTestName = null;
             $totalAmount = 0;
 
+            // Process predefined tests if any
             if ($hasSelectedTests) {
-                $tests = LabTestManagement::whereIn('id', $selectedIds)->get();
-                $totalAmount = $tests->sum('price');
+                $predefinedTests = LabTestManagement::whereIn('id', $selectedIds)->get();
+                $tests = $tests->merge($predefinedTests);
+                $totalAmount += $predefinedTests->sum('price');
             }
 
+            // Process custom test if provided (can be in addition to predefined tests)
             if ($hasCustomTest) {
                 $customTest = LabTestManagement::create([
                     'test_name' => $validated['custom_test_name'],
@@ -256,9 +342,9 @@ class LabRequestController extends Controller
                     'price' => $validated['total_amount'] ?? 0,
                     'is_active' => false,
                 ]);
-                $tests = collect([$customTest]);
-                $totalAmount = $customTest->price;
-                $selectedIds = [$customTest->id];
+                $tests->push($customTest);
+                $totalAmount += $customTest->price;
+                $selectedIds[] = $customTest->id;
                 $customTestName = $customTest->test_name;
             }
 
@@ -324,8 +410,20 @@ class LabRequestController extends Controller
             $approvedAt = null;
             $approvedBy = null;
 
-            return LabRequest::create([
-                'appointment_id' => $request->input('appointment_id'),
+            // Get appointment_id from validated (we already handled it above)
+            // For Receptionist: appointment_id is FORCED to null (walk-in)
+            // For Doctor: appointment_id can be null or set
+            $appointmentId = $isReceptionist ? null : ($validated['appointment_id'] ?? null);
+
+            // Debug: Log what we're about to save
+            \Log::info('LabRequest Store - Saving appointment_id', [
+                'appointment_id' => $appointmentId,
+                'is_receptionist' => $isReceptionist,
+                'validated_value' => $validated['appointment_id'] ?? 'not set',
+            ]);
+
+            $labRequestData = [
+                'appointment_id' => $appointmentId,
                 'patient_id' => $validated['patient_id'],
                 'doctor_id' => $doctorId,
                 'receptionist_id' => $receptionistId,
@@ -354,7 +452,17 @@ class LabRequestController extends Controller
                 'paid_at' => $paidAt,
                 'payment_date' => $paymentDate,
                 'payment_received_by' => $paymentReceivedBy,
+            ];
+
+            $labRequest = LabRequest::create($labRequestData);
+            
+            // Debug: Log what was actually saved
+            \Log::info('LabRequest Store - Created lab request', [
+                'lab_request_id' => $labRequest->id,
+                'appointment_id_saved' => $labRequest->appointment_id,
             ]);
+
+            return $labRequest;
         });
 
         // ✅ Automatically mark the parent lab result as "served" if this is an additional lab request
@@ -773,7 +881,7 @@ class LabRequestController extends Controller
     public function generateRequestPDF(LabRequest $labRequest)
     {
         // Load all necessary relationships for lab request data
-        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
+        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'appointment.doctor']);
         
         // Check if print parameter is set for direct printing
         if (request()->has('print')) {
@@ -796,9 +904,38 @@ class LabRequestController extends Controller
      */
     public function viewCompletePDF(LabRequest $labRequest)
     {
-        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'labResults.labTest', 'labResults.technician']);
+        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'labResults.labTest', 'labResults.technician', 'appointment.doctor']);
         
         return view('lab-requests.pdf-complete-print', compact('labRequest'));
+    }
+
+    /**
+     * Generate Served Details PDF for Lab Request
+     */
+    public function generateServedDetailsPDF(LabRequest $labRequest)
+    {
+        // Increase execution time for PDF generation (set before any heavy operations)
+        set_time_limit(120);
+        
+        // Load relationships with additional details
+        $labRequest->load([
+            'patient',
+            'doctor',
+            'prescriptions.doctor',
+            'prescriptions.medicines',
+            'surgeries.doctor',
+            'admissions.doctor',
+            'admissions.ward',
+            'additionalLabRequests',
+            'additionalLabRequests.tests'
+        ]);
+        
+        $pdf = PDF::loadView('lab-requests.pdf-served-details', compact('labRequest'))
+            ->setPaper('a4', 'portrait')
+            ->setOption('enable-local-file-access', true)
+            ->setOption('isRemoteEnabled', false);
+        
+        return $pdf->stream('Lab_Served_Details_' . $labRequest->id . '.pdf');
     }
 
     /**
@@ -819,7 +956,7 @@ class LabRequestController extends Controller
      */
     public function viewInvoice(LabRequest $labRequest)
     {
-        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
+        $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'appointment.doctor']);
         
         return view('lab-requests.invoice-print', compact('labRequest'));
     }

@@ -545,7 +545,20 @@
                     </a>
                     
                     <!-- Create Another Lab Request -->
-                    <a href="{{ route('lab-requests.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
+                    @php
+                        $latestAppointment = \App\Models\Appointment::where('patient_id', $labRequest->patient_id)
+                            ->orderBy('appointment_date', 'desc')
+                            ->first();
+                        $createParams = [
+                            'patient_id' => $labRequest->patient_id,
+                            'doctor_id' => optional($labRequest->doctor)->id,
+                            'returned_lab_result_id' => $labRequest->id
+                        ];
+                        if ($latestAppointment) {
+                            $createParams['appointment_id'] = $latestAppointment->id;
+                        }
+                    @endphp
+                    <a href="{{ route('lab-requests.create', $createParams) }}" 
                        class="bg-green-600 hover:bg-green-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-flask text-3xl mb-2"></i>
                         <p class="font-bold">Create Another Lab Request</p>
@@ -561,7 +574,7 @@
                     </a>
                     
                     <!-- Create Admission -->
-                    <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
+                    <a href="{{ route('admissions.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'appointment_id' => $labRequest->appointment_id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-orange-600 hover:bg-orange-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-hospital-user text-3xl mb-2"></i>
                         <p class="font-bold">Create Admission</p>

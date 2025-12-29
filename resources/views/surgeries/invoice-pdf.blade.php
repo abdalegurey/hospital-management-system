@@ -99,6 +99,33 @@
         .table .right {
             text-align: right;
         }
+        .global-code {
+            text-align: center;
+            font-size: 20px;
+            font-weight: bold;
+            color: #dc2626;
+            letter-spacing: 2px;
+            margin: 15px 0;
+            padding: 10px;
+            background: #fef2f2;
+            border: 2px solid #dc2626;
+            border-radius: 5px;
+        }
+        .daily-number {
+            text-align: center;
+            font-size: 16px;
+            font-weight: bold;
+            color: #059669;
+            margin: 10px 0;
+            padding: 8px;
+            background: #d1fae5;
+            border: 2px solid #059669;
+            border-radius: 5px;
+        }
+        .appointment-codes {
+            margin: 15px 0;
+            text-align: center;
+        }
         .table tfoot {
             background-color: #f9fafb;
             font-weight: bold;
@@ -152,6 +179,33 @@
         .status-paid { background-color: #d1fae5; color: #065f46; }
         .status-unpaid { background-color: #fee2e2; color: #991b1b; }
         .status-partial { background-color: #fef3c7; color: #92400e; }
+        .global-code {
+            text-align: center;
+            font-size: 20px;
+            font-weight: bold;
+            color: #dc2626;
+            letter-spacing: 2px;
+            margin: 15px 0;
+            padding: 10px;
+            background: #fef2f2;
+            border: 2px solid #dc2626;
+            border-radius: 5px;
+        }
+        .daily-number {
+            text-align: center;
+            font-size: 16px;
+            font-weight: bold;
+            color: #059669;
+            margin: 10px 0;
+            padding: 8px;
+            background: #d1fae5;
+            border: 2px solid #059669;
+            border-radius: 5px;
+        }
+        .appointment-codes {
+            margin: 15px 0;
+            text-align: center;
+        }
         .footer {
             margin-top: 40px;
             padding-top: 20px;
@@ -167,6 +221,27 @@
     <div class="invoice-header">
         <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
         <p>Surgery Invoice</p>
+    </div>
+
+    <!-- Global Code and Daily # -->
+    <div class="appointment-codes">
+        @php
+            $appointment = $surgery->appointment;
+            $globalCode = $surgery->global_appointment_code;
+            $dailyNumber = $appointment ? $appointment->daily_appointment_number : null;
+        @endphp
+        
+        @if($globalCode)
+        <div class="global-code">
+            Global Appointment Code: {{ $globalCode }}
+        </div>
+        @endif
+        
+        @if($dailyNumber && $appointment)
+        <div class="daily-number">
+            Daily Appointment #{{ $dailyNumber }} (Dr. {{ $appointment->doctor->first_name ?? '' }} {{ $appointment->doctor->last_name ?? '' }})
+        </div>
+        @endif
     </div>
 
     <div class="invoice-info">
@@ -212,6 +287,23 @@
             <div class="detail-label">Patient ID:</div>
             <div class="detail-value">#{{ $surgery->patient_id }}</div>
         </div>
+        @php
+            $appointment = $surgery->appointment;
+            $globalCode = $surgery->global_appointment_code;
+            $dailyNumber = $appointment ? $appointment->daily_appointment_number : null;
+        @endphp
+        @if($globalCode)
+        <div class="detail-row">
+            <div class="detail-label">Global Code:</div>
+            <div class="detail-value"><strong style="color: #dc2626;">{{ $globalCode }}</strong></div>
+        </div>
+        @endif
+        @if($dailyNumber && $appointment)
+        <div class="detail-row">
+            <div class="detail-label">Daily #:</div>
+            <div class="detail-value"><strong style="color: #059669;">#{{ $dailyNumber }}</strong></div>
+        </div>
+        @endif
         @if($surgery->patient->phone)
         <div class="detail-row">
             <div class="detail-label">Phone:</div>

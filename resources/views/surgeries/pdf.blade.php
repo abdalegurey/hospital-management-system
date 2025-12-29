@@ -9,11 +9,60 @@
         .row { display: flex; justify-content: space-between; }
         .box { padding: 10px; border: 1px solid #ddd; margin-bottom: 8px; }
         .label { color:#666; font-size: 11px; }
+        .global-code {
+            text-align: center;
+            font-size: 20px;
+            font-weight: bold;
+            color: #dc2626;
+            letter-spacing: 2px;
+            margin: 15px 0;
+            padding: 10px;
+            background: #fef2f2;
+            border: 2px solid #dc2626;
+            border-radius: 5px;
+        }
+        .daily-number {
+            text-align: center;
+            font-size: 16px;
+            font-weight: bold;
+            color: #059669;
+            margin: 10px 0;
+            padding: 8px;
+            background: #d1fae5;
+            border: 2px solid #059669;
+            border-radius: 5px;
+        }
+        .appointment-codes {
+            margin: 15px 0;
+            text-align: center;
+        }
     </style>
 @endsection
 
 @section('content')
     <h1>🩺 Surgery Report</h1>
+    
+    <!-- Global Code and Daily # -->
+    <div class="appointment-codes">
+        @php
+            $appointment = $surgery->appointment;
+            $globalCode = $surgery->global_appointment_code;
+            $dailyNumber = $appointment ? $appointment->daily_appointment_number : null;
+        @endphp
+        
+        @if($globalCode)
+        <div class="global-code">
+            Global Appointment Code: {{ $globalCode }}
+        </div>
+        @endif
+        
+        @if($dailyNumber && $appointment)
+        <div class="daily-number">
+            Daily Appointment #{{ $dailyNumber }} (Dr. {{ $appointment->doctor->first_name ?? '' }} {{ $appointment->doctor->last_name ?? '' }})
+        </div>
+        @endif
+    </div>
+    
     <div class="box">
         <div class="row">
             <div>

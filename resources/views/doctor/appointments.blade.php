@@ -68,6 +68,8 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Patient</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date & Time</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Daily #</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Global Code</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Department</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reason</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
@@ -80,13 +82,31 @@
                         @forelse($appointments as $appointment)
                             <tr class="hover:bg-gray-50" id="row-{{ $appointment->id }}">
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                                    {{ $appointment->patient->first_name }} {{ $appointment->patient->last_name }}
+                                    {{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     <div>{{ $appointment->appointment_date->format('M d, Y') }}</div>
                                     <div class="text-gray-500">{{ $appointment->appointment_date->format('H:i') }}</div>
                                 </td>
-                                <td class="px-6 py-4 whitespace-nowrap text-sm">{{ $appointment->department->name }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    @if($appointment->daily_appointment_number)
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-800">
+                                            #{{ $appointment->daily_appointment_number }}
+                                        </span>
+                                    @else
+                                        <span class="text-gray-400">N/A</span>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    @if($appointment->global_appointment_code)
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800 font-mono">
+                                            {{ $appointment->global_appointment_code }}
+                                        </span>
+                                    @else
+                                        <span class="text-gray-400">N/A</span>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">{{ $appointment->department?->name ?? 'N/A' }}</td>
                                 <td class="px-6 py-4 text-sm text-gray-600">{{ Str::limit($appointment->reason ?? 'General Checkup', 30) }}</td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     <form action="{{ route('appointments.status', $appointment) }}" method="POST" class="inline">
@@ -180,7 +200,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8" class="px-6 py-8 text-center text-gray-500">No appointments found</td>
+                                <td colspan="10" class="px-6 py-8 text-center text-gray-500">No appointments found</td>
                             </tr>
                         @endforelse
                     </tbody>

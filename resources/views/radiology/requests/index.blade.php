@@ -19,7 +19,7 @@
 
     <!-- Filters -->
     <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-        <form method="GET" action="{{ route('radiology.requests.index') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <form method="GET" action="{{ route('radiology.requests.index') }}" class="grid grid-cols-1 md:grid-cols-7 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">From Date</label>
                 <input type="date" name="from_date" value="{{ $filters['from_date'] ?? '' }}"
@@ -56,13 +56,31 @@
             </div>
 
             <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Source</label>
+                <select name="source" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                    <option value="">All Sources</option>
+                    <option value="appointment" {{ ($filters['source'] ?? '') === 'appointment' ? 'selected' : '' }}>Appointment</option>
+                    <option value="walk-in" {{ ($filters['source'] ?? '') === 'walk-in' ? 'selected' : '' }}>Walk-in</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Created By</label>
+                <select name="created_by" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                    <option value="">All</option>
+                    <option value="doctor" {{ ($filters['created_by'] ?? '') === 'doctor' ? 'selected' : '' }}>Doctor</option>
+                    <option value="receptionist" {{ ($filters['created_by'] ?? '') === 'receptionist' ? 'selected' : '' }}>Receptionist</option>
+                </select>
+            </div>
+
+            <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">Search</label>
                 <input type="text" name="search" value="{{ $filters['search'] ?? '' }}"
                        placeholder="Patient name, phone, test..."
                        class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
             </div>
 
-            <div class="flex items-end gap-2 md:col-span-5">
+            <div class="flex items-end gap-2 md:col-span-7">
                 <button type="submit"
                         class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-bold shadow-lg">
                     <i class="fas fa-search mr-2"></i>Filter
@@ -83,6 +101,7 @@
                     <tr>
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Request #</th>
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
+                        <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Source / Created By</th>
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Test Name</th>
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Request Date</th>
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Amount</th>
@@ -112,6 +131,37 @@
                                 <div class="text-xs text-blue-600 mt-1">
                                     <i class="fas fa-phone-alt mr-1"></i>{{ optional($radiologyRequest->patient)->phone ?? 'N/A' }}
                                 </div>
+                            </td>
+                            <td class="px-6 py-4 text-sm">
+                                {{-- Display source and doctor/receptionist info --}}
+                                @if($radiologyRequest->appointment_id)
+                                    {{-- From Appointment --}}
+                                    <div class="font-semibold text-gray-900">
+                                        <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                            <i class="fas fa-calendar-check mr-1"></i>Appointment
+                                        </span>
+                                    </div>
+                                    @if($radiologyRequest->doctor_id && $radiologyRequest->doctor)
+                                        <div class="text-xs text-gray-600 mt-1">Dr. {{ $radiologyRequest->doctor->first_name }} {{ $radiologyRequest->doctor->last_name }}</div>
+                                    @endif
+                                @elseif($radiologyRequest->receptionist_id)
+                                    {{-- Walk-in (Receptionist) --}}
+                                    <div class="font-semibold text-gray-900">
+                                        <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                            <i class="fas fa-walking mr-1"></i>Walk-in
+                                        </span>
+                                    </div>
+                                    @if($radiologyRequest->receptionist)
+                                        <div class="text-xs text-gray-600 mt-1">{{ $radiologyRequest->receptionist->name }}</div>
+                                    @endif
+                                @elseif($radiologyRequest->doctor_id)
+                                    {{-- Doctor without appointment --}}
+                                    @if($radiologyRequest->doctor)
+                                        <div class="font-semibold text-gray-900">Dr. {{ $radiologyRequest->doctor->first_name }} {{ $radiologyRequest->doctor->last_name }}</div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-500">—</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4">
                                 <div class="text-sm font-medium text-gray-900">

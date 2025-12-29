@@ -296,7 +296,7 @@ class SurgeryController extends Controller
      */
     public function pdf(Surgery $surgery)
     {
-        $surgery->load(['patient', 'doctor', 'paymentReceivedBy']);
+        $surgery->load(['patient', 'doctor', 'paymentReceivedBy', 'appointment.doctor']);
         $pdf = \PDF::loadView('surgeries.pdf', compact('surgery'))->setPaper('a4', 'portrait');
         return $pdf->download('surgery-' . $surgery->id . '-receipt.pdf');
     }
@@ -306,7 +306,7 @@ class SurgeryController extends Controller
      */
     public function generateInvoicePDF(Surgery $surgery)
     {
-        $surgery->load(['patient', 'doctor', 'paymentReceivedBy']);
+        $surgery->load(['patient', 'doctor', 'paymentReceivedBy', 'appointment.doctor']);
         
         $pdf = \PDF::loadView('surgeries.invoice-pdf', compact('surgery'))
             ->setPaper('a4', 'portrait');
@@ -319,7 +319,7 @@ class SurgeryController extends Controller
      */
     public function viewInvoice(Surgery $surgery)
     {
-        $surgery->load(['patient', 'doctor', 'paymentReceivedBy', 'receptionist']);
+        $surgery->load(['patient', 'doctor', 'paymentReceivedBy', 'receptionist', 'appointment.doctor']);
         
         return view('surgeries.invoice-print', compact('surgery'));
     }
@@ -335,7 +335,7 @@ class SurgeryController extends Controller
             abort(403, 'Unauthorized access. Only Receptionist, Admin, and Doctor can view this document.');
         }
         
-        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy']);
+        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy', 'appointment.doctor']);
         
         return view('surgeries.receptionist-invoice-print', compact('surgery'));
     }
@@ -351,7 +351,7 @@ class SurgeryController extends Controller
             abort(403, 'Unauthorized access. Only Receptionist, Admin, and Doctor can view this document.');
         }
         
-        $surgery->load(['patient', 'doctor', 'receptionist']);
+        $surgery->load(['patient', 'doctor', 'receptionist', 'appointment.doctor']);
         
         return view('surgeries.receptionist-consent-form', compact('surgery'));
     }
@@ -361,7 +361,7 @@ class SurgeryController extends Controller
      */
     public function viewLetter(Surgery $surgery)
     {
-        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy']);
+        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy', 'appointment.doctor']);
         
         return view('surgeries.letter-print', compact('surgery'));
     }
@@ -371,7 +371,7 @@ class SurgeryController extends Controller
      */
     public function viewPatientLetter(Surgery $surgery)
     {
-        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy']);
+        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy', 'appointment.doctor']);
         
         return view('surgeries.patient-letter-print', compact('surgery'));
     }

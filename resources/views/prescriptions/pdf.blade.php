@@ -137,6 +137,33 @@
             background: #d1fae5;
             color: #065f46;
         }
+        .global-code {
+            text-align: center;
+            font-size: 20px;
+            font-weight: bold;
+            color: #dc2626;
+            letter-spacing: 2px;
+            margin: 15px 0;
+            padding: 10px;
+            background: #fef2f2;
+            border: 2px solid #dc2626;
+            border-radius: 5px;
+        }
+        .daily-number {
+            text-align: center;
+            font-size: 16px;
+            font-weight: bold;
+            color: #059669;
+            margin: 10px 0;
+            padding: 8px;
+            background: #d1fae5;
+            border: 2px solid #059669;
+            border-radius: 5px;
+        }
+        .appointment-codes {
+            margin: 15px 0;
+            text-align: center;
+        }
         .footer {
             margin-top: 30px;
             text-align: center;
@@ -172,6 +199,27 @@
         <p>Prescription ID: #{{ $prescription->id }}</p>
     </div>
 
+    <!-- Global Code and Daily # -->
+    <div class="appointment-codes">
+        @php
+            $appointment = $prescription->appointment;
+            $globalCode = $prescription->global_appointment_code;
+            $dailyNumber = $appointment ? $appointment->daily_appointment_number : null;
+        @endphp
+        
+        @if($globalCode)
+        <div class="global-code">
+            Global Appointment Code: {{ $globalCode }}
+        </div>
+        @endif
+        
+        @if($dailyNumber && $appointment)
+        <div class="daily-number">
+            Daily Appointment #{{ $dailyNumber }} (Dr. {{ $appointment->doctor->first_name ?? '' }} {{ $appointment->doctor->last_name ?? '' }})
+        </div>
+        @endif
+    </div>
+
     <!-- Patient & Doctor Info -->
     <div class="info-section">
         <div class="info-box">
@@ -180,6 +228,23 @@
                 <div class="info-label">Name</div>
                 <div class="info-value">{{ $prescription->patient->first_name }} {{ $prescription->patient->last_name }}</div>
             </div>
+            @php
+                $appointment = $prescription->appointment;
+                $globalCode = $prescription->global_appointment_code;
+                $dailyNumber = $appointment ? $appointment->daily_appointment_number : null;
+            @endphp
+            @if($globalCode)
+            <div class="info-row">
+                <div class="info-label">Global Code</div>
+                <div class="info-value"><strong style="color: #dc2626;">{{ $globalCode }}</strong></div>
+            </div>
+            @endif
+            @if($dailyNumber && $appointment)
+            <div class="info-row">
+                <div class="info-label">Daily #</div>
+                <div class="info-value"><strong style="color: #059669;">#{{ $dailyNumber }}</strong></div>
+            </div>
+            @endif
             <div class="info-row">
                 <div class="info-label">Gender</div>
                 <div class="info-value">{{ $prescription->patient->gender }}</div>

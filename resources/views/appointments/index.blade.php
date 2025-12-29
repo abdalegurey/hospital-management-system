@@ -32,7 +32,7 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2">Search</label>
                     <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" 
-                           placeholder="Patient name, reason..." 
+                           placeholder="Patient name, reason, daily 2, #2, Global Code..." 
                            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-blue-500">
                 </div>
 
@@ -158,6 +158,8 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Doctor</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Daily #</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Global Code</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date & Time</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reason</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
@@ -171,10 +173,10 @@
                         @forelse($appointments as $appointment)
                             <tr class="hover:bg-gray-50 transition">
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                                    {{ $appointment->patient->first_name }} {{ $appointment->patient->last_name }}
+                                    {{ $appointment->patient?->fullname ?? 'N/A' }} 
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                    {{ $appointment->patient->phone ?? 'N/A' }}
+                                    {{ $appointment->patient?->phone ?? 'N/A' }}
                                 </td>
                                 <!-- Appointment Type Badge -->
                                 <td class="px-6 py-4 whitespace-nowrap">
@@ -190,6 +192,24 @@
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     Dr. {{ $appointment->doctor->first_name }} {{ $appointment->doctor->last_name }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    @if($appointment->daily_appointment_number)
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-800">
+                                            #{{ $appointment->daily_appointment_number }}
+                                        </span>
+                                    @else
+                                        <span class="text-gray-400">N/A</span>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    @if($appointment->global_appointment_code)
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800 font-mono">
+                                            {{ $appointment->global_appointment_code }}
+                                        </span>
+                                    @else
+                                        <span class="text-gray-400">N/A</span>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     <div>{{ $appointment->appointment_date->format('M d, Y') }}</div>

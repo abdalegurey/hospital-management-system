@@ -345,7 +345,7 @@ class PrescriptionController extends Controller
      */
     public function generatePDF(Prescription $prescription)
     {
-        $prescription->load(['patient', 'doctor', 'completedBy']);
+        $prescription->load(['patient', 'doctor', 'completedBy', 'appointment.doctor']);
         
         $pdf = \PDF::loadView('prescriptions.pdf', compact('prescription'))
             ->setPaper('a5', 'portrait');

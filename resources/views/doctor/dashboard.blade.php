@@ -181,7 +181,7 @@
                     <div class="border border-gray-200 rounded-lg p-4 mb-3 hover:shadow-lg transition">
                         <div class="flex justify-between items-start">
                             <div>
-                                <p class="font-semibold text-gray-900">{{ $appointment->patient->first_name }} {{ $appointment->patient->last_name }}</p>
+                                <p class="font-semibold text-gray-900">{{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }}</p>
                                 <p class="text-sm text-gray-600">{{ $appointment->reason }}</p>
                                 <p class="text-xs text-gray-500">{{ $appointment->appointment_date->format('h:i A') }}</p>
                             </div>
@@ -212,7 +212,7 @@
                     <div class="border border-gray-200 rounded-lg p-4 mb-3 hover:shadow-lg transition">
                         <div class="flex justify-between items-start">
                             <div>
-                                <p class="font-semibold text-gray-900">{{ $prescription->patient->first_name }} {{ $prescription->patient->last_name }}</p>
+                                <p class="font-semibold text-gray-900">{{ $prescription->patient?->first_name ?? 'N/A' }} {{ $prescription->patient?->last_name ?? '' }}</p>
                                 <p class="text-sm text-gray-600">{{ $prescription->diagnosis }}</p>
                                 <p class="text-xs text-gray-500">{{ $prescription->medicines->count() }} medicines - Created {{ $prescription->created_at->diffForHumans() }}</p>
                             </div>
@@ -245,7 +245,7 @@
                     <div class="border border-gray-200 rounded-lg p-4 mb-3 hover:shadow-lg transition">
                         <div class="flex justify-between items-start">
                             <div>
-                                <p class="font-semibold text-gray-900">{{ $test->patient->first_name }} {{ $test->patient->last_name }}</p>
+                                <p class="font-semibold text-gray-900">{{ $test->patient?->first_name ?? 'N/A' }} {{ $test->patient?->last_name ?? '' }}</p>
                                 <p class="text-sm text-gray-600">{{ $test->test_name }}</p>
                                 <p class="text-xs text-gray-500">Requested {{ optional($test->requested_at)->diffForHumans() }}
                                     @if($test->status === 'Completed') · Completed {{ optional($test->completed_at)->format('M d, Y H:i') }} by {{ $test->technicianUser->name ?? 'Lab' }} @endif
@@ -280,7 +280,7 @@
                     <div class="border border-gray-200 rounded-lg p-4 mb-3 hover:shadow-lg transition">
                         <div class="flex justify-between items-start">
                             <div>
-                                <p class="font-semibold text-gray-900">{{ $admission->patient->first_name }} {{ $admission->patient->last_name }}</p>
+                                <p class="font-semibold text-gray-900">{{ $admission->patient?->first_name ?? 'N/A' }} {{ $admission->patient?->last_name ?? '' }}</p>
                                 <p class="text-sm text-gray-600">{{ $admission->ward->name ?? 'N/A' }} - Bed {{ $admission->bed_number }}</p>
                                 <p class="text-xs text-gray-500">Admitted {{ $admission->admission_date->diffForHumans() }}</p>
                             </div>
@@ -310,7 +310,7 @@
                     <div class="border border-gray-200 rounded-lg p-4 mb-3 hover:shadow-lg transition">
                         <div class="flex justify-between items-start">
                             <div>
-                                <p class="font-semibold text-gray-900">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</p>
+                                <p class="font-semibold text-gray-900">{{ $surgery->patient?->first_name ?? 'N/A' }} {{ $surgery->patient?->last_name ?? '' }}</p>
                                 <p class="text-sm text-gray-600">{{ $surgery->surgery_type }}</p>
                                 <p class="text-xs text-gray-500">
                                     Scheduled 

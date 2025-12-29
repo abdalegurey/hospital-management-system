@@ -43,13 +43,48 @@
                 <input type="hidden" name="returned_lab_result_id" value="{{ $prefill['returned_lab_result_id'] }}">
             @endif
             
+            {{-- Ensure appointment_id is always submitted if present in URL or prefill --}}
+            @if(!empty($prefill['appointment_id']) || request()->get('appointment_id'))
+                <input type="hidden" name="appointment_id" id="appointment_id_hidden" value="{{ $prefill['appointment_id'] ?? request()->get('appointment_id') }}">
+            @endif
+            
             <!-- Patient Selection -->
             <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
                 <h2 class="text-xl font-bold mb-4 text-blue-600">Patient Information</h2>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    @if($userRole !== 'Receptionist')
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">Select Appointment (Optional)</label>
+                        <select name="appointment_id" id="appointment_id" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                            <option value="">-- No Appointment --</option>
+                            @foreach($appointments ?? [] as $appointment)
+                                <option value="{{ $appointment->id }}" 
+                                        data-patient-id="{{ $appointment->patient_id }}"
+                                        data-doctor-id="{{ $appointment->doctor_id }}"
+                                        @selected(old('appointment_id', $prefill['appointment_id'] ?? request()->get('appointment_id')) == $appointment->id)>
+                                    {{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }} - 
+                                    Dr. {{ $appointment->doctor?->first_name ?? '' }} {{ $appointment->doctor?->last_name ?? '' }} - 
+                                    {{ $appointment->appointment_date->format('M d, Y H:i') }}
+                                    @if($appointment->global_appointment_code)
+                                        ({{ $appointment->global_appointment_code }})
+                                    @endif
+                                </option>
+                            @endforeach
+                        </select>
+                        <p class="text-xs text-gray-500 mt-1">Selecting an appointment will auto-fill patient and link the lab request</p>
+                    </div>
+                    @else
+                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                        <p class="text-sm text-blue-800 font-semibold">
+                            <i class="fas fa-info-circle mr-2"></i>Walk-in Request
+                        </p>
+                        <p class="text-xs text-blue-600 mt-1">This is a walk-in lab request (no appointment required)</p>
+                        <input type="hidden" name="appointment_id" value="">
+                    </div>
+                    @endif
                     <div>
                         <label class="block text-sm font-bold text-gray-700 mb-2">Select Patient <span class="text-red-500">*</span></label>
-                        <select name="patient_id" required class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                        <select name="patient_id" id="patient_id" required class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
                             <option value="">-- Select Patient --</option>
                             @foreach($patients as $patient)
                                 <option value="{{ $patient->id }}" @selected(old('patient_id', $prefill['patient_id'] ?? null) == $patient->id)>
@@ -239,7 +274,31 @@ document.addEventListener('DOMContentLoaded', function() {
     const paymentFields = document.getElementById('payment-fields');
     const paidAmountInput = document.getElementById('paid_amount');
     const userRole = "{{ $userRole }}";
+    const appointmentSelect = document.getElementById('appointment_id');
+    const patientSelect = document.getElementById('patient_id');
     
+    // Auto-fill patient when appointment is selected
+    if (appointmentSelect && patientSelect) {
+        appointmentSelect.addEventListener('change', function() {
+            const selectedOption = this.options[this.selectedIndex];
+            if (selectedOption.value && selectedOption.dataset.patientId) {
+                patientSelect.value = selectedOption.dataset.patientId;
+            }
+            // Update hidden field if it exists
+            const hiddenField = document.getElementById('appointment_id_hidden');
+            if (hiddenField) {
+                hiddenField.value = selectedOption.value || '';
+            }
+        });
+        
+        // Also sync hidden field on page load if appointment is pre-selected
+        if (appointmentSelect.value) {
+            const hiddenField = document.getElementById('appointment_id_hidden');
+            if (hiddenField) {
+                hiddenField.value = appointmentSelect.value;
+            }
+        }
+    }
 
     checkboxes.forEach(checkbox => {
         checkbox.addEventListener('change', updateSummary);

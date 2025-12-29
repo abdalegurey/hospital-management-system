@@ -138,9 +138,16 @@
                                     </a>
                                     <a href="{{ route('lab-requests.complete-pdf', $labRequest) }}" 
                                        target="_blank"
-                                       class="text-red-600 hover:text-red-900 font-medium" title="Download PDF">
+                                       class="text-red-600 hover:text-red-900 font-medium" title="Download Complete PDF">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
+                                    @if($labRequest->isServed())
+                                    <a href="{{ route('lab-requests.served-details-pdf', $labRequest) }}" 
+                                       target="_blank"
+                                       class="text-green-600 hover:text-green-900 font-medium" title="Download Served Details PDF">
+                                        <i class="fas fa-file-medical"></i>
+                                    </a>
+                                    @endif
                                 </div>
                             </td>
                         </tr>

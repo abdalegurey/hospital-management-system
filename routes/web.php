@@ -17,6 +17,8 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     // Patients Routes
     Route::resource('patients', App\Http\Controllers\PatientController::class);
     Route::get('patients/{patient}/pdf', [App\Http\Controllers\PatientController::class, 'generatePdf'])->name('patients.pdf');
+    Route::get('patients/{patient}/services-summary', [App\Http\Controllers\PatientController::class, 'showServicesSummarySelection'])->name('patients.services-summary');
+    Route::post('patients/{patient}/services-summary/generate', [App\Http\Controllers\PatientController::class, 'generateServicesSummary'])->name('patients.services-summary.generate');
 
     // Appointments Routes
     Route::resource('appointments', App\Http\Controllers\AppointmentController::class);
@@ -58,6 +60,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::get('lab-requests/{labRequest}/view-results', [App\Http\Controllers\LabRequestController::class, 'viewResults'])->name('lab-requests.view-results'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/request-pdf', [App\Http\Controllers\LabRequestController::class, 'generateRequestPDF'])->name('lab-requests.request-pdf'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/complete-pdf', [App\Http\Controllers\LabRequestController::class, 'viewCompletePDF'])->name('lab-requests.complete-pdf'); // Must be before wildcard route
+    Route::get('lab-requests/{labRequest}/served-details-pdf', [App\Http\Controllers\LabRequestController::class, 'generateServedDetailsPDF'])->name('lab-requests.served-details-pdf'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/invoice-pdf', [App\Http\Controllers\LabRequestController::class, 'generateInvoicePDF'])->name('lab-requests.invoice-pdf'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/invoice-print', [App\Http\Controllers\LabRequestController::class, 'viewInvoice'])->name('lab-requests.invoice-print'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/results-pdf', [App\Http\Controllers\LabRequestController::class, 'generateResultsPDF'])->name('lab-requests.results-pdf'); // Must be before wildcard route
@@ -476,6 +479,35 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/transactions', [App\Http\Controllers\AccountingController::class, 'transactions'])->name('transactions.index');
         
         Route::get('/receipts/{payment}/pdf', [App\Http\Controllers\AccountingController::class, 'exportReceiptPdf'])->name('receipts.pdf');
+    });
+
+    // Patient Debt Management Routes (Accountant, Admin only)
+    Route::prefix('patient-debts')->name('patient-debts.')->group(function () {
+        Route::get('/', [App\Http\Controllers\PatientDebtController::class, 'index'])->name('index');
+        Route::get('/unpaid', [App\Http\Controllers\PatientDebtController::class, 'unpaidInvoices'])->name('unpaid');
+        Route::get('/partial', [App\Http\Controllers\PatientDebtController::class, 'partialPayments'])->name('partial');
+        Route::get('/bulk-print', [App\Http\Controllers\PatientDebtController::class, 'bulkPrint'])->name('bulk-print');
+        Route::get('/patient/{patient}', [App\Http\Controllers\PatientDebtController::class, 'patientDebts'])->name('patient');
+        Route::post('/print-invoice', [App\Http\Controllers\PatientDebtController::class, 'printInvoice'])->name('print-invoice');
+        Route::post('/print-bulk', [App\Http\Controllers\PatientDebtController::class, 'printBulkInvoices'])->name('print-bulk');
+        Route::post('/download-bulk', [App\Http\Controllers\PatientDebtController::class, 'downloadBulkInvoices'])->name('download-bulk');
+    });
+
+    // Hospital Payable Invoices Routes (Accountant, Admin only)
+    Route::prefix('payable-invoices')->name('payable-invoices.')->group(function () {
+        Route::get('/', [App\Http\Controllers\PayableInvoiceController::class, 'index'])->name('index');
+        Route::get('/unpaid', [App\Http\Controllers\PayableInvoiceController::class, 'unpaid'])->name('unpaid');
+        Route::get('/partial', [App\Http\Controllers\PayableInvoiceController::class, 'partial'])->name('partial');
+        Route::get('/paid', [App\Http\Controllers\PayableInvoiceController::class, 'paid'])->name('paid');
+        Route::get('/reports', [App\Http\Controllers\PayableInvoiceController::class, 'reports'])->name('reports');
+        Route::get('/create', [App\Http\Controllers\PayableInvoiceController::class, 'create'])->name('create');
+        Route::post('/', [App\Http\Controllers\PayableInvoiceController::class, 'store'])->name('store');
+        Route::get('/{payableInvoice}', [App\Http\Controllers\PayableInvoiceController::class, 'show'])->name('show');
+        Route::get('/{payableInvoice}/edit', [App\Http\Controllers\PayableInvoiceController::class, 'edit'])->name('edit');
+        Route::put('/{payableInvoice}', [App\Http\Controllers\PayableInvoiceController::class, 'update'])->name('update');
+        Route::delete('/{payableInvoice}', [App\Http\Controllers\PayableInvoiceController::class, 'destroy'])->name('destroy');
+        Route::get('/{payableInvoice}/payment', [App\Http\Controllers\PayableInvoiceController::class, 'showPaymentForm'])->name('payment');
+        Route::post('/{payableInvoice}/payment', [App\Http\Controllers\PayableInvoiceController::class, 'recordPayment'])->name('record-payment');
     });
 
     // Profile Routes

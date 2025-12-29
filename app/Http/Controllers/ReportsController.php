@@ -591,42 +591,105 @@ class ReportsController extends Controller
             $startDate = Carbon::create($year, $m, 1)->startOfMonth();
             $endDate = Carbon::create($year, $m, 1)->endOfMonth();
 
-            // Patient revenue from price column
-            $patientRevenue = Patient::whereBetween('created_at', [$startDate, $endDate])
-                ->sum('price');
+            // Patient revenue from appointments (using amount_paid or consultation_fee where payment is made)
+            $patientRevenue = Appointment::whereBetween('appointment_date', [$startDate, $endDate])
+                ->where(function($query) {
+                    $query->whereIn('payment_status', ['Paid', 'Partial'])
+                          ->orWhere('amount_paid', '>', 0);
+                })
+                ->sum(\DB::raw('COALESCE(amount_paid, consultation_fee, 0)'));
 
-            $patientCount = Patient::whereBetween('created_at', [$startDate, $endDate])
-                ->whereNotNull('price')
-                ->where('price', '>', 0)
+            $patientCount = Appointment::whereBetween('appointment_date', [$startDate, $endDate])
+                ->where(function($query) {
+                    $query->whereIn('payment_status', ['Paid', 'Partial'])
+                          ->orWhere('amount_paid', '>', 0);
+                })
                 ->count();
 
-            // Lab revenue (using paid_amount which includes discounts)
-            $labRevenue = LabRequest::where('payment_status', 'Paid')
-                ->whereBetween('paid_at', [$startDate, $endDate])
+            // Lab revenue (using paid_amount - check if paid_amount > 0, not just payment_status)
+            $labRevenue = LabRequest::where('paid_amount', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('paid_at', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('paid_at')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->sum('paid_amount');
 
-            $labCount = LabRequest::where('payment_status', 'Paid')
-                ->whereBetween('paid_at', [$startDate, $endDate])
+            $labCount = LabRequest::where('paid_amount', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('paid_at', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('paid_at')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->count();
 
-            // Surgery revenue
-            $surgeryRevenue = Surgery::where('status', 'completed')
+            // Surgery revenue - use payment_status IN ('paid', 'partially_paid') and amount_paid > 0
+            $surgeryRevenue = Surgery::whereIn('payment_status', ['paid', 'partially_paid'])
                 ->where('amount_paid', '>', 0)
-                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->sum('amount_paid');
 
-            $surgeryCount = Surgery::where('status', 'completed')
+            $surgeryCount = Surgery::whereIn('payment_status', ['paid', 'partially_paid'])
                 ->where('amount_paid', '>', 0)
-                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->count();
 
             // Radiology revenue
             $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
-                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->sum('amount_paid');
 
             $radiologyCount = RadiologyRequest::where('amount_paid', '>', 0)
-                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
+                ->count();
+
+            // Admission revenue
+            $admissionRevenue = Admission::where('amount_paid', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('admission_date', [$startDate, $endDate]);
+                          });
+                })
+                ->sum('amount_paid');
+
+            $admissionCount = Admission::where('amount_paid', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('admission_date', [$startDate, $endDate]);
+                          });
+                })
                 ->count();
 
             $monthlyData[] = [
@@ -640,7 +703,9 @@ class ReportsController extends Controller
                 'surgery_count' => $surgeryCount,
                 'radiology_revenue' => $radiologyRevenue,
                 'radiology_count' => $radiologyCount,
-                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue,
+                'admission_revenue' => $admissionRevenue,
+                'admission_count' => $admissionCount,
+                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue,
             ];
         }
 
@@ -654,38 +719,105 @@ class ReportsController extends Controller
             for ($d = 1; $d <= $daysInMonth; $d++) {
                 $date = Carbon::create($year, $month, $d);
 
-                $patientRevenue = Patient::whereDate('created_at', $date)->sum('price');
-                $patientCount = Patient::whereDate('created_at', $date)
-                    ->whereNotNull('price')
-                    ->where('price', '>', 0)
+                // Patient revenue from appointments
+                $patientRevenue = Appointment::whereDate('appointment_date', $date)
+                    ->where(function($query) {
+                        $query->whereIn('payment_status', ['Paid', 'Partial'])
+                              ->orWhere('amount_paid', '>', 0);
+                    })
+                    ->sum(\DB::raw('COALESCE(amount_paid, consultation_fee, 0)'));
+
+                $patientCount = Appointment::whereDate('appointment_date', $date)
+                    ->where(function($query) {
+                        $query->whereIn('payment_status', ['Paid', 'Partial'])
+                              ->orWhere('amount_paid', '>', 0);
+                    })
                     ->count();
 
-                $labRevenue = LabRequest::where('payment_status', 'Paid')
-                    ->whereDate('paid_at', $date)
+                // Lab revenue
+                $labRevenue = LabRequest::where('paid_amount', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('paid_at', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('paid_at')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->sum('paid_amount');
 
-                $labCount = LabRequest::where('payment_status', 'Paid')
-                    ->whereDate('paid_at', $date)
+                $labCount = LabRequest::where('paid_amount', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('paid_at', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('paid_at')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->count();
 
-                // Surgery revenue
-                $surgeryRevenue = Surgery::where('status', 'completed')
+                // Surgery revenue - use payment_status IN ('paid', 'partially_paid')
+                $surgeryRevenue = Surgery::whereIn('payment_status', ['paid', 'partially_paid'])
                     ->where('amount_paid', '>', 0)
-                    ->whereDate('payment_date', $date)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->sum('amount_paid');
 
-                $surgeryCount = Surgery::where('status', 'completed')
+                $surgeryCount = Surgery::whereIn('payment_status', ['paid', 'partially_paid'])
                     ->where('amount_paid', '>', 0)
-                    ->whereDate('payment_date', $date)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->count();
 
                 // Radiology revenue
                 $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
-                    ->whereDate('payment_date', $date)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->sum('amount_paid');
 
                 $radiologyCount = RadiologyRequest::where('amount_paid', '>', 0)
-                    ->whereDate('payment_date', $date)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->count();
+
+                // Admission revenue
+                $admissionRevenue = Admission::where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('admission_date', $date);
+                              });
+                    })
+                    ->sum('amount_paid');
+
+                $admissionCount = Admission::where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('admission_date', $date);
+                              });
+                    })
                     ->count();
 
                 $dailyData[] = [
@@ -699,9 +831,9 @@ class ReportsController extends Controller
                     'surgery_count' => $surgeryCount,
                     'radiology_revenue' => $radiologyRevenue,
                     'radiology_count' => $radiologyCount,
-                    'admission_revenue' => \App\Models\AdmissionPayment::whereDate('payment_date', $date)->sum('amount'),
-                    'admission_count' => \App\Models\AdmissionPayment::whereDate('payment_date', $date)->count(),
-                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + \App\Models\AdmissionPayment::whereDate('payment_date', $date)->sum('amount'),
+                    'admission_revenue' => $admissionRevenue,
+                    'admission_count' => $admissionCount,
+                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue,
                 ];
             }
         }
@@ -748,42 +880,105 @@ class ReportsController extends Controller
             $startDate = Carbon::create($year, $m, 1)->startOfMonth();
             $endDate = Carbon::create($year, $m, 1)->endOfMonth();
 
-            // Patient revenue from price column
-            $patientRevenue = Patient::whereBetween('created_at', [$startDate, $endDate])
-                ->sum('price');
+            // Patient revenue from appointments (using amount_paid or consultation_fee where payment is made)
+            $patientRevenue = Appointment::whereBetween('appointment_date', [$startDate, $endDate])
+                ->where(function($query) {
+                    $query->whereIn('payment_status', ['Paid', 'Partial'])
+                          ->orWhere('amount_paid', '>', 0);
+                })
+                ->sum(\DB::raw('COALESCE(amount_paid, consultation_fee, 0)'));
 
-            $patientCount = Patient::whereBetween('created_at', [$startDate, $endDate])
-                ->whereNotNull('price')
-                ->where('price', '>', 0)
+            $patientCount = Appointment::whereBetween('appointment_date', [$startDate, $endDate])
+                ->where(function($query) {
+                    $query->whereIn('payment_status', ['Paid', 'Partial'])
+                          ->orWhere('amount_paid', '>', 0);
+                })
                 ->count();
 
-            // Lab revenue (using paid_amount which includes discounts)
-            $labRevenue = LabRequest::where('payment_status', 'Paid')
-                ->whereBetween('paid_at', [$startDate, $endDate])
+            // Lab revenue (using paid_amount - check if paid_amount > 0, not just payment_status)
+            $labRevenue = LabRequest::where('paid_amount', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('paid_at', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('paid_at')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->sum('paid_amount');
 
-            $labCount = LabRequest::where('payment_status', 'Paid')
-                ->whereBetween('paid_at', [$startDate, $endDate])
+            $labCount = LabRequest::where('paid_amount', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('paid_at', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('paid_at')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->count();
 
-            // Surgery revenue
-            $surgeryRevenue = Surgery::where('status', 'completed')
+            // Surgery revenue - use payment_status IN ('paid', 'partially_paid') and amount_paid > 0
+            $surgeryRevenue = Surgery::whereIn('payment_status', ['paid', 'partially_paid'])
                 ->where('amount_paid', '>', 0)
-                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->sum('amount_paid');
 
-            $surgeryCount = Surgery::where('status', 'completed')
+            $surgeryCount = Surgery::whereIn('payment_status', ['paid', 'partially_paid'])
                 ->where('amount_paid', '>', 0)
-                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->count();
 
             // Radiology revenue
             $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
-                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
                 ->sum('amount_paid');
 
             $radiologyCount = RadiologyRequest::where('amount_paid', '>', 0)
-                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
+                ->count();
+
+            // Admission revenue
+            $admissionRevenue = Admission::where('amount_paid', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('admission_date', [$startDate, $endDate]);
+                          });
+                })
+                ->sum('amount_paid');
+
+            $admissionCount = Admission::where('amount_paid', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('admission_date', [$startDate, $endDate]);
+                          });
+                })
                 ->count();
 
             $monthlyData[] = [
@@ -797,7 +992,9 @@ class ReportsController extends Controller
                 'surgery_count' => $surgeryCount,
                 'radiology_revenue' => $radiologyRevenue,
                 'radiology_count' => $radiologyCount,
-                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue,
+                'admission_revenue' => $admissionRevenue,
+                'admission_count' => $admissionCount,
+                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue,
             ];
         }
 
@@ -811,38 +1008,105 @@ class ReportsController extends Controller
             for ($d = 1; $d <= $daysInMonth; $d++) {
                 $date = Carbon::create($year, $month, $d);
 
-                $patientRevenue = Patient::whereDate('created_at', $date)->sum('price');
-                $patientCount = Patient::whereDate('created_at', $date)
-                    ->whereNotNull('price')
-                    ->where('price', '>', 0)
+                // Patient revenue from appointments
+                $patientRevenue = Appointment::whereDate('appointment_date', $date)
+                    ->where(function($query) {
+                        $query->whereIn('payment_status', ['Paid', 'Partial'])
+                              ->orWhere('amount_paid', '>', 0);
+                    })
+                    ->sum(\DB::raw('COALESCE(amount_paid, consultation_fee, 0)'));
+
+                $patientCount = Appointment::whereDate('appointment_date', $date)
+                    ->where(function($query) {
+                        $query->whereIn('payment_status', ['Paid', 'Partial'])
+                              ->orWhere('amount_paid', '>', 0);
+                    })
                     ->count();
 
-                $labRevenue = LabRequest::where('payment_status', 'Paid')
-                    ->whereDate('paid_at', $date)
+                // Lab revenue
+                $labRevenue = LabRequest::where('paid_amount', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('paid_at', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('paid_at')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->sum('paid_amount');
 
-                $labCount = LabRequest::where('payment_status', 'Paid')
-                    ->whereDate('paid_at', $date)
+                $labCount = LabRequest::where('paid_amount', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('paid_at', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('paid_at')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->count();
 
-                // Surgery revenue
-                $surgeryRevenue = Surgery::where('status', 'completed')
+                // Surgery revenue - use payment_status IN ('paid', 'partially_paid')
+                $surgeryRevenue = Surgery::whereIn('payment_status', ['paid', 'partially_paid'])
                     ->where('amount_paid', '>', 0)
-                    ->whereDate('payment_date', $date)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->sum('amount_paid');
 
-                $surgeryCount = Surgery::where('status', 'completed')
+                $surgeryCount = Surgery::whereIn('payment_status', ['paid', 'partially_paid'])
                     ->where('amount_paid', '>', 0)
-                    ->whereDate('payment_date', $date)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->count();
 
                 // Radiology revenue
                 $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
-                    ->whereDate('payment_date', $date)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
                     ->sum('amount_paid');
 
                 $radiologyCount = RadiologyRequest::where('amount_paid', '>', 0)
-                    ->whereDate('payment_date', $date)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->count();
+
+                // Admission revenue
+                $admissionRevenue = Admission::where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('admission_date', $date);
+                              });
+                    })
+                    ->sum('amount_paid');
+
+                $admissionCount = Admission::where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('admission_date', $date);
+                              });
+                    })
                     ->count();
 
                 $dailyData[] = [
@@ -857,7 +1121,9 @@ class ReportsController extends Controller
                     'surgery_count' => $surgeryCount,
                     'radiology_revenue' => $radiologyRevenue,
                     'radiology_count' => $radiologyCount,
-                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue,
+                    'admission_revenue' => $admissionRevenue,
+                    'admission_count' => $admissionCount,
+                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue,
                 ];
             }
         }
@@ -867,11 +1133,13 @@ class ReportsController extends Controller
         $yearlyLabRevenue = array_sum(array_column($monthlyData, 'lab_revenue'));
         $yearlySurgeryRevenue = array_sum(array_column($monthlyData, 'surgery_revenue'));
         $yearlyRadiologyRevenue = array_sum(array_column($monthlyData, 'radiology_revenue'));
-        $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue;
+        $yearlyAdmissionRevenue = array_sum(array_column($monthlyData, 'admission_revenue'));
+        $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue + $yearlyAdmissionRevenue;
         $yearlyPatientCount = array_sum(array_column($monthlyData, 'patient_count'));
         $yearlyLabCount = array_sum(array_column($monthlyData, 'lab_count'));
         $yearlySurgeryCount = array_sum(array_column($monthlyData, 'surgery_count'));
         $yearlyRadiologyCount = array_sum(array_column($monthlyData, 'radiology_count'));
+        $yearlyAdmissionCount = array_sum(array_column($monthlyData, 'admission_count'));
 
         $pdf = PDF::loadView('reports.monthly-breakdown-pdf', compact(
             'monthlyData',
@@ -882,11 +1150,13 @@ class ReportsController extends Controller
             'yearlyLabRevenue',
             'yearlySurgeryRevenue',
             'yearlyRadiologyRevenue',
+            'yearlyAdmissionRevenue',
             'yearlyTotal',
             'yearlyPatientCount',
             'yearlyLabCount',
             'yearlySurgeryCount',
-            'yearlyRadiologyCount'
+            'yearlyRadiologyCount',
+            'yearlyAdmissionCount'
         ))->setPaper('a4', 'landscape');
 
         $filename = 'monthly-revenue-breakdown-' . $year . ($month ? '-' . str_pad($month, 2, '0', STR_PAD_LEFT) : '') . '.pdf';

@@ -440,7 +440,6 @@ function togglePaymentFields() {
     const financialAccountId = document.getElementById('financial_account_id');
     const paymentAmount = document.getElementById('payment_amount');
     const paymentStatus = document.getElementById('payment_status');
-    const submitBtn = document.getElementById('submit-btn');
     
     // Update visual selection
     document.querySelectorAll('.payment-method-option').forEach(opt => {
@@ -450,18 +449,24 @@ function togglePaymentFields() {
     
     if (paymentMethod === 'direct_payment') {
         directPaymentFields.classList.remove('hidden');
-        financialAccountId.setAttribute('required', 'required');
-        paymentAmount.setAttribute('required', 'required');
-        paymentStatus.setAttribute('required', 'required');
+        if (financialAccountId) financialAccountId.setAttribute('required', 'required');
+        if (paymentAmount) paymentAmount.setAttribute('required', 'required');
+        if (paymentStatus) paymentStatus.setAttribute('required', 'required');
         document.getElementById('direct_payment_option').classList.add('border-blue-500', 'bg-blue-50');
         document.getElementById('direct_payment_option').classList.remove('border-gray-300');
     } else if (paymentMethod === 'invoice') {
         directPaymentFields.classList.add('hidden');
-        financialAccountId.removeAttribute('required');
-        paymentAmount.removeAttribute('required');
-        paymentStatus.removeAttribute('required');
-        financialAccountId.value = '';
-        paymentAmount.value = '';
+        if (financialAccountId) {
+            financialAccountId.removeAttribute('required');
+            financialAccountId.value = '';
+        }
+        if (paymentAmount) {
+            paymentAmount.removeAttribute('required');
+            paymentAmount.value = '';
+        }
+        if (paymentStatus) {
+            paymentStatus.removeAttribute('required');
+        }
         document.getElementById('invoice_option').classList.add('border-blue-500', 'bg-blue-50');
         document.getElementById('invoice_option').classList.remove('border-gray-300');
     }

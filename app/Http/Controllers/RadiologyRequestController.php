@@ -85,6 +85,24 @@ class RadiologyRequestController extends Controller
             $query->whereDate('requested_at', '<=', $request->to_date);
         }
 
+        // Filter by source (Appointment or Walk-in)
+        if ($request->filled('source')) {
+            if ($request->source === 'appointment') {
+                $query->whereNotNull('appointment_id');
+            } elseif ($request->source === 'walk-in') {
+                $query->whereNull('appointment_id')->whereNotNull('receptionist_id');
+            }
+        }
+
+        // Filter by created by (Doctor or Receptionist)
+        if ($request->filled('created_by')) {
+            if ($request->created_by === 'doctor') {
+                $query->whereNotNull('doctor_id');
+            } elseif ($request->created_by === 'receptionist') {
+                $query->whereNotNull('receptionist_id');
+            }
+        }
+
         $requests = $query->orderByDesc('created_at')->paginate(20);
 
         // Status options for filter dropdown
@@ -100,7 +118,7 @@ class RadiologyRequestController extends Controller
 
         return view('radiology.requests.index', [
             'requests' => $requests,
-            'filters' => $request->only(['search', 'payment_status', 'status', 'from_date', 'to_date']),
+            'filters' => $request->only(['search', 'payment_status', 'status', 'from_date', 'to_date', 'source', 'created_by']),
             'statusOptions' => $statusOptions,
         ]);
     }
@@ -157,25 +175,26 @@ class RadiologyRequestController extends Controller
         }
 
         // Date range filters - filter by requested_at date
-        if (!empty($filters['from_date'])) {
-            $query->whereDate('requested_at', '>=', $filters['from_date']);
-        }
-        if (!empty($filters['to_date'])) {
-            $query->whereDate('requested_at', '<=', $filters['to_date']);
+        // Validate and swap dates if needed BEFORE applying filters
+        $fromDate = $filters['from_date'] ?? null;
+        $toDate = $filters['to_date'] ?? null;
+        
+        if (!empty($fromDate) && !empty($toDate) && $fromDate > $toDate) {
+            // Swap dates if from_date > to_date
+            $temp = $fromDate;
+            $fromDate = $toDate;
+            $toDate = $temp;
+            // Update filters array for display
+            $filters['from_date'] = $fromDate;
+            $filters['to_date'] = $toDate;
         }
         
-        // Validate date range if both dates are provided
-        if (!empty($filters['from_date']) && !empty($filters['to_date'])) {
-            // Ensure from_date is not greater than to_date
-            if ($filters['from_date'] > $filters['to_date']) {
-                // If from_date > to_date, swap them
-                $temp = $filters['from_date'];
-                $filters['from_date'] = $filters['to_date'];
-                $filters['to_date'] = $temp;
-                // Re-apply filters with swapped dates
-                $query->whereDate('requested_at', '>=', $filters['from_date'])
-                      ->whereDate('requested_at', '<=', $filters['to_date']);
-            }
+        // Apply date filters
+        if (!empty($fromDate)) {
+            $query->whereDate('requested_at', '>=', $fromDate);
+        }
+        if (!empty($toDate)) {
+            $query->whereDate('requested_at', '<=', $toDate);
         }
 
         // Priority filter
@@ -283,13 +302,27 @@ class RadiologyRequestController extends Controller
 
         // Auto-fill based on role
         if ($user->role === 'Doctor') {
+            // Doctor flow: can have appointment_id or not, doctor_id is set
             $validated['doctor_id'] = $user->doctor->id ?? $validated['doctor_id'];
             $validated['payment_status'] = 'Pending Payment'; // Goes to Receptionist for payment
             $validated['status'] = RadiologyRequest::STATUS_REQUESTED; // CRITICAL: Doctor creates → Status = Requested
         } elseif ($user->role === 'Receptionist') {
+            // Receptionist flow: FORCE appointment_id = null, doctor_id = null, receptionist_id = user->id (walk-in)
             $validated['receptionist_id'] = $user->id;
+            $validated['appointment_id'] = null; // FORCE null for receptionist walk-in requests
+            $validated['doctor_id'] = null; // FORCE null for receptionist-created requests
             $validated['payment_status'] = 'Unpaid';
             $validated['status'] = RadiologyRequest::STATUS_REQUESTED; // Receptionist creates → Status = Requested
+        }
+        
+        // Validation: Ensure either appointment_id OR receptionist_id is set (not both null)
+        $hasAppointment = !empty($validated['appointment_id']);
+        $hasReceptionist = !empty($validated['receptionist_id']);
+        $hasDoctor = !empty($validated['doctor_id']);
+        
+        // Invalid if: no appointment AND no receptionist AND no doctor
+        if (!$hasAppointment && !$hasReceptionist && !$hasDoctor) {
+            return back()->withErrors(['patient_id' => 'Either appointment_id or receptionist_id must be set.'])->withInput();
         }
 
         // Handle returned_radiology_result_id if provided (for additional radiology requests)
@@ -298,11 +331,16 @@ class RadiologyRequestController extends Controller
         }
 
         // Create radiology request
+        // For Receptionist: appointment_id and doctor_id are FORCED to null
+        $appointmentId = ($user->role === 'Receptionist') ? null : ($validated['appointment_id'] ?? null);
+        $doctorId = ($user->role === 'Receptionist') ? null : ($validated['doctor_id'] ?? null);
+        $receptionistId = ($user->role === 'Receptionist') ? $user->id : ($validated['receptionist_id'] ?? null);
+        
         $radiologyRequest = RadiologyRequest::create([
             'patient_id' => $validated['patient_id'],
-            'appointment_id' => $validated['appointment_id'] ?? null,
-            'doctor_id' => $validated['doctor_id'] ?? null,
-            'receptionist_id' => $validated['receptionist_id'] ?? null,
+            'appointment_id' => $appointmentId,
+            'doctor_id' => $doctorId,
+            'receptionist_id' => $receptionistId,
             'radiology_test_id' => $firstTest->id, // For backward compatibility
             'radiology_equipment_id' => $validated['radiology_equipment_id'] ?? null,
             'clinical_history' => $validated['clinical_history'] ?? null,
@@ -550,7 +588,7 @@ class RadiologyRequestController extends Controller
             'radiologyTest.department',
             'radiologyTests.department', // Load multi-test relationship
             'equipment', 
-            'appointment',
+            'appointment.doctor',
             'paymentReceivedBy',
             'result.radiologist',
             'result.equipment',

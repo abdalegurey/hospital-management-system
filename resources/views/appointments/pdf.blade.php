@@ -37,6 +37,50 @@
             color: #2563eb;
             margin-bottom: 20px;
         }
+        .daily-number {
+            text-align: center;
+            font-size: 18px;
+            font-weight: bold;
+            color: #059669;
+            margin-bottom: 10px;
+            padding: 8px;
+            background: #d1fae5;
+            border-radius: 5px;
+        }
+        .global-code {
+            text-align: center;
+            font-size: 24px;
+            font-weight: bold;
+            color: #dc2626;
+            letter-spacing: 2px;
+            margin: 15px 0;
+            padding: 12px;
+            background: #fef2f2;
+            border: 2px solid #dc2626;
+            border-radius: 5px;
+        }
+        .daily-number {
+            text-align: center;
+            font-size: 18px;
+            font-weight: bold;
+            color: #059669;
+            margin-bottom: 10px;
+            padding: 8px;
+            background: #d1fae5;
+            border-radius: 5px;
+        }
+        .global-code {
+            text-align: center;
+            font-size: 24px;
+            font-weight: bold;
+            color: #dc2626;
+            letter-spacing: 2px;
+            margin: 15px 0;
+            padding: 12px;
+            background: #fef2f2;
+            border: 2px solid #dc2626;
+            border-radius: 5px;
+        }
         .section {
             margin-bottom: 20px;
         }
@@ -126,14 +170,20 @@
 @endsection
 
 @section('content')
-    <div class="header">
-        <h1>Appointment Details Report</h1>
-        <p>Generated on: {{ now()->format('F d, Y h:i A') }}</p>
-    </div>
+   
 
-    <div class="appointment-id">
-        Appointment #{{ $appointment->id }}
+
+    @if($appointment->daily_appointment_number)
+    <div class="daily-number">
+        Daily Appointment #{{ $appointment->daily_appointment_number }} (Dr. {{ $appointment->doctor->first_name }} {{ $appointment->doctor->last_name }})
     </div>
+    @endif
+
+    @if($appointment->global_appointment_code)
+    <div class="global-code">
+        {{ $appointment->global_appointment_code }}
+    </div>
+    @endif
 
     @if($appointment->is_emergency)
     <div class="emergency-banner">
@@ -148,6 +198,18 @@
                 <div class="info-label">Appointment Date</div>
                 <div class="info-value">{{ $appointment->appointment_date->format('F d, Y h:i A') }}</div>
             </div>
+            @if($appointment->daily_appointment_number)
+            <div class="info-row">
+                <div class="info-label">Daily Appointment Number</div>
+                <div class="info-value" style="font-weight: bold; color: #059669;">#{{ $appointment->daily_appointment_number }}</div>
+            </div>
+            @endif
+            @if($appointment->global_appointment_code)
+            <div class="info-row">
+                <div class="info-label">Global Appointment Code</div>
+                <div class="info-value" style="font-weight: bold; color: #dc2626; font-size: 14px;">{{ $appointment->global_appointment_code }}</div>
+            </div>
+            @endif
             <div class="info-row">
                 <div class="info-label">Status</div>
                 <div class="info-value">

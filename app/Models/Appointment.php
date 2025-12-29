@@ -39,13 +39,17 @@ class Appointment extends Model
         'consultation_fee',
         'payment_status',
         'amount_paid',
+        'payment_method',
         'payment_date',
         'payment_received_by',
+        'financial_account_id',
         'follow_up_date',
         'follow_up_instructions',
         'follow_up_status', // active or expired
         'is_follow_up',
         'parent_appointment_id',
+        'daily_appointment_number', // Daily number per doctor
+        'global_appointment_code', // Global unique code
     ];
 
     protected $casts = [
@@ -63,6 +67,22 @@ class Appointment extends Model
     protected static function boot()
     {
         parent::boot();
+
+        // Auto-generate daily number and global code on creation
+        static::creating(function ($appointment) {
+            if (empty($appointment->global_appointment_code)) {
+                $codeService = app(\App\Services\GlobalAppointmentCodeService::class);
+                $appointment->global_appointment_code = $codeService->generateGlobalCode();
+            }
+            
+            if (empty($appointment->daily_appointment_number) && $appointment->doctor_id && $appointment->appointment_date) {
+                $codeService = app(\App\Services\GlobalAppointmentCodeService::class);
+                $appointment->daily_appointment_number = $codeService->getNextDailyNumber(
+                    $appointment->doctor_id,
+                    \Carbon\Carbon::parse($appointment->appointment_date)
+                );
+            }
+        });
 
         static::saving(function ($appointment) {
             if ($appointment->is_free) {

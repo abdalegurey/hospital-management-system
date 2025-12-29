@@ -143,6 +143,7 @@
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Request #</th>
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Test Name</th>
+                        <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Created By</th>
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Request Date</th>
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Amount</th>
                         <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Payment Status</th>
@@ -186,6 +187,37 @@
                                             {{ $radiologyRequest->radiologyTest->department->name }}
                                         </span>
                                     </div>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 text-sm">
+                                {{-- Display source and created by info --}}
+                                @if($radiologyRequest->appointment_id)
+                                    {{-- From Appointment --}}
+                                    <div class="font-semibold text-gray-900">
+                                        <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                            <i class="fas fa-calendar-check mr-1"></i>Appointment
+                                        </span>
+                                    </div>
+                                    @if($radiologyRequest->doctor_id && $radiologyRequest->doctor)
+                                        <div class="text-xs text-gray-600 mt-1">Dr. {{ $radiologyRequest->doctor->first_name }} {{ $radiologyRequest->doctor->last_name }}</div>
+                                    @endif
+                                @elseif($radiologyRequest->receptionist_id)
+                                    {{-- Walk-in (Receptionist) --}}
+                                    <div class="font-semibold text-gray-900">
+                                        <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                            <i class="fas fa-walking mr-1"></i>Walk-in
+                                        </span>
+                                    </div>
+                                    @if($radiologyRequest->receptionist)
+                                        <div class="text-xs text-gray-600 mt-1">{{ $radiologyRequest->receptionist->name }}</div>
+                                    @endif
+                                @elseif($radiologyRequest->doctor_id)
+                                    {{-- Doctor without appointment --}}
+                                    @if($radiologyRequest->doctor)
+                                        <div class="font-semibold text-gray-900">Dr. {{ $radiologyRequest->doctor->first_name }} {{ $radiologyRequest->doctor->last_name }}</div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-500">—</span>
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">

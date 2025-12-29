@@ -92,6 +92,18 @@
                             <p class="text-gray-500">Time</p>
                             <p class="font-medium">{{ $appointment->appointment_date->format('H:i') }}</p>
                         </div>
+                        @if($appointment->daily_appointment_number)
+                        <div>
+                            <p class="text-gray-500">Daily Appointment #</p>
+                            <p class="font-medium text-green-600 font-bold text-lg">#{{ $appointment->daily_appointment_number }}</p>
+                        </div>
+                        @endif
+                        @if($appointment->global_appointment_code)
+                        <div class="md:col-span-2">
+                            <p class="text-gray-500">Global Appointment Code</p>
+                            <p class="font-medium text-red-600 font-bold text-xl font-mono">{{ $appointment->global_appointment_code }}</p>
+                        </div>
+                        @endif
                         <div>
                             <p class="text-gray-500">Consultation Fee</p>
                             <p class="font-medium {{ ($appointment->appointment_type === 'follow_up' || $appointment->is_follow_up) ? 'text-green-600' : 'text-blue-600' }}">
@@ -474,9 +486,9 @@
                             <h3 class="text-lg font-semibold mb-4">Consultation Actions</h3>
                             <div class="flex flex-wrap gap-3">
                                 <a href="{{ route('prescriptions.create', ['appointment_id' => $appointment->id, 'patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id]) }}" class="px-3 py-2 bg-indigo-600 text-white rounded">Prescribe Medicine</a>
-                                <a href="{{ route('lab-requests.create', ['patient_id' => $appointment->patient_id]) }}" class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg font-medium shadow transition">🔬 Request Lab Test</a>
+                                <a href="{{ route('lab-requests.create', ['patient_id' => $appointment->patient_id, 'appointment_id' => $appointment->id]) }}" class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg font-medium shadow transition">🔬 Request Lab Test</a>
                                 <a href="{{ route('radiology.requests.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id, 'appointment_id' => $appointment->id]) }}" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-medium shadow transition">📷 Request Radiology</a>
-                                <a href="{{ route('admissions.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id]) }}" class="px-3 py-2 bg-green-600 text-white rounded">Admit Patient</a>
+                                <a href="{{ route('admissions.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id, 'appointment_id' => $appointment->id]) }}" class="px-3 py-2 bg-green-600 text-white rounded">Admit Patient</a>
                                 <a href="{{ route('surgeries.create', ['patient_id' => $appointment->patient_id, 'doctor_id' => $appointment->doctor_id, 'appointment_id' => $appointment->id]) }}" class="px-3 py-2 bg-red-600 text-white rounded">Request Surgery</a>
                             </div>
                         </div>
@@ -1027,12 +1039,28 @@
         <!-- Payment Processing (Receptionist/Admin only) -->
         @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && !($appointment->appointment_type === 'follow_up' || $appointment->is_follow_up))
         <div class="bg-white shadow rounded-lg p-6">
-            <h3 class="text-lg font-semibold mb-4">Process Payment</h3>
             @php
-                $doctorFee = $appointment->consultation_fee ?? ($appointment->doctor->consultation_fee ?? 0);
-                $amountPaid = $appointment->amount_paid ?? 0;
+                // For unpaid appointments, consultation_fee is 0, so use doctor's fee instead
+                $storedFee = (float) ($appointment->consultation_fee ?? 0);
+                $paymentStatus = strtolower($appointment->payment_status ?? 'unpaid');
+                
+                // If unpaid/partial and fee is 0, use doctor's consultation fee
+                if (($paymentStatus === 'unpaid' || $paymentStatus === 'partial') && $storedFee == 0) {
+                    // Ensure doctor relationship is loaded
+                    if (!$appointment->relationLoaded('doctor')) {
+                        $appointment->load('doctor');
+                    }
+                    $doctorFee = (float) ($appointment->doctor->consultation_fee ?? 0);
+                } else {
+                    // Use stored fee if it exists and > 0, or doctor's fee as fallback
+                    $doctorFee = $storedFee > 0 ? $storedFee : ((float) ($appointment->doctor->consultation_fee ?? 0));
+                }
+                
+                $amountPaid = (float) ($appointment->amount_paid ?? 0);
                 $balanceDue = max(0, $doctorFee - $amountPaid);
                 $accounts = \App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
+                $isUnpaidOrPartial = in_array($appointment->payment_status, ['Unpaid', 'Partial']);
+                $paymentMethods = \App\Models\Payment::getPaymentMethods();
             @endphp
 
             @if($appointment->payment_status === 'Paid')
@@ -1040,76 +1068,140 @@
                     <p class="text-green-800 font-semibold">
                         <i class="fas fa-check-circle mr-2"></i>This appointment is fully paid.
                     </p>
+                    <p class="text-sm text-green-700 mt-2">
+                        Total Paid: ${{ number_format($amountPaid, 2) }}
+                    </p>
                 </div>
-            @else
-                <form action="{{ route('appointments.process-payment', $appointment) }}" method="POST" class="space-y-4">
-                    @csrf
-                    
-                    <div class="bg-gray-50 p-4 rounded-lg">
-                        <div class="grid grid-cols-2 gap-4 text-sm">
+            @elseif($isUnpaidOrPartial)
+                <!-- Collect Payment Button (Show by default) -->
+                <div id="collect-payment-button-section">
+                    <h3 class="text-lg font-semibold mb-4 text-green-600">
+                        <i class="fas fa-money-bill-wave mr-2"></i>Collect Payment
+                    </h3>
+                    <div class="bg-yellow-50 border-l-4 border-yellow-500 p-4 rounded mb-4">
+                        <div class="flex items-center justify-between">
                             <div>
-                                <p class="text-gray-600">Consultation Fee:</p>
-                                <p class="font-bold text-lg">${{ number_format($doctorFee, 2) }}</p>
+                                <p class="text-yellow-800 font-semibold">Payment Required</p>
+                                <p class="text-sm text-yellow-700 mt-1">
+                                    Balance Due: <span class="font-bold text-lg">${{ number_format($balanceDue, 2) }}</span>
+                                </p>
                             </div>
-                            <div>
-                                <p class="text-gray-600">Already Paid:</p>
-                                <p class="font-bold text-lg text-green-600">${{ number_format($amountPaid, 2) }}</p>
-                            </div>
-                            <div class="col-span-2 border-t pt-2">
-                                <p class="text-gray-600">Balance Due:</p>
-                                <p class="font-bold text-xl text-red-600">${{ number_format($balanceDue, 2) }}</p>
-                            </div>
+                            <button type="button" 
+                                    onclick="showPaymentForm()" 
+                                    class="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold shadow-lg transition">
+                                <i class="fas fa-money-bill-wave mr-2"></i>Collect Payment
+                            </button>
                         </div>
                     </div>
+                </div>
 
-                    <div>
-                        <label for="amount_paid" class="block text-sm font-medium text-gray-700 mb-2">
-                            Amount to Pay <span class="text-red-500">*</span>
-                        </label>
-                        <input type="number" 
-                               name="amount_paid" 
-                               id="amount_paid"
-                               step="0.01" 
-                               min="0.01" 
-                               max="{{ $balanceDue }}"
-                               value="{{ $balanceDue }}"
-                               required
-                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                        <p class="text-xs text-gray-500 mt-1">Maximum: ${{ number_format($balanceDue, 2) }}</p>
-                        @error('amount_paid')
-                            <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
-                        @enderror
-                    </div>
+                <!-- Payment Form (Hidden by default, shown when button is clicked) -->
+                <div id="collect-payment-form-section" style="display: none;">
+                    <h3 class="text-lg font-semibold mb-4 text-green-600">
+                        <i class="fas fa-money-bill-wave mr-2"></i>Collect Payment
+                    </h3>
+                    <form action="{{ route('appointments.process-payment', $appointment) }}" method="POST" class="space-y-4">
+                        @csrf
+                        
+                        <div class="bg-gray-50 p-4 rounded-lg border-2 border-green-200">
+                            <div class="grid grid-cols-2 gap-4 text-sm">
+                                <div>
+                                    <p class="text-gray-600">Doctor Fee:</p>
+                                    <p class="font-bold text-lg">${{ number_format($doctorFee, 2) }}</p>
+                                    @if($doctorFee == 0 && $appointment->doctor)
+                                        <p class="text-xs text-red-600 mt-1">
+                                            <i class="fas fa-exclamation-triangle"></i> Doctor's consultation fee is not set. Please set it in doctor settings.
+                                        </p>
+                                    @endif
+                                </div>
+                                <div>
+                                    <p class="text-gray-600">Already Paid:</p>
+                                    <p class="font-bold text-lg text-green-600">${{ number_format($amountPaid, 2) }}</p>
+                                </div>
+                                <div class="col-span-2 border-t pt-2">
+                                    <p class="text-gray-600">Balance Due:</p>
+                                    <p class="font-bold text-xl text-red-600">${{ number_format($balanceDue, 2) }}</p>
+                                </div>
+                            </div>
+                        </div>
 
-                    <div>
-                        <label for="financial_account_id" class="block text-sm font-medium text-gray-700 mb-2">
-                            Select Account <span class="text-red-500">*</span>
-                        </label>
-                        <select name="financial_account_id" 
-                                id="financial_account_id"
-                                required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500 @error('financial_account_id') border-red-500 @enderror">
-                            <option value="">-- Select Account --</option>
-                            @foreach($accounts as $account)
-                            <option value="{{ $account->id }}" 
-                                    data-balance="{{ $account->current_balance }}"
-                                    @selected(old('financial_account_id') == $account->id)>
-                                {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
-                            </option>
-                            @endforeach
-                        </select>
-                        @error('financial_account_id')
-                            <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
-                        @enderror
-                        <p class="text-xs text-gray-500 mt-1">Select the account where this payment will be deposited</p>
-                    </div>
+                        <div>
+                            <label for="amount_paid" class="block text-sm font-medium text-gray-700 mb-2">
+                                Amount to Pay <span class="text-red-500">*</span>
+                            </label>
+                            <input type="number" 
+                                   name="amount_paid" 
+                                   id="amount_paid"
+                                   step="0.01" 
+                                   min="0.01" 
+                                   max="{{ $balanceDue }}"
+                                   value="{{ $balanceDue }}"
+                                   required
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                                   oninput="calculatePaymentBalance()">
+                            <p class="text-xs text-gray-500 mt-1">Maximum: ${{ number_format($balanceDue, 2) }}</p>
+                            @error('amount_paid')
+                                <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
+                            @enderror
+                        </div>
 
-                    <div class="flex gap-3">
-                        <button type="submit" class="px-6 py-2 bg-green-600 text-white rounded hover:bg-green-700 font-semibold">
-                            <i class="fas fa-money-bill-wave mr-2"></i>Process Payment
-                        </button>
-                    </div>
-                </form>
+                        <div>
+                            <label for="financial_account_id" class="block text-sm font-medium text-gray-700 mb-2">
+                                Select Financial Account <span class="text-red-500">*</span>
+                            </label>
+                            <select name="financial_account_id" 
+                                    id="financial_account_id"
+                                    required
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500 @error('financial_account_id') border-red-500 @enderror">
+                                <option value="">-- Select Account --</option>
+                                @foreach($accounts as $account)
+                                <option value="{{ $account->id }}" 
+                                        data-balance="{{ $account->current_balance }}"
+                                        @selected(old('financial_account_id') == $account->id)>
+                                    {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
+                                </option>
+                                @endforeach
+                            </select>
+                            @error('financial_account_id')
+                                <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
+                            @enderror
+                            <p class="text-xs text-gray-500 mt-1">Select the account where this payment will be deposited</p>
+                        </div>
+
+                        <div>
+                            <label for="payment_method" class="block text-sm font-medium text-gray-700 mb-2">
+                                Payment Method <span class="text-red-500">*</span>
+                            </label>
+                            <select name="payment_method" 
+                                    id="payment_method"
+                                    required
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500 @error('payment_method') border-red-500 @enderror">
+                                <option value="">-- Select Payment Method --</option>
+                                @foreach($paymentMethods as $value => $label)
+                                <option value="{{ $value }}" 
+                                        @selected(old('payment_method', $appointment->payment_method ?? '') == $value)>
+                                    {{ $label }}
+                                </option>
+                                @endforeach
+                            </select>
+                            @error('payment_method')
+                                <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
+                            @enderror
+                            <p class="text-xs text-gray-500 mt-1">Select how the patient is paying</p>
+                        </div>
+
+                        <div class="flex gap-3 pt-2">
+                            <button type="button" 
+                                    onclick="hidePaymentForm()" 
+                                    class="px-6 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400 font-semibold">
+                                <i class="fas fa-times mr-2"></i>Cancel
+                            </button>
+                            <button type="submit" class="flex-1 px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold shadow-lg">
+                                <i class="fas fa-check-circle mr-2"></i>Process Payment
+                            </button>
+                        </div>
+                    </form>
+                </div>
             @endif
         </div>
         @endif
@@ -1173,4 +1265,32 @@
         </div>
     </div>
 </div>
+
+<script>
+function showPaymentForm() {
+    document.getElementById('collect-payment-button-section').style.display = 'none';
+    document.getElementById('collect-payment-form-section').style.display = 'block';
+    // Scroll to form
+    document.getElementById('collect-payment-form-section').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function hidePaymentForm() {
+    document.getElementById('collect-payment-form-section').style.display = 'none';
+    document.getElementById('collect-payment-button-section').style.display = 'block';
+}
+
+function calculatePaymentBalance() {
+    const amountPaidInput = document.getElementById('amount_paid');
+    const balanceDue = {{ $balanceDue ?? 0 }};
+    const amountPaid = parseFloat(amountPaidInput.value) || 0;
+    
+    if (amountPaid > balanceDue) {
+        amountPaidInput.setCustomValidity('Amount cannot exceed balance due of $' + balanceDue.toFixed(2));
+        amountPaidInput.classList.add('border-red-500');
+    } else {
+        amountPaidInput.setCustomValidity('');
+        amountPaidInput.classList.remove('border-red-500');
+    }
+}
+</script>
 @endsection

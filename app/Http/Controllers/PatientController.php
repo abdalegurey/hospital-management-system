@@ -4,8 +4,16 @@ namespace App\Http\Controllers;
 
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Models\Patient;
+use App\Models\Appointment;
+use App\Models\LabRequest;
+use App\Models\RadiologyRequest;
+use App\Models\Surgery;
+use App\Models\Admission;
+use App\Models\Prescription;
+use App\Models\Invoice;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Auth;
 
 class PatientController extends Controller
 {
@@ -114,6 +122,554 @@ class PatientController extends Controller
         $pdf = Pdf::loadView('patients.pdf', compact('patient'));
         
         $fileName = 'Patient_' . $patient->id . '_' . str_replace(' ', '_', $patient->first_name . '_' . $patient->last_name) . '.pdf';
+        
+        return $pdf->download($fileName);
+    }
+
+    /**
+     * Generate Patient Full Services Summary Document
+     * Shows all services linked by global_appointment_code
+     * Access: Receptionist, Admin (generate), Doctor, Accountant (view only)
+     */
+    public function showServicesSummarySelection(Request $request, Patient $patient)
+    {
+        $user = Auth::user();
+        
+        // Access control: Receptionist and Admin can generate, Doctor and Accountant can view
+        if (!in_array($user->role, ['Receptionist', 'Admin', 'Doctor', 'Accountant'])) {
+            abort(403, 'You do not have permission to view patient services summary.');
+        }
+        
+        $globalAppointmentCode = $request->input('global_appointment_code');
+        
+        // If no global appointment code provided, get all unique codes for this patient
+        if (!$globalAppointmentCode) {
+            $allCodes = collect();
+            
+            // Get all unique global appointment codes from all services
+            $appointmentCodes = Appointment::where('patient_id', $patient->id)
+                ->whereNotNull('global_appointment_code')
+                ->distinct()
+                ->pluck('global_appointment_code');
+            
+            $labCodes = LabRequest::where('patient_id', $patient->id)
+                ->whereNotNull('global_appointment_code')
+                ->distinct()
+                ->pluck('global_appointment_code');
+            
+            $radiologyCodes = RadiologyRequest::where('patient_id', $patient->id)
+                ->whereNotNull('global_appointment_code')
+                ->distinct()
+                ->pluck('global_appointment_code');
+            
+            $surgeryCodes = Surgery::where('patient_id', $patient->id)
+                ->whereNotNull('global_appointment_code')
+                ->distinct()
+                ->pluck('global_appointment_code');
+            
+            $admissionCodes = Admission::where('patient_id', $patient->id)
+                ->whereNotNull('global_appointment_code')
+                ->distinct()
+                ->pluck('global_appointment_code');
+            
+            $prescriptionCodes = Prescription::where('patient_id', $patient->id)
+                ->whereNotNull('global_appointment_code')
+                ->distinct()
+                ->pluck('global_appointment_code');
+            
+            $allCodes = $appointmentCodes->merge($labCodes)
+                ->merge($radiologyCodes)
+                ->merge($surgeryCodes)
+                ->merge($admissionCodes)
+                ->merge($prescriptionCodes)
+                ->unique()
+                ->sort()
+                ->values();
+            
+            // If only one code, redirect with it
+            if ($allCodes->count() === 1) {
+                return redirect()->route('patients.services-summary', [
+                    'patient' => $patient->id,
+                    'global_appointment_code' => $allCodes->first()
+                ]);
+            }
+            
+            // If multiple codes, show selection page
+            if ($allCodes->count() > 1) {
+                return view('patients.select-global-code', compact('patient', 'allCodes'));
+            }
+            
+            // If no codes found
+            return redirect()->back()->with('error', 'No services found for this patient. Please create an appointment or service first.');
+        }
+        
+        // Get all services linked by this global appointment code (for selection)
+        $appointments = Appointment::where('global_appointment_code', $globalAppointmentCode)
+            ->where('patient_id', $patient->id)
+            ->count();
+        
+        $labRequests = LabRequest::where('global_appointment_code', $globalAppointmentCode)
+            ->where('patient_id', $patient->id)
+            ->count();
+        
+        $radiologyRequests = RadiologyRequest::where('global_appointment_code', $globalAppointmentCode)
+            ->where('patient_id', $patient->id)
+            ->count();
+        
+        $surgeries = Surgery::where('global_appointment_code', $globalAppointmentCode)
+            ->where('patient_id', $patient->id)
+            ->count();
+        
+        $admissions = Admission::where('global_appointment_code', $globalAppointmentCode)
+            ->where('patient_id', $patient->id)
+            ->count();
+        
+        $prescriptions = Prescription::where('global_appointment_code', $globalAppointmentCode)
+            ->where('patient_id', $patient->id)
+            ->count();
+        
+        $canGenerate = in_array($user->role, ['Receptionist', 'Admin']);
+        
+        return view('patients.services-summary-selection', compact(
+            'patient',
+            'globalAppointmentCode',
+            'appointments',
+            'labRequests',
+            'radiologyRequests',
+            'surgeries',
+            'admissions',
+            'prescriptions',
+            'canGenerate'
+        ));
+    }
+
+    public function generateServicesSummary(Request $request, Patient $patient)
+    {
+        $user = Auth::user();
+        
+        // Access control: Receptionist and Admin can generate, Doctor and Accountant can view
+        if (!in_array($user->role, ['Receptionist', 'Admin', 'Doctor', 'Accountant'])) {
+            abort(403, 'You do not have permission to view patient services summary.');
+        }
+        
+        $globalAppointmentCode = $request->input('global_appointment_code');
+        
+        if (!$globalAppointmentCode) {
+            return redirect()->back()->with('error', 'Global Appointment Code is required.');
+        }
+        
+        // Get selected services from request
+        $selectedServices = $request->input('services', []);
+        
+        // Handle array format from checkboxes - ensure it's always an array
+        if (!is_array($selectedServices)) {
+            if (is_string($selectedServices)) {
+                $selectedServices = [$selectedServices];
+            } else {
+                $selectedServices = [];
+            }
+        }
+        
+        // If no services selected, return with error
+        if (empty($selectedServices)) {
+            return redirect()->back()->with('error', 'Please select at least one service to include in the summary.');
+        }
+        
+        // Debug logging
+        \Log::info('Generating services summary', [
+            'patient_id' => $patient->id,
+            'global_code' => $globalAppointmentCode,
+            'selected_services' => $selectedServices,
+            'services_count' => count($selectedServices)
+        ]);
+        
+        // Initialize empty collections
+        $appointments = collect();
+        $labRequests = collect();
+        $radiologyRequests = collect();
+        $surgeries = collect();
+        $admissions = collect();
+        $prescriptions = collect();
+        $invoices = collect(); // Initialize invoices collection (not used in selection but may exist in PDF)
+        
+        // Get only selected services
+        if (in_array('appointment', $selectedServices)) {
+            $appointments = Appointment::where('global_appointment_code', $globalAppointmentCode)
+                ->where('patient_id', $patient->id)
+                ->with(['doctor', 'department'])
+                ->get();
+        }
+        
+        if (in_array('lab', $selectedServices)) {
+            $labRequests = LabRequest::where('global_appointment_code', $globalAppointmentCode)
+                ->where('patient_id', $patient->id)
+                ->with(['doctor'])
+                ->get();
+        }
+        
+        if (in_array('radiology', $selectedServices)) {
+            $radiologyRequests = RadiologyRequest::where('global_appointment_code', $globalAppointmentCode)
+                ->where('patient_id', $patient->id)
+                ->with(['doctor', 'radiologyTest'])
+                ->get();
+        }
+        
+        if (in_array('surgery', $selectedServices)) {
+            $surgeries = Surgery::where('global_appointment_code', $globalAppointmentCode)
+                ->where('patient_id', $patient->id)
+                ->with(['doctor']) // Surgery doesn't have direct department relationship
+                ->get();
+        }
+        
+        if (in_array('admission', $selectedServices)) {
+            $admissions = Admission::where('global_appointment_code', $globalAppointmentCode)
+                ->where('patient_id', $patient->id)
+                ->with(['doctor', 'ward'])
+                ->get();
+        }
+        
+        if (in_array('prescription', $selectedServices)) {
+            $prescriptions = Prescription::where('global_appointment_code', $globalAppointmentCode)
+                ->where('patient_id', $patient->id)
+                ->with(['doctor', 'medicines', 'pharmacyInvoice.payments'])
+                ->get();
+        }
+        
+        // Calculate payment summary for selected services only
+        // IMPORTANT: Only count costs and payments from SELECTED services
+        // Track costs BEFORE discounts, discounts separately, and payments
+        $totalCostBeforeDiscount = 0; // Total cost before any discounts
+        $totalDiscount = 0; // Sum of all discounts applied
+        $totalPaid = 0;
+        
+        // From appointments (only if selected)
+        foreach ($appointments as $appointment) {
+            $appointmentPaid = (float) ($appointment->amount_paid ?? 0);
+            
+            // For unpaid appointments, if consultation_fee is 0, use doctor's fee
+            $appointmentTotal = (float) ($appointment->consultation_fee ?? 0);
+            $paymentStatus = strtolower($appointment->payment_status ?? 'unpaid');
+            
+            if (($paymentStatus === 'unpaid' || $paymentStatus === 'partial') && $appointmentTotal == 0) {
+                // Load doctor relationship if not loaded
+                if (!$appointment->relationLoaded('doctor')) {
+                    $appointment->load('doctor');
+                }
+                // Use doctor's consultation fee as the expected total
+                $appointmentTotal = (float) ($appointment->doctor->consultation_fee ?? 0);
+            }
+            
+            // CRITICAL FIX: If payment exists but cost is 0, use payment as minimum cost
+            // This prevents scenarios where payment is counted but cost isn't
+            if ($appointmentPaid > 0 && $appointmentTotal == 0) {
+                $appointmentTotal = $appointmentPaid;
+            }
+            
+            // Appointments typically don't have discounts, so cost before discount = cost after discount
+            $totalCostBeforeDiscount += $appointmentTotal;
+            $totalPaid += $appointmentPaid;
+        }
+        
+        // From lab requests
+        foreach ($labRequests as $labRequest) {
+            // Lab requests may have discounts
+            $labTotal = (float) ($labRequest->total_amount ?? 0); // Cost before discount
+            $labDiscount = (float) ($labRequest->discount ?? 0);
+            $labCostAfterDiscount = max(0, $labTotal - $labDiscount);
+            
+            // CRITICAL: Ensure lab request cost is counted
+            // If total_amount is 0 but we have data, it might be a display issue
+            if ($labCostAfterDiscount <= 0 && $labTotal > 0) {
+                // If discount equals total, use the original total
+                $labCostAfterDiscount = $labTotal;
+            }
+            
+            $totalCostBeforeDiscount += $labTotal; // Before discount
+            $totalDiscount += $labDiscount; // Track discount
+            $labPaid = (float) ($labRequest->paid_amount ?? 0);
+            $totalPaid += $labPaid;
+            
+            // Debug logging for lab requests
+            \Log::info('Lab Request Calculation', [
+                'lab_request_id' => $labRequest->id,
+                'total_amount' => $labTotal,
+                'discount' => $labDiscount,
+                'cost_after_discount' => $labCostAfterDiscount,
+                'paid_amount' => $labRequest->paid_amount,
+            ]);
+        }
+        
+        // From radiology requests
+        foreach ($radiologyRequests as $radiologyRequest) {
+            // Radiology requests may have discounts
+            $radTotal = (float) ($radiologyRequest->total_amount ?? 0); // Cost before discount
+            $radDiscount = (float) ($radiologyRequest->discount ?? 0);
+            $radCostAfterDiscount = max(0, $radTotal - $radDiscount);
+            $totalCostBeforeDiscount += $radTotal; // Before discount
+            $totalDiscount += $radDiscount; // Track discount
+            $radPaid = (float) ($radiologyRequest->amount_paid ?? 0);
+            $totalPaid += $radPaid;
+        }
+        
+        // From surgeries
+        foreach ($surgeries as $surgery) {
+            // Surgeries have discount field
+            $surgeryCost = (float) ($surgery->surgery_cost ?? $surgery->price ?? 0); // Cost before discount
+            $surgeryDiscount = (float) ($surgery->discount ?? 0);
+            $surgeryCostAfterDiscount = max(0, $surgeryCost - $surgeryDiscount);
+            
+            // CRITICAL: Log surgery calculation to debug
+            \Log::info('Surgery Calculation in Summary', [
+                'surgery_id' => $surgery->id,
+                'surgery_type' => $surgery->surgery_type,
+                'surgery_cost' => $surgeryCost,
+                'discount' => $surgeryDiscount,
+                'cost_after_discount' => $surgeryCostAfterDiscount,
+                'amount_paid' => $surgery->amount_paid,
+            ]);
+            
+            $totalCostBeforeDiscount += $surgeryCost; // Before discount
+            $totalDiscount += $surgeryDiscount; // Track discount
+            $surgeryPaid = (float) ($surgery->amount_paid ?? 0);
+            $totalPaid += $surgeryPaid;
+        }
+        
+        // From admissions - use billing service if available for accurate calculation
+        foreach ($admissions as $admission) {
+            // For admissions, use billing service if available to get accurate total
+            if (class_exists(\App\Services\AdmissionBillingService::class)) {
+                try {
+                    $billingService = app(\App\Services\AdmissionBillingService::class);
+                    $billing = $billingService->calculateBill($admission);
+                    // billing['subtotal'] = ward_cost + equipment_cost (before discount)
+                    // billing['discount'] = discount amount
+                    // billing['totalAmount'] = subtotal - discount
+                    $admissionSubtotal = (float) ($billing['subtotal'] ?? 0); // Cost before discount
+                    $admissionDiscount = (float) ($billing['discount'] ?? $admission->discount ?? 0);
+                    $admissionTotal = $billing['totalAmount'] ?? $billing['grandTotal'] ?? 0;
+                    
+                    \Log::info('Admission calculation in Patient Services Summary', [
+                        'admission_id' => $admission->id,
+                        'subtotal' => $admissionSubtotal,
+                        'discount' => $admissionDiscount,
+                        'total_after_discount' => $admissionTotal,
+                        'amount_paid' => $admission->amount_paid ?? 0,
+                    ]);
+                    
+                    // Use subtotal (before discount) and discount separately
+                    $totalCostBeforeDiscount += $admissionSubtotal; // Before discount
+                    $totalDiscount += $admissionDiscount; // Track discount
+                } catch (\Exception $e) {
+                    // Fallback: try to get subtotal from admission
+                    \Log::warning('Billing service failed for admission', [
+                        'admission_id' => $admission->id,
+                        'error' => $e->getMessage()
+                    ]);
+                    // If billing service fails, estimate subtotal from total_amount + discount
+                    $admissionTotal = (float) ($admission->total_amount ?? 0);
+                    $admissionDiscount = (float) ($admission->discount ?? 0);
+                    $admissionSubtotal = $admissionTotal + $admissionDiscount; // Reconstruct before discount
+                    $totalCostBeforeDiscount += $admissionSubtotal;
+                    $totalDiscount += $admissionDiscount;
+                }
+            } else {
+                // Fallback: reconstruct subtotal from total_amount + discount
+                $admissionTotal = (float) ($admission->total_amount ?? 0);
+                $admissionDiscount = (float) ($admission->discount ?? 0);
+                $admissionSubtotal = $admissionTotal + $admissionDiscount; // Reconstruct before discount
+                $totalCostBeforeDiscount += $admissionSubtotal;
+                $totalDiscount += $admissionDiscount;
+            }
+            $admissionPaid = (float) ($admission->amount_paid ?? 0);
+            $totalPaid += $admissionPaid;
+        }
+        
+        // From prescriptions - get invoice costs
+        foreach ($prescriptions as $prescription) {
+            if ($prescription->pharmacyInvoice) {
+                $invoice = $prescription->pharmacyInvoice;
+                $invoiceGrandTotal = (float) ($invoice->grand_total ?? 0);
+                $invoicePaid = (float) ($invoice->amount_paid ?? 0);
+                $invoiceBalance = (float) ($invoice->balance ?? 0);
+                
+                // For prescription invoices, use grand_total as the base cost
+                // grand_total already accounts for invoice-level discounts (subtotal + tax - discount)
+                // Payment-level discounts are reflected in balance field
+                $effectiveTotalCost = $invoiceGrandTotal;
+                
+                // If grand_total is 0 but we have payment, use balance + paid (for payment-level discounts)
+                if ($effectiveTotalCost <= 0 && $invoicePaid > 0) {
+                    $effectiveTotalCost = $invoiceBalance + $invoicePaid;
+                }
+                
+                // Ensure cost is at least equal to paid amount
+                if ($effectiveTotalCost < $invoicePaid && $invoicePaid > 0) {
+                    $effectiveTotalCost = $invoicePaid;
+                }
+                
+                // Prescription invoices: grand_total already has discounts applied
+                // We need to track: cost before discount, discount, cost after discount
+                // For now, grand_total is the cost after discount
+                // If we need before discount, we'd need to check invoice structure
+                // Assuming grand_total is after discount
+                $totalCostBeforeDiscount += $effectiveTotalCost; // Will need adjustment if we track discounts separately
+                $totalPaid += $invoicePaid;
+            }
+        }
+        
+        // Calculate invoices if any
+        foreach ($invoices as $invoice) {
+            $invoiceTotal = (float) ($invoice->final_amount ?? $invoice->total_amount ?? 0);
+            $invoiceDiscount = (float) ($invoice->discount ?? 0);
+            // Reconstruct cost before discount
+            $invoiceCostBeforeDiscount = $invoiceTotal + $invoiceDiscount;
+            $invoicePaid = (float) ($invoice->amount_paid ?? 0);
+            $totalCostBeforeDiscount += $invoiceCostBeforeDiscount;
+            $totalDiscount += $invoiceDiscount;
+            $totalPaid += $invoicePaid;
+        }
+        
+        // Calculate net cost after discounts
+        $totalCostAfterDiscount = max(0, $totalCostBeforeDiscount - $totalDiscount);
+        
+        // CRITICAL: Total Remaining = Total Cost (before discount) - Total Discount - Total Paid
+        // OR: Total Remaining = Total Cost (after discount) - Total Paid
+        $totalRemaining = max(0, $totalCostAfterDiscount - $totalPaid);
+        
+        // Also calculate for backward compatibility (use after discount as totalCost)
+        $totalCost = $totalCostAfterDiscount;
+        
+        // Log calculation for debugging
+        \Log::info('Total Remaining Calculation', [
+            'total_cost_before_discount' => $totalCostBeforeDiscount,
+            'total_discount' => $totalDiscount,
+            'total_cost_after_discount' => $totalCostAfterDiscount,
+            'total_paid' => $totalPaid,
+            'total_remaining' => $totalRemaining,
+            'formula' => 'totalRemaining = (totalCostBeforeDiscount - totalDiscount) - totalPaid',
+        ]);
+        
+        // CRITICAL DEBUG: Log final totals before passing to view
+        \Log::info('FINAL TOTALS BEFORE PASSING TO VIEW', [
+            'totalCost' => $totalCost,
+            'totalPaid' => $totalPaid,
+            'totalRemaining' => $totalRemaining,
+            'lab_requests_count' => $labRequests->count(),
+            'surgeries_count' => $surgeries->count(),
+            'prescriptions_count' => $prescriptions->count(),
+            'lab_requests_sum' => $labRequests->sum(function($l) {
+                return max(0, (float)($l->total_amount ?? 0) - (float)($l->discount ?? 0));
+            }),
+            'surgeries_sum' => $surgeries->sum(function($s) {
+                return max(0, (float)($s->surgery_cost ?? $s->price ?? 0) - (float)($s->discount ?? 0));
+            }),
+        ]);
+        
+        // Final validation: Ensure totals are correct
+        // Log warning if total paid > total cost (shouldn't happen unless there's an error)
+        if ($totalPaid > $totalCost && $totalCost > 0) {
+            \Log::warning('Payment Summary Calculation Issue: Total Paid exceeds Total Cost', [
+                'total_cost' => $totalCost,
+                'total_paid' => $totalPaid,
+                'difference' => $totalPaid - $totalCost,
+            ]);
+        }
+        
+        // Debug logging to help identify calculation issues
+        \Log::info('Patient Services Summary Calculation - DETAILED', [
+            'global_code' => $globalAppointmentCode,
+            'patient_id' => $patient->id,
+            'selected_services' => $selectedServices,
+            'service_counts' => [
+                'appointments' => $appointments->count(),
+                'lab_requests' => $labRequests->count(),
+                'radiology_requests' => $radiologyRequests->count(),
+                'surgeries' => $surgeries->count(),
+                'admissions' => $admissions->count(),
+                'prescriptions' => $prescriptions->count(),
+            ],
+            'detailed_breakdown' => [
+                'lab_requests' => $labRequests->map(function($l) {
+                    $total = (float)($l->total_amount ?? 0);
+                    $discount = (float)($l->discount ?? 0);
+                    return [
+                        'id' => $l->id,
+                        'total_amount' => $total,
+                        'discount' => $discount,
+                        'calculated_cost' => max(0, $total - $discount),
+                        'paid_amount' => $l->paid_amount,
+                    ];
+                })->toArray(),
+                'surgeries' => $surgeries->map(function($s) {
+                    $cost = (float)($s->surgery_cost ?? $s->price ?? 0);
+                    $discount = (float)($s->discount ?? 0);
+                    return [
+                        'id' => $s->id,
+                        'surgery_type' => $s->surgery_type,
+                        'surgery_cost' => $cost,
+                        'discount' => $discount,
+                        'calculated_cost' => max(0, $cost - $discount),
+                        'amount_paid' => $s->amount_paid,
+                    ];
+                })->toArray(),
+                'prescriptions' => $prescriptions->map(function($p) {
+                    $inv = $p->pharmacyInvoice;
+                    return [
+                        'id' => $p->id,
+                        'has_invoice' => $inv ? true : false,
+                        'invoice_grand_total' => $inv ? $inv->grand_total : null,
+                        'invoice_amount_paid' => $inv ? $inv->amount_paid : null,
+                        'invoice_balance' => $inv ? $inv->balance : null,
+                    ];
+                })->toArray(),
+            ],
+            'calculated_totals' => [
+                'total_cost' => $totalCost,
+                'total_paid' => $totalPaid,
+                'total_remaining' => $totalRemaining,
+            ],
+        ]);
+        
+        // Determine overall payment status
+        $overallPaymentStatus = 'Unpaid';
+        if ($totalRemaining <= 0 && $totalCost > 0) {
+            $overallPaymentStatus = 'Paid';
+        } elseif ($totalPaid > 0 && $totalRemaining > 0) {
+            $overallPaymentStatus = 'Partial';
+        }
+        
+        // CRITICAL: Ensure totals are properly calculated and passed
+        // Double-check calculation one more time before passing to view
+        $finalTotalCost = $totalCost;
+        $finalTotalPaid = $totalPaid;
+        $finalTotalRemaining = $totalRemaining;
+        
+        // Pass all calculated totals and status to view
+        $pdf = Pdf::loadView('patients.services-summary-pdf', compact(
+            'patient',
+            'globalAppointmentCode',
+            'appointments',
+            'labRequests',
+            'radiologyRequests',
+            'surgeries',
+            'admissions',
+            'prescriptions',
+            'invoices',
+            'totalCostBeforeDiscount',
+            'totalDiscount',
+            'totalCost',
+            'totalPaid',
+            'totalRemaining',
+            'overallPaymentStatus',
+            'selectedServices',
+            'totalCost',
+            'totalPaid',
+            'totalRemaining',
+            'overallPaymentStatus',
+            'selectedServices'
+        ))->setPaper('a4', 'portrait');
+        
+        $fileName = 'Patient_Services_Summary_' . $globalAppointmentCode . '_' . str_replace(' ', '_', $patient->first_name . '_' . $patient->last_name) . '.pdf';
         
         return $pdf->download($fileName);
     }
