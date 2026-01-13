@@ -17,6 +17,7 @@ class FinancialTransaction extends Model
         'source_type',
         'source_id',
         'amount',
+        'original_amount',
         'previous_balance',
         'new_balance',
         'payment_method',
@@ -25,17 +26,21 @@ class FinancialTransaction extends Model
         'patient_id',
         'doctor_id',
         'created_by',
+        'edited_by',
         'approved_by',
         'related_transfer_id',
         'status',
         'transaction_date',
+        'edited_at',
     ];
 
     protected $casts = [
         'amount' => 'decimal:2',
+        'original_amount' => 'decimal:2',
         'previous_balance' => 'decimal:2',
         'new_balance' => 'decimal:2',
         'transaction_date' => 'datetime',
+        'edited_at' => 'datetime',
     ];
 
     protected static function boot()
@@ -85,6 +90,11 @@ class FinancialTransaction extends Model
         return $this->belongsTo(User::class, 'approved_by');
     }
 
+    public function editor()
+    {
+        return $this->belongsTo(User::class, 'edited_by');
+    }
+
     public function relatedTransfer()
     {
         return $this->belongsTo(self::class, 'related_transfer_id');
@@ -130,6 +140,9 @@ class FinancialTransaction extends Model
             'App\\Models\\RadiologyRequest' => 'Radiology Request',
             'App\\Models\\Appointment' => 'Appointment',
             'App\\Models\\Admission' => 'Admission',
+            'App\\Models\\EmergencyBilling' => 'Emergency Billing',
+            'App\\Models\\PharmacySale' => 'Pharmacy Sale',
+            'App\\Models\\PharmacyInvoice' => 'Pharmacy Invoice',
             'App\\Models\\Prescription' => 'Prescription',
             'App\\Models\\Invoice' => 'Invoice',
             default => 'Other',

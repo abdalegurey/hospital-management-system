@@ -10,6 +10,9 @@ use App\Models\Surgery;
 use App\Models\RadiologyRequest;
 use App\Models\Admission;
 use App\Models\AdmissionPayment;
+use App\Models\EmergencyBilling;
+use App\Models\PharmacyInvoice;
+use App\Models\PharmacySale;
 use App\Models\Doctor;
 use App\Models\Department;
 use Illuminate\Http\Request;
@@ -222,8 +225,84 @@ class ReportsController extends Controller
                 ->count();
         }
 
-        // Combined totals (Patient + Lab + Surgery + Radiology + Admission)
-        $totalRevenue = $totalPatientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue;
+        // Emergency billing payments
+        $emergencyRevenue = 0;
+        $emergencyPaymentCount = 0;
+        
+        if ($statusFilter === 'all' || $statusFilter === 'emergency') {
+            $emergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)
+                ->where(function($query) use ($dateRange) {
+                    $query->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                          ->orWhere(function($q) use ($dateRange) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$dateRange['start'], $dateRange['end']]);
+                          });
+                })
+                ->sum('amount_paid');
+
+            $emergencyPaymentCount = EmergencyBilling::where('amount_paid', '>', 0)
+                ->where(function($query) use ($dateRange) {
+                    $query->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
+                          ->orWhere(function($q) use ($dateRange) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$dateRange['start'], $dateRange['end']]);
+                          });
+                })
+                ->count();
+        }
+
+        // Pharmacy income (from pharmacy_invoices where payment_status is paid or partially_paid)
+        $pharmacyRevenue = 0;
+        $pharmacyPaymentCount = 0;
+        $pharmacyProfit = 0;
+        
+        if ($statusFilter === 'all' || $statusFilter === 'pharmacy') {
+            $pharmacyRevenue = PharmacyInvoice::whereIn('payment_status', ['paid', 'partially_paid'])
+                ->where('amount_paid', '>', 0)
+                ->where(function($query) use ($dateRange) {
+                    $query->whereBetween('invoice_date', [$dateRange['start'], $dateRange['end']])
+                          ->orWhere(function($q) use ($dateRange) {
+                              $q->whereNull('invoice_date')
+                                ->whereBetween('created_at', [$dateRange['start'], $dateRange['end']]);
+                          });
+                })
+                ->sum('amount_paid');
+
+            $pharmacyPaymentCount = PharmacyInvoice::whereIn('payment_status', ['paid', 'partially_paid'])
+                ->where('amount_paid', '>', 0)
+                ->where(function($query) use ($dateRange) {
+                    $query->whereBetween('invoice_date', [$dateRange['start'], $dateRange['end']])
+                          ->orWhere(function($q) use ($dateRange) {
+                              $q->whereNull('invoice_date')
+                                ->whereBetween('created_at', [$dateRange['start'], $dateRange['end']]);
+                          });
+                })
+                ->count();
+
+            // Calculate pharmacy profit from pharmacy_sales
+            // Get sales from paid invoices
+            $pharmacyProfit = PharmacySale::whereHas('invoice', function($query) use ($dateRange) {
+                    $query->whereIn('payment_status', ['paid', 'partially_paid'])
+                          ->where('amount_paid', '>', 0)
+                          ->where(function($q) use ($dateRange) {
+                              $q->whereBetween('invoice_date', [$dateRange['start'], $dateRange['end']])
+                                ->orWhere(function($subQ) use ($dateRange) {
+                                    $subQ->whereNull('invoice_date')
+                                         ->whereBetween('created_at', [$dateRange['start'], $dateRange['end']]);
+                                });
+                          });
+                })
+                ->sum('profit');
+            
+            // If no invoice relationship (walk-in sales), calculate from sold_at date
+            $pharmacyProfit += PharmacySale::whereDoesntHave('invoice')
+                ->whereNotNull('financial_account_id') // Only paid walk-in sales
+                ->whereBetween('sold_at', [$dateRange['start'], $dateRange['end']])
+                ->sum('profit');
+        }
+
+        // Combined totals (Patient + Lab + Surgery + Radiology + Admission + Emergency + Pharmacy)
+        $totalRevenue = $totalPatientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue + $emergencyRevenue + $pharmacyRevenue;
 
         return [
             'patient_revenue' => $totalPatientRevenue,
@@ -238,8 +317,13 @@ class ReportsController extends Controller
             'radiology_count' => $radiologyPaymentCount,
             'admission_revenue' => $admissionRevenue,
             'admission_count' => $admissionPaymentCount,
+            'emergency_revenue' => $emergencyRevenue,
+            'emergency_count' => $emergencyPaymentCount,
+            'pharmacy_revenue' => $pharmacyRevenue,
+            'pharmacy_count' => $pharmacyPaymentCount,
+            'pharmacy_profit' => $pharmacyProfit,
             'total_revenue' => $totalRevenue,
-            'total_transactions' => $totalPatientCount + $labPaymentCount + $surgeryPaymentCount + $radiologyPaymentCount + $admissionPaymentCount,
+            'total_transactions' => $totalPatientCount + $labPaymentCount + $surgeryPaymentCount + $radiologyPaymentCount + $admissionPaymentCount + $emergencyPaymentCount + $pharmacyPaymentCount,
         ];
     }
 
@@ -561,16 +645,24 @@ class ReportsController extends Controller
         // Current period stats
         $currentAppointments = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])->count();
         $currentPatients = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])->count();
-        $currentRevenue = Patient::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])->sum('price')
+        $currentRevenue = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])->sum('consultation_fee')
             + LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])->sum('paid_amount')
-            + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid');
+            + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
+            + RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
+            + Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
+            + EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
+            + PharmacyInvoice::where('amount_paid', '>', 0)->whereBetween('invoice_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid');
 
         // Previous period stats
         $prevAppointments = Appointment::whereBetween('appointment_date', [$prevStart, $prevEnd])->count();
         $prevPatients = Patient::whereBetween('created_at', [$prevStart, $prevEnd])->count();
-        $prevRevenue = Patient::whereBetween('created_at', [$prevStart, $prevEnd])->sum('price')
+        $prevRevenue = Appointment::whereBetween('appointment_date', [$prevStart, $prevEnd])->sum('consultation_fee')
             + LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$prevStart, $prevEnd])->sum('paid_amount')
-            + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid');
+            + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
+            + RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
+            + Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
+            + EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
+            + PharmacyInvoice::where('amount_paid', '>', 0)->whereBetween('invoice_date', [$prevStart, $prevEnd])->sum('amount_paid');
 
         return [
             'appointments' => $prevAppointments > 0 ? round((($currentAppointments - $prevAppointments) / $prevAppointments) * 100, 1) : 0,
@@ -692,6 +784,33 @@ class ReportsController extends Controller
                 })
                 ->count();
 
+            // Emergency billing revenue
+            $emergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
+                ->sum('amount_paid');
+
+            $emergencyCount = EmergencyBilling::where('amount_paid', '>', 0)
+                ->where(function($query) use ($startDate, $endDate) {
+                    $query->whereBetween('payment_date', [$startDate, $endDate])
+                          ->orWhere(function($q) use ($startDate, $endDate) {
+                              $q->whereNull('payment_date')
+                                ->whereBetween('created_at', [$startDate, $endDate]);
+                          });
+                })
+                ->count();
+
+            // Pharmacy revenue
+            $pharmacyData = $this->calculatePharmacyRevenueForMonth($startDate, $endDate);
+            $pharmacyRevenue = $pharmacyData['revenue'];
+            $pharmacyCount = $pharmacyData['count'];
+            $pharmacyProfit = $pharmacyData['profit'];
+
             $monthlyData[] = [
                 'month' => $m,
                 'month_name' => Carbon::create($year, $m, 1)->format('F'),
@@ -705,7 +824,12 @@ class ReportsController extends Controller
                 'radiology_count' => $radiologyCount,
                 'admission_revenue' => $admissionRevenue,
                 'admission_count' => $admissionCount,
-                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue,
+                'emergency_revenue' => $emergencyRevenue,
+                'emergency_count' => $emergencyCount,
+                'pharmacy_revenue' => $pharmacyRevenue,
+                'pharmacy_count' => $pharmacyCount,
+                'pharmacy_profit' => $pharmacyProfit,
+                'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue + $emergencyRevenue + $pharmacyRevenue,
             ];
         }
 
@@ -820,6 +944,70 @@ class ReportsController extends Controller
                     })
                     ->count();
 
+                // Emergency billing revenue
+                $emergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->sum('amount_paid');
+
+                $emergencyCount = EmergencyBilling::where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->count();
+
+                // Pharmacy revenue
+                $pharmacyRevenue = PharmacyInvoice::whereIn('payment_status', ['paid', 'partially_paid'])
+                    ->where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('invoice_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('invoice_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->sum('amount_paid');
+
+                $pharmacyCount = PharmacyInvoice::whereIn('payment_status', ['paid', 'partially_paid'])
+                    ->where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('invoice_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('invoice_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->count();
+
+                // Pharmacy profit
+                $pharmacyProfit = PharmacySale::whereHas('invoice', function($query) use ($date) {
+                        $query->whereIn('payment_status', ['paid', 'partially_paid'])
+                              ->where('amount_paid', '>', 0)
+                              ->where(function($q) use ($date) {
+                                  $q->whereDate('invoice_date', $date)
+                                    ->orWhere(function($subQ) use ($date) {
+                                        $subQ->whereNull('invoice_date')
+                                             ->whereDate('created_at', $date);
+                                    });
+                              });
+                    })
+                    ->sum('profit');
+                
+                // If no invoice relationship (walk-in sales), calculate from sold_at date
+                $pharmacyProfit += PharmacySale::whereDoesntHave('invoice')
+                    ->whereNotNull('financial_account_id') // Only paid walk-in sales
+                    ->whereDate('sold_at', $date)
+                    ->sum('profit');
+
                 $dailyData[] = [
                     'date' => $date->format('Y-m-d'),
                     'day' => $d,
@@ -833,12 +1021,67 @@ class ReportsController extends Controller
                     'radiology_count' => $radiologyCount,
                     'admission_revenue' => $admissionRevenue,
                     'admission_count' => $admissionCount,
-                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue,
+                    'emergency_revenue' => $emergencyRevenue,
+                    'emergency_count' => $emergencyCount,
+                    'pharmacy_revenue' => $pharmacyRevenue,
+                    'pharmacy_count' => $pharmacyCount,
+                    'pharmacy_profit' => $pharmacyProfit,
+                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue + $emergencyRevenue + $pharmacyRevenue,
                 ];
             }
         }
 
         return view('reports.monthly-breakdown', compact('monthlyData', 'dailyData', 'year', 'month'));
+    }
+
+    // Helper method to calculate pharmacy revenue and profit for monthly breakdown
+    private function calculatePharmacyRevenueForMonth($startDate, $endDate)
+    {
+        $pharmacyRevenue = PharmacyInvoice::whereIn('payment_status', ['paid', 'partially_paid'])
+            ->where('amount_paid', '>', 0)
+            ->where(function($query) use ($startDate, $endDate) {
+                $query->whereBetween('invoice_date', [$startDate, $endDate])
+                      ->orWhere(function($q) use ($startDate, $endDate) {
+                          $q->whereNull('invoice_date')
+                            ->whereBetween('created_at', [$startDate, $endDate]);
+                      });
+            })
+            ->sum('amount_paid');
+
+        $pharmacyCount = PharmacyInvoice::whereIn('payment_status', ['paid', 'partially_paid'])
+            ->where('amount_paid', '>', 0)
+            ->where(function($query) use ($startDate, $endDate) {
+                $query->whereBetween('invoice_date', [$startDate, $endDate])
+                      ->orWhere(function($q) use ($startDate, $endDate) {
+                          $q->whereNull('invoice_date')
+                            ->whereBetween('created_at', [$startDate, $endDate]);
+                      });
+            })
+            ->count();
+
+        $pharmacyProfit = PharmacySale::whereHas('invoice', function($query) use ($startDate, $endDate) {
+                $query->whereIn('payment_status', ['paid', 'partially_paid'])
+                      ->where('amount_paid', '>', 0)
+                      ->where(function($q) use ($startDate, $endDate) {
+                          $q->whereBetween('invoice_date', [$startDate, $endDate])
+                            ->orWhere(function($subQ) use ($startDate, $endDate) {
+                                $subQ->whereNull('invoice_date')
+                                     ->whereBetween('created_at', [$startDate, $endDate]);
+                            });
+                      });
+            })
+            ->sum('profit');
+        
+        $pharmacyProfit += PharmacySale::whereDoesntHave('invoice')
+            ->whereNotNull('financial_account_id')
+            ->whereBetween('sold_at', [$startDate, $endDate])
+            ->sum('profit');
+
+        return [
+            'revenue' => $pharmacyRevenue,
+            'count' => $pharmacyCount,
+            'profit' => $pharmacyProfit,
+        ];
     }
 
     public function exportPDF(Request $request)
@@ -865,7 +1108,7 @@ class ReportsController extends Controller
         ));
 
         $filename = 'hospital-report-' . Carbon::now()->format('Y-m-d') . '.pdf';
-        return $pdf->download($filename);
+        return $pdf->stream($filename);
     }
 
     public function exportMonthlyBreakdownPDF(Request $request)
@@ -1109,6 +1352,70 @@ class ReportsController extends Controller
                     })
                     ->count();
 
+                // Emergency billing revenue
+                $emergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->sum('amount_paid');
+
+                $emergencyCount = EmergencyBilling::where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('payment_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('payment_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->count();
+
+                // Pharmacy revenue
+                $pharmacyRevenue = PharmacyInvoice::whereIn('payment_status', ['paid', 'partially_paid'])
+                    ->where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('invoice_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('invoice_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->sum('amount_paid');
+
+                $pharmacyCount = PharmacyInvoice::whereIn('payment_status', ['paid', 'partially_paid'])
+                    ->where('amount_paid', '>', 0)
+                    ->where(function($query) use ($date) {
+                        $query->whereDate('invoice_date', $date)
+                              ->orWhere(function($q) use ($date) {
+                                  $q->whereNull('invoice_date')
+                                    ->whereDate('created_at', $date);
+                              });
+                    })
+                    ->count();
+
+                // Pharmacy profit
+                $pharmacyProfit = PharmacySale::whereHas('invoice', function($query) use ($date) {
+                        $query->whereIn('payment_status', ['paid', 'partially_paid'])
+                              ->where('amount_paid', '>', 0)
+                              ->where(function($q) use ($date) {
+                                  $q->whereDate('invoice_date', $date)
+                                    ->orWhere(function($subQ) use ($date) {
+                                        $subQ->whereNull('invoice_date')
+                                             ->whereDate('created_at', $date);
+                                    });
+                              });
+                    })
+                    ->sum('profit');
+                
+                // If no invoice relationship (walk-in sales), calculate from sold_at date
+                $pharmacyProfit += PharmacySale::whereDoesntHave('invoice')
+                    ->whereNotNull('financial_account_id') // Only paid walk-in sales
+                    ->whereDate('sold_at', $date)
+                    ->sum('profit');
+
                 $dailyData[] = [
                     'date' => $date->format('Y-m-d'),
                     'day' => $d,
@@ -1123,7 +1430,12 @@ class ReportsController extends Controller
                     'radiology_count' => $radiologyCount,
                     'admission_revenue' => $admissionRevenue,
                     'admission_count' => $admissionCount,
-                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue,
+                    'emergency_revenue' => $emergencyRevenue,
+                    'emergency_count' => $emergencyCount,
+                    'pharmacy_revenue' => $pharmacyRevenue,
+                    'pharmacy_count' => $pharmacyCount,
+                    'pharmacy_profit' => $pharmacyProfit,
+                    'total_revenue' => $patientRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue + $emergencyRevenue + $pharmacyRevenue,
                 ];
             }
         }
@@ -1134,12 +1446,17 @@ class ReportsController extends Controller
         $yearlySurgeryRevenue = array_sum(array_column($monthlyData, 'surgery_revenue'));
         $yearlyRadiologyRevenue = array_sum(array_column($monthlyData, 'radiology_revenue'));
         $yearlyAdmissionRevenue = array_sum(array_column($monthlyData, 'admission_revenue'));
-        $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue + $yearlyAdmissionRevenue;
+        $yearlyEmergencyRevenue = array_sum(array_column($monthlyData, 'emergency_revenue'));
+        $yearlyPharmacyRevenue = array_sum(array_column($monthlyData, 'pharmacy_revenue'));
+        $yearlyPharmacyProfit = array_sum(array_column($monthlyData, 'pharmacy_profit'));
+        $yearlyTotal = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue + $yearlyAdmissionRevenue + $yearlyEmergencyRevenue + $yearlyPharmacyRevenue;
         $yearlyPatientCount = array_sum(array_column($monthlyData, 'patient_count'));
         $yearlyLabCount = array_sum(array_column($monthlyData, 'lab_count'));
         $yearlySurgeryCount = array_sum(array_column($monthlyData, 'surgery_count'));
         $yearlyRadiologyCount = array_sum(array_column($monthlyData, 'radiology_count'));
         $yearlyAdmissionCount = array_sum(array_column($monthlyData, 'admission_count'));
+        $yearlyEmergencyCount = array_sum(array_column($monthlyData, 'emergency_count'));
+        $yearlyPharmacyCount = array_sum(array_column($monthlyData, 'pharmacy_count'));
 
         $pdf = PDF::loadView('reports.monthly-breakdown-pdf', compact(
             'monthlyData',
@@ -1151,16 +1468,21 @@ class ReportsController extends Controller
             'yearlySurgeryRevenue',
             'yearlyRadiologyRevenue',
             'yearlyAdmissionRevenue',
+            'yearlyEmergencyRevenue',
+            'yearlyPharmacyRevenue',
+            'yearlyPharmacyProfit',
             'yearlyTotal',
             'yearlyPatientCount',
             'yearlyLabCount',
             'yearlySurgeryCount',
             'yearlyRadiologyCount',
-            'yearlyAdmissionCount'
+            'yearlyAdmissionCount',
+            'yearlyEmergencyCount',
+            'yearlyPharmacyCount'
         ))->setPaper('a4', 'landscape');
 
         $filename = 'monthly-revenue-breakdown-' . $year . ($month ? '-' . str_pad($month, 2, '0', STR_PAD_LEFT) : '') . '.pdf';
-        return $pdf->download($filename);
+        return $pdf->stream($filename);
     }
 }
 

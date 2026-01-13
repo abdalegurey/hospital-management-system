@@ -297,7 +297,7 @@ class InventoryController extends Controller
             // Create financial transaction
             FinancialTransaction::create([
                 'financial_account_id' => $account->id,
-                'transaction_type' => 'debit',
+                'transaction_type' => 'expense',
                 'amount' => $paymentAmount,
                 'source_type' => SupplierPayment::class,
                 'source_id' => (string) $payment->id,

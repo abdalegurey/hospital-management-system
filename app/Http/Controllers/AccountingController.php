@@ -257,7 +257,7 @@ class AccountingController extends Controller
         $pdf = Pdf::loadView('accounting.balance-sheet-pdf', compact('balanceSheet'))
             ->setPaper('a4', 'portrait');
         
-        return $pdf->download('Balance-Sheet-' . $asOfDate . '.pdf');
+        return $pdf->stream('Balance-Sheet-' . $asOfDate . '.pdf');
     }
 
     public function invoices(Request $request)
@@ -388,10 +388,16 @@ class AccountingController extends Controller
         ]);
 
         $report = AccountingService::generatePeriodReport(
-            Carbon::parse($validated['period_start']),
-            Carbon::parse($validated['period_end']),
+            Carbon::parse($validated['period_start'])->startOfDay(),
+            Carbon::parse($validated['period_end'])->endOfDay(),
             $validated['report_type']
         );
+
+        // Include invoice_details, expense_details, and revenue_details in breakdown for storage
+        $breakdownWithDetails = $report['breakdown'];
+        $breakdownWithDetails['invoice_details'] = $report['invoice_details'] ?? [];
+        $breakdownWithDetails['expense_details'] = $report['expense_details'] ?? [];
+        $breakdownWithDetails['revenue_details'] = $report['revenue_details'] ?? [];
 
         $accountingReport = AccountingReport::create([
             'report_type' => $validated['report_type'],
@@ -405,7 +411,7 @@ class AccountingController extends Controller
             'unpaid_invoices' => $report['unpaid_invoices'],
             'partial_invoices' => $report['partial_invoices'],
             'outstanding_balance' => $report['outstanding_balance'],
-            'breakdown' => $report['breakdown'],
+            'breakdown' => $breakdownWithDetails,
             'generated_by' => auth()->id(),
             'generated_at' => now(),
         ]);
@@ -416,6 +422,54 @@ class AccountingController extends Controller
 
     public function showReport(AccountingReport $accountingReport)
     {
+        // Always regenerate invoice_details and expense_details to ensure they're up-to-date
+        // This fixes issues where reports were generated before code fixes (e.g., using created_at instead of invoice_date)
+        $breakdown = is_string($accountingReport->breakdown) ? json_decode($accountingReport->breakdown, true) : $accountingReport->breakdown;
+        $breakdown = is_array($breakdown) ? $breakdown : [];
+        
+        // Regenerate report data with correct date handling (startOfDay/endOfDay)
+        $report = AccountingService::generatePeriodReport(
+            Carbon::parse($accountingReport->period_start)->startOfDay(),
+            Carbon::parse($accountingReport->period_end)->endOfDay(),
+            $accountingReport->report_type
+        );
+        
+        // Update breakdown with fresh details
+        $breakdown['invoice_details'] = $report['invoice_details'] ?? [];
+        $breakdown['expense_details'] = $report['expense_details'] ?? [];
+        $breakdown['revenue_details'] = $report['revenue_details'] ?? [];
+        
+        // Update breakdown sections from regenerated report
+        if (isset($report['breakdown'])) {
+            $reportBreakdown = is_array($report['breakdown']) ? $report['breakdown'] : [];
+            if (isset($reportBreakdown['by_status'])) {
+                $breakdown['by_status'] = $reportBreakdown['by_status'];
+            }
+            if (isset($reportBreakdown['by_method'])) {
+                $breakdown['by_method'] = $reportBreakdown['by_method'];
+            }
+            if (isset($reportBreakdown['by_source'])) {
+                $breakdown['by_source'] = $reportBreakdown['by_source'];
+            }
+        }
+        
+        // Update invoice counts using the date-specific statistics from the report (NOT from invoice_details which includes all unpaid items)
+        $accountingReport->total_invoices = $report['total_invoices'] ?? 0;
+        $accountingReport->paid_invoices = $report['paid_invoices'] ?? 0;
+        $accountingReport->unpaid_invoices = $report['unpaid_invoices'] ?? 0;
+        $accountingReport->partial_invoices = $report['partial_invoices'] ?? 0;
+        
+        // Also update other financial metrics
+        $accountingReport->total_revenue = $report['total_revenue'] ?? 0;
+        $accountingReport->total_expenses = $report['total_expenses'] ?? 0;
+        $accountingReport->net_profit = $report['net_profit'] ?? 0;
+        $accountingReport->outstanding_balance = $report['outstanding_balance'] ?? 0;
+        
+        // Save updated breakdown and counts
+        $accountingReport->breakdown = $breakdown;
+        $accountingReport->save();
+        $accountingReport->refresh();
+        
         return view('accounting.reports.show', compact('accountingReport'));
     }
 
@@ -465,7 +519,7 @@ class AccountingController extends Controller
         $pdf = Pdf::loadView('accounting.invoices.pdf', compact('invoice'))
             ->setPaper('a4', 'portrait');
 
-        return $pdf->download('invoice-' . $invoice->invoice_number . '.pdf');
+        return $pdf->stream('invoice-' . $invoice->invoice_number . '.pdf');
     }
 
     public function exportReceiptPdf(Payment $payment)
@@ -475,15 +529,44 @@ class AccountingController extends Controller
         $pdf = Pdf::loadView('accounting.receipts.pdf', compact('payment'))
             ->setPaper('a4', 'portrait');
 
-        return $pdf->download('receipt-' . $payment->receipt_number . '.pdf');
+        return $pdf->stream('receipt-' . $payment->receipt_number . '.pdf');
     }
 
     public function exportReportPdf(AccountingReport $accountingReport)
     {
+        // If breakdown doesn't have invoice_details or expense_details, regenerate them
+        $breakdown = is_string($accountingReport->breakdown) ? json_decode($accountingReport->breakdown, true) : $accountingReport->breakdown;
+        $breakdown = is_array($breakdown) ? $breakdown : [];
+        
+        // Check if we need to regenerate details (only if missing, not if empty array)
+        $hasInvoiceDetails = isset($breakdown['invoice_details']);
+        $hasExpenseDetails = isset($breakdown['expense_details']);
+        
+        if (!$hasInvoiceDetails || !$hasExpenseDetails) {
+            // Regenerate report data to get invoice and expense details
+            $report = AccountingService::generatePeriodReport(
+                Carbon::parse($accountingReport->period_start),
+                Carbon::parse($accountingReport->period_end),
+                $accountingReport->report_type
+            );
+            
+            // Update breakdown with details (only if missing)
+            if (!$hasInvoiceDetails) {
+                $breakdown['invoice_details'] = $report['invoice_details'] ?? [];
+            }
+            if (!$hasExpenseDetails) {
+                $breakdown['expense_details'] = $report['expense_details'] ?? [];
+            }
+            
+            // Save updated breakdown
+            $accountingReport->breakdown = $breakdown;
+            $accountingReport->save();
+        }
+        
         $pdf = Pdf::loadView('accounting.reports.pdf', compact('accountingReport'))
             ->setPaper('a4', 'landscape');
 
-        return $pdf->download('report-' . $accountingReport->report_number . '.pdf');
+        return $pdf->stream('report-' . $accountingReport->report_number . '.pdf');
     }
 }
 

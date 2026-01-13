@@ -32,12 +32,19 @@ class RadiologyRequestController extends Controller
         if ($user->role === 'Doctor') {
             $query->where('doctor_id', $user->doctor->id ?? 0);
         } elseif ($user->role === 'Radiologist') {
-            // Radiologist sees only Paid/Partial requests without results
-            $query->whereIn('payment_status', ['Paid', 'Partial'])
-                  ->whereDoesntHave('result');
+            // CRITICAL: Radiologist can ONLY see APPROVED requests (approved = true AND status = 'Approved')
+            // Payment status MUST be Paid or Partial (NOT Unpaid)
+            $query->where('approved', true)
+                  ->where('status', 'Approved') // Must be Approved status
+                  ->whereIn('payment_status', ['Paid', 'Partial']) // Only Paid and Partial (NOT Unpaid)
+                  ->whereDoesntHave('result'); // Only requests without results yet
         } elseif ($user->role === 'Receptionist') {
-            // Receptionist sees Unpaid and Pending Payment requests
-            $query->whereIn('payment_status', ['Unpaid', 'Pending Payment']);
+            // Receptionist sees Unpaid, Partial, Pending Payment requests
+            // AND also shows Approved requests (approved = true)
+            $query->where(function($q) {
+                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment'])
+                  ->orWhere('approved', true); // Show approved requests
+            });
         }
 
         // Filter by payment status
@@ -136,8 +143,15 @@ class RadiologyRequestController extends Controller
 
         $filters = $request->only(['search', 'from_date', 'to_date', 'priority', 'status']);
         
-        // Only show Paid/Partial requests without results
-        $query = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+        // CRITICAL: Radiologist can see APPROVED requests (approved = true) 
+        // OR requests with payment_status = Paid or Partial (regardless of approval status)
+        // Only show requests without results yet
+        $query = RadiologyRequest::where(function($q) {
+                // Approved requests (approved = true)
+                $q->where('approved', true)
+                  // OR Paid/Partial requests (regardless of approval)
+                  ->orWhereIn('payment_status', ['Paid', 'Partial']);
+            })
             ->whereDoesntHave('result')
             ->with([
                 'patient',
@@ -578,9 +592,16 @@ class RadiologyRequestController extends Controller
 
     /**
      * Generate PDF for radiology request
+     * Access: Only Receptionist, Admin, and Accountant can view invoice PDF
      */
     public function generatePdf(RadiologyRequest $radiologyRequest)
     {
+        // Access control: Only Receptionist, Admin, and Accountant can view invoice PDF
+        $user = auth()->user();
+        if (!in_array(strtolower($user->role), ['receptionist', 'admin', 'accountant'])) {
+            abort(403, 'Unauthorized access. Only Receptionist, Admin, and Accountant can view this invoice.');
+        }
+
         $radiologyRequest->load([
             'patient', 
             'doctor', 
@@ -597,9 +618,39 @@ class RadiologyRequestController extends Controller
         ]);
 
         $pdf = PDF::loadView('radiology.requests.pdf', compact('radiologyRequest'))
-            ->setPaper('a4', 'portrait');
+            ->setPaper('a5', 'portrait');
 
         return $pdf->stream('Radiology_Invoice_' . ($radiologyRequest->request_number ?? $radiologyRequest->id) . '.pdf');
+    }
+
+    /**
+     * Generate PDF for doctors (without payment information)
+     */
+    public function generateDoctorPdf(RadiologyRequest $radiologyRequest)
+    {
+        // Access control: Only Doctors can view this PDF
+        $user = auth()->user();
+        if (strtolower($user->role) !== 'doctor') {
+            abort(403, 'Unauthorized access. Only Doctors can view this document.');
+        }
+
+        // Verify the doctor owns this request
+        if ($radiologyRequest->doctor_id !== $user->doctor->id ?? null) {
+            abort(403, 'Unauthorized access. You can only view your own requests.');
+        }
+
+        $radiologyRequest->load([
+            'patient', 
+            'doctor', 
+            'radiologyTest.department',
+            'radiologyTests.department', // Load multi-test relationship
+            'appointment.doctor'
+        ]);
+
+        $pdf = PDF::loadView('radiology.requests.pdf-doctor', compact('radiologyRequest'))
+            ->setPaper('a5', 'portrait');
+
+        return $pdf->stream('Radiology_Request_' . ($radiologyRequest->request_number ?? $radiologyRequest->id) . '.pdf');
     }
 
     /**
@@ -626,7 +677,7 @@ class RadiologyRequestController extends Controller
         }
 
         $pdf = PDF::loadView('radiology.results.pdf', compact('radiologyRequest'))
-            ->setPaper('a4', 'portrait');
+            ->setPaper('a5', 'landscape');
 
         return $pdf->stream('Radiology_Result_' . ($radiologyRequest->request_number ?? $radiologyRequest->id) . '.pdf');
     }
@@ -804,7 +855,7 @@ class RadiologyRequestController extends Controller
             return redirect()->back()->with('info', 'This request has already been fully paid.');
         }
 
-        $radiologyRequest->load(['patient', 'doctor', 'radiologyTest', 'appointment']);
+        $radiologyRequest->load(['patient', 'doctor', 'radiologyTest', 'appointment', 'approvedBy']);
 
         // Get active accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
@@ -825,28 +876,38 @@ class RadiologyRequestController extends Controller
             abort(403, 'Access denied. Only Receptionist and Admin can process payments.');
         }
 
+        // Check if this is for unpaid invoice approval (approve checkbox checked with $0 payment)
+        // Receptionist and Admin can approve
+        $approveAfterPayment = $request->boolean('approve_after_payment') && in_array($user->role, ['Receptionist', 'Admin']);
+        $amountPaidInput = (float)($request->input('amount_paid') ?? 0);
+        $isUnpaidInvoiceApproval = $approveAfterPayment && $amountPaidInput === 0;
+        
         $validated = $request->validate([
             'payment_status' => 'required|in:Paid,Partial,Unpaid',
             'amount_paid' => 'required|numeric|min:0',
             'discount' => 'nullable|numeric|min:0',
             'payment_method' => 'nullable|string|max:255',
             'payment_notes' => 'nullable|string|max:500',
-            'financial_account_id' => 'required|exists:financial_accounts,id',
+            'financial_account_id' => $isUnpaidInvoiceApproval ? 'nullable|exists:financial_accounts,id' : 'required|exists:financial_accounts,id',
         ]);
 
         // Calculate payment status
         $totalAmount = $radiologyRequest->total_amount ?? 0;
         $discount = $validated['discount'] ?? 0;
         $amountAfterDiscount = max(0, $totalAmount - $discount);
-        $amountPaid = $validated['amount_paid'];
+        $amountPaid = (float)$validated['amount_paid'];
         
-        // Determine payment status
-        if ($validated['payment_status'] === 'Paid') {
-            $amountPaid = $amountAfterDiscount; // Ensure full payment after discount
+        // CRITICAL: Auto-determine payment status based on amount_paid and amountAfterDiscount
+        // This ensures status is correct even if form selection doesn't match actual amount
+        if ($validated['payment_status'] === 'Paid' || $amountPaid >= $amountAfterDiscount - 0.01) {
+            // Fully paid - set to exact amount after discount
+            $amountPaid = $amountAfterDiscount;
             $paymentStatus = 'Paid';
-        } elseif ($validated['payment_status'] === 'Partial') {
+        } elseif ($validated['payment_status'] === 'Partial' || ($amountPaid > 0 && $amountPaid < $amountAfterDiscount)) {
+            // Partially paid
             $paymentStatus = 'Partial';
         } else {
+            // Unpaid
             $paymentStatus = 'Unpaid';
             $amountPaid = 0;
         }
@@ -854,11 +915,47 @@ class RadiologyRequestController extends Controller
         // Update total_amount to reflect discount
         $newTotalAmount = $amountAfterDiscount;
 
-        // Get financial account
-        $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
-
+        // Get financial account - only required if payment is being made (not for unpaid invoice approval)
+        $account = null;
+        if (!empty($validated['financial_account_id'])) {
+            $account = \App\Models\FinancialAccount::where('id', $validated['financial_account_id'])
+                ->where('status', 'active')
+                ->firstOrFail();
+        } elseif ($amountPaid > 0 && !$isUnpaidInvoiceApproval) {
+            // If payment is being made but no account selected, this is an error (unless it's unpaid invoice approval)
+            return back()->withErrors(['financial_account_id' => 'Account selection is required when processing payment.'])->withInput();
+        }
+        
         // Update radiology request - Use DB transaction to ensure atomicity
-        \DB::transaction(function() use ($radiologyRequest, $paymentStatus, $amountPaid, $discount, $newTotalAmount, $user, $account, $validated) {
+        \DB::transaction(function() use ($radiologyRequest, $paymentStatus, $amountPaid, $discount, $newTotalAmount, $user, $account, $validated, $approveAfterPayment, $isUnpaidInvoiceApproval, $totalAmount) {
+            // Check if there's an existing transaction for this request
+            $existingTransaction = \App\Models\FinancialTransaction::with('account')
+                ->where('source_type', 'App\\Models\\RadiologyRequest')
+                ->where('source_id', $radiologyRequest->id)
+                ->where('transaction_type', 'income')
+                ->orderBy('created_at', 'desc')
+                ->first();
+            
+            // Store old values for reversal
+            $oldAmountPaid = (float)($radiologyRequest->amount_paid ?? 0);
+            
+            // If updating payment and there's an existing transaction, reverse it first
+            if ($existingTransaction && $oldAmountPaid > 0) {
+                // Get the account from the existing transaction (might be different from current)
+                $transactionAccount = $existingTransaction->account;
+                if ($transactionAccount) {
+                    // Reverse the old transaction from the account it was originally recorded in
+                    $transactionAccount->refresh();
+                    $transactionAccount->debit($oldAmountPaid);
+                    $transactionAccount->save();
+                }
+                
+                // Mark the old transaction as reversed
+                $existingTransaction->update([
+                    'notes' => ($existingTransaction->notes ?? '') . ' | Reversed: Payment updated on ' . now()->format('Y-m-d H:i:s'),
+                ]);
+            }
+            
             // Prepare update data
             $updateData = [
                 'payment_status' => $paymentStatus,
@@ -867,58 +964,134 @@ class RadiologyRequestController extends Controller
                 'total_amount' => $newTotalAmount, // Update total amount after discount
                 'payment_date' => in_array($paymentStatus, ['Paid', 'Partial']) ? now() : null,
                 'payment_received_by' => in_array($paymentStatus, ['Paid', 'Partial']) ? $user->id : null,
-                'financial_account_id' => $account->id,
             ];
+            
+            // Only set financial_account_id if account exists (not required for unpaid invoice approval)
+            if ($account) {
+                $updateData['financial_account_id'] = $account->id;
+            }
 
-            // CRITICAL: When payment is made, automatically change status to "In Progress"
-            // This is MANDATORY - manual status change is NOT allowed here
-            if (in_array($paymentStatus, ['Paid', 'Partial'])) {
-                // Only change to In Progress if currently Requested, Scheduled, or Pending Payment
-                if (in_array($radiologyRequest->status, [
-                    RadiologyRequest::STATUS_REQUESTED, 
-                    RadiologyRequest::STATUS_SCHEDULED, 
-                    RadiologyRequest::STATUS_PENDING_PAYMENT,
-                    'Pending', // Support old status format
-                    'Scheduled' // Support old status format
-                ])) {
-                    $updateData['status'] = RadiologyRequest::STATUS_IN_PROGRESS;
+            // CRITICAL: Set approval based on checkbox - APPROVAL WORKS FOR UNPAID INVOICES TOO
+            if ($approveAfterPayment) {
+                // Receptionist wants to approve immediately (can be unpaid invoice)
+                // CRITICAL: Status MUST be 'Approved' (not Scheduled) to match requirements
+                $updateData['approved'] = true; // Boolean field
+                $updateData['approval_status'] = 'Approved'; // Keep enum for backward compatibility
+                $updateData['approved_by'] = $user->id;
+                $updateData['approved_at'] = now();
+                $updateData['status'] = 'Approved'; // STATUS MUST BE 'Approved' per requirements
+                
+                // Create invoice if not exists (for unpaid invoices tracking)
+                if (!$radiologyRequest->invoice_id) {
+                    $invoiceService = app(\App\Services\InvoiceService::class);
+                    // Use original total amount (before discount) for invoice
+                    $invoiceTotalAmount = (float)($totalAmount ?? $radiologyRequest->total_amount ?? 0);
+                    $invoiceDiscount = (float)($discount ?? 0);
+                    $invoiceFinalAmount = max(0, $invoiceTotalAmount - $invoiceDiscount);
+                    $invoiceAmountPaid = (float)($amountPaid ?? 0);
+                    $invoiceRemainingBalance = max(0, $invoiceFinalAmount - $invoiceAmountPaid);
+                    
+                    $invoiceStatus = 'Pending';
+                    if (in_array($paymentStatus, ['Paid'])) {
+                        $invoiceStatus = 'Paid';
+                    } elseif (in_array($paymentStatus, ['Partial'])) {
+                        $invoiceStatus = 'Partially Paid';
+                    }
+                    
+                    $invoice = \App\Models\Invoice::create([
+                        'patient_id' => $radiologyRequest->patient_id,
+                        'invoice_number' => $invoiceService->generateInvoiceNumber(),
+                        'total_amount' => $invoiceTotalAmount,
+                        'discount' => $invoiceDiscount,
+                        'tax' => 0,
+                        'final_amount' => $invoiceFinalAmount,
+                        'amount_paid' => $invoiceAmountPaid,
+                        'remaining_balance' => $invoiceRemainingBalance,
+                        'status' => $invoiceStatus,
+                        'due_date' => now()->addDays(30),
+                        'notes' => 'Radiology Request #' . ($radiologyRequest->request_number ?? $radiologyRequest->id),
+                    ]);
+                    
+                    // Load radiology test relationship if needed
+                    if (!$radiologyRequest->relationLoaded('radiologyTest')) {
+                        $radiologyRequest->load('radiologyTest');
+                    }
+                    
+                    \App\Models\InvoiceItem::create([
+                        'invoice_id' => $invoice->id,
+                        'item_type' => 'Service',
+                        'item_name' => 'Radiology: ' . ($radiologyRequest->radiologyTest->test_name ?? $radiologyRequest->radiologyTest->name ?? 'Radiology Test'),
+                        'quantity' => 1,
+                        'unit_price' => $invoiceTotalAmount,
+                        'total_price' => $invoiceTotalAmount,
+                    ]);
+                    
+                    $updateData['invoice_id'] = $invoice->id;
                 }
             } else {
-                // If Unpaid, set to Pending Payment
+                // Not approved yet
+                $updateData['approved'] = false;
+                $updateData['approval_status'] = 'Pending Approval';
                 $updateData['status'] = RadiologyRequest::STATUS_PENDING_PAYMENT;
             }
 
             // Update the request in a single operation
             $radiologyRequest->update($updateData);
             
-            // Record financial transaction if payment was made
-            if ($amountPaid > 0) {
+            // Record new financial transaction if payment was made (and account is selected)
+            // CRITICAL: This MUST succeed or the entire transaction will rollback
+            if ($amountPaid > 0 && $account) {
+                // Refresh account to get latest balance (in case we reversed from a different account)
+                $account->refresh();
+                
+                // Ensure account is valid and active
+                if (!$account || $account->status !== 'active') {
+                    throw new \Exception('Selected financial account is not active or does not exist.');
+                }
+                
                 $transactionService = app(\App\Services\FinancialTransactionService::class);
-                $transactionService->recordIncome(
-                    account: $account,
-                    amount: $amountPaid,
-                    sourceType: 'App\\Models\\RadiologyRequest',
-                    sourceId: $radiologyRequest->id,
-                    patientId: $radiologyRequest->patient_id,
-                    doctorId: $radiologyRequest->doctor_id,
-                    paymentMethod: $validated['payment_method'] ?? null,
-                    description: "Radiology Request #{$radiologyRequest->id} Payment",
-                    notes: $validated['payment_notes'] ?? null
-                );
+                try {
+                    $transactionService->recordIncome(
+                        account: $account,
+                        amount: $amountPaid,
+                        sourceType: 'App\\Models\\RadiologyRequest',
+                        sourceId: $radiologyRequest->id,
+                        patientId: $radiologyRequest->patient_id,
+                        doctorId: $radiologyRequest->doctor_id,
+                        paymentMethod: $validated['payment_method'] ?? null,
+                        description: "Radiology Request #{$radiologyRequest->id} Payment",
+                        notes: trim(($validated['payment_notes'] ?? '') . ($existingTransaction ? ' (Updated)' : ''))
+                    );
+                } catch (\Exception $e) {
+                    // If account update fails, rollback entire transaction
+                    throw new \Exception('Failed to update financial account: ' . $e->getMessage());
+                }
             }
+            // If payment was removed (changed to Unpaid), we already reversed the old transaction above
             
             // Refresh the model to ensure latest data
             $radiologyRequest->refresh();
         });
 
+        // Refresh to get latest status
+        $radiologyRequest->refresh();
+        
         $message = "Payment processed successfully. ";
-        if (in_array($paymentStatus, ['Paid', 'Partial'])) {
-            $message .= "The request has been moved to the Radiologist queue for processing.";
+        if ($approveAfterPayment) {
+            // Request has been approved (works for unpaid invoices too)
+            if (in_array($paymentStatus, ['Unpaid', 'Partial'])) {
+                $message = "✅ Radiology request approved successfully. The request has been APPROVED for unpaid invoice and is now visible to the Radiologist. The invoice is tracked as patient debt.";
+            } else {
+                $message = "✅ Radiology request approved successfully. The request is now available for the Radiologist to process.";
+            }
+        } elseif (in_array($paymentStatus, ['Paid', 'Partial'])) {
+            $message .= "The request status is now 'Pending Approval'. Receptionist/Admin can approve it to allow the Radiologist to process the request.";
         } else {
-            $message .= "The request remains in the reception queue until payment is completed.";
+            $message .= "The request remains in the reception queue. You can approve it to send to Radiologist even without payment.";
         }
 
-        return redirect()->route('radiology.payments.index')
+        // Redirect to show page so Admin/Accountant can approve immediately
+        return redirect()->route('radiology.requests.show', $radiologyRequest)
             ->with('success', '✅ ' . $message);
     }
 

@@ -58,6 +58,8 @@
                         <option value="surgery" {{ ($statusFilter ?? 'all') === 'surgery' ? 'selected' : '' }}>Surgery Payment</option>
                         <option value="radiology" {{ ($statusFilter ?? 'all') === 'radiology' ? 'selected' : '' }}>Radiology Payment</option>
                         <option value="admission" {{ ($statusFilter ?? 'all') === 'admission' ? 'selected' : '' }}>Admission Payment</option>
+                        <option value="emergency" {{ ($statusFilter ?? 'all') === 'emergency' ? 'selected' : '' }}>Emergency Payment</option>
+                        <option value="pharmacy" {{ ($statusFilter ?? 'all') === 'pharmacy' ? 'selected' : '' }}>Pharmacy Payment</option>
                     </select>
                 </div>
 
@@ -79,7 +81,7 @@
     </div>
 
     <!-- Overall Summary Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-6 mb-6">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-9 gap-6 mb-6">
         <!-- Total Appointments -->
         <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
             <div class="flex items-center justify-between">
@@ -193,6 +195,54 @@
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
                     <i class="fas fa-hospital-alt text-3xl"></i>
+                </div>
+            </div>
+        </div>
+        @endif
+
+        <!-- Emergency Income -->
+        @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'emergency')
+        <div class="bg-gradient-to-br from-red-500 to-red-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-red-100 text-sm font-medium">Emergency Income</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['emergency_revenue'] ?? 0, 2) }}</p>
+                    <p class="text-xs mt-2 text-red-200">{{ $revenueStats['emergency_count'] ?? 0 }} billings</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-ambulance text-3xl"></i>
+                </div>
+            </div>
+        </div>
+        @endif
+
+        <!-- Pharmacy Income -->
+        @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'pharmacy')
+        <div class="bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-emerald-100 text-sm font-medium">Pharmacy Income</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['pharmacy_revenue'] ?? 0, 2) }}</p>
+                    <p class="text-xs mt-2 text-emerald-200">{{ $revenueStats['pharmacy_count'] ?? 0 }} invoices</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-pills text-3xl"></i>
+                </div>
+            </div>
+        </div>
+        @endif
+
+        <!-- Pharmacy Profit -->
+        @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'pharmacy')
+        <div class="bg-gradient-to-br from-lime-500 to-lime-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-lime-100 text-sm font-medium">Pharmacy Profit</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['pharmacy_profit'] ?? 0, 2) }}</p>
+                    <p class="text-xs mt-2 text-lime-200">Net profit margin</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-chart-line text-3xl"></i>
                 </div>
             </div>
         </div>
@@ -342,6 +392,42 @@
                     @endif
                 </div>
             </div>
+            <div>
+                <h4 class="text-lg font-semibold text-emerald-600 mb-3">Pharmacy Income</h4>
+                <div class="space-y-2">
+                    <div class="flex justify-between items-center p-2 border-b">
+                        <span class="text-gray-600">Pharmacy Invoices Paid</span>
+                        <span class="font-bold text-emerald-700">{{ $revenueStats['pharmacy_count'] ?? 0 }} invoices</span>
+                    </div>
+                    <div class="flex justify-between items-center p-3 bg-emerald-50 rounded-lg">
+                        <span class="font-medium text-gray-700">Total Pharmacy Income</span>
+                        <span class="font-bold text-emerald-600">₹{{ number_format($revenueStats['pharmacy_revenue'] ?? 0, 2) }}</span>
+                    </div>
+                    @if(($revenueStats['pharmacy_count'] ?? 0) > 0)
+                    <div class="text-sm text-gray-600 mt-2">
+                        <i class="fas fa-calculator mr-1"></i>Average per invoice: ₹{{ number_format(($revenueStats['pharmacy_revenue'] ?? 0) / ($revenueStats['pharmacy_count'] ?? 1), 2) }}
+                    </div>
+                    @endif
+                </div>
+            </div>
+            <div>
+                <h4 class="text-lg font-semibold text-lime-600 mb-3">Pharmacy Profit</h4>
+                <div class="space-y-2">
+                    <div class="flex justify-between items-center p-2 border-b">
+                        <span class="text-gray-600">Net Profit Margin</span>
+                        <span class="font-bold text-lime-700">{{ ($revenueStats['pharmacy_revenue'] ?? 0) > 0 ? number_format((($revenueStats['pharmacy_profit'] ?? 0) / ($revenueStats['pharmacy_revenue'] ?? 1)) * 100, 2) : 0 }}%</span>
+                    </div>
+                    <div class="flex justify-between items-center p-3 bg-lime-50 rounded-lg">
+                        <span class="font-medium text-gray-700">Total Pharmacy Profit</span>
+                        <span class="font-bold text-lime-600">₹{{ number_format($revenueStats['pharmacy_profit'] ?? 0, 2) }}</span>
+                    </div>
+                    @if(($revenueStats['pharmacy_revenue'] ?? 0) > 0)
+                    <div class="text-sm text-gray-600 mt-2">
+                        <i class="fas fa-info-circle mr-1"></i>Profit from {{ $revenueStats['pharmacy_count'] ?? 0 }} paid invoices
+                    </div>
+                    @endif
+                </div>
+            </div>
         </div>
         <div class="mt-4 p-4 bg-green-50 rounded-lg border-2 border-green-300">
             <div class="flex justify-between items-center">
@@ -349,7 +435,7 @@
                 <span class="text-2xl font-bold text-green-600">₹{{ number_format($revenueStats['total_revenue'] ?? 0, 2) }}</span>
             </div>
             <div class="text-sm text-gray-600 mt-2">
-                <p>Breakdown: Patient Income (₹{{ number_format($revenueStats['patient_revenue'] ?? 0, 2) }}) + Lab Income (₹{{ number_format($revenueStats['lab_revenue'] ?? 0, 2) }}) + Surgery Income (₹{{ number_format($revenueStats['surgery_revenue'] ?? 0, 2) }})</p>
+                <p>Breakdown: Patient (₹{{ number_format($revenueStats['patient_revenue'] ?? 0, 2) }}) + Lab (₹{{ number_format($revenueStats['lab_revenue'] ?? 0, 2) }}) + Surgery (₹{{ number_format($revenueStats['surgery_revenue'] ?? 0, 2) }}) + Radiology (₹{{ number_format($revenueStats['radiology_revenue'] ?? 0, 2) }}) + Admission (₹{{ number_format($revenueStats['admission_revenue'] ?? 0, 2) }}) + Emergency (₹{{ number_format($revenueStats['emergency_revenue'] ?? 0, 2) }}) + Pharmacy (₹{{ number_format($revenueStats['pharmacy_revenue'] ?? 0, 2) }})</p>
             </div>
         </div>
     </div>

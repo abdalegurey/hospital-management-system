@@ -26,7 +26,7 @@ class LabRequest extends Model
     ];
 
     // Approval Status Constants
-    public const APPROVAL_PENDING = 'Pending';
+    public const APPROVAL_PENDING = 'Pending Approval';
     public const APPROVAL_APPROVED = 'Approved';
     public const APPROVAL_REJECTED = 'Rejected';
 
@@ -79,6 +79,7 @@ class LabRequest extends Model
         'cancellation_reason',
         'cancelled_at',
         'cancelled_by',
+        'financial_account_id',
     ];
 
     protected $casts = [
@@ -152,6 +153,11 @@ class LabRequest extends Model
     public function approvedBy()
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function financialAccount()
+    {
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
     }
 
     public function cancelledBy()

@@ -59,10 +59,17 @@
                     <i class="fas fa-arrow-left mr-2"></i>Back
                 </a>
                 @if($request && isset($request->id))
-                <a href="{{ route('radiology.requests.pdf', ['radiologyRequest' => $request->id]) }}" target="_blank"
-                   class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
-                    <i class="fas fa-file-pdf mr-2"></i>Print Request PDF
-                </a>
+                    @if(in_array(strtolower(auth()->user()->role), ['receptionist', 'admin', 'accountant']))
+                    <a href="{{ route('radiology.requests.pdf', ['radiologyRequest' => $request->id]) }}" target="_blank"
+                       class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
+                        <i class="fas fa-file-pdf mr-2"></i>Print Request PDF
+                    </a>
+                    @elseif(strtolower(auth()->user()->role) === 'doctor')
+                    <a href="{{ route('radiology.requests.doctor-pdf', ['radiologyRequest' => $request->id]) }}" target="_blank"
+                       class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
+                        <i class="fas fa-file-pdf mr-2"></i>Print Request PDF
+                    </a>
+                    @endif
                 @endif
                 @if($request && isset($request->id) && $request->result && $request->result->report_status === 'Final')
                 <a href="{{ route('radiology.requests.result-pdf', ['radiologyRequest' => $request->id]) }}" target="_blank"
@@ -375,10 +382,24 @@
                     <p class="font-bold text-lg text-green-600">${{ number_format($request->amount_paid, 2) }}</p>
                 </div>
                 @endif
+                @if(($request->amount_paid ?? 0) > 0 && ($request->amount_paid ?? 0) < ($request->total_amount ?? 0))
+                <div>
+                    <p class="text-sm text-gray-500">Remaining Amount</p>
+                    <p class="font-bold text-lg text-red-600">${{ number_format(max(0, ($request->total_amount ?? 0) - ($request->amount_paid ?? 0)), 2) }}</p>
+                </div>
+                @endif
                 @if($request->payment_date)
                 <div>
                     <p class="text-sm text-gray-500">Payment Date</p>
                     <p class="font-bold text-lg">{{ $request->payment_date->format('M d, Y h:i A') }}</p>
+                </div>
+                @endif
+                @if($request->paymentReceivedBy)
+                <div>
+                    <p class="text-sm text-gray-500">Collected By</p>
+                    <p class="font-bold text-lg">
+                        <i class="fas fa-user mr-1"></i>{{ $request->paymentReceivedBy->name }}
+                    </p>
                 </div>
                 @endif
             </div>
@@ -391,6 +412,112 @@
                 </a>
             </div>
             @endif
+
+            <!-- Edit Payment Button - Only show if not approved -->
+            @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && ($request->amount_paid ?? 0) > 0 && !$request->approved)
+            <div class="mt-4 pt-4 border-t border-gray-200">
+                <a href="{{ route('payments.edit-radiology-request', $request) }}" 
+                   class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold">
+                    <i class="fas fa-edit mr-2"></i>Edit Payment
+                </a>
+            </div>
+            @endif
+            
+            @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && ($request->amount_paid ?? 0) > 0 && $request->approved)
+            <div class="mt-4 pt-4 border-t border-gray-200">
+                <div class="bg-yellow-50 border-l-4 border-yellow-500 p-4 rounded">
+                    <p class="text-sm text-yellow-800">
+                        <i class="fas fa-lock mr-2"></i>
+                        <strong>Payment Locked:</strong> This request has been approved. Payment cannot be edited.
+                    </p>
+                </div>
+            </div>
+            @endif
+
+            <!-- Approval Status -->
+            <div class="mt-4 bg-{{ $request->approved ? 'green' : (($request->approval_status ?? 'Pending Approval') === 'Rejected' ? 'red' : 'yellow') }}-50 border-l-4 border-{{ $request->approved ? 'green' : (($request->approval_status ?? 'Pending Approval') === 'Rejected' ? 'red' : 'yellow') }}-500 p-4 rounded-lg shadow-md">
+                <h4 class="font-bold text-lg text-{{ $request->approved ? 'green' : (($request->approval_status ?? 'Pending Approval') === 'Rejected' ? 'red' : 'yellow') }}-800 mb-3 flex items-center">
+                    @if($request->approved)
+                        <i class="fas fa-check-circle mr-2 text-2xl"></i>
+                    @elseif(($request->approval_status ?? 'Pending Approval') === 'Rejected')
+                        <i class="fas fa-times-circle mr-2 text-2xl"></i>
+                    @else
+                        <i class="fas fa-clock mr-2 text-2xl"></i>
+                    @endif
+                    Approval Status: {{ $request->approved ? '✅ APPROVED' : ($request->approval_status ?? 'Pending Approval') }}
+                </h4>
+                @if($request->approved)
+                    <div class="bg-white rounded-lg p-3 mt-2 border border-{{ $request->approved ? 'green' : 'yellow' }}-200">
+                        @if($request->approvedBy)
+                            <p class="text-sm font-semibold text-{{ $request->approved ? 'green' : 'yellow' }}-800 mb-1">
+                                <i class="fas fa-user-check mr-2"></i>Approved by: <strong>{{ $request->approvedBy->name }}</strong>
+                            </p>
+                        @endif
+                        @if($request->approved_at)
+                            <p class="text-sm font-semibold text-{{ $request->approved ? 'green' : 'yellow' }}-800 mb-1">
+                                <i class="fas fa-calendar-check mr-2"></i>Approved on: <strong>{{ $request->approved_at->format('M d, Y h:i A') }}</strong>
+                            </p>
+                        @endif
+                        @if($request->approved && $request->status === 'Approved')
+                            <p class="text-sm font-bold text-green-700 mt-2 pt-2 border-t border-green-200">
+                                <i class="fas fa-check-double mr-2"></i>✅ This request is now visible to the Radiologist and ready for processing.
+                            </p>
+                        @endif
+                    </div>
+                @endif
+                @if($request->approval_notes ?? null)
+                    <p class="text-sm text-{{ ($request->approval_status ?? 'Pending Approval') === 'Approved' ? 'green' : (($request->approval_status ?? 'Pending Approval') === 'Rejected' ? 'red' : 'yellow') }}-700 mt-1">
+                        <i class="fas fa-comment mr-1"></i>{{ $request->approval_notes }}
+                    </p>
+                @endif
+                
+                @if(auth()->user()->role === 'Receptionist' && !$request->approved)
+                <div class="mt-3">
+                    <form action="{{ route('radiology-requests.approve', $request) }}" method="POST" class="inline">
+                        @csrf
+                        <button type="submit" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold text-sm">
+                            <i class="fas fa-check-circle mr-1"></i>
+                            @if(in_array($request->payment_status, ['Unpaid', 'Partial']))
+                                Approve Radiology Request (Unpaid Invoice)
+                            @else
+                                Approve Radiology Request
+                            @endif
+                        </button>
+                    </form>
+                    <p class="text-xs text-gray-600 mt-2">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        @if(in_array($request->payment_status, ['Unpaid', 'Partial']))
+                            <strong>Unpaid Invoice:</strong> Click to approve this request. It will be visible to the Radiologist and tracked as patient debt.
+                        @else
+                            Click to approve this request. Once approved, it will be visible to the Radiologist.
+                        @endif
+                    </p>
+                </div>
+                @endif
+                
+                @if(in_array(auth()->user()->role, ['Admin', 'Accountant']) && ($request->approval_status ?? 'Pending Approval') === 'Pending Approval')
+                <div class="mt-3 flex gap-2">
+                    <form action="{{ route('radiology-requests.approve', $request) }}" method="POST" class="inline">
+                        @csrf
+                        <button type="submit" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold text-sm">
+                            <i class="fas fa-check mr-1"></i>Approve
+                        </button>
+                    </form>
+                    <button type="button" onclick="showRejectFormRadiology()" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold text-sm">
+                        <i class="fas fa-times mr-1"></i>Reject
+                    </button>
+                </div>
+                <div id="reject-form-radiology" style="display: none;" class="mt-3">
+                    <form action="{{ route('radiology-requests.reject', $request) }}" method="POST">
+                        @csrf
+                        <textarea name="approval_notes" rows="3" class="w-full px-3 py-2 border rounded-lg mb-2" placeholder="Rejection reason (required)"></textarea>
+                        <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold text-sm">
+                            Submit Rejection
+                        </button>
+                    </form>
+                </div>
+                @endif
+            </div>
         </div>
 
         <!-- Radiology Results Section -->
@@ -602,8 +729,6 @@
                     </a>
                 </div>
             </div>
-        @endif
-        </div>
         @else
         <!-- Pending Results Message -->
         <div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-6 rounded-lg mb-6">
@@ -616,7 +741,17 @@
             </div>
         </div>
         @endif
+        </div>
     </div>
 </div>
+
+<script>
+function showRejectFormRadiology() {
+    const form = document.getElementById('reject-form-radiology');
+    if (form) {
+        form.style.display = form.style.display === 'none' ? 'block' : 'none';
+    }
+}
+</script>
 @endsection
 

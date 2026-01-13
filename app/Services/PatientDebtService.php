@@ -8,6 +8,7 @@ use App\Models\Surgery;
 use App\Models\Admission;
 use App\Models\PharmacyInvoice;
 use App\Models\Appointment;
+use App\Models\EmergencyBilling;
 use Illuminate\Support\Collection;
 use Carbon\Carbon;
 
@@ -44,6 +45,10 @@ class PatientDebtService
         $appointmentDebts = $this->getAppointmentDebts($filters);
         $debts = $debts->merge($appointmentDebts);
 
+        // Get Emergency Billing debts
+        $emergencyDebts = $this->getEmergencyBillingDebts($filters);
+        $debts = $debts->merge($emergencyDebts);
+
         // Sort by date (newest first)
         return $debts->sortByDesc(function ($debt) {
             return $debt['date'] ?? now();
@@ -61,11 +66,21 @@ class PatientDebtService
 
     /**
      * Get Lab Request debts
+     * Include unpaid/partial lab requests, including approved ones (they are still debts until paid)
      */
     protected function getLabRequestDebts(array $filters = []): Collection
     {
-        $query = LabRequest::with(['patient', 'doctor', 'paymentReceiver'])
-            ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment']);
+        $query = LabRequest::with(['patient', 'doctor', 'paymentReceiver', 'approvedBy'])
+            ->where(function($q) {
+                // Include unpaid/partial/unpaid allowed requests OR approved requests (even if paid, they might have balance)
+                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
+                  ->orWhere('approval_status', 'Approved');
+            })
+            ->where(function($q) {
+                // Only include if there's a balance (unpaid or partially paid)
+                $q->whereColumn('paid_amount', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
+                  ->orWhere('paid_amount', 0);
+            });
 
         // Apply filters
         if (isset($filters['patient_id'])) {
@@ -74,7 +89,7 @@ class PatientDebtService
 
         if (isset($filters['payment_status'])) {
             $statusMap = [
-                'unpaid' => ['Unpaid', 'Pending Payment'],
+                'unpaid' => ['Unpaid', 'Pending Payment', 'Unpaid Allowed'],
                 'partial' => ['Partial'],
             ];
             if (isset($statusMap[$filters['payment_status']])) {
@@ -99,6 +114,11 @@ class PatientDebtService
             $amountAfterDiscount = max(0, $totalAmount - $discount);
             // Balance = amount after discount - paid amount
             $balance = max(0, $amountAfterDiscount - $paidAmount);
+            
+            // Skip if fully paid (balance is 0 or less)
+            if ($balance <= 0.01) {
+                return null;
+            }
 
             return [
                 'id' => $labRequest->id,
@@ -111,10 +131,12 @@ class PatientDebtService
                 'paid_amount' => $paidAmount,
                 'balance' => $balance,
                 'payment_status' => $this->normalizePaymentStatus($labRequest->payment_status),
+                'approval_status' => $labRequest->approval_status ?? 'Pending Approval',
+                'approved_by' => $labRequest->approvedBy ? $labRequest->approvedBy->name : null,
                 'date' => $labRequest->created_at ?? now(),
                 'model' => $labRequest,
             ];
-        });
+        })->filter(); // Remove null values (fully paid requests)
     }
 
     /**
@@ -122,7 +144,8 @@ class PatientDebtService
      */
     protected function getRadiologyRequestDebts(array $filters = []): Collection
     {
-        $query = RadiologyRequest::with(['patient', 'doctor', 'paymentReceivedBy'])
+        // CRITICAL: Include unpaid/partial radiology requests (approved or not) - they are patient debts
+        $query = RadiologyRequest::with(['patient', 'doctor', 'paymentReceivedBy', 'invoice'])
             ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'pending', 'partially_paid']);
 
         // Apply filters
@@ -163,10 +186,12 @@ class PatientDebtService
                 'type' => 'Radiology Request',
                 'service_type' => 'Radiology',
                 'reference_id' => $radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id,
+                'invoice_number' => $radiologyRequest->invoice ? $radiologyRequest->invoice->invoice_number : ($radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id),
                 'patient_id' => $radiologyRequest->patient_id,
                 'patient_name' => $radiologyRequest->patient ? $radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name : 'N/A',
                 'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                 'paid_amount' => $paidAmount,
+                'remaining_amount' => $balance, // Alias for balance
                 'balance' => $balance,
                 'payment_status' => $this->normalizePaymentStatus($radiologyRequest->payment_status),
                 'date' => $radiologyRequest->created_at ?? now(),
@@ -353,18 +378,27 @@ class PatientDebtService
     }
 
     /**
-     * Get Appointment debts (if any unpaid appointments)
+     * Get Appointment debts (if any unpaid or partial appointments)
      */
     protected function getAppointmentDebts(array $filters = []): Collection
     {
         $query = Appointment::with(['patient', 'doctor'])
-            ->where('payment_status', 'Unpaid')
-            ->where('is_free', false)
-            ->where('consultation_fee', '>', 0);
+            ->whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->where('is_free', false);
 
         // Apply filters
         if (isset($filters['patient_id'])) {
             $query->where('patient_id', $filters['patient_id']);
+        }
+
+        if (isset($filters['payment_status'])) {
+            $statusMap = [
+                'unpaid' => ['Unpaid'],
+                'partial' => ['Partial'],
+            ];
+            if (isset($statusMap[$filters['payment_status']])) {
+                $query->whereIn('payment_status', $statusMap[$filters['payment_status']]);
+            }
         }
 
         if (isset($filters['date_from'])) {
@@ -376,9 +410,34 @@ class PatientDebtService
         }
 
         return $query->get()->map(function ($appointment) {
-            $totalAmount = $appointment->consultation_fee ?? 0;
-            $paidAmount = $appointment->amount_paid ?? 0;
-            $balance = $totalAmount - $paidAmount;
+            // For unpaid appointments, consultation_fee is 0, so use doctor's fee instead
+            $storedFee = (float)($appointment->consultation_fee ?? 0);
+            $paymentStatus = $appointment->payment_status ?? 'Unpaid';
+            
+            // If unpaid/partial and fee is 0, use doctor's consultation fee
+            if (($paymentStatus === 'Unpaid' || $paymentStatus === 'Partial') && $storedFee <= 0) {
+                // Ensure doctor relationship is loaded
+                if (!$appointment->relationLoaded('doctor')) {
+                    $appointment->load('doctor');
+                }
+                $totalAmount = (float)($appointment->doctor->consultation_fee ?? 0);
+            } else {
+                // Use stored fee if it exists and > 0, or doctor's fee as fallback
+                $totalAmount = $storedFee > 0 ? $storedFee : ((float)($appointment->doctor->consultation_fee ?? 0));
+            }
+            
+            $paidAmount = (float)($appointment->amount_paid ?? 0);
+            $balance = max(0, $totalAmount - $paidAmount);
+
+            // Skip if total amount is 0 or less AND payment status is Paid (free/paid appointments)
+            // Include items with Unpaid or Partial status even if amount is 0
+            if ($totalAmount <= 0 && $paymentStatus === 'Paid') {
+                return null;
+            }
+
+            if ($totalAmount <= 0 && !in_array($paymentStatus, ['Unpaid', 'Partial'])) {
+                return null;
+            }
 
             return [
                 'id' => $appointment->id,
@@ -389,10 +448,67 @@ class PatientDebtService
                 'patient_name' => $appointment->patient ? $appointment->patient->first_name . ' ' . $appointment->patient->last_name : 'N/A',
                 'total_amount' => $totalAmount,
                 'paid_amount' => $paidAmount,
-                'balance' => max(0, $balance),
-                'payment_status' => 'Unpaid',
+                'balance' => $balance,
+                'payment_status' => $this->normalizePaymentStatus($paymentStatus),
                 'date' => $appointment->appointment_date ?? $appointment->created_at ?? now(),
                 'model' => $appointment,
+            ];
+        })->filter(); // Remove null values
+    }
+
+    /**
+     * Get Emergency Billing debts
+     */
+    protected function getEmergencyBillingDebts(array $filters = []): Collection
+    {
+        $query = EmergencyBilling::with(['patient', 'collectedBy'])
+            ->whereIn('payment_status', ['Unpaid', 'Partial']);
+
+        // Apply filters
+        if (isset($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        if (isset($filters['payment_status'])) {
+            $statusMap = [
+                'unpaid' => ['Unpaid'],
+                'partial' => ['Partial'],
+            ];
+            if (isset($statusMap[$filters['payment_status']])) {
+                $query->whereIn('payment_status', $statusMap[$filters['payment_status']]);
+            }
+        }
+
+        if (isset($filters['date_from'])) {
+            $query->whereDate('created_at', '>=', $filters['date_from']);
+        }
+
+        if (isset($filters['date_to'])) {
+            $query->whereDate('created_at', '<=', $filters['date_to']);
+        }
+
+        return $query->get()->map(function ($emergencyBilling) {
+            $totalAmount = (float)($emergencyBilling->total_amount ?? 0);
+            $paidAmount = (float)($emergencyBilling->amount_paid ?? 0);
+            $balance = (float)($emergencyBilling->remaining_balance ?? max(0, $totalAmount - $paidAmount));
+
+            // Get services summary
+            $servicesSummary = $emergencyBilling->services->pluck('service_name')->join(', ');
+
+            return [
+                'id' => $emergencyBilling->id,
+                'type' => 'Emergency Billing',
+                'service_type' => 'Emergency',
+                'reference_id' => 'EMG-' . $emergencyBilling->id,
+                'patient_id' => $emergencyBilling->patient_id,
+                'patient_name' => $emergencyBilling->patient ? $emergencyBilling->patient->first_name . ' ' . $emergencyBilling->patient->last_name : 'N/A',
+                'total_amount' => $totalAmount,
+                'paid_amount' => $paidAmount,
+                'balance' => max(0, $balance),
+                'payment_status' => $this->normalizePaymentStatus($emergencyBilling->payment_status),
+                'date' => $emergencyBilling->created_at ?? now(),
+                'services_summary' => $servicesSummary,
+                'model' => $emergencyBilling,
             ];
         });
     }
@@ -408,7 +524,7 @@ class PatientDebtService
 
         $status = strtolower($status);
         
-        if (in_array($status, ['unpaid', 'pending payment', 'pending'])) {
+        if (in_array($status, ['unpaid', 'pending payment', 'pending', 'unpaid allowed', 'unpaid_allowed'])) {
             return 'Unpaid';
         }
         

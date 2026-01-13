@@ -71,19 +71,19 @@ class AdmissionController extends Controller
         $wards = Ward::where('is_active', true)->orderBy('name')->get();
         $equipmentList = Equipment::where('status', Equipment::STATUS_AVAILABLE)->orderBy('name')->get();
         
-        // Get appointments for selection
+        // Get appointment_id from URL parameter FIRST
+        $appointmentIdFromUrl = $request->get('appointment_id');
+        
+        // Get appointments for selection (Scheduled status)
         $appointments = Appointment::with(['patient', 'doctor'])
             ->where('status', 'Scheduled')
             ->orderBy('appointment_date', 'desc')
             ->get();
-
-        // Get appointment_id from URL parameter
-        $appointmentIdFromUrl = $request->get('appointment_id');
         
-        // If appointment_id is in URL, load the appointment to verify it exists
+        // If appointment_id is in URL, load the appointment and add it to the list if not already there
         $selectedAppointment = null;
         if ($appointmentIdFromUrl) {
-            $selectedAppointment = Appointment::find($appointmentIdFromUrl);
+            $selectedAppointment = Appointment::with(['patient', 'doctor'])->find($appointmentIdFromUrl);
             if ($selectedAppointment) {
                 // Auto-fill patient_id and doctor_id from appointment if not already set
                 if (!$request->get('patient_id')) {
@@ -91,6 +91,11 @@ class AdmissionController extends Controller
                 }
                 if (!$request->get('doctor_id')) {
                     $request->merge(['doctor_id' => $selectedAppointment->doctor_id]);
+                }
+                
+                // Add the appointment to the list if it's not already there (e.g., if status is not "Scheduled")
+                if (!$appointments->contains('id', $selectedAppointment->id)) {
+                    $appointments->prepend($selectedAppointment);
                 }
             }
         }
@@ -119,6 +124,7 @@ class AdmissionController extends Controller
         $isDoctor = Auth::user()->role === 'Doctor';
         
         $rules = [
+            'appointment_id' => ($isDoctor ? 'required' : 'nullable') . '|exists:appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
             'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
@@ -870,7 +876,7 @@ class AdmissionController extends Controller
             'totalEquipment'
         ))->setPaper('a4', 'landscape');
 
-        return $pdf->download('admissions-payment-report-' . date('Y-m-d') . '.pdf');
+        return $pdf->stream('admissions-payment-report-' . date('Y-m-d') . '.pdf');
     }
 
     /**
@@ -925,6 +931,6 @@ class AdmissionController extends Controller
 
         $fileName = 'Admission-' . $admission->id . '-' . $admission->patient->first_name . '-' . $admission->patient->last_name . '-' . date('Y-m-d') . '.pdf';
         
-        return $pdf->download($fileName);
+        return $pdf->stream($fileName);
     }
 }

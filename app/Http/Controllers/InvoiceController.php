@@ -162,7 +162,7 @@ class InvoiceController extends Controller
     {
         $invoice->load(['patient', 'items', 'payments']);
         $pdf = \PDF::loadView('billing.pdf', compact('invoice'))->setPaper('a4', 'portrait');
-        return $pdf->download('invoice-' . $invoice->invoice_number . '.pdf');
+        return $pdf->stream('invoice-' . $invoice->invoice_number . '.pdf');
     }
 }
 

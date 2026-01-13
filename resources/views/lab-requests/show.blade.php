@@ -362,9 +362,12 @@
                         <p class="text-sm font-medium text-gray-700">Payment Method</p>
                         <p class="text-lg font-bold text-gray-900">{{ $labRequest->payment_method ?? '—' }}</p>
                         @if($labRequest->receptionist)
-                            <p class="text-xs text-gray-500 mt-2">Handled by {{ $labRequest->receptionist->name }}</p>
+                            <p class="text-xs text-gray-500 mt-2"><i class="fas fa-user mr-1"></i>Handled by {{ $labRequest->receptionist->name }}</p>
                         @elseif($labRequest->paymentReceiver)
-                            <p class="text-xs text-gray-500 mt-2">Received by {{ $labRequest->paymentReceiver->name }}</p>
+                            <p class="text-xs text-gray-500 mt-2"><i class="fas fa-user mr-1"></i>Collected by {{ $labRequest->paymentReceiver->name }}</p>
+                        @endif
+                        @if($labRequest->payment_date)
+                            <p class="text-xs text-gray-500 mt-1"><i class="fas fa-clock mr-1"></i>{{ $labRequest->payment_date->format('M d, Y h:i A') }}</p>
                         @endif
                     </div>
                     <div class="bg-gray-50 p-4 rounded-lg">
@@ -407,6 +410,61 @@
                         <p class="text-sm text-gray-600">{{ $labRequest->payment_notes ?? '—' }}</p>
                     </div>
                 </div>
+                
+                <!-- Edit Payment Button -->
+                @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && ($labRequest->paid_amount ?? 0) > 0)
+                <div class="mt-4 flex justify-end">
+                    <a href="{{ route('payments.edit-lab-request', $labRequest) }}" 
+                       class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold">
+                        <i class="fas fa-edit mr-2"></i>Edit Payment
+                    </a>
+                </div>
+                @endif
+                
+                <!-- Approval Status -->
+                @if($labRequest->payment_status === 'Paid' || $labRequest->payment_status === 'Partial')
+                <div class="mt-4 bg-{{ $labRequest->approval_status === 'Approved' ? 'green' : ($labRequest->approval_status === 'Rejected' ? 'red' : 'yellow') }}-50 border-l-4 border-{{ $labRequest->approval_status === 'Approved' ? 'green' : ($labRequest->approval_status === 'Rejected' ? 'red' : 'yellow') }}-500 p-4 rounded">
+                    <h4 class="font-semibold text-{{ $labRequest->approval_status === 'Approved' ? 'green' : ($labRequest->approval_status === 'Rejected' ? 'red' : 'yellow') }}-800 mb-2">
+                        Approval Status: {{ $labRequest->approval_status ?? 'Pending Approval' }}
+                    </h4>
+                    @if($labRequest->approved_by)
+                        <p class="text-sm text-{{ $labRequest->approval_status === 'Approved' ? 'green' : ($labRequest->approval_status === 'Rejected' ? 'red' : 'yellow') }}-700">
+                            <i class="fas fa-user-check mr-1"></i>Approved by: {{ $labRequest->approvedBy->name ?? 'N/A' }}
+                            @if($labRequest->approved_at)
+                                on {{ $labRequest->approved_at->format('M d, Y h:i A') }}
+                            @endif
+                        </p>
+                    @endif
+                    @if($labRequest->approval_notes)
+                        <p class="text-sm text-{{ $labRequest->approval_status === 'Approved' ? 'green' : ($labRequest->approval_status === 'Rejected' ? 'red' : 'yellow') }}-700 mt-1">
+                            <i class="fas fa-comment mr-1"></i>{{ $labRequest->approval_notes }}
+                        </p>
+                    @endif
+                    
+                    @if(in_array(auth()->user()->role, ['Admin', 'Accountant']) && ($labRequest->approval_status ?? 'Pending Approval') === 'Pending Approval')
+                    <div class="mt-3 flex gap-2">
+                        <form action="{{ route('lab-requests.approve', $labRequest) }}" method="POST" class="inline">
+                            @csrf
+                            <button type="submit" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold text-sm">
+                                <i class="fas fa-check mr-1"></i>Approve
+                            </button>
+                        </form>
+                        <button type="button" onclick="showRejectForm()" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold text-sm">
+                            <i class="fas fa-times mr-1"></i>Reject
+                        </button>
+                    </div>
+                    <div id="reject-form" style="display: none;" class="mt-3">
+                        <form action="{{ route('lab-requests.reject', $labRequest) }}" method="POST">
+                            @csrf
+                            <textarea name="approval_notes" rows="3" class="w-full px-3 py-2 border rounded-lg mb-2" placeholder="Rejection reason (required)"></textarea>
+                            <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold text-sm">
+                                Submit Rejection
+                            </button>
+                        </form>
+                    </div>
+                    @endif
+                </div>
+                @endif
             </div>
         @endif
 
@@ -655,6 +713,9 @@
 </div>
 
 <script>
+function showRejectForm() {
+    document.getElementById('reject-form').style.display = document.getElementById('reject-form').style.display === 'none' ? 'block' : 'none';
+}
 function openCancelModal(requestId, requestType) {
     document.getElementById('cancelRequestId').value = requestId;
     document.getElementById('cancelRequestType').value = requestType;

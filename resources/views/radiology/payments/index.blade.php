@@ -4,6 +4,28 @@
 <div class="container mx-auto px-4 py-6">
     <h1 class="text-3xl font-bold text-gray-900 mb-6">Radiology Payments</h1>
 
+    <!-- Success/Error Messages -->
+    @if(session('success'))
+        <div class="mb-6 bg-gradient-to-r from-green-50 to-green-100 border-l-4 border-green-500 text-green-800 px-6 py-4 rounded-lg shadow-xl" role="alert" id="success-message">
+            <div class="flex items-center">
+                <i class="fas fa-check-circle mr-4 text-green-500 text-2xl"></i>
+                <div class="flex-1">
+                    <span class="font-bold text-lg block">{{ session('success') }}</span>
+                </div>
+            </div>
+        </div>
+    @endif
+    @if(session('error'))
+        <div class="mb-6 bg-gradient-to-r from-red-50 to-red-100 border-l-4 border-red-500 text-red-800 px-6 py-4 rounded-lg shadow-xl" role="alert">
+            <div class="flex items-center">
+                <i class="fas fa-exclamation-circle mr-4 text-red-500 text-2xl"></i>
+                <div class="flex-1">
+                    <span class="font-bold text-lg block">{{ session('error') }}</span>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <!-- Revenue Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
         <!-- Today's Revenue -->
@@ -299,7 +321,7 @@
                                        class="text-blue-600 hover:text-blue-900" title="View Details">
                                         <i class="fas fa-eye"></i> View
                                     </a>
-                                    @if($radiologyRequest->id)
+                                    @if($radiologyRequest->id && in_array(strtolower(auth()->user()->role), ['receptionist', 'admin', 'accountant']))
                                     <a href="{{ route('radiology.requests.pdf', ['radiologyRequest' => $radiologyRequest->id]) }}" 
                                        target="_blank"
                                        class="text-red-600 hover:text-red-900" title="Print PDF">
@@ -314,6 +336,20 @@
                                             <i class="fas fa-credit-card"></i> Pay
                                         </a>
                                         @endif
+                                        
+                                        {{-- Approve button: Show when status IN (Requested, Pending Payment) AND payment_status IN (Paid, Unpaid, Pending Payment) - EXCLUDE Partial --}}
+                                        @if(auth()->user()->role === 'Receptionist' 
+                                            && !$radiologyRequest->approved
+                                            && in_array($radiologyRequest->status, [\App\Models\RadiologyRequest::STATUS_REQUESTED, \App\Models\RadiologyRequest::STATUS_PENDING_PAYMENT])
+                                            && in_array($radiologyRequest->payment_status, ['Paid', 'Unpaid', 'Pending Payment']))
+                                            <form action="{{ route('radiology-requests.approve', $radiologyRequest) }}" method="POST" class="inline">
+                                                @csrf
+                                                <button type="submit" class="text-green-600 hover:text-green-900 font-medium" title="Approve Request">
+                                                    <i class="fas fa-check-circle"></i> Approve
+                                                </button>
+                                            </form>
+                                        @endif
+                                        
                                         {{-- Cancel button - Only for Receptionist, only if can be cancelled --}}
                                         @if(auth()->user()->role === 'Receptionist' && $radiologyRequest->canBeCancelled())
                                         <button onclick="openCancelModal({{ $radiologyRequest->id }}, 'radiology-request')" 

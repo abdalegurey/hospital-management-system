@@ -55,10 +55,12 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Service Type</label>
                     <select name="service_type" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Services</option>
+                        <option value="Appointment" @selected(($filters['service_type'] ?? '') === 'Appointment')>Appointment</option>
                         <option value="Lab" @selected(($filters['service_type'] ?? '') === 'Lab')>Lab</option>
                         <option value="Radiology" @selected(($filters['service_type'] ?? '') === 'Radiology')>Radiology</option>
                         <option value="Surgery" @selected(($filters['service_type'] ?? '') === 'Surgery')>Surgery</option>
                         <option value="Admission" @selected(($filters['service_type'] ?? '') === 'Admission')>Admission</option>
+                        <option value="Emergency" @selected(($filters['service_type'] ?? '') === 'Emergency')>Emergency</option>
                         <option value="Pharmacy" @selected(($filters['service_type'] ?? '') === 'Pharmacy')>Pharmacy</option>
                     </select>
                 </div>
@@ -81,6 +83,12 @@
         <!-- Bulk Print Form -->
         <form action="{{ route('patient-debts.print-bulk') }}" method="POST" id="bulkPrintForm">
             @csrf
+            @if(isset($filters['date_from']))
+                <input type="hidden" name="date_from" value="{{ $filters['date_from'] }}">
+            @endif
+            @if(isset($filters['date_to']))
+                <input type="hidden" name="date_to" value="{{ $filters['date_to'] }}">
+            @endif
             <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
                 <div class="p-4 bg-green-50 border-b border-green-200 flex items-center justify-between">
                     <div>

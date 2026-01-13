@@ -194,7 +194,7 @@
                                        class="text-blue-600 hover:text-blue-900" title="View Details">
                                         <i class="fas fa-eye"></i> View
                                     </a>
-                                    @if($radiologyRequest->id)
+                                    @if($radiologyRequest->id && in_array(strtolower(auth()->user()->role), ['receptionist', 'admin', 'accountant']))
                                     <a href="{{ route('radiology.requests.pdf', ['radiologyRequest' => $radiologyRequest->id]) }}" 
                                        target="_blank"
                                        class="text-red-600 hover:text-red-900" title="Print PDF">

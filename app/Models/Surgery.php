@@ -39,6 +39,7 @@ class Surgery extends Model
         'cancellation_reason',
         'cancelled_at',
         'cancelled_by',
+        'financial_account_id',
     ];
 
     protected $casts = [
@@ -162,6 +163,11 @@ class Surgery extends Model
     public function cancelledBy()
     {
         return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
+    public function financialAccount()
+    {
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
     }
 
     /**

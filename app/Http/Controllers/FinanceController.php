@@ -323,7 +323,7 @@ class FinanceController extends Controller
         
         $filename = 'expense-' . $expense->id . '-' . now()->format('Y-m-d') . '.pdf';
         
-        return $pdf->download($filename);
+        return $pdf->stream($filename);
     }
 
     /**

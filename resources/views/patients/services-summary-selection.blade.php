@@ -1,12 +1,14 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="py-6">
+<div class="py-0">
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
-        <div class="mb-6">
+        <!-- <div class="mb-1">
             <h1 class="text-3xl font-bold">Patient Services Summary</h1>
             <p class="text-gray-600 mt-2">Select services to include in the summary document</p>
-        </div>
+        </div> -->
+
+        <h1 class="text-3xl font-bold">Patient Services Summary</h1>
 
         @if(session('error'))
             <div class="mb-6 bg-red-100 border-l-4 border-red-500 text-red-700 px-4 py-3 rounded shadow-lg" role="alert">

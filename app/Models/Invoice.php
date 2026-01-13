@@ -118,6 +118,11 @@ class Invoice extends Model
         return $this->hasMany(InvoiceItem::class);
     }
 
+    public function radiologyRequests()
+    {
+        return $this->hasMany(RadiologyRequest::class, 'invoice_id');
+    }
+
     public function payments()
     {
         return $this->hasMany(Payment::class);

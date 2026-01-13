@@ -274,6 +274,30 @@ class FinancialAccountController extends Controller
 
         return response()->json($accounts);
     }
+
+    /**
+     * Show transaction details
+     */
+    public function showTransaction(FinancialTransaction $transaction)
+    {
+        // Load all relationships
+        $transaction->load([
+            'account',
+            'source',
+            'patient',
+            'doctor',
+            'creator',
+            'approver',
+            'editor',
+            'relatedTransfer'
+        ]);
+
+        // Get the account for authorization check
+        $account = $transaction->account;
+        $this->authorize('view', $account);
+
+        return view('financial-accounts.transaction-details', compact('transaction', 'account'));
+    }
 }
 
 

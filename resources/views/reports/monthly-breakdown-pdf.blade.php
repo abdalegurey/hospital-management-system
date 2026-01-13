@@ -48,7 +48,7 @@
         }
         .summary-item {
             display: table-cell;
-            width: 14.28%;
+            width: 11.11%;
             padding: 8px;
             text-align: center;
             background: white;
@@ -128,6 +128,15 @@
         .text-indigo {
             color: #6366f1;
         }
+        .text-red {
+            color: #dc2626;
+        }
+        .text-emerald {
+            color: #10b981;
+        }
+        .text-lime {
+            color: #84cc16;
+        }
         .footer {
             position: fixed;
             bottom: 0;
@@ -185,6 +194,11 @@
                         $displaySurgeryCount = $selectedMonthData['surgery_count'];
                         $displayRadiologyRevenue = $selectedMonthData['radiology_revenue'];
                         $displayRadiologyCount = $selectedMonthData['radiology_count'];
+                        $displayEmergencyRevenue = $selectedMonthData['emergency_revenue'] ?? 0;
+                        $displayEmergencyCount = $selectedMonthData['emergency_count'] ?? 0;
+                        $displayPharmacyRevenue = $selectedMonthData['pharmacy_revenue'] ?? 0;
+                        $displayPharmacyCount = $selectedMonthData['pharmacy_count'] ?? 0;
+                        $displayPharmacyProfit = $selectedMonthData['pharmacy_profit'] ?? 0;
                     @endphp
                     <div class="value">₹{{ number_format($displayLabRevenue, 2) }}</div>
                     <div class="sub-value">{{ $displayLabCount }} tests</div>
@@ -325,6 +339,11 @@
                     <th>Rad</th>
                     <th>Admission Rev</th>
                     <th>Adm</th>
+                    <th>Emergency Rev</th>
+                    <th>Emer</th>
+                    <th>Pharmacy Rev</th>
+                    <th>Pharm</th>
+                    <th>Pharmacy Profit</th>
                     <th>Total</th>
                 </tr>
             </thead>
@@ -342,6 +361,11 @@
                         <td>{{ $data['radiology_count'] ?? 0 }}</td>
                         <td class="text-indigo">₹{{ number_format($data['admission_revenue'] ?? 0, 2) }}</td>
                         <td>{{ $data['admission_count'] ?? 0 }}</td>
+                        <td class="text-red">₹{{ number_format($data['emergency_revenue'] ?? 0, 2) }}</td>
+                        <td>{{ $data['emergency_count'] ?? 0 }}</td>
+                        <td class="text-emerald">₹{{ number_format($data['pharmacy_revenue'] ?? 0, 2) }}</td>
+                        <td>{{ $data['pharmacy_count'] ?? 0 }}</td>
+                        <td class="text-lime">₹{{ number_format($data['pharmacy_profit'] ?? 0, 2) }}</td>
                         <td class="text-green"><strong>₹{{ number_format($data['total_revenue'], 2) }}</strong></td>
                     </tr>
                 @endforeach
@@ -357,6 +381,11 @@
                     <td>{{ $yearlyRadiologyCount }}</td>
                     <td class="text-indigo">₹{{ number_format($yearlyAdmissionRevenue ?? 0, 2) }}</td>
                     <td>{{ $yearlyAdmissionCount ?? 0 }}</td>
+                    <td class="text-red">₹{{ number_format($yearlyEmergencyRevenue ?? 0, 2) }}</td>
+                    <td>{{ $yearlyEmergencyCount ?? 0 }}</td>
+                    <td class="text-emerald">₹{{ number_format($yearlyPharmacyRevenue ?? 0, 2) }}</td>
+                    <td>{{ $yearlyPharmacyCount ?? 0 }}</td>
+                    <td class="text-lime">₹{{ number_format($yearlyPharmacyProfit ?? 0, 2) }}</td>
                     <td class="text-green">₹{{ number_format($yearlyTotal, 2) }}</td>
                 </tr>
             </tbody>

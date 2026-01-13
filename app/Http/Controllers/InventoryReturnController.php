@@ -127,7 +127,7 @@ class InventoryReturnController extends Controller
             // Create financial transaction for refund
             FinancialTransaction::create([
                 'financial_account_id' => $account->id,
-                'transaction_type' => 'debit',
+                'transaction_type' => 'expense',
                 'amount' => $returnAmount,
                 'source_type' => PharmacyReturn::class,
                 'source_id' => (string) $return->id,

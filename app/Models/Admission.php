@@ -34,6 +34,7 @@ class Admission extends Model
 		'discharge_notes',
 		'admitted_by',
 		'discharged_by',
+		'financial_account_id',
 	];
 
 	protected $casts = [
@@ -154,6 +155,11 @@ class Admission extends Model
 	public function ward()
 	{
 		return $this->belongsTo(Ward::class);
+	}
+
+	public function financialAccount()
+	{
+		return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
 	}
 
 	public function admittedBy()

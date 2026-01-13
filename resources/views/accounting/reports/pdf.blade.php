@@ -292,6 +292,109 @@
     </div>
     @endif
 
+    <!-- Unpaid & Partially Paid Invoices Table -->
+    @php
+        $allInvoiceDetails = $breakdown['invoice_details'] ?? [];
+        $invoiceDetails = collect($allInvoiceDetails)->filter(function($invoice) {
+            return isset($invoice['status']) && in_array($invoice['status'], ['Unpaid', 'Partially Paid']);
+        })->values()->all();
+    @endphp
+    @if(!empty($invoiceDetails))
+    <div class="breakdown-section">
+        <h2 style="font-size: 14px; margin-bottom: 10px; color: #1f2937;">Unpaid & Partially Paid Invoices</h2>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th style="width: 15%;">Invoice #</th>
+                    <th style="width: 12%;">Type</th>
+                    <th style="width: 10%;">Date</th>
+                    <th style="width: 18%;">Customer/Supplier</th>
+                    <th class="right" style="width: 12%;">Total Amount</th>
+                    <th class="right" style="width: 12%;">Amount Paid</th>
+                    <th class="right" style="width: 12%;">Balance</th>
+                    <th class="center" style="width: 9%;">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($invoiceDetails as $invoice)
+                <tr>
+                    <td style="font-size: 8px;">{{ $invoice['invoice_number'] ?? 'N/A' }}</td>
+                    <td style="font-size: 8px;">{{ $invoice['type'] ?? 'N/A' }}</td>
+                    <td style="font-size: 8px;">{{ $invoice['invoice_date'] ?? 'N/A' }}</td>
+                    <td style="font-size: 8px;">{{ mb_substr($invoice['customer'] ?? 'N/A', 0, 20) }}</td>
+                    <td class="right" style="font-size: 8px;">${{ number_format($invoice['total_amount'] ?? 0, 2) }}</td>
+                    <td class="right" style="font-size: 8px; color: #059669;">${{ number_format($invoice['amount_paid'] ?? 0, 2) }}</td>
+                    <td class="right" style="font-size: 8px; color: #dc2626;">${{ number_format($invoice['remaining_balance'] ?? 0, 2) }}</td>
+                    <td class="center">
+                        @php
+                            $status = $invoice['status'] ?? 'Unpaid';
+                            $statusClass = $status === 'Paid' ? 'status-paid' : ($status === 'Partially Paid' ? 'status-partial' : 'status-unpaid');
+                        @endphp
+                        <span class="status-badge {{ $statusClass }}">{{ $status }}</span>
+                    </td>
+                </tr>
+                @endforeach
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="4" class="right"><strong>Total:</strong></td>
+                    <td class="right"><strong>${{ number_format(collect($invoiceDetails)->sum('total_amount'), 2) }}</strong></td>
+                    <td class="right" style="color: #059669;"><strong>${{ number_format(collect($invoiceDetails)->sum('amount_paid'), 2) }}</strong></td>
+                    <td class="right" style="color: #dc2626;"><strong>${{ number_format(collect($invoiceDetails)->sum('remaining_balance'), 2) }}</strong></td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    @endif
+
+    <!-- Expenses Table -->
+    @php
+        $expenseDetails = $breakdown['expense_details'] ?? [];
+    @endphp
+    @if(!empty($expenseDetails))
+    <div class="breakdown-section">
+        <h2 style="font-size: 14px; margin-bottom: 10px; color: #1f2937;">All Expenses</h2>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th style="width: 12%;">Expense #</th>
+                    <th style="width: 10%;">Type</th>
+                    <th style="width: 10%;">Date</th>
+                    <th style="width: 20%;">Description</th>
+                    <th style="width: 12%;">Expense Type</th>
+                    <th style="width: 10%;">Vendor</th>
+                    <th class="right" style="width: 10%;">Amount</th>
+                    <th style="width: 8%;">Payment Method</th>
+                    <th style="width: 8%;">Account</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($expenseDetails as $expense)
+                <tr>
+                    <td style="font-size: 8px;">{{ $expense['expense_number'] ?? 'N/A' }}</td>
+                    <td style="font-size: 8px;">{{ $expense['type'] ?? 'N/A' }}</td>
+                    <td style="font-size: 8px;">{{ $expense['expense_date'] ?? 'N/A' }}</td>
+                    <td style="font-size: 8px;">{{ mb_substr($expense['description'] ?? 'N/A', 0, 25) }}</td>
+                    <td style="font-size: 8px;">{{ mb_substr($expense['expense_type'] ?? 'N/A', 0, 15) }}</td>
+                    <td style="font-size: 8px;">{{ mb_substr($expense['vendor'] ?? 'N/A', 0, 12) }}</td>
+                    <td class="right" style="font-size: 8px; color: #dc2626;">${{ number_format($expense['amount'] ?? 0, 2) }}</td>
+                    <td style="font-size: 8px;">{{ mb_substr($expense['payment_method'] ?? 'N/A', 0, 10) }}</td>
+                    <td style="font-size: 8px;">{{ mb_substr($expense['account'] ?? 'N/A', 0, 10) }}</td>
+                </tr>
+                @endforeach
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="6" class="right"><strong>Total:</strong></td>
+                    <td class="right" style="color: #dc2626;"><strong>${{ number_format(collect($expenseDetails)->sum('amount'), 2) }}</strong></td>
+                    <td colspan="2"></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    @endif
+
     <!-- Profit & Loss Summary -->
     <div class="summary-section">
         <h2>Profit & Loss Summary</h2>

@@ -42,6 +42,10 @@
                            class="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
                             <i class="fas fa-file-alt mr-2"></i>Patient Services Summary
                         </a>
+                        <a href="{{ route('patients.unified-services', $patient) }}"
+                           class="inline-flex items-center px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700">
+                            <i class="fas fa-list-alt mr-2"></i>All Services
+                        </a>
                     @endif
                 </div>
             </div>
@@ -113,6 +117,13 @@
                                 Create Radiology Request
                                 <i class="fas fa-x-ray ml-2"></i>
                             </a>
+                            @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
+                            <a href="{{ route('emergency-billings.create', ['patient_id' => $patient->id]) }}"
+                               class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
+                                Create Emergency Billing
+                                <i class="fas fa-ambulance ml-2"></i>
+                            </a>
+                            @endif
                         </div>
                     </div>
 

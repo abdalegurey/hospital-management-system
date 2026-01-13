@@ -9,6 +9,7 @@ use App\Models\Doctor;
 use App\Models\SurgeryFile;
 use App\Events\SurgeryScheduled;
 use App\Services\InvoiceService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -68,14 +69,40 @@ class SurgeryController extends Controller
     {
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::orderBy('first_name')->get();
+        
+        // Get appointment_id from URL parameter FIRST
+        $appointmentIdFromUrl = $request->get('appointment_id');
+        
+        // Get appointments for selection (Scheduled status)
         $appointments = Appointment::with(['patient', 'doctor'])
             ->where('status', 'Scheduled')
             ->orderBy('appointment_date', 'desc')
             ->get();
+        
+        // If appointment_id is in URL, load the appointment and add it to the list if not already there
+        $selectedAppointment = null;
+        if ($appointmentIdFromUrl) {
+            $selectedAppointment = Appointment::with(['patient', 'doctor'])->find($appointmentIdFromUrl);
+            if ($selectedAppointment) {
+                // Auto-fill patient_id and doctor_id from appointment if not already set
+                if (!$request->get('patient_id')) {
+                    $request->merge(['patient_id' => $selectedAppointment->patient_id]);
+                }
+                if (!$request->get('doctor_id')) {
+                    $request->merge(['doctor_id' => $selectedAppointment->doctor_id]);
+                }
+                
+                // Add the appointment to the list if it's not already there (e.g., if status is not "Scheduled")
+                if (!$appointments->contains('id', $selectedAppointment->id)) {
+                    $appointments->prepend($selectedAppointment);
+                }
+            }
+        }
 
         $prefill = [
             'patient_id' => $request->get('patient_id'),
             'doctor_id' => $request->get('doctor_id'),
+            'appointment_id' => $appointmentIdFromUrl,
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
         ];
 
@@ -87,8 +114,11 @@ class SurgeryController extends Controller
      */
     public function store(Request $request)
     {
+        $user = Auth::user();
+        $isDoctor = $user->role === 'Doctor';
+        
         $validated = $request->validate([
-            'appointment_id' => 'nullable|exists:appointments,id',
+            'appointment_id' => ($isDoctor ? 'required' : 'nullable') . '|exists:appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
             'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
@@ -127,8 +157,17 @@ class SurgeryController extends Controller
         // CRITICAL: Default status must be "Pending Payment" for new requests
         $validated['status'] = 'Pending Payment';
         
-        // Ensure appointment_id is null if not provided
-        if (empty($validated['appointment_id'])) {
+        // Handle appointment_id - Laravel validation with 'nullable' removes empty strings
+        $rawAppointmentId = $request->input('appointment_id');
+        if ($rawAppointmentId !== null && $rawAppointmentId !== '' && $rawAppointmentId !== '0') {
+            $validated['appointment_id'] = (int) $rawAppointmentId;
+            
+            // Verify the appointment exists
+            $appointment = Appointment::find($validated['appointment_id']);
+            if (!$appointment) {
+                return back()->withErrors(['appointment_id' => 'Selected appointment does not exist.'])->withInput();
+            }
+        } else {
             $validated['appointment_id'] = null;
         }
 
@@ -298,7 +337,7 @@ class SurgeryController extends Controller
     {
         $surgery->load(['patient', 'doctor', 'paymentReceivedBy', 'appointment.doctor']);
         $pdf = \PDF::loadView('surgeries.pdf', compact('surgery'))->setPaper('a4', 'portrait');
-        return $pdf->download('surgery-' . $surgery->id . '-receipt.pdf');
+        return $pdf->stream('surgery-' . $surgery->id . '-receipt.pdf');
     }
 
     /**
@@ -311,7 +350,7 @@ class SurgeryController extends Controller
         $pdf = \PDF::loadView('surgeries.invoice-pdf', compact('surgery'))
             ->setPaper('a4', 'portrait');
         
-        return $pdf->download('Surgery_Invoice_' . $surgery->id . '.pdf');
+        return $pdf->stream('Surgery_Invoice_' . $surgery->id . '.pdf');
     }
 
     /**
@@ -338,6 +377,35 @@ class SurgeryController extends Controller
         $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy', 'appointment.doctor']);
         
         return view('surgeries.receptionist-invoice-print', compact('surgery'));
+    }
+
+    /**
+     * Generate Receptionist Invoice PDF
+     */
+    public function generateReceptionistInvoicePDF(Surgery $surgery)
+    {
+        // Access control: Only Receptionist, Admin, and Doctor can view
+        $user = auth()->user();
+        if (!in_array(strtolower($user->role), ['receptionist', 'admin', 'doctor'])) {
+            abort(403, 'Unauthorized access. Only Receptionist, Admin, and Doctor can view this document.');
+        }
+        
+        // Increase execution time limit for PDF generation
+        set_time_limit(300); // 5 minutes
+        
+        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy', 'appointment.doctor']);
+        
+        try {
+            $pdf = Pdf::loadView('surgeries.receptionist-invoice-print', compact('surgery'))
+                ->setPaper('a5', 'portrait')
+                ->setOption('enable-local-file-access', true)
+                ->setOption('isRemoteEnabled', true);
+            
+            return $pdf->stream('Receptionist_Invoice_Surgery_' . $surgery->id . '.pdf');
+        } catch (\Exception $e) {
+            \Log::error('PDF Generation Error: ' . $e->getMessage());
+            return redirect()->back()->with('error', 'Failed to generate PDF: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -374,6 +442,29 @@ class SurgeryController extends Controller
         $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy', 'appointment.doctor']);
         
         return view('surgeries.patient-letter-print', compact('surgery'));
+    }
+
+    /**
+     * Generate Patient Letter PDF with Signatures
+     */
+    public function generatePatientLetterPDF(Surgery $surgery)
+    {
+        // Increase execution time limit for PDF generation
+        set_time_limit(300); // 5 minutes
+        
+        $surgery->load(['patient', 'doctor', 'receptionist', 'paymentReceivedBy', 'appointment.doctor']);
+        
+        try {
+            $pdf = Pdf::loadView('surgeries.patient-letter-print', compact('surgery'))
+                ->setPaper('a4', 'portrait')
+                ->setOption('enable-local-file-access', true)
+                ->setOption('isRemoteEnabled', true);
+            
+            return $pdf->stream('Patient_Letter_Surgery_' . $surgery->id . '.pdf');
+        } catch (\Exception $e) {
+            \Log::error('PDF Generation Error: ' . $e->getMessage());
+            return redirect()->back()->with('error', 'Failed to generate PDF: ' . $e->getMessage());
+        }
     }
 
     /**

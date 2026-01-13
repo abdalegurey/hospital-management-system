@@ -15,6 +15,7 @@ class PharmacyInvoice extends Model
         'sale_type',
         'prescription_id',
         'patient_id',
+        'customer_id',
         'customer_name',
         'customer_phone',
         'items',
@@ -51,6 +52,11 @@ class PharmacyInvoice extends Model
     public function patient()
     {
         return $this->belongsTo(Patient::class);
+    }
+
+    public function customer()
+    {
+        return $this->belongsTo(PharmacyCustomer::class, 'customer_id');
     }
 
     public function pharmacist()

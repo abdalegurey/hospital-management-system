@@ -29,13 +29,13 @@
             text-align: center;
             background: white;
             border-bottom: 2px solid #e5e7eb;
-            margin-bottom: 15px;
+            margin-bottom: 5px;
             overflow: hidden;
         }
         .pdf-header img {
             width: 100% !important;
             max-width: 100% !important;
-            height: auto !important;
+            height: 65px !important;
             display: block;
             margin: 0 !important;
             padding: 0 !important;
@@ -43,7 +43,7 @@
         }
         /* Content wrapper - starts below image with proper spacing */
         .pdf-content {
-            padding: 10px 20px 40px 20px;
+            padding: 5px 20px 40px 20px;
             margin-top: 0;
         }
         /* Footer */
@@ -68,7 +68,6 @@
     <div class="pdf-header">
         <img src="{{ public_path('assets/images/Screenshot 2025-12-24 101443.png') }}" alt="Hospital Header">
     </div>
-
     <!-- Main Content - Starts below header image -->
     <div class="pdf-content">
         @yield('content')

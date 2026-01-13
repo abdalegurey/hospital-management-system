@@ -4,342 +4,527 @@
 
 @section('styles')
 <style>
-    * {
-        margin: 0;
-        padding: 0;
-        box-sizing: border-box;
-    }
-    body {
-        font-family: 'DejaVu Sans', Arial, sans-serif;
-        font-size: 12px;
-        line-height: 1.4;
-        color: #333;
-    }
-    .invoice-header {
-        text-align: center;
-        padding: 15px;
-        background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
-        color: white;
-        margin-bottom: 20px;
-        border-radius: 5px;
-    }
-    .invoice-header h1 {
-        font-size: 24px;
-        margin-bottom: 5px;
-    }
-    .invoice-header p {
-        font-size: 12px;
-        opacity: 0.9;
-    }
-    .invoice-section {
-        margin-bottom: 40px;
-        page-break-inside: avoid;
-    }
-    .invoice-info {
-        display: table;
-        width: 100%;
-        margin-bottom: 20px;
-    }
-    .invoice-info-left {
-        display: table-cell;
-        width: 50%;
-        vertical-align: top;
-    }
-    .invoice-info-right {
-        display: table-cell;
-        width: 50%;
-        vertical-align: top;
-        text-align: right;
-    }
-    .patient-info {
-        background: #f3f4f6;
-        padding: 15px;
-        margin-bottom: 15px;
-        border-radius: 5px;
-    }
-    .patient-info h3 {
-        font-size: 14px;
-        margin-bottom: 10px;
-        color: #1f2937;
-        font-weight: bold;
-    }
-    .detail-row {
-        display: table;
-        width: 100%;
-        margin-bottom: 5px;
-    }
-    .detail-label {
-        display: table-cell;
-        width: 40%;
-        font-weight: bold;
-        color: #666;
-        font-size: 10px;
-    }
-    .detail-value {
-        display: table-cell;
-        width: 60%;
-        color: #1f2937;
-    }
-    .amount-summary {
-        background: white;
-        border: 2px solid #2563eb;
-        padding: 15px;
-        border-radius: 5px;
-        margin: 15px 0;
-    }
-    .amount-row {
-        display: table;
-        width: 100%;
-        margin-bottom: 8px;
-    }
-    .amount-label {
-        display: table-cell;
-        width: 70%;
-        font-weight: bold;
-        color: #666;
-    }
-    .amount-value {
-        display: table-cell;
-        width: 30%;
-        text-align: right;
-        font-weight: bold;
-        color: #1f2937;
-    }
-    .total-row {
-        border-top: 2px solid #2563eb;
-        padding-top: 8px;
-        margin-top: 8px;
-    }
-    .status-badge {
-        padding: 5px 10px;
-        border-radius: 3px;
-        font-size: 10px;
-        font-weight: bold;
-        display: inline-block;
-    }
-    .status-unpaid { background-color: #fee2e2; color: #991b1b; }
-    .status-partial { background-color: #fef3c7; color: #92400e; }
-    .page-break {
-        page-break-after: always;
-    }
-    .summary-section {
-        background: #f9fafb;
-        padding: 20px;
-        border-radius: 5px;
-        margin-top: 30px;
-        page-break-inside: avoid;
-    }
-    .summary-table {
-        width: 100%;
-        border-collapse: collapse;
-        margin-top: 15px;
-    }
-    .summary-table th {
-        background-color: #1f2937;
-        color: white;
-        padding: 10px;
-        text-align: left;
-        font-size: 10px;
-        font-weight: bold;
-    }
-    .summary-table td {
-        padding: 8px;
-        border-bottom: 1px solid #e5e7eb;
-        font-size: 10px;
-    }
-    .summary-table tfoot {
-        background-color: #f3f4f6;
-        font-weight: bold;
-    }
-    .summary-table tfoot td {
-        border-top: 2px solid #1f2937;
-        padding: 10px;
-    }
+@page {
+    margin: 10mm;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: DejaVu Sans, Arial, sans-serif;
+    font-size: 10.5px;
+    line-height: 1.35;
+    color: #111;
+}
+
+/* ================= HEADER ================= */
+.invoice-header {
+    text-align: center;
+    padding: 10px;
+    background: #1e40af;
+    color: #fff;
+    margin-bottom: 10px;
+    border-radius: 4px;
+}
+.invoice-header h1 {
+    font-size: 16px;
+}
+.invoice-header p {
+    font-size: 10px;
+    margin-top: 3px;
+}
+
+================= INVOICE =================
+/* .invoice-page {
+    page-break-after: always;
+} */
+
+.invoice-page:last-child {
+    page-break-after: auto;
+}
+
+.invoice-title {
+    background: #e5e7eb;
+    padding: 6px;
+    margin-bottom: 8px;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: bold;
+}
+
+/* ================= INFO ================= */
+.info-table {
+    width: 100%;
+    margin-bottom: 6px;
+}
+.info-table td {
+    vertical-align: top;
+    font-size: 10px;
+}
+
+.status {
+    font-size: 9px;
+    padding: 3px 6px;
+    border-radius: 3px;
+    font-weight: bold;
+}
+.unpaid { background:#fee2e2;color:#991b1b; }
+.partial { background:#fef3c7;color:#92400e; }
+
+/* ================= PATIENT ================= */
+.patient-box {
+    background: #f3f4f6;
+    padding: 6px;
+    margin-bottom: 6px;
+    border-radius: 4px;
+}
+.patient-box strong {
+    display: inline-block;
+    width: 40%;
+}
+
+/* ================= AMOUNT ================= */
+.amount-box {
+    border: 1.5px solid #2563eb;
+    padding: 6px;
+    border-radius: 4px;
+}
+.amount-row {
+    width: 100%;
+}
+.amount-row td {
+    font-size: 10px;
+}
+.balance {
+    font-size: 14px;
+    color: #dc2626;
+    font-weight: bold;
+}
+
+/* ================= ALERT ================= */
+.alert {
+    margin-top: 6px;
+    padding: 8px;
+    border-radius: 4px;
+    text-align: center;
+    font-weight: bold;
+}
+.alert.unpaid { background:#fee2e2; color:#991b1b; }
+.alert.partial { background:#fef3c7; color:#92400e; }
+
+/* ================= SUMMARY ================= */
+.summary-page {
+    page-break-before: always;
+}
+
+.summary-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+    font-size: 10px;
+}
+.summary-table th {
+    background: #1f2937;
+    color: #fff;
+    padding: 5px;
+}
+.summary-table td {
+    padding: 5px;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+/* ================= SERVICES TABLE ================= */
+.services-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0;
+    font-size: 9.5px;
+}
+.services-table th {
+    background: #2563eb;
+    color: white;
+    padding: 6px 5px;
+    text-align: left;
+    font-weight: bold;
+    font-size: 9px;
+}
+.services-table th.text-right {
+    text-align: right;
+}
+.services-table td {
+    padding: 5px;
+    border-bottom: 1px solid #e5e7eb;
+    font-size: 9px;
+}
+.services-table tr:last-child td {
+    border-bottom: none;
+}
+.services-table .text-right {
+    text-align: right;
+}
+.services-table .text-bold {
+    font-weight: bold;
+}
+.services-summary-row {
+    background: #f3f4f6;
+    font-weight: bold;
+}
+.services-total-row {
+    background: #dbeafe;
+    font-weight: bold;
+    font-size: 9.5px;
+}
 </style>
 @endsection
 
 @section('content')
+
 <div class="invoice-header">
     <h1>HOSPITAL MANAGEMENT SYSTEM</h1>
-    <p>Bulk Invoice Collection - {{ $debts->count() }} Invoices</p>
-    <p>Generated on {{ now()->format('M d, Y H:i:s') }}</p>
-    @if($debts->count() > 0)
-    <p style="font-size: 10px; margin-top: 5px; opacity: 0.9;">
-        Invoices: 
-        @foreach($debts as $d)
-            {{ $d['service_type'] }}-{{ $d['reference_id'] }}@if(!$loop->last), @endif
-        @endforeach
-    </p>
-    @endif
+    <p>Bulk Invoice Collection ({{ $debts->count() }})</p>
+    <p>Generated: {{ now()->format('M d, Y H:i') }}</p>
 </div>
 
 @php
-    $invoiceNumber = 1;
-    
-    // Ensure all debt values are properly cast to float and recalculate balances
-    $debts = $debts->map(function($debt) {
-        $totalAmount = (float)($debt['total_amount'] ?? 0);
-        $paidAmount = (float)($debt['paid_amount'] ?? 0);
-        // Always recalculate balance: balance = total - paid (cannot be negative)
-        $calculatedBalance = max(0, $totalAmount - $paidAmount);
-        
-        $debt['total_amount'] = $totalAmount;
-        $debt['paid_amount'] = $paidAmount;
-        $debt['balance'] = $calculatedBalance; // Use recalculated balance for consistency
-        return $debt;
-    });
-    
-    // Calculate grand totals using collection sum for accuracy
-    $grandTotal = $debts->sum('total_amount');
-    $grandPaid = $debts->sum('paid_amount');
-    $grandBalance = $debts->sum('balance');
+$index = 1;
 @endphp
 
 @foreach($debts as $debt)
-<div class="invoice-section {{ !$loop->last ? 'page-break' : '' }}">
-    <div style="background: #e5e7eb; padding: 10px; border-radius: 5px; margin-bottom: 15px;">
-        <h2 style="font-size: 16px; color: #1f2937;">Invoice #{{ $invoiceNumber }} of {{ $debts->count() }}</h2>
+@php
+$total = (float)$debt['total_amount'];
+$paid  = (float)$debt['paid_amount'];
+$bal   = max(0, $total - $paid);
+@endphp
+
+<div class="invoice-page">
+
+    <div class="invoice-title">
+        Invoice {{ $index }} of {{ $debts->count() }}
     </div>
 
-    <div class="invoice-info">
-        <div class="invoice-info-left">
-            <h3>Invoice Information</h3>
-            <p>
-                <strong>Reference ID:</strong> {{ $debt['reference_id'] }}<br>
-                <strong>Service Type:</strong> {{ $debt['service_type'] }}<br>
-                <strong>Date:</strong> {{ \Carbon\Carbon::parse($debt['date'])->format('M d, Y') }}<br>
-            </p>
-        </div>
-        <div class="invoice-info-right">
-            <p>
-                <strong>Payment Status:</strong><br>
-                @php
-                    $statusClass = $debt['payment_status'] === 'Unpaid' ? 'status-unpaid' : 'status-partial';
-                @endphp
-                <span class="status-badge {{ $statusClass }}">{{ $debt['payment_status'] }}</span>
-            </p>
-        </div>
+    <table class="info-table">
+        <tr>
+            <td width="70%">
+                <strong>Ref:</strong> {{ $debt['reference_id'] }}<br>
+                <strong>Service:</strong> {{ $debt['service_type'] }}<br>
+                <strong>Date:</strong> {{ \Carbon\Carbon::parse($debt['date'])->format('M d, Y') }}
+            </td>
+            <td width="30%" align="right">
+                <span class="status {{ $debt['payment_status']=='Unpaid'?'unpaid':'partial' }}">
+                    {{ $debt['payment_status'] }}
+                </span>
+            </td>
+        </tr>
+    </table>
+
+    <div class="patient-box">
+        <strong>Name:</strong> {{ $debt['patient_name'] }}<br>
+        <strong>ID:</strong> #{{ $debt['patient_id'] }}
     </div>
 
-    <div class="patient-info">
-        <h3>Patient Information</h3>
-        <div class="detail-row">
-            <div class="detail-label">Patient Name:</div>
-            <div class="detail-value">{{ $debt['patient_name'] }}</div>
-        </div>
-        <div class="detail-row">
-            <div class="detail-label">Patient ID:</div>
-            <div class="detail-value">#{{ $debt['patient_id'] }}</div>
-        </div>
-    </div>
-
-    @php
-        // Recalculate balance to ensure accuracy
-        $invoiceTotal = (float)($debt['total_amount'] ?? 0);
-        $invoicePaid = (float)($debt['paid_amount'] ?? 0);
-        $invoiceBalance = max(0, $invoiceTotal - $invoicePaid);
-    @endphp
-    
-    <div class="amount-summary">
-        <div class="amount-row">
-            <div class="amount-label">Total Amount:</div>
-            <div class="amount-value">₹{{ number_format($invoiceTotal, 2) }}</div>
-        </div>
-        @if($invoicePaid > 0)
-        <div class="amount-row">
-            <div class="amount-label">Amount Paid:</div>
-            <div class="amount-value" style="color: #059669;">₹{{ number_format($invoicePaid, 2) }}</div>
-        </div>
-        @endif
-        <div class="amount-row total-row">
-            <div class="amount-label">Balance Due:</div>
-            <div class="amount-value" style="color: #dc2626; font-size: 16px;">₹{{ number_format($invoiceBalance, 2) }}</div>
-        </div>
-    </div>
-
-    @if($debt['payment_status'] === 'Unpaid')
-    <div style="background: #fee2e2; padding: 15px; border-radius: 5px; margin-top: 15px; text-align: center;">
-        <p style="color: #991b1b; font-weight: bold; font-size: 14px;">
-            ⚠️ UNPAID - Balance: ₹{{ number_format($invoiceBalance, 2) }}
-        </p>
-    </div>
-    @else
-    <div style="background: #fef3c7; padding: 15px; border-radius: 5px; margin-top: 15px; text-align: center;">
-        <p style="color: #92400e; font-weight: bold; font-size: 14px;">
-            ⚠️ PARTIAL - Remaining: ₹{{ number_format($invoiceBalance, 2) }}
-        </p>
+    @if(isset($emergencyBillings[$debt['id']]) && $emergencyBillings[$debt['id']] && $emergencyBillings[$debt['id']]->services->count() > 0)
+    @php $emergencyBilling = $emergencyBillings[$debt['id']]; @endphp
+    <!-- Emergency Services Table -->
+    <div style="margin: 8px 0;">
+        <h3 style="font-size: 11px; font-weight: bold; margin-bottom: 5px; color: #1f2937;">Emergency Services Rendered</h3>
+        <table class="services-table">
+            <thead>
+                <tr>
+                    <th style="width: 8%;">#</th>
+                    <th style="width: 67%;">Service Name</th>
+                    <th style="width: 25%;" class="text-right">Price</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($emergencyBilling->services as $index => $service)
+                <tr>
+                    <td>{{ $index + 1 }}</td>
+                    <td>{{ $service->service_name }}</td>
+                    <td class="text-right">₹{{ number_format($service->pivot->service_price ?? $service->price ?? 0, 2) }}</td>
+                </tr>
+                @endforeach
+                <tr class="services-summary-row">
+                    <td colspan="2" class="text-bold">Subtotal</td>
+                    <td class="text-right text-bold">₹{{ number_format($emergencyBilling->subtotal ?? 0, 2) }}</td>
+                </tr>
+                @if(($emergencyBilling->discount ?? 0) > 0)
+                <tr>
+                    <td colspan="2" class="text-bold" style="color: #dc2626;">Discount</td>
+                    <td class="text-right text-bold" style="color: #dc2626;">-₹{{ number_format($emergencyBilling->discount ?? 0, 2) }}</td>
+                </tr>
+                @endif
+                <tr class="services-total-row">
+                    <td colspan="2">Total Amount</td>
+                    <td class="text-right">₹{{ number_format($emergencyBilling->total_amount ?? 0, 2) }}</td>
+                </tr>
+            </tbody>
+        </table>
     </div>
     @endif
 
-    @php
-        $invoiceNumber++;
+    @if(isset($pharmacyInvoices[$debt['id']]) && $pharmacyInvoices[$debt['id']])
+    @php 
+        $pharmacyInvoice = $pharmacyInvoices[$debt['id']];
+        // Get items from items array or from sales relationship
+        $items = $pharmacyInvoice->items ?? [];
+        // If items is empty, try to get from sales
+        if (empty($items) && $pharmacyInvoice->sales && $pharmacyInvoice->sales->count() > 0) {
+            $items = $pharmacyInvoice->sales->map(function($sale) {
+                return [
+                    'medicine_name' => $sale->medicine_name ?? 'N/A',
+                    'quantity' => $sale->quantity ?? 1,
+                    'unit_price' => $sale->unit_price ?? 0,
+                    'total' => $sale->total_amount ?? ($sale->unit_price ?? 0) * ($sale->quantity ?? 1),
+                ];
+            })->toArray();
+        }
     @endphp
+    @if(!empty($items) && count($items) > 0)
+    <!-- Pharmacy Medicines Table -->
+    <div style="margin: 8px 0;">
+        <h3 style="font-size: 11px; font-weight: bold; margin-bottom: 5px; color: #1f2937;">Medicines/Items</h3>
+        <table class="services-table">
+            <thead>
+                <tr>
+                    <th style="width: 8%;">#</th>
+                    <th style="width: 47%;">Medicine Name</th>
+                    <th style="width: 15%;" class="text-right">Qty</th>
+                    <th style="width: 15%;" class="text-right">Unit Price</th>
+                    <th style="width: 15%;" class="text-right">Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($items as $index => $item)
+                <tr>
+                    <td>{{ $index + 1 }}</td>
+                    <td>{{ $item['medicine_name'] ?? $item['item_name'] ?? 'N/A' }}</td>
+                    <td class="text-right">{{ $item['quantity'] ?? 1 }}</td>
+                    <td class="text-right">₹{{ number_format($item['unit_price'] ?? 0, 2) }}</td>
+                    <td class="text-right">₹{{ number_format($item['total'] ?? ($item['unit_price'] ?? 0) * ($item['quantity'] ?? 1), 2) }}</td>
+                </tr>
+                @endforeach
+                <tr class="services-summary-row">
+                    <td colspan="4" class="text-bold">Subtotal</td>
+                    <td class="text-right text-bold">₹{{ number_format($pharmacyInvoice->subtotal ?? 0, 2) }}</td>
+                </tr>
+                @if(($pharmacyInvoice->tax ?? 0) > 0)
+                <tr>
+                    <td colspan="4" class="text-bold">Tax</td>
+                    <td class="text-right text-bold">₹{{ number_format($pharmacyInvoice->tax ?? 0, 2) }}</td>
+                </tr>
+                @endif
+                @if(($pharmacyInvoice->discount ?? 0) > 0)
+                <tr>
+                    <td colspan="4" class="text-bold" style="color: #dc2626;">Discount</td>
+                    <td class="text-right text-bold" style="color: #dc2626;">-₹{{ number_format($pharmacyInvoice->discount ?? 0, 2) }}</td>
+                </tr>
+                @endif
+                <tr class="services-total-row">
+                    <td colspan="4">Total Amount</td>
+                    <td class="text-right">₹{{ number_format($pharmacyInvoice->grand_total ?? 0, 2) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    @endif
+    @endif
+
+    @if(isset($labRequests[$debt['id']]) && $labRequests[$debt['id']])
+    @php 
+        $labRequest = $labRequests[$debt['id']];
+        $testDetails = $labRequest->testDetails ?? collect();
+        // If testDetails is empty, try to get from selected_tests
+        if ($testDetails->isEmpty() && $labRequest->selected_tests) {
+            $testDetails = \App\Models\LabTestManagement::whereIn('id', $labRequest->selected_tests)->get();
+        }
+    @endphp
+    @if($testDetails->isNotEmpty())
+    <!-- Lab Tests Table -->
+    <div style="margin: 8px 0;">
+        <h3 style="font-size: 11px; font-weight: bold; margin-bottom: 5px; color: #1f2937;">Lab Tests</h3>
+        <table class="services-table">
+            <thead>
+                <tr>
+                    <th style="width: 8%;">#</th>
+                    <th style="width: 67%;">Test Name</th>
+                    <th style="width: 25%;" class="text-right">Price</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($testDetails as $index => $test)
+                <tr>
+                    <td>{{ $index + 1 }}</td>
+                    <td>{{ $test->test_name ?? 'N/A' }}</td>
+                    <td class="text-right">₹{{ number_format($test->price ?? 0, 2) }}</td>
+                </tr>
+                @endforeach
+                <tr class="services-summary-row">
+                    <td colspan="2" class="text-bold">Subtotal</td>
+                    <td class="text-right text-bold">₹{{ number_format($labRequest->total_amount ?? 0, 2) }}</td>
+                </tr>
+                @if(($labRequest->discount ?? 0) > 0)
+                <tr>
+                    <td colspan="2" class="text-bold" style="color: #dc2626;">Discount</td>
+                    <td class="text-right text-bold" style="color: #dc2626;">-₹{{ number_format($labRequest->discount ?? 0, 2) }}</td>
+                </tr>
+                @endif
+                <tr class="services-total-row">
+                    <td colspan="2">Total Amount</td>
+                    <td class="text-right">₹{{ number_format(($labRequest->total_amount ?? 0) - ($labRequest->discount ?? 0), 2) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    @endif
+    @endif
+
+    @if(isset($radiologyRequests[$debt['id']]) && $radiologyRequests[$debt['id']])
+    @php 
+        $radiologyRequest = $radiologyRequests[$debt['id']];
+        // Get tests from many-to-many relationship or single test
+        $tests = $radiologyRequest->radiologyTests ?? collect();
+        if ($tests->isEmpty() && $radiologyRequest->radiologyTest) {
+            $tests = collect([$radiologyRequest->radiologyTest]);
+        }
+    @endphp
+    @if($tests->isNotEmpty())
+    <!-- Radiology Tests Table -->
+    <div style="margin: 8px 0;">
+        <h3 style="font-size: 11px; font-weight: bold; margin-bottom: 5px; color: #1f2937;">Radiology Tests</h3>
+        <table class="services-table">
+            <thead>
+                <tr>
+                    <th style="width: 8%;">#</th>
+                    <th style="width: 67%;">Test Name</th>
+                    <th style="width: 25%;" class="text-right">Price</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($tests as $index => $test)
+                <tr>
+                    <td>{{ $index + 1 }}</td>
+                    <td>{{ $test->test_name ?? $test->name ?? 'N/A' }}</td>
+                    <td class="text-right">₹{{ number_format($test->pivot->test_price ?? $test->price ?? $radiologyRequest->test_price ?? 0, 2) }}</td>
+                </tr>
+                @endforeach
+                <tr class="services-summary-row">
+                    <td colspan="2" class="text-bold">Subtotal</td>
+                    <td class="text-right text-bold">₹{{ number_format($radiologyRequest->total_amount ?? 0, 2) }}</td>
+                </tr>
+                @if(($radiologyRequest->discount ?? 0) > 0)
+                <tr>
+                    <td colspan="2" class="text-bold" style="color: #dc2626;">Discount</td>
+                    <td class="text-right text-bold" style="color: #dc2626;">-₹{{ number_format($radiologyRequest->discount ?? 0, 2) }}</td>
+                </tr>
+                @endif
+                <tr class="services-total-row">
+                    <td colspan="2">Total Amount</td>
+                    <td class="text-right">₹{{ number_format(($radiologyRequest->total_amount ?? 0) - ($radiologyRequest->discount ?? 0), 2) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    @endif
+    @endif
+
+    @if(isset($surgeries[$debt['id']]) && $surgeries[$debt['id']])
+    @php $surgery = $surgeries[$debt['id']]; @endphp
+    <!-- Surgery Details Table -->
+    <div style="margin: 8px 0;">
+        <h3 style="font-size: 11px; font-weight: bold; margin-bottom: 5px; color: #1f2937;">Surgery Details</h3>
+        <table class="services-table">
+            <thead>
+                <tr>
+                    <th style="width: 30%;">Surgery Type</th>
+                    <th style="width: 45%;">Description</th>
+                    <th style="width: 25%;" class="text-right">Cost</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>{{ $surgery->surgery_type ?? 'N/A' }}</td>
+                    <td>{{ $surgery->surgery_description ?? $surgery->description ?? 'N/A' }}</td>
+                    <td class="text-right">₹{{ number_format($surgery->surgery_cost ?? $surgery->price ?? 0, 2) }}</td>
+                </tr>
+                <tr class="services-summary-row">
+                    <td colspan="2" class="text-bold">Subtotal</td>
+                    <td class="text-right text-bold">₹{{ number_format($surgery->surgery_cost ?? $surgery->price ?? 0, 2) }}</td>
+                </tr>
+                @if(($surgery->discount ?? 0) > 0)
+                <tr>
+                    <td colspan="2" class="text-bold" style="color: #dc2626;">Discount</td>
+                    <td class="text-right text-bold" style="color: #dc2626;">-₹{{ number_format($surgery->discount ?? 0, 2) }}</td>
+                </tr>
+                @endif
+                <tr class="services-total-row">
+                    <td colspan="2">Total Amount</td>
+                    <td class="text-right">₹{{ number_format(($surgery->surgery_cost ?? $surgery->price ?? 0) - ($surgery->discount ?? 0), 2) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    @endif
+
+    <table class="amount-box" width="100%">
+        <tr>
+            <td>Total</td>
+            <td align="right">₹{{ number_format($total,2) }}</td>
+        </tr>
+        @if($paid>0)
+        <tr>
+            <td>Paid</td>
+            <td align="right" style="color:#059669;">₹{{ number_format($paid,2) }}</td>
+        </tr>
+        @endif
+        <tr>
+            <td><strong>Balance</strong></td>
+            <td align="right" class="balance">₹{{ number_format($bal,2) }}</td>
+        </tr>
+    </table>
+
+    <div class="alert {{ $debt['payment_status']=='Unpaid'?'unpaid':'partial' }}">
+        {{ strtoupper($debt['payment_status']) }} — ₹{{ number_format($bal,2) }}
+    </div>
+
 </div>
+
+@php $index++; @endphp
 @endforeach
 
-<!-- Grand Summary -->
-<div class="summary-section page-break">
-    <h2 style="font-size: 20px; margin-bottom: 15px; color: #1f2937;">Grand Summary</h2>
-    
+{{-- ================= SUMMARY PAGE ================= --}}
+<div class="summary-page">
+    <h2>Grand Summary</h2>
+
     <table class="summary-table">
         <thead>
             <tr>
-                <th>Service Type</th>
+                <th>Service</th>
                 <th>Count</th>
-                <th style="text-align: right;">Total Amount</th>
-                <th style="text-align: right;">Paid Amount</th>
-                <th style="text-align: right;">Balance</th>
+                <th align="right">Total</th>
+                <th align="right">Paid</th>
+                <th align="right">Balance</th>
             </tr>
         </thead>
         <tbody>
-            @foreach($debts->groupBy('service_type') as $serviceType => $serviceDebts)
+            @foreach($debts->groupBy('service_type') as $type=>$rows)
             <tr>
-                <td>{{ $serviceType }}</td>
-                <td>{{ $serviceDebts->count() }}</td>
-                <td style="text-align: right;">₹{{ number_format($serviceDebts->sum('total_amount'), 2) }}</td>
-                <td style="text-align: right;">₹{{ number_format($serviceDebts->sum('paid_amount'), 2) }}</td>
-                <td style="text-align: right;">₹{{ number_format($serviceDebts->sum('balance'), 2) }}</td>
+                <td>{{ $type }}</td>
+                <td>{{ $rows->count() }}</td>
+                <td align="right">₹{{ number_format($rows->sum('total_amount'),2) }}</td>
+                <td align="right">₹{{ number_format($rows->sum('paid_amount'),2) }}</td>
+                <td align="right">₹{{ number_format($rows->sum('balance'),2) }}</td>
             </tr>
             @endforeach
         </tbody>
-        <tfoot>
-            <tr>
-                <td><strong>GRAND TOTAL</strong></td>
-                <td><strong>{{ $debts->count() }}</strong></td>
-                <td style="text-align: right;"><strong>₹{{ number_format($grandTotal, 2) }}</strong></td>
-                <td style="text-align: right;"><strong>₹{{ number_format($grandPaid, 2) }}</strong></td>
-                <td style="text-align: right; color: #dc2626; font-size: 14px;"><strong>₹{{ number_format($grandBalance, 2) }}</strong></td>
-            </tr>
-        </tfoot>
     </table>
 
-    <div style="background: #fee2e2; padding: 20px; border-radius: 5px; margin-top: 20px; text-align: center;">
-        <p style="color: #991b1b; font-weight: bold; font-size: 18px;">
-            TOTAL OUTSTANDING BALANCE: ₹{{ number_format($grandBalance, 2) }}
-        </p>
-        @php
-            // Verification: Sum of individual balances
-            $sumOfBalances = 0;
-            foreach($debts as $d) {
-                $sumOfBalances += (float)($d['balance'] ?? 0);
-            }
-        @endphp
-        <p style="color: #666; font-size: 12px; margin-top: 10px;">
-            Verification: Sum of individual balances = ₹{{ number_format($sumOfBalances, 2) }}
-            @if(abs($grandBalance - $sumOfBalances) > 0.01)
-                <br><span style="color: #dc2626;">⚠️ Mismatch detected!</span>
-            @else
-                <br><span style="color: #059669;">✓ Calculation verified</span>
-            @endif
-        </p>
+    <div class="alert unpaid" style="margin-top:10px;">
+        TOTAL OUTSTANDING: ₹{{ number_format($debts->sum('balance'),2) }}
     </div>
 </div>
-@endsection
 
-@section('footer')
-<p><strong>Hospital Management System</strong></p>
-<p>Bulk Invoice Collection - {{ $debts->count() }} Invoices</p>
-<p>Generated on {{ now()->format('M d, Y H:i:s') }}</p>
-<p>This is a computer-generated document for payment collection.</p>
 @endsection
-

@@ -4,176 +4,238 @@
 
 @section('styles')
 <style>
-    body {
-        font-size: 11px;
-    }
-    .header-section {
-        text-align: center;
-        margin-bottom: 25px;
-        padding-bottom: 15px;
-        border-bottom: 3px solid #10b981;
-    }
-    .hospital-name {
-        font-size: 24px;
-        font-weight: bold;
-        color: #059669;
-        margin-bottom: 5px;
-    }
-    .document-title {
-        font-size: 18px;
-        color: #374151;
-        margin-bottom: 10px;
-    }
-    .global-code {
-        font-size: 28px;
-        font-weight: bold;
-        color: #dc2626;
-        letter-spacing: 2px;
-        margin: 15px 0;
-        padding: 10px;
-        background: #fef2f2;
-        border: 2px solid #dc2626;
-        border-radius: 5px;
-    }
-    .patient-info {
-        background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-        padding: 20px;
-        margin-bottom: 25px;
-        border-radius: 8px;
-        color: white;
-        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-    }
-    .patient-info-title {
-        font-size: 20px;
-        font-weight: bold;
-        margin-bottom: 15px;
-        text-align: center;
-        border-bottom: 2px solid rgba(255, 255, 255, 0.3);
-        padding-bottom: 10px;
-    }
-    .patient-info-row {
-        display: table;
-        width: 100%;
-        margin-bottom: 10px;
-    }
-    .patient-info-label {
-        display: table-cell;
-        width: 180px;
-        font-weight: bold;
-        color: rgba(255, 255, 255, 0.9);
-        font-size: 12px;
-    }
-    .patient-info-value {
-        display: table-cell;
-        color: white;
-        font-size: 13px;
-        font-weight: 600;
-    }
-    .services-section {
-        margin-bottom: 25px;
-    }
-    .section-title {
-        font-size: 16px;
-        font-weight: bold;
-        color: #059669;
-        margin-bottom: 12px;
-        padding-bottom: 5px;
-        border-bottom: 2px solid #10b981;
-    }
-    .services-table {
-        width: 100%;
-        border-collapse: collapse;
-        margin-bottom: 20px;
-        font-size: 10px;
-    }
-    .services-table th {
-        background: #10b981;
-        color: white;
-        padding: 10px 8px;
-        text-align: left;
-        font-weight: bold;
-        font-size: 11px;
-    }
-    .services-table td {
-        padding: 8px;
-        border-bottom: 1px solid #e5e7eb;
-        font-size: 10px;
-    }
-    .services-table tr:nth-child(even) {
-        background: #f9fafb;
-    }
-    .status-badge {
-        padding: 3px 8px;
-        border-radius: 3px;
-        font-size: 9px;
-        font-weight: bold;
-        display: inline-block;
-    }
-    .status-pending { background: #fef3c7; color: #92400e; }
-    .status-in-progress { background: #dbeafe; color: #1e40af; }
-    .status-completed { background: #d1fae5; color: #065f46; }
-    .status-cancelled { background: #fee2e2; color: #991b1b; }
-    .payment-paid { background: #d1fae5; color: #065f46; }
-    .payment-partially_paid { background: #fef3c7; color: #92400e; }
-    .payment-partial { background: #fef3c7; color: #92400e; }
-    .payment-unpaid { background: #fee2e2; color: #991b1b; }
-    .payment-pending_payment { background: #fee2e2; color: #991b1b; }
-    .payment-summary {
-        background: #f3f4f6;
-        padding: 20px;
-        margin-top: 30px;
-        border-radius: 5px;
-        border: 2px solid #10b981;
-    }
-    .summary-title {
-        font-size: 18px;
-        font-weight: bold;
-        color: #059669;
-        margin-bottom: 15px;
-        text-align: center;
-    }
-    .summary-row {
-        display: table;
-        width: 100%;
-        margin-bottom: 10px;
-        padding: 8px 0;
-    }
-    .summary-label {
-        display: table-cell;
-        width: 200px;
-        font-weight: bold;
-        color: #374151;
-    }
-    .summary-value {
-        display: table-cell;
-        font-size: 14px;
-        font-weight: bold;
-        color: #111827;
-    }
-    .summary-total {
-        border-top: 2px solid #10b981;
-        padding-top: 10px;
-        margin-top: 10px;
-    }
-    .summary-total .summary-label,
-    .summary-total .summary-value {
-        font-size: 16px;
-        color: #059669;
-    }
-    .no-services {
-        text-align: center;
-        padding: 20px;
-        color: #9ca3af;
-        font-style: italic;
-    }
+
+    
+/* =====================
+   GLOBAL / BODY
+===================== */
+
+
+@page {
+    margin: 0;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+}
+
+
+/* =====================
+   HEADER
+===================== */
+.header-section {
+    text-align: center;
+    margin: 0 0 2px 0;
+    padding: 0 0 1px 0;
+    border-bottom: 2px solid #10b981;
+}
+
+
+.hospital-name {
+    font-size: 20px;
+    font-weight: bold;
+    color: #059669;
+    margin-bottom: 2px;
+}
+
+.document-title {
+    font-size: 15px;
+    color: #374151;
+    margin-bottom: 2px;
+}
+
+.global-code {
+    font-size: 22px;
+    font-weight: bold;
+    color: #dc2626;
+    letter-spacing: 1px;
+    margin: 8px 0;
+    padding: 6px;
+    background: #fef2f2;
+    border: 1px solid #dc2626;
+    border-radius: 4px;
+}
+
+/* =====================
+   PATIENT INFO
+===================== */
+.patient-info {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    padding: 14px;
+    margin-top: 2px;
+    margin-bottom: 12px;
+    border-radius: 6px;
+    color: white;
+}
+
+.patient-info-title {
+    font-size: 16px;
+    font-weight: bold;
+    margin-bottom: 10px;
+    text-align: center;
+    border-bottom: 1px solid rgba(255,255,255,0.3);
+    padding-bottom: 6px;
+}
+
+.patient-info-row {
+    display: table;
+    width: 100%;
+    margin-bottom: 6px;
+}
+
+.patient-info-label {
+    display: table-cell;
+    width: 150px;
+    font-weight: bold;
+    font-size: 11px;
+    color: rgba(255,255,255,0.9);
+}
+
+.patient-info-value {
+    display: table-cell;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* =====================
+   SECTIONS
+===================== */
+.services-section {
+    margin-bottom: 14px;
+}
+
+.section-title {
+    font-size: 14px;
+    font-weight: bold;
+    color: #059669;
+    margin-bottom: 6px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid #10b981;
+}
+
+/* =====================
+   TABLES
+===================== */
+.services-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 12px;
+    font-size: 9px;
+}
+
+.services-table th {
+    background: #10b981;
+    color: white;
+    padding: 6px;
+    text-align: left;
+    font-size: 10px;
+}
+
+.services-table td {
+    padding: 5px 6px;
+    border-bottom: 1px solid #e5e7eb;
+    vertical-align: top;
+    word-wrap: break-word;
+    white-space: normal;
+}
+
+.services-table tr:nth-child(even) {
+    background: #f8fafc;
+}
+
+/* =====================
+   STATUS BADGES
+===================== */
+.status-badge {
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 8px;
+    font-weight: bold;
+    display: inline-block;
+}
+
+.status-pending { background: #fef3c7; color: #92400e; }
+.status-in-progress { background: #dbeafe; color: #1e40af; }
+.status-completed { background: #d1fae5; color: #065f46; }
+.status-cancelled { background: #fee2e2; color: #991b1b; }
+
+.payment-paid { background: #d1fae5; color: #065f46; }
+.payment-partially_paid,
+.payment-partial { background: #fef3c7; color: #92400e; }
+.payment-unpaid,
+.payment-pending_payment { background: #fee2e2; color: #991b1b; }
+
+/* =====================
+   PAYMENT SUMMARY
+===================== */
+.payment-summary {
+    background: #f3f4f6;
+    padding: 14px;
+    margin-top: 20px;
+    border-radius: 5px;
+    border: 1px solid #10b981;
+}
+
+.summary-title {
+    font-size: 16px;
+    font-weight: bold;
+    color: #059669;
+    margin-bottom: 10px;
+    text-align: center;
+}
+
+.summary-row {
+    display: table;
+    width: 100%;
+    margin-bottom: 6px;
+}
+
+.summary-label {
+    display: table-cell;
+    width: 180px;
+    font-weight: bold;
+    font-size: 11px;
+    color: #374151;
+}
+
+.summary-value {
+    display: table-cell;
+    font-size: 12px;
+    font-weight: bold;
+    color: #111827;
+}
+
+.summary-total {
+    border-top: 1px solid #10b981;
+    padding-top: 6px;
+    margin-top: 6px;
+}
+
+.summary-total .summary-label,
+.summary-total .summary-value {
+    font-size: 14px;
+    color: #059669;
+}
+
+/* =====================
+   FOOTER
+===================== */
+footer,
+.footer {
+    font-size: 9px;
+    color: #6b7280;
+    text-align: center;
+    margin-top: 10px;
+}
 </style>
 @endsection
 
+
 @section('content')
 <div class="header-section">
-    <div class="hospital-name">Hospital Management System</div>
-    <div class="document-title">Patient Full Services Summary</div>
-    <div class="global-code">{{ $globalAppointmentCode }}</div>
+    <!-- <div class="hospital-name">Hospital Management System</div> -->
+    <h1 class="document-title">Patient Full Services Summary</h1>
 </div>
 
 <div class="patient-info">

@@ -74,7 +74,7 @@ class PayablePaymentService
             // Create financial transaction record
             FinancialTransaction::create([
                 'financial_account_id' => $accountId,
-                'transaction_type' => 'debit',
+                'transaction_type' => 'expense',
                 'amount' => $paymentAmount,
                 'previous_balance' => $balanceBefore,
                 'new_balance' => $balanceAfter,

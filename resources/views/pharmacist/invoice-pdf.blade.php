@@ -4,104 +4,133 @@
 
 @section('styles')
 <style>
-        body {
-            font-family: 'DejaVu Sans', Arial, sans-serif;
-            font-size: 12px;
-            color: #333;
-        }
-        .header {
-            margin-bottom: 30px;
-            border-bottom: 2px solid #333;
-            padding-bottom: 20px;
-        }
-        .header h1 {
-            font-size: 20px;
-            margin-bottom: 10px;
-        }
-        .header h2 {
-            font-size: 16px;
-            text-align: right;
-            margin-bottom: 15px;
-        }
-        .info-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 20px;
-        }
-        .info-section {
-            margin-bottom: 20px;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 20px 0;
-        }
-        th, td {
-            padding: 10px;
-            text-align: left;
-            border: 1px solid #ddd;
-        }
-        th {
-            background-color: #f3f4f6;
-            font-weight: bold;
-            text-align: center;
-        }
-        .text-right {
-            text-align: right;
-        }
-        .text-center {
-            text-align: center;
-        }
-        .totals {
-            float: right;
-            width: 250px;
-            margin-top: 20px;
-        }
-        .totals-row {
-            padding: 10px;
-            border: 1px solid #ddd;
-            display: flex;
-            justify-content: space-between;
-        }
-        .totals-row.last {
-            background-color: #f3f4f6;
-            font-weight: bold;
-            font-size: 14px;
-        }
-        .footer {
-            margin-top: 50px;
-            padding-top: 20px;
-            border-top: 1px solid #ddd;
-            text-align: center;
-            color: #666;
-        }
-        .watermark {
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%) rotate(-45deg);
-            font-size: 100px;
-            font-weight: bold;
-            z-index: -1;
-            text-transform: uppercase;
-        }
-        .watermark.paid {
-            color: rgba(76, 175, 80, 0.15);
-        }
-        .watermark.partially-paid {
-            color: rgba(255, 152, 0, 0.15);
-        }
-        .watermark.unpaid {
-            color: rgba(244, 67, 54, 0.15);
-        }
-        .payment-info {
-            margin-top: 20px;
-            padding: 15px;
-            background-color: #f9fafb;
-            border-radius: 5px;
-        }
-    </style>
+    body {
+        font-family: 'DejaVu Sans', Arial, sans-serif;
+        font-size: 10.5px;
+        color: #333;
+        margin: 0;
+    }
+
+    /* ===== HEADER ===== */
+    .header {
+        margin-bottom: 12px;
+        border-bottom: 1px solid #333;
+        padding-bottom: 8px;
+    }
+    .header h1 {
+        font-size: 16px;
+        margin: 0 0 4px 0;
+    }
+    .header h2 {
+        font-size: 13px;
+        margin: 0 0 6px 0;
+        text-align: right;
+    }
+    .header p {
+        margin: 2px 0;
+        font-size: 10px;
+    }
+
+    /* ===== CUSTOMER DETAILS ===== */
+    h3 {
+        font-size: 12px;
+        margin: 0 0 6px 0;
+        padding-bottom: 3px;
+        border-bottom: 1px solid #ddd;
+    }
+    p {
+        margin: 2px 0;
+    }
+
+    /* ===== TABLE ===== */
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 8px 0;
+    }
+    th, td {
+        padding: 5px 6px;
+        border: 1px solid #ddd;
+        font-size: 10px;
+    }
+    th {
+        background-color: #f3f4f6;
+        text-align: center;
+        font-weight: bold;
+    }
+
+    .text-right { text-align: right; }
+    .text-center { text-align: center; }
+
+    /* ===== TOTALS ===== */
+    .totals {
+        float: right;
+        width: 220px;
+        margin-top: 6px;
+        font-size: 10px;
+    }
+    .totals-row {
+        padding: 4px 6px;
+        border: 1px solid #ddd;
+        display: flex;
+        justify-content: space-between;
+    }
+    .totals-row.last {
+        background-color: #f3f4f6;
+        font-weight: bold;
+        font-size: 11px;
+    }
+
+    /* ===== PAYMENT INFO ===== */
+    .payment-info {
+        margin-top: 10px;
+        padding: 8px;
+        background-color: #f9fafb;
+        border-radius: 4px;
+        font-size: 10px;
+    }
+    .payment-info p {
+        margin: 3px 0;
+    }
+
+    /* ===== WATERMARK ===== */
+    .watermark {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) rotate(-45deg);
+        font-size: 80px;
+        font-weight: bold;
+        z-index: -1;
+        text-transform: uppercase;
+    }
+    .watermark.paid { color: rgba(76, 175, 80, 0.12); }
+    .watermark.partially-paid { color: rgba(255, 152, 0, 0.12); }
+    .watermark.unpaid { color: rgba(244, 67, 54, 0.12); }
+
+    /* ===== PAYMENT HISTORY ===== */
+    .payment-history {
+        margin-top: 15px;
+        page-break-inside: avoid;
+    }
+    .payment-history h3 {
+        margin-bottom: 6px;
+        padding-bottom: 4px;
+        border-bottom: 1px solid #333;
+    }
+
+    /* ===== FOOTER ===== */
+    .footer {
+        margin-top: 20px;
+        padding-top: 8px;
+        border-top: 1px solid #ddd;
+        text-align: center;
+        font-size: 9.5px;
+        color: #666;
+    }
+</style>
 @endsection
+
 
 @section('content')
     <!-- Payment Status Watermark -->
@@ -116,13 +145,7 @@
     <!-- Header -->
     <div class="header">
         <div style="display: flex; justify-content: space-between;">
-            <div>
-                <h1>Hospital Pharmacy</h1>
-                <p style="margin: 0;">Hospital Management System</p>
-                <p style="margin: 0;">123 Medical Street</p>
-                <p style="margin: 0;">City, State 12345</p>
-                <p style="margin: 0;">Phone: (123) 456-7890</p>
-            </div>
+           
             <div style="text-align: right;">
                 <h2>TAX INVOICE</h2>
                 <p style="margin: 5px 0;"><strong>Invoice #:</strong> {{ $invoice->invoice_number }}</p>
@@ -135,10 +158,20 @@
     <!-- Customer Details -->
     <div style="margin-bottom: 25px;">
         <h3 style="margin-bottom: 10px; border-bottom: 1px solid #ddd; padding-bottom: 5px;">Customer Details</h3>
-        <p style="margin: 3px 0;"><strong>Name:</strong> {{ $invoice->customer_name }}</p>
-        @if($invoice->customer_phone)
-            <p style="margin: 3px 0;"><strong>Phone:</strong> {{ $invoice->customer_phone }}</p>
-        @endif
+        <p style="margin: 3px 0;"><strong>Name:</strong> 
+            @if($invoice->customer_id && $invoice->customer)
+                {{ $invoice->customer->name }}
+            @else
+                {{ $invoice->customer_name }}
+            @endif
+        </p>
+        <p style="margin: 3px 0;"><strong>Phone:</strong> 
+            @if($invoice->customer_id && $invoice->customer && $invoice->customer->phone)
+                {{ $invoice->customer->phone }}
+            @elseif($invoice->customer_phone)
+                {{ $invoice->customer_phone }}
+            @endif
+        </p>
         @if($invoice->patient)
             <p style="margin: 3px 0;"><strong>Patient ID:</strong> #{{ $invoice->patient->id }}</p>
         @endif

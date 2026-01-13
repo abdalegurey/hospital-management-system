@@ -17,6 +17,28 @@
         </div>
     </div>
 
+    <!-- Success/Error Messages -->
+    @if(session('success'))
+        <div class="mb-6 bg-gradient-to-r from-green-50 to-green-100 border-l-4 border-green-500 text-green-800 px-6 py-4 rounded-lg shadow-xl" role="alert" id="success-message">
+            <div class="flex items-center">
+                <i class="fas fa-check-circle mr-4 text-green-500 text-2xl"></i>
+                <div class="flex-1">
+                    <span class="font-bold text-lg block">{{ session('success') }}</span>
+                </div>
+            </div>
+        </div>
+    @endif
+    @if(session('error'))
+        <div class="mb-6 bg-gradient-to-r from-red-50 to-red-100 border-l-4 border-red-500 text-red-800 px-6 py-4 rounded-lg shadow-xl" role="alert">
+            <div class="flex items-center">
+                <i class="fas fa-exclamation-circle mr-4 text-red-500 text-2xl"></i>
+                <div class="flex-1">
+                    <span class="font-bold text-lg block">{{ session('error') }}</span>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <!-- Filters -->
     <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
         <form method="GET" action="{{ route('radiology.requests.index') }}" class="grid grid-cols-1 md:grid-cols-7 gap-4">
@@ -107,6 +129,7 @@
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Amount</th>
                         <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                         <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Status</th>
+                        <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Approval</th>
                         <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                     </tr>
                 </thead>
@@ -206,9 +229,12 @@
                                     } elseif (in_array($status, ['Pending', 'pending'])) {
                                         $status = 'Requested';
                                     }
+                                    
+                                    // Status badge classes
                                     $statusClasses = [
                                         'Requested' => 'bg-gray-100 text-gray-800',
-                                        'Scheduled' => 'bg-gray-100 text-gray-800',
+                                        'Approved' => 'bg-green-100 text-green-800 border-2 border-green-500', // Approved status
+                                        'Scheduled' => 'bg-blue-100 text-blue-800',
                                         'Pending Payment' => 'bg-orange-100 text-orange-800',
                                         'In Progress' => 'bg-blue-100 text-blue-800',
                                         'Report Ready' => 'bg-purple-100 text-purple-800',
@@ -216,10 +242,35 @@
                                         'Cancelled' => 'bg-red-100 text-red-800',
                                     ];
                                     $statusClass = $statusClasses[$status] ?? 'bg-gray-100 text-gray-800';
+                                    $statusLabel = $status;
                                 @endphp
-                                <span class="px-3 py-1 rounded-full text-xs font-semibold {{ $statusClass }}">
-                                    {{ $status }}
+                                <span class="px-3 py-1 rounded-full text-xs font-bold {{ $statusClass }}">
+                                    @if($radiologyRequest->approved)
+                                        <i class="fas fa-check-circle mr-1"></i>
+                                    @endif
+                                    {{ $statusLabel }}
                                 </span>
+                            </td>
+                            <td class="px-6 py-4 text-center whitespace-nowrap">
+                                @if($radiologyRequest->approved)
+                                    <span class="px-3 py-1 rounded-full text-xs font-bold bg-green-100 text-green-800 border-2 border-green-500">
+                                        <i class="fas fa-check-circle mr-1"></i>Approved
+                                    </span>
+                                    @if($radiologyRequest->approvedBy)
+                                        <div class="text-xs text-gray-600 mt-1 font-semibold">
+                                            <i class="fas fa-user-check mr-1"></i>By: {{ $radiologyRequest->approvedBy->name }}
+                                        </div>
+                                    @endif
+                                    @if($radiologyRequest->approved_at)
+                                        <div class="text-xs text-gray-600 mt-1">
+                                            <i class="fas fa-calendar-check mr-1"></i>{{ $radiologyRequest->approved_at->format('M d, Y h:i A') }}
+                                        </div>
+                                    @endif
+                                @else
+                                    <span class="px-3 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">
+                                        <i class="fas fa-clock mr-1"></i>Pending Approval
+                                    </span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
                                 <div class="flex items-center justify-center gap-3">
@@ -229,8 +280,8 @@
                                         <i class="fas fa-eye"></i> View
                                     </a>
 
-                                    {{-- PDF (all roles) --}}
-                                    @if($radiologyRequest->id)
+                                    {{-- PDF (Receptionist, Admin, Accountant only) --}}
+                                    @if($radiologyRequest->id && in_array(strtolower(auth()->user()->role), ['receptionist', 'admin', 'accountant']))
                                         <a href="{{ route('radiology.requests.pdf', ['radiologyRequest' => $radiologyRequest->id]) }}"
                                            target="_blank"
                                            class="text-red-600 hover:text-red-900" title="Print Request PDF">
@@ -247,12 +298,25 @@
                                             <i class="fas fa-credit-card"></i> Pay
                                         </a>
                                     @endif
+
+                                    {{-- Approve button: Show when status IN (Requested, Pending Payment) AND payment_status IN (Paid, Unpaid, Pending Payment) - EXCLUDE Partial --}}
+                                    @if(auth()->user()->role === 'Receptionist' 
+                                        && !$radiologyRequest->approved
+                                        && in_array($radiologyRequest->status, [\App\Models\RadiologyRequest::STATUS_REQUESTED, \App\Models\RadiologyRequest::STATUS_PENDING_PAYMENT])
+                                        && in_array($radiologyRequest->payment_status, ['Paid', 'Unpaid', 'Pending Payment']))
+                                        <form action="{{ route('radiology-requests.approve', $radiologyRequest) }}" method="POST" class="inline">
+                                            @csrf
+                                            <button type="submit" class="text-green-600 hover:text-green-900 font-medium" title="Approve Request">
+                                                <i class="fas fa-check-circle"></i> Approve
+                                            </button>
+                                        </form>
+                                    @endif
                                 </div>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="px-6 py-8 text-center text-gray-500">
+                            <td colspan="9" class="px-6 py-8 text-center text-gray-500">
                                 <i class="fas fa-x-ray text-4xl mb-3 block opacity-50"></i>
                                 <p class="text-lg font-semibold">No radiology requests found</p>
                                 <p class="text-sm mt-2">No radiology requests match your filter criteria.</p>

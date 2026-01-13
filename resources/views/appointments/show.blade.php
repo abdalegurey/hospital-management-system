@@ -130,7 +130,18 @@
                                 Total: ${{ number_format($appointment->consultation_fee ?? 0, 2) }}
                             </p>
                             @endif
+                            @if($appointment->paymentReceiver)
+                            <p class="text-xs text-gray-500 mt-1">
+                                <i class="fas fa-user mr-1"></i>Collected by: {{ $appointment->paymentReceiver->name }}
+                            </p>
+                            @endif
                         </div>
+                        @if($appointment->creator)
+                        <div>
+                            <p class="text-gray-500">Created By</p>
+                            <p class="font-medium">{{ $appointment->creator->name }}</p>
+                        </div>
+                        @endif
                         @endif
                         <div class="md:col-span-2">
                             <p class="text-gray-500">Reason</p>
@@ -1065,12 +1076,27 @@
 
             @if($appointment->payment_status === 'Paid')
                 <div class="bg-green-50 border-l-4 border-green-500 p-4 rounded">
-                    <p class="text-green-800 font-semibold">
-                        <i class="fas fa-check-circle mr-2"></i>This appointment is fully paid.
-                    </p>
-                    <p class="text-sm text-green-700 mt-2">
-                        Total Paid: ${{ number_format($amountPaid, 2) }}
-                    </p>
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-green-800 font-semibold">
+                                <i class="fas fa-check-circle mr-2"></i>This appointment is fully paid.
+                            </p>
+                            <p class="text-sm text-green-700 mt-2">
+                                Total Paid: ${{ number_format($amountPaid, 2) }}
+                            </p>
+                            @if($appointment->paymentReceiver)
+                            <p class="text-xs text-green-600 mt-1">
+                                <i class="fas fa-user mr-1"></i>Collected by: {{ $appointment->paymentReceiver->name }} on {{ $appointment->payment_date ? $appointment->payment_date->format('M d, Y h:i A') : 'N/A' }}
+                            </p>
+                            @endif
+                        </div>
+                        @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
+                        <a href="{{ route('payments.edit-appointment', $appointment) }}" 
+                           class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-semibold">
+                            <i class="fas fa-edit mr-1"></i>Edit Payment
+                        </a>
+                        @endif
+                    </div>
                 </div>
             @elseif($isUnpaidOrPartial)
                 <!-- Collect Payment Button (Show by default) -->

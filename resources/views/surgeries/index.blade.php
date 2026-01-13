@@ -194,11 +194,9 @@
                                     @if($surgery->status !== 'cancelled')
                                         <a href="{{ route('surgeries.edit', $surgery) }}" class="text-green-600 hover:text-green-800" title="Edit"><i class="fas fa-edit"></i></a>
                                     @endif
-                                    <a href="{{ route('surgeries.letter-print', $surgery) }}" target="_blank" class="text-indigo-600 hover:text-indigo-800" title="Print Letter"><i class="fas fa-file-alt"></i></a>
-                                    <a href="{{ route('surgeries.invoice-print', $surgery) }}" target="_blank" class="text-red-600 hover:text-red-800" title="Invoice PDF"><i class="fas fa-file-pdf"></i></a>
                                     @if(in_array(strtolower(auth()->user()->role), ['receptionist', 'admin', 'doctor']))
-                                    <a href="{{ route('surgeries.receptionist-invoice-print', $surgery) }}" target="_blank" class="text-purple-600 hover:text-purple-800" title="Receptionist Invoice"><i class="fas fa-receipt"></i></a>
-                                    <a href="{{ route('surgeries.receptionist-consent-form', $surgery) }}" target="_blank" class="text-teal-600 hover:text-teal-800" title="Consent Form"><i class="fas fa-file-contract"></i></a>
+                                    <a href="{{ route('surgeries.patient-letter-pdf', $surgery) }}" target="_blank" class="text-green-600 hover:text-green-800" title="Patient Letter (With Signatures)"><i class="fas fa-user-check"></i></a>
+                                    <a href="{{ route('surgeries.receptionist-invoice-pdf', $surgery) }}" target="_blank" class="text-purple-600 hover:text-purple-800" title="Receptionist Invoice"><i class="fas fa-receipt"></i></a>
                                     @endif
                                     @if(($surgery->status !== 'completed' && $surgery->status !== 'cancelled') && (auth()->user()->role === 'Receptionist' || auth()->user()->role === 'Admin'))
                                         <form method="POST" action="{{ route('surgeries.confirmPayment', $surgery) }}">

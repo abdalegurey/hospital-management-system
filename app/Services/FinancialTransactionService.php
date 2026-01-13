@@ -183,6 +183,7 @@ class FinancialTransactionService
             'App\\Models\\PharmacySale' => 'Pharmacy Sale',
             'App\\Models\\PharmacyInvoice' => 'Pharmacy Invoice',
             'App\\Models\\Invoice' => 'Invoice',
+            'App\\Models\\EmergencyBilling' => 'Emergency Billing',
             default => 'Transaction',
         };
 

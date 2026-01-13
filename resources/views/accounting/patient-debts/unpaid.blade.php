@@ -55,10 +55,12 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Service Type</label>
                     <select name="service_type" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Services</option>
+                        <option value="Appointment" @selected(($filters['service_type'] ?? '') === 'Appointment')>Appointment</option>
                         <option value="Lab" @selected(($filters['service_type'] ?? '') === 'Lab')>Lab</option>
                         <option value="Radiology" @selected(($filters['service_type'] ?? '') === 'Radiology')>Radiology</option>
                         <option value="Surgery" @selected(($filters['service_type'] ?? '') === 'Surgery')>Surgery</option>
                         <option value="Admission" @selected(($filters['service_type'] ?? '') === 'Admission')>Admission</option>
+                        <option value="Emergency" @selected(($filters['service_type'] ?? '') === 'Emergency')>Emergency</option>
                         <option value="Pharmacy" @selected(($filters['service_type'] ?? '') === 'Pharmacy')>Pharmacy</option>
                     </select>
                 </div>

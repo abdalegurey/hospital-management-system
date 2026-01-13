@@ -64,6 +64,7 @@
                                 <option value="radiology" @selected(old('module') === 'radiology')>Radiology</option>
                                 <option value="appointment" @selected(old('module') === 'appointment')>Appointments</option>
                                 <option value="admission" @selected(old('module') === 'admission')>Admissions</option>
+                                <option value="emergency" @selected(old('module') === 'emergency')>Emergency</option>
                                 <option value="pharmacy" @selected(old('module') === 'pharmacy')>Pharmacy</option>
                                 <option value="prescription" @selected(old('module') === 'prescription')>Prescriptions</option>
                                 <option value="invoice" @selected(old('module') === 'invoice')>Invoices</option>

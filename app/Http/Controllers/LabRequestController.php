@@ -48,8 +48,12 @@ class LabRequestController extends Controller
                   })
                   ->whereDoesntHave('labResults'); // Exclude requests with lab results entered
         } elseif (in_array($user->role, ['Receptionist', 'Admin'], true)) {
-            // Receptionist and Admin: Exclude Paid records, show only Unpaid, Partial, and Unpaid Allowed
-            $query->whereIn('payment_status', ['Unpaid', 'Partial', 'Unpaid Allowed', 'Pending Payment']);
+            // Receptionist and Admin: Show Unpaid, Partial, Unpaid Allowed, Pending Payment
+            // AND also show Approved requests (approval_status = 'Approved')
+            $query->where(function($q) {
+                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Unpaid Allowed', 'Pending Payment'])
+                  ->orWhere('approval_status', 'Approved');
+            });
         }
 
         // Filters - Enhanced search
@@ -158,23 +162,28 @@ class LabRequestController extends Controller
             ->orderBy('last_name')
             ->get(['id', 'first_name', 'last_name', 'specialization']);
         
-        // Get appointments for selection
+        // Get appointment_id from URL parameter FIRST
+        $appointmentIdFromUrl = $request->get('appointment_id');
+        
+        // Get appointments for selection (Scheduled status)
         $appointments = \App\Models\Appointment::with(['patient', 'doctor'])
             ->where('status', 'Scheduled')
             ->orderBy('appointment_date', 'desc')
             ->get();
         
-        // Get appointment_id from URL parameter
-        $appointmentIdFromUrl = $request->get('appointment_id');
-        
-        // If appointment_id is in URL, load the appointment to verify it exists
+        // If appointment_id is in URL, load the appointment and add it to the list if not already there
         $selectedAppointment = null;
         if ($appointmentIdFromUrl) {
-            $selectedAppointment = \App\Models\Appointment::find($appointmentIdFromUrl);
+            $selectedAppointment = \App\Models\Appointment::with(['patient', 'doctor'])->find($appointmentIdFromUrl);
             if ($selectedAppointment) {
                 // Auto-fill patient_id from appointment if not already set
                 if (!$request->get('patient_id')) {
                     $request->merge(['patient_id' => $selectedAppointment->patient_id]);
+                }
+                
+                // Add the appointment to the list if it's not already there (e.g., if status is not "Scheduled")
+                if (!$appointments->contains('id', $selectedAppointment->id)) {
+                    $appointments->prepend($selectedAppointment);
                 }
             }
         }
@@ -211,7 +220,7 @@ class LabRequestController extends Controller
         $isReceptionist = $role === 'Receptionist';
 
         $rules = [
-            'appointment_id' => 'nullable|exists:appointments,id',
+            'appointment_id' => ($isDoctor ? 'required' : 'nullable') . '|exists:appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'selected_tests' => 'nullable|array',
             'selected_tests.*' => 'exists:lab_tests_management,id',
@@ -281,8 +290,8 @@ class LabRequestController extends Controller
         $marksPaid = $isReceptionist && $request->boolean('mark_paid');
 
         // Business Logic: Only one of doctor_id or receptionist_id should be filled
-        // When doctor creates: doctor_id filled, receptionist_id = NULL, appointment_id can exist
-        // When receptionist creates: receptionist_id filled, doctor_id = NULL, appointment_id = NULL (walk-in)
+        // When doctor creates: doctor_id filled, receptionist_id = NULL
+        // When receptionist creates: receptionist_id filled, doctor_id = NULL
         $doctorId = null;
         $receptionistId = null;
         
@@ -647,6 +656,12 @@ class LabRequestController extends Controller
             }
         }
 
+        // CRITICAL: Set approval_status to "Pending Approval" when payment is recorded
+        $approvalStatus = null;
+        if (in_array($paymentStatus, ['Paid', 'Partial'])) {
+            $approvalStatus = 'Pending Approval';
+        }
+
         $updateData = [
             'discount' => $discount,
             'paid_amount' => $newPaidAmount,
@@ -659,6 +674,20 @@ class LabRequestController extends Controller
             'payment_received_by' => $newPaidAmount > 0 ? auth()->id() : null,
             'financial_account_id' => $account ? $account->id : null,
         ];
+
+        // CRITICAL: Set approval_status based on payment and checkbox
+        $approveAfterPayment = $request->boolean('approve_after_payment') && in_array(auth()->user()->role, ['Admin', 'Accountant']);
+        
+        if (in_array($paymentStatus, ['Paid', 'Partial'])) {
+            if ($approveAfterPayment) {
+                $updateData['approval_status'] = 'Approved';
+                $updateData['approved_by'] = auth()->id();
+                $updateData['approved_at'] = now();
+                // Status can remain as In Progress since it's already set above
+            } else {
+                $updateData['approval_status'] = 'Pending Approval';
+            }
+        }
 
         // Only set payment dates if there's actual payment
         if ($newPaidAmount > 0) {
@@ -716,10 +745,22 @@ class LabRequestController extends Controller
         }
 
         // Generate appropriate success message
+        $approveAfterPayment = $request->boolean('approve_after_payment') && in_array(auth()->user()->role, ['Admin', 'Accountant']);
+        
         if ($paymentStatus === 'Paid') {
             $message = 'Payment processed successfully! Amount paid: ₹' . number_format($paidAmount, 2);
+            if ($approveAfterPayment) {
+                $message .= ' Request has been approved and is available for Lab Technician.';
+            } else {
+                $message .= ' Request is pending approval.';
+            }
         } elseif ($paymentStatus === 'Partial') {
-            $message = 'Partial payment recorded. Paid: ₹' . number_format($paidAmount, 2) . ', Remaining: ₹' . number_format($remainingBalance, 2) . '. Lab Technician can proceed.';
+            $message = 'Partial payment recorded. Paid: ₹' . number_format($paidAmount, 2) . ', Remaining: ₹' . number_format($remainingBalance, 2);
+            if ($approveAfterPayment) {
+                $message .= ' Request has been approved and Lab Technician can proceed.';
+            } else {
+                $message .= ' Request is pending approval.';
+            }
         } elseif ($paymentStatus === 'Unpaid Allowed') {
             $message = 'Service approved without payment. Lab Technician has been notified to proceed.';
         } else {
@@ -931,7 +972,7 @@ class LabRequestController extends Controller
         ]);
         
         $pdf = PDF::loadView('lab-requests.pdf-served-details', compact('labRequest'))
-            ->setPaper('a4', 'portrait')
+            ->setPaper('a5', 'landscape')
             ->setOption('enable-local-file-access', true)
             ->setOption('isRemoteEnabled', false);
         
@@ -946,9 +987,9 @@ class LabRequestController extends Controller
         $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
         
         $pdf = PDF::loadView('lab-requests.invoice-pdf', compact('labRequest'))
-            ->setPaper('a4', 'portrait');
+            ->setPaper('a5', 'landscape');
         
-        return $pdf->download('Lab_Invoice_' . $labRequest->id . '.pdf');
+        return $pdf->stream('Lab_Invoice_' . $labRequest->id . '.pdf');
     }
 
     /**
@@ -973,7 +1014,7 @@ class LabRequestController extends Controller
         $labRequest->load(['patient', 'doctor', 'labResults.labTest', 'labResults.technician']);
         
         $pdf = PDF::loadView('lab-results.pdf', compact('labRequest'))
-            ->setPaper('a5', 'portrait');
+            ->setPaper('a5', 'landscape');
         
         return $pdf->stream('Lab_Results_' . $labRequest->id . '.pdf');
     }

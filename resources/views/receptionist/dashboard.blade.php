@@ -50,9 +50,13 @@
                 <div>
                     <label class="block text-sm font-semibold text-gray-700 mb-1">Payment Type</label>
                     <select name="payment_type" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
-                        <option value="all" @selected(($paymentTypeFilter ?? 'all') === 'all')>Lab & Surgery</option>
+                        <option value="all" @selected(($paymentTypeFilter ?? 'all') === 'all')>All Payments</option>
+                        <option value="appointment" @selected(($paymentTypeFilter ?? 'all') === 'appointment')>Appointment Payments</option>
                         <option value="lab" @selected(($paymentTypeFilter ?? 'all') === 'lab')>Lab Payments</option>
                         <option value="surgery" @selected(($paymentTypeFilter ?? 'all') === 'surgery')>Surgery Payments</option>
+                        <option value="radiology" @selected(($paymentTypeFilter ?? 'all') === 'radiology')>Radiology Payments</option>
+                        <option value="admission" @selected(($paymentTypeFilter ?? 'all') === 'admission')>Admission Payments</option>
+                        <option value="emergency" @selected(($paymentTypeFilter ?? 'all') === 'emergency')>Emergency Payments</option>
                     </select>
                 </div>
                 <div>
@@ -106,6 +110,10 @@
                         <span class="opacity-90">Admission Payments:</span>
                         <span class="font-bold">₹{{ number_format($dailyAdmissionRevenue ?? 0, 2) }}</span>
                     </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Emergency Payments:</span>
+                        <span class="font-bold">₹{{ number_format($dailyEmergencyRevenue ?? 0, 2) }}</span>
+                    </div>
                     <div class="border-t border-blue-400 pt-2 mt-2">
                         <div class="flex justify-between text-lg font-bold">
                             <span>Total:</span>
@@ -142,6 +150,10 @@
                         <span class="opacity-90">Admission Payments:</span>
                         <span class="font-bold">₹{{ number_format($monthlyAdmissionRevenueCurrent ?? 0, 2) }}</span>
                     </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Emergency Payments:</span>
+                        <span class="font-bold">₹{{ number_format($monthlyEmergencyRevenueCurrent ?? 0, 2) }}</span>
+                    </div>
                     <div class="border-t border-green-400 pt-2 mt-2">
                         <div class="flex justify-between text-lg font-bold">
                             <span>Total:</span>
@@ -177,6 +189,10 @@
                     <div class="flex justify-between">
                         <span class="opacity-90">Admission Payments:</span>
                         <span class="font-bold">₹{{ number_format($yearlyAdmissionRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Emergency Payments:</span>
+                        <span class="font-bold">₹{{ number_format($yearlyEmergencyRevenue ?? 0, 2) }}</span>
                     </div>
                     <div class="border-t border-purple-400 pt-2 mt-2">
                         <div class="flex justify-between text-lg font-bold">
@@ -222,7 +238,7 @@
             <div class="flex items-center justify-between">
                 <div>
                     <h2 class="text-2xl font-bold mb-2">Revenue for {{ $selectedMonthName }}</h2>
-                    <div class="grid grid-cols-1 md:grid-cols-6 gap-4 mt-4">
+                    <div class="grid grid-cols-1 md:grid-cols-7 gap-4 mt-4">
                         <div>
                             <p class="text-sm opacity-90">Appointments</p>
                             <p class="text-xl font-bold">₹{{ number_format($selectedMonthPatientRevenue ?? 0, 2) }}</p>
@@ -242,6 +258,10 @@
                         <div>
                             <p class="text-sm opacity-90">Admission Payments</p>
                             <p class="text-xl font-bold">₹{{ number_format($selectedMonthAdmissionRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Emergency Payments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthEmergencyRevenue ?? 0, 2) }}</p>
                         </div>
                         <div class="border-l-2 border-white pl-4">
                             <p class="text-sm opacity-90">Total Revenue</p>
@@ -271,6 +291,7 @@
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Surgery Payments</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Radiology Payments</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Admission Payments</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Emergency Payments</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Total Revenue</th>
                         </tr>
                     </thead>
@@ -283,6 +304,7 @@
                             <td class="px-6 py-4 text-right text-blue-600">₹{{ number_format($month['surgery_revenue'], 2) }}</td>
                             <td class="px-6 py-4 text-right text-orange-600">₹{{ number_format($month['radiology_revenue'], 2) }}</td>
                             <td class="px-6 py-4 text-right text-indigo-600">₹{{ number_format($month['admission_revenue'] ?? 0, 2) }}</td>
+                            <td class="px-6 py-4 text-right text-red-600">₹{{ number_format($month['emergency_revenue'] ?? 0, 2) }}</td>
                             <td class="px-6 py-4 text-right font-bold text-gray-900">₹{{ number_format($month['total_revenue'], 2) }}</td>
                         </tr>
                         @endforeach
@@ -304,6 +326,9 @@
                             </td>
                             <td class="px-6 py-4 text-right font-bold text-indigo-600">
                                 ₹{{ number_format(collect($monthlyBreakdown)->sum('admission_revenue'), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-right font-bold text-red-600">
+                                ₹{{ number_format(collect($monthlyBreakdown)->sum('emergency_revenue'), 2) }}
                             </td>
                             <td class="px-6 py-4 text-right font-bold text-gray-900 text-lg">
                                 ₹{{ number_format(collect($monthlyBreakdown)->sum('total_revenue'), 2) }}
@@ -844,6 +869,339 @@
                                 <td colspan="5" class="px-6 py-10 text-center text-gray-500">
                                     <i class="fas fa-clipboard text-3xl mb-2"></i>
                                     <p>No surgery payments match this filter.</p>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        @endif
+
+        @if($paymentType === 'all' || $paymentType === 'appointment')
+        <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">Appointment Payments</h2>
+                    <p class="text-sm text-gray-500">Showing {{ $statusLabel }} appointments</p>
+                </div>
+                <a href="{{ route('appointments.index') }}" class="text-blue-600 hover:text-blue-800 font-semibold text-sm">
+                    Manage all appointments →
+                </a>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                        <tr>
+                            <th class="px-4 py-3 text-left">Appointment</th>
+                            <th class="px-4 py-3 text-left">Patient & Doctor</th>
+                            <th class="px-4 py-3 text-left">Amount</th>
+                            <th class="px-4 py-3 text-left">Payment Status</th>
+                            <th class="px-4 py-3 text-center">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-100 text-sm">
+                        @forelse($appointmentPaymentsForReceptionist ?? [] as $appointment)
+                            @php
+                                $consultationFee = $appointment->consultation_fee ?? 0;
+                                $amountPaid = $appointment->amount_paid ?? 0;
+                                $balance = max(0, $consultationFee - $amountPaid);
+                                
+                                $statusKey = match($appointment->payment_status) {
+                                    'Paid', 'Free' => 'paid',
+                                    'Partial' => 'partial',
+                                    default => 'unpaid',
+                                };
+                                
+                                $badge = [
+                                    'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
+                                    'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
+                                    'unpaid' => ['bg-red-100 text-red-800', 'fa-exclamation-circle', 'Unpaid'],
+                                ][$statusKey];
+                            @endphp
+                            <tr class="hover:bg-gray-50 transition">
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">#{{ $appointment->id }}</div>
+                                    <div class="text-xs text-gray-500">{{ optional($appointment->appointment_date)->format('M d, Y h:i A') }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">{{ optional($appointment->patient)->first_name }} {{ optional($appointment->patient)->last_name }}</div>
+                                    <div class="text-xs text-gray-500">Dr. {{ optional($appointment->doctor)->first_name }} {{ optional($appointment->doctor)->last_name }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">₹{{ number_format($consultationFee, 2) }}</div>
+                                    @if($amountPaid > 0)
+                                        <div class="text-xs text-green-600">Paid: ₹{{ number_format($amountPaid, 2) }}</div>
+                                    @endif
+                                    @if($balance > 0)
+                                        <div class="text-xs text-red-600">Due: ₹{{ number_format($balance, 2) }}</div>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-4">
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold {{ $badge[0] }}">
+                                        <i class="fas {{ $badge[1] }} mr-1"></i>{{ $badge[2] }}
+                                    </span>
+                                </td>
+                                <td class="px-4 py-4 text-center">
+                                    <a href="{{ route('appointments.show', $appointment) }}" class="text-blue-600 hover:text-blue-800 font-semibold text-xs">View</a>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="px-6 py-10 text-center text-gray-500">
+                                    <i class="fas fa-calendar text-3xl mb-2"></i>
+                                    <p>No appointments match this filter.</p>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        @endif
+
+        @if($paymentType === 'all' || $paymentType === 'radiology')
+        <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">Radiology Payments</h2>
+                    <p class="text-sm text-gray-500">Showing {{ $statusLabel }} radiology requests</p>
+                </div>
+                <a href="{{ route('radiology.requests.index') }}" class="text-blue-600 hover:text-blue-800 font-semibold text-sm">
+                    Manage all radiology requests →
+                </a>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                        <tr>
+                            <th class="px-4 py-3 text-left">Request</th>
+                            <th class="px-4 py-3 text-left">Patient & Test</th>
+                            <th class="px-4 py-3 text-left">Amount</th>
+                            <th class="px-4 py-3 text-left">Payment Status</th>
+                            <th class="px-4 py-3 text-center">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-100 text-sm">
+                        @forelse($radiologyPaymentsForReceptionist ?? [] as $radiology)
+                            @php
+                                $totalAmount = $radiology->total_amount ?? 0;
+                                $discount = $radiology->discount ?? 0;
+                                $finalAmount = max(0, $totalAmount - $discount);
+                                $paidAmount = $radiology->amount_paid ?? 0;
+                                $balance = max(0, $finalAmount - $paidAmount);
+                                
+                                $statusKey = match($radiology->payment_status) {
+                                    'Paid' => 'paid',
+                                    'Partial' => 'partial',
+                                    default => 'unpaid',
+                                };
+                                
+                                $badge = [
+                                    'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
+                                    'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
+                                    'unpaid' => ['bg-red-100 text-red-800', 'fa-exclamation-circle', 'Unpaid'],
+                                ][$statusKey];
+                            @endphp
+                            <tr class="hover:bg-gray-50 transition">
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">#{{ $radiology->id }}</div>
+                                    <div class="text-xs text-gray-500">{{ optional($radiology->requested_at)->format('M d, Y') }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">{{ optional($radiology->patient)->first_name }} {{ optional($radiology->patient)->last_name }}</div>
+                                    <div class="text-xs text-gray-500">{{ optional($radiology->radiologyTest)->name ?? 'N/A' }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">₹{{ number_format($finalAmount, 2) }}</div>
+                                    @if($paidAmount > 0)
+                                        <div class="text-xs text-green-600">Paid: ₹{{ number_format($paidAmount, 2) }}</div>
+                                    @endif
+                                    @if($balance > 0)
+                                        <div class="text-xs text-red-600">Due: ₹{{ number_format($balance, 2) }}</div>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-4">
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold {{ $badge[0] }}">
+                                        <i class="fas {{ $badge[1] }} mr-1"></i>{{ $badge[2] }}
+                                    </span>
+                                </td>
+                                <td class="px-4 py-4 text-center">
+                                    <a href="{{ route('radiology.requests.show', $radiology) }}" class="text-blue-600 hover:text-blue-800 font-semibold text-xs">View</a>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="px-6 py-10 text-center text-gray-500">
+                                    <i class="fas fa-x-ray text-3xl mb-2"></i>
+                                    <p>No radiology requests match this filter.</p>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        @endif
+
+        @if($paymentType === 'all' || $paymentType === 'admission')
+        <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">Admission Payments</h2>
+                    <p class="text-sm text-gray-500">Showing {{ $statusLabel }} admissions</p>
+                </div>
+                <a href="{{ route('admissions.index') }}" class="text-blue-600 hover:text-blue-800 font-semibold text-sm">
+                    Manage all admissions →
+                </a>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                        <tr>
+                            <th class="px-4 py-3 text-left">Admission</th>
+                            <th class="px-4 py-3 text-left">Patient & Ward</th>
+                            <th class="px-4 py-3 text-left">Amount</th>
+                            <th class="px-4 py-3 text-left">Payment Status</th>
+                            <th class="px-4 py-3 text-center">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-100 text-sm">
+                        @forelse($admissionPaymentsForReceptionist ?? [] as $admission)
+                            @php
+                                $totalAmount = $admission->total_amount ?? 0;
+                                $discount = $admission->discount ?? 0;
+                                $finalAmount = max(0, $totalAmount - $discount);
+                                $paidAmount = $admission->amount_paid ?? 0;
+                                $balance = max(0, $finalAmount - $paidAmount);
+                                
+                                $statusKey = match($admission->payment_status) {
+                                    'Paid' => 'paid',
+                                    'Partial' => 'partial',
+                                    default => 'unpaid',
+                                };
+                                
+                                $badge = [
+                                    'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
+                                    'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
+                                    'unpaid' => ['bg-red-100 text-red-800', 'fa-exclamation-circle', 'Unpaid'],
+                                ][$statusKey];
+                            @endphp
+                            <tr class="hover:bg-gray-50 transition">
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">#{{ $admission->id }}</div>
+                                    <div class="text-xs text-gray-500">{{ optional($admission->admission_date)->format('M d, Y') }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">{{ optional($admission->patient)->first_name }} {{ optional($admission->patient)->last_name }}</div>
+                                    <div class="text-xs text-gray-500">{{ optional($admission->ward)->name ?? 'N/A' }} / Bed {{ $admission->bed_number ?? 'N/A' }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">₹{{ number_format($finalAmount, 2) }}</div>
+                                    @if($paidAmount > 0)
+                                        <div class="text-xs text-green-600">Paid: ₹{{ number_format($paidAmount, 2) }}</div>
+                                    @endif
+                                    @if($balance > 0)
+                                        <div class="text-xs text-red-600">Due: ₹{{ number_format($balance, 2) }}</div>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-4">
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold {{ $badge[0] }}">
+                                        <i class="fas {{ $badge[1] }} mr-1"></i>{{ $badge[2] }}
+                                    </span>
+                                </td>
+                                <td class="px-4 py-4 text-center">
+                                    <a href="{{ route('admissions.show', $admission) }}" class="text-blue-600 hover:text-blue-800 font-semibold text-xs">View</a>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="px-6 py-10 text-center text-gray-500">
+                                    <i class="fas fa-bed text-3xl mb-2"></i>
+                                    <p>No admissions match this filter.</p>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        @endif
+
+        @if($paymentType === 'all' || $paymentType === 'emergency')
+        <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">Emergency Payments</h2>
+                    <p class="text-sm text-gray-500">Showing {{ $statusLabel }} emergency billings</p>
+                </div>
+                <a href="{{ route('emergency-billings.index') }}" class="text-blue-600 hover:text-blue-800 font-semibold text-sm">
+                    Manage all emergency billings →
+                </a>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                        <tr>
+                            <th class="px-4 py-3 text-left">Billing</th>
+                            <th class="px-4 py-3 text-left">Patient & Services</th>
+                            <th class="px-4 py-3 text-left">Amount</th>
+                            <th class="px-4 py-3 text-left">Payment Status</th>
+                            <th class="px-4 py-3 text-center">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-100 text-sm">
+                        @forelse($emergencyBillingsForReceptionist ?? [] as $emergency)
+                            @php
+                                $totalAmount = $emergency->total_amount ?? 0;
+                                $paidAmount = $emergency->amount_paid ?? 0;
+                                $balance = $emergency->remaining_balance ?? 0;
+                                
+                                $statusKey = match($emergency->payment_status) {
+                                    'Paid' => 'paid',
+                                    'Partial' => 'partial',
+                                    default => 'unpaid',
+                                };
+                                
+                                $badge = [
+                                    'paid' => ['bg-green-100 text-green-800', 'fa-check-circle', 'Paid'],
+                                    'partial' => ['bg-amber-100 text-amber-800', 'fa-hourglass-half', 'Partial'],
+                                    'unpaid' => ['bg-red-100 text-red-800', 'fa-exclamation-circle', 'Unpaid'],
+                                ][$statusKey];
+                                $serviceNames = $emergency->services->pluck('service_name')->take(2)->implode(', ');
+                            @endphp
+                            <tr class="hover:bg-gray-50 transition">
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">#{{ $emergency->id }}</div>
+                                    <div class="text-xs text-gray-500">{{ optional($emergency->created_at)->format('M d, Y') }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">{{ optional($emergency->patient)->first_name }} {{ optional($emergency->patient)->last_name }}</div>
+                                    <div class="text-xs text-gray-500">{{ $serviceNames ?: 'N/A' }}{{ $emergency->services->count() > 2 ? '...' : '' }}</div>
+                                </td>
+                                <td class="px-4 py-4">
+                                    <div class="font-semibold text-gray-900">₹{{ number_format($totalAmount, 2) }}</div>
+                                    @if($paidAmount > 0)
+                                        <div class="text-xs text-green-600">Paid: ₹{{ number_format($paidAmount, 2) }}</div>
+                                    @endif
+                                    @if($balance > 0)
+                                        <div class="text-xs text-red-600">Due: ₹{{ number_format($balance, 2) }}</div>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-4">
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold {{ $badge[0] }}">
+                                        <i class="fas {{ $badge[1] }} mr-1"></i>{{ $badge[2] }}
+                                    </span>
+                                </td>
+                                <td class="px-4 py-4 text-center">
+                                    <a href="{{ route('emergency-billings.show', $emergency) }}" class="text-blue-600 hover:text-blue-800 font-semibold text-xs">View</a>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="px-6 py-10 text-center text-gray-500">
+                                    <i class="fas fa-ambulance text-3xl mb-2"></i>
+                                    <p>No emergency billings match this filter.</p>
                                 </td>
                             </tr>
                         @endforelse

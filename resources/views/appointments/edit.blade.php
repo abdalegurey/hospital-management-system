@@ -127,6 +127,31 @@
                     <p class="text-xs text-gray-500 mt-1">Enter the amount paid (for partial payments).</p>
                     @error('amount_paid') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
+
+                <!-- Financial Account Selection (Required for Paid/Partial payments) -->
+                <div id="financial_account_section" style="display: {{ in_array(old('payment_status', $appointment->payment_status), ['Paid', 'Partial']) ? 'block' : 'none' }};">
+                    <label for="financial_account_id" class="block text-sm font-medium text-gray-700 mb-1">
+                        Financial Account 
+                        <span class="text-red-500" id="account_required">*</span>
+                    </label>
+                    <select name="financial_account_id" id="financial_account_id" 
+                            class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        <option value="">-- Select Account --</option>
+                        @if(isset($accounts) && $accounts->count() > 0)
+                            @foreach($accounts as $account)
+                                <option value="{{ $account->id }}" 
+                                        {{ old('financial_account_id', $appointment->financial_account_id) == $account->id ? 'selected' : '' }}
+                                        data-balance="{{ $account->current_balance }}">
+                                    {{ $account->account_name }} (Balance: ${{ number_format($account->current_balance, 2) }})
+                                </option>
+                            @endforeach
+                        @else
+                            <option value="" disabled>No active accounts available</option>
+                        @endif
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1">Select the account where payment will be deposited.</p>
+                    @error('financial_account_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
             </div>
 
             <div class="flex justify-end gap-4 mt-6 pt-6 border-t">
@@ -148,6 +173,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const paymentStatusSelect = document.getElementById('payment_status');
     const amountPaidSection = document.getElementById('amount_paid_section');
     const amountPaidInput = document.getElementById('amount_paid');
+    const financialAccountSection = document.getElementById('financial_account_section');
+    const financialAccountSelect = document.getElementById('financial_account_id');
+    const accountRequired = document.getElementById('account_required');
     const selectedDoctorId = @json(old('doctor_id', $appointment->doctor_id));
     const currentPaymentStatus = @json(old('payment_status', $appointment->payment_status ?? 'Paid'));
 
@@ -169,12 +197,20 @@ document.addEventListener('DOMContentLoaded', () => {
             updateFeeDisplay(0, true);
             amountPaidSection.style.display = 'none';
             amountPaidInput.value = 0;
+            // Hide financial account for Free
+            if (financialAccountSection) financialAccountSection.style.display = 'none';
+            if (financialAccountSelect) financialAccountSelect.removeAttribute('required');
+            if (accountRequired) accountRequired.style.display = 'none';
         } else if (paymentStatus === 'Unpaid') {
             const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
             const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : parseFloat(consultationFeeInput.value) || 0;
             updateFeeDisplay(doctorFee, false);
             amountPaidSection.style.display = 'none';
             amountPaidInput.value = 0;
+            // Hide financial account for Unpaid
+            if (financialAccountSection) financialAccountSection.style.display = 'none';
+            if (financialAccountSelect) financialAccountSelect.removeAttribute('required');
+            if (accountRequired) accountRequired.style.display = 'none';
         } else if (paymentStatus === 'Partial') {
             const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
             const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : parseFloat(consultationFeeInput.value) || 0;
@@ -183,17 +219,30 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!amountPaidInput.value || amountPaidInput.value == 0) {
                 amountPaidInput.value = (doctorFee / 2).toFixed(2);
             }
+            // Show financial account for Partial (required)
+            if (financialAccountSection) financialAccountSection.style.display = 'block';
+            if (financialAccountSelect) financialAccountSelect.setAttribute('required', 'required');
+            if (accountRequired) accountRequired.style.display = 'inline';
         } else { // Paid
             const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
             const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : parseFloat(consultationFeeInput.value) || 0;
             updateFeeDisplay(doctorFee, false);
             amountPaidSection.style.display = 'none';
             amountPaidInput.value = doctorFee.toFixed(2);
+            // Show financial account for Paid (required)
+            if (financialAccountSection) financialAccountSection.style.display = 'block';
+            if (financialAccountSelect) financialAccountSelect.setAttribute('required', 'required');
+            if (accountRequired) accountRequired.style.display = 'inline';
         }
     }
 
     if (paymentStatusSelect) {
         paymentStatusSelect.addEventListener('change', handlePaymentStatusChange);
+    }
+
+    // Initialize payment status on page load
+    if (paymentStatusSelect && financialAccountSection) {
+        handlePaymentStatusChange();
     }
 
     function populateDoctors() {

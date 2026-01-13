@@ -95,6 +95,65 @@
             </div>
         </div>
 
+        <!-- Print Multiple Invoices -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+            <!-- Print by Date Range -->
+            <div class="bg-blue-50 border-l-4 border-blue-500 rounded-lg shadow p-6">
+                <h3 class="text-lg font-semibold text-gray-900 mb-4">📄 Print Multiple Invoices (Date Range)</h3>
+                <form method="POST" action="{{ route('pharmacist.invoices.print-multiple') }}" class="space-y-4">
+                    @csrf
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">From Date <span class="text-red-500">*</span></label>
+                        <input type="date" name="from_date" required 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">To Date <span class="text-red-500">*</span></label>
+                        <input type="date" name="to_date" required 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <button type="submit" class="w-full px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition">
+                        <i class="fas fa-file-pdf mr-2"></i>Print All Invoices
+                    </button>
+                    <p class="text-xs text-gray-600">Select a date range to print all invoices within that period in one PDF.</p>
+                </form>
+            </div>
+
+            <!-- Print by Customer -->
+            <div class="bg-green-50 border-l-4 border-green-500 rounded-lg shadow p-6">
+                <h3 class="text-lg font-semibold text-gray-900 mb-4">👤 Print All Invoices for Customer</h3>
+                <form method="POST" action="{{ route('pharmacist.invoices.print-by-customer') }}" class="space-y-4">
+                    @csrf
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Select Customer <span class="text-red-500">*</span></label>
+                        <select name="customer_id" required 
+                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
+                            <option value="">-- Select Customer --</option>
+                            @foreach($customers as $customer)
+                                <option value="{{ $customer->id }}">
+                                    {{ $customer->name }} ({{ $customer->phone }})
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">From Date (Optional)</label>
+                        <input type="date" name="from_date" 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">To Date (Optional)</label>
+                        <input type="date" name="to_date" 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
+                    </div>
+                    <button type="submit" class="w-full px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition">
+                        <i class="fas fa-file-pdf mr-2"></i>Print Customer Invoices
+                    </button>
+                    <p class="text-xs text-gray-600">Print all invoices for a specific customer. Optionally filter by date range.</p>
+                </form>
+            </div>
+        </div>
+
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
             <form method="GET" action="{{ route('pharmacist.invoices') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">

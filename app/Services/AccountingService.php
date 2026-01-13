@@ -67,8 +67,215 @@ class AccountingService
         $totalRevenue = $incomeTransactions->sum('amount');
         $totalExpenses = $expenseTransactions->sum('amount');
 
-        // Legacy invoice data (if still being used)
-        $invoices = Invoice::whereDate('created_at', $date)->get();
+        // Get all invoice types from the hospital - FOR STATISTICS (date-specific only)
+        // Regular invoices
+        $invoicesForStats = Invoice::whereDate('created_at', $date)->get();
+        
+        // Pharmacy invoices - use invoice_date instead of created_at
+        $pharmacyInvoicesForStats = \App\Models\PharmacyInvoice::whereDate('invoice_date', $date)->get();
+        
+        // Payable invoices
+        $payableInvoicesForStats = \App\Models\PayableInvoice::whereDate('created_at', $date)->get();
+        
+        // Hospital services FOR STATISTICS (date-specific only)
+        $appointmentsForStats = \App\Models\Appointment::whereDate('appointment_date', $date)->get();
+        $labRequestsForStats = \App\Models\LabRequest::whereDate('created_at', $date)
+            ->where('total_amount', '>', 0)
+            ->get();
+        // Include approved Radiology Requests OR partial/unpaid requests for statistics
+        $radiologyRequestsForStats = \App\Models\RadiologyRequest::whereDate('created_at', $date)
+            ->where('total_amount', '>', 0)
+            ->where(function($q) {
+                $q->where('approved', true) // Approved requests
+                  ->orWhereIn('payment_status', ['Partial', 'Unpaid', 'Pending Payment']); // Partial/Unpaid requests
+            })
+            ->get();
+        // Include surgeries from the date OR unpaid surgeries created on the date
+        $surgeriesForStats = \App\Models\Surgery::where(function($q) use ($date) {
+                $q->whereDate('surgery_date', $date)
+                  ->orWhere(function($subQ) use ($date) {
+                      // Include unpaid surgeries created on this date
+                      $subQ->whereDate('created_at', $date)
+                           ->whereIn('payment_status', ['pending', 'partially_paid']);
+                  });
+            })
+            ->get();
+        $admissionsForStats = \App\Models\Admission::whereDate('admission_date', $date)->get();
+        $emergencyBillingsForStats = \App\Models\EmergencyBilling::whereDate('payment_date', $date)->get();
+        
+        // Now get data FOR INVOICE DETAILS (all unpaid/partially paid items regardless of date)
+        $invoices = Invoice::whereDate('created_at', $date)
+            ->with('patient')
+            ->get();
+        
+        // Pharmacy invoices - use invoice_date instead of created_at
+        $pharmacyInvoices = \App\Models\PharmacyInvoice::whereDate('invoice_date', $date)
+            ->with('customer', 'financialAccount')
+            ->get();
+        
+        // Payable invoices
+        $payableInvoices = \App\Models\PayableInvoice::whereDate('created_at', $date)->get();
+        
+        // Hospital services - Include items from the date ONLY (matching statistics)
+        $appointments = \App\Models\Appointment::whereDate('appointment_date', $date)
+            ->with('patient', 'doctor', 'financialAccount')
+            ->get();
+        
+        // Include ALL lab requests (for financial reporting)
+        // This ensures unpaid/partially paid requests are included regardless of approval status
+        $labRequests = \App\Models\LabRequest::whereDate('created_at', $date)
+            ->with('patient', 'doctor', 'approvedBy', 'financialAccount')
+            ->get();
+        
+        // Show approved Radiology Requests OR partial/unpaid requests (for financial reporting)
+        $radiologyRequests = \App\Models\RadiologyRequest::whereDate('created_at', $date)
+            ->where(function($q) {
+                $q->where('approved', true) // Approved requests
+                  ->orWhereIn('payment_status', ['Partial', 'Unpaid', 'Pending Payment']); // Partial/Unpaid requests
+            })
+            ->with('patient', 'doctor', 'approvedBy', 'financialAccount')
+            ->get();
+        
+        // Include surgeries from the date OR unpaid surgeries created on the date
+        $surgeries = \App\Models\Surgery::where(function($q) use ($date) {
+                $q->whereDate('surgery_date', $date)
+                  ->orWhere(function($subQ) use ($date) {
+                      // Include unpaid surgeries created on this date
+                      $subQ->whereDate('created_at', $date)
+                           ->whereIn('payment_status', ['pending', 'partially_paid']);
+                  });
+            })
+            ->with('patient', 'doctor', 'financialAccount')
+            ->get();
+        
+        $admissions = \App\Models\Admission::whereDate('admission_date', $date)
+            ->with('patient', 'doctor', 'ward', 'financialAccount')
+            ->get();
+        
+        $emergencyBillings = \App\Models\EmergencyBilling::whereDate('payment_date', $date)
+            ->with('patient', 'collectedBy', 'financialAccount', 'services')
+            ->get();
+        
+        // Combine all invoices FOR STATISTICS (date-specific only)
+        $allInvoicesForStats = collect();
+        
+        // Add regular invoices
+        foreach ($invoices as $invoice) {
+            $allInvoicesForStats->push([
+                'type' => 'Invoice',
+                'status' => $invoice->status,
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add pharmacy invoices
+        foreach ($pharmacyInvoices as $invoice) {
+            $allInvoicesForStats->push([
+                'type' => 'PharmacyInvoice',
+                'status' => $invoice->payment_status === 'paid' ? 'Paid' : ($invoice->payment_status === 'partially_paid' ? 'Partially Paid' : 'Unpaid'),
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add payable invoices
+        foreach ($payableInvoices as $invoice) {
+            $allInvoicesForStats->push([
+                'type' => 'PayableInvoice',
+                'status' => $invoice->payment_status === 'Paid' ? 'Paid' : ($invoice->payment_status === 'Partial' ? 'Partially Paid' : 'Unpaid'),
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add appointments
+        foreach ($appointments as $appointment) {
+            $status = 'Unpaid';
+            if ($appointment->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($appointment->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'Appointment',
+                'status' => $status,
+                'id' => $appointment->id,
+            ]);
+        }
+        
+        // Add lab requests
+        foreach ($labRequests as $labRequest) {
+            $status = 'Unpaid';
+            if ($labRequest->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($labRequest->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'LabRequest',
+                'status' => $status,
+                'id' => $labRequest->id,
+            ]);
+        }
+        
+        // Add radiology requests
+        foreach ($radiologyRequests as $radiologyRequest) {
+            $status = 'Unpaid';
+            if ($radiologyRequest->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($radiologyRequest->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'RadiologyRequest',
+                'status' => $status,
+                'id' => $radiologyRequest->id,
+            ]);
+        }
+        
+        // Add surgeries
+        foreach ($surgeries as $surgery) {
+            $status = 'Unpaid';
+            if ($surgery->payment_status === 'paid') {
+                $status = 'Paid';
+            } elseif ($surgery->payment_status === 'partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'Surgery',
+                'status' => $status,
+                'id' => $surgery->id,
+            ]);
+        }
+        
+        // Add admissions
+        foreach ($admissions as $admission) {
+            $status = 'Unpaid';
+            if ($admission->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($admission->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'Admission',
+                'status' => $status,
+                'id' => $admission->id,
+            ]);
+        }
+        
+        // Add emergency billings
+        foreach ($emergencyBillingsForStats as $emergencyBilling) {
+            $status = 'Unpaid';
+            if ($emergencyBilling->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($emergencyBilling->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'EmergencyBilling',
+                'status' => $status,
+                'id' => $emergencyBilling->id,
+            ]);
+        }
+        
         $payments = Payment::whereDate('payment_date', $date)
             ->where('status', 'Completed')
             ->get();
@@ -77,25 +284,630 @@ class AccountingService
         $legacyRevenue = $payments->sum('amount');
         $totalRevenue += $legacyRevenue;
 
+        // Calculate outstanding balance from all invoice types
+        $outstandingBalance = Invoice::where('status', '!=', 'Paid')->sum('remaining_balance');
+        $outstandingBalance += \App\Models\PharmacyInvoice::whereIn('payment_status', ['unpaid', 'partially_paid'])->sum('balance');
+        $outstandingBalance += \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])->sum('remaining_balance');
+        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('consultation_fee - amount_paid'));
+        $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - paid_amount'));
+        $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
+        $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('surgery_cost - amount_paid'));
+        $outstandingBalance += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
+        $outstandingBalance += \App\Models\EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
+
+        // Collect detailed invoice information for display
+        $invoiceDetails = collect();
+        
+        // Add regular invoices with details
+        foreach ($invoices as $invoice) {
+            $invoiceDetails->push([
+                'type' => 'Invoice',
+                'invoice_number' => $invoice->invoice_number ?? 'INV-' . $invoice->id,
+                'invoice_date' => $invoice->created_at->format('Y-m-d'),
+                'customer' => $invoice->patient ? ($invoice->patient->first_name . ' ' . $invoice->patient->last_name) : 'N/A',
+                'total_amount' => $invoice->final_amount ?? $invoice->total_amount ?? 0,
+                'amount_paid' => $invoice->amount_paid ?? 0,
+                'remaining_balance' => $invoice->remaining_balance ?? ($invoice->final_amount ?? $invoice->total_amount ?? 0),
+                'status' => $invoice->status,
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add pharmacy invoices with details
+        foreach ($pharmacyInvoices as $invoice) {
+            $invoiceDetails->push([
+                'type' => 'Pharmacy Invoice',
+                'invoice_number' => $invoice->invoice_number ?? 'PHARM-' . $invoice->id,
+                'invoice_date' => $invoice->invoice_date->format('Y-m-d'),
+                'customer' => ($invoice->customer_id && $invoice->customer) ? $invoice->customer->name : ($invoice->customer_name ?? 'N/A'),
+                'total_amount' => $invoice->grand_total ?? $invoice->total_amount ?? 0,
+                'amount_paid' => $invoice->amount_paid ?? 0,
+                'remaining_balance' => $invoice->balance ?? 0,
+                'status' => $invoice->payment_status === 'paid' ? 'Paid' : ($invoice->payment_status === 'partially_paid' ? 'Partially Paid' : 'Unpaid'),
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add payable invoices with details (only unpaid or partially paid)
+        foreach ($payableInvoices as $invoice) {
+            $status = $invoice->payment_status === 'Paid' ? 'Paid' : ($invoice->payment_status === 'Partial' ? 'Partially Paid' : 'Unpaid');
+            if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                $invoiceDetails->push([
+                    'type' => 'Payable Invoice',
+                    'invoice_number' => $invoice->invoice_number ?? 'PAY-' . $invoice->id,
+                    'invoice_date' => $invoice->invoice_date->format('Y-m-d'),
+                    'customer' => $invoice->company_supplier_name ?? 'N/A',
+                    'total_amount' => $invoice->total_amount ?? 0,
+                    'amount_paid' => $invoice->amount_paid ?? 0,
+                    'remaining_balance' => $invoice->remaining_balance ?? 0,
+                    'status' => $status,
+                    'id' => $invoice->id,
+                ]);
+            }
+        }
+        
+        // Add appointments with details (only unpaid or partially paid)
+        foreach ($appointments as $appointment) {
+            $totalAmount = $appointment->consultation_fee ?? 0;
+            $amountPaid = $appointment->amount_paid ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = $appointment->payment_status ?? 'Unpaid';
+            
+            // Skip if total amount is 0 or less AND payment status is Paid (free/paid appointments)
+            if ($totalAmount <= 0 && $paymentStatus === 'Paid') {
+                continue;
+            }
+            
+            // Include items with Unpaid or Partial status even if amount is 0
+            if ($totalAmount <= 0 && !in_array($paymentStatus, ['Unpaid', 'Partial'])) {
+                continue;
+            }
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Only add if unpaid or partially paid
+            if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                $invoiceDetails->push([
+                    'type' => 'Appointment',
+                    'invoice_number' => 'APT-' . ($appointment->global_appointment_code ?? $appointment->id),
+                    'invoice_date' => $appointment->appointment_date->format('Y-m-d'),
+                    'customer' => $appointment->patient ? ($appointment->patient->first_name . ' ' . $appointment->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $appointment->id,
+                ]);
+            }
+        }
+        
+        // Add lab requests with details (unpaid, partially paid, or approved)
+        foreach ($labRequests as $labRequest) {
+            $totalAmount = $labRequest->total_amount ?? 0;
+            $amountPaid = $labRequest->paid_amount ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = $labRequest->payment_status ?? 'Unpaid';
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Include if unpaid, partially paid, or approved (regardless of payment status)
+            $isApproved = ($labRequest->approval_status ?? 'Pending Approval') === 'Approved';
+            if (in_array($status, ['Unpaid', 'Partially Paid']) || $isApproved) {
+                $invoiceDetails->push([
+                    'type' => 'Lab Request',
+                    'invoice_number' => 'LAB-' . $labRequest->id,
+                    'invoice_date' => $labRequest->created_at->format('Y-m-d'),
+                    'customer' => $labRequest->patient ? ($labRequest->patient->first_name . ' ' . $labRequest->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'approval_status' => $labRequest->approval_status ?? 'Pending Approval',
+                    'approved_by' => $labRequest->approvedBy ? $labRequest->approvedBy->name : 'N/A',
+                    'approved_at' => $labRequest->approved_at ? $labRequest->approved_at->format('M d, Y H:i') : 'N/A',
+                    'id' => $labRequest->id,
+                ]);
+            }
+        }
+        
+        // Add radiology requests with details (unpaid, partially paid, or approved)
+        foreach ($radiologyRequests as $radiologyRequest) {
+            $totalAmount = $radiologyRequest->total_amount ?? 0;
+            $amountPaid = $radiologyRequest->amount_paid ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = $radiologyRequest->payment_status ?? 'Unpaid';
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Include if unpaid, partially paid, or approved (regardless of payment status)
+            if (in_array($status, ['Unpaid', 'Partially Paid']) || $radiologyRequest->approved) {
+                $invoiceDetails->push([
+                    'type' => 'Radiology Request',
+                    'invoice_number' => $radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id,
+                    'invoice_date' => $radiologyRequest->created_at->format('Y-m-d'),
+                    'customer' => $radiologyRequest->patient ? ($radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'approved' => $radiologyRequest->approved ?? false,
+                    'id' => $radiologyRequest->id,
+                ]);
+            }
+        }
+        
+        // Add surgeries with details (only unpaid or partially paid)
+        foreach ($surgeries as $surgery) {
+            $totalAmount = $surgery->surgery_cost ?? 0;
+            $amountPaid = $surgery->amount_paid ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
+            
+            // Skip if total amount is 0 or less AND payment status is paid (free/paid surgeries)
+            if ($totalAmount <= 0 && $paymentStatus === 'paid') {
+                continue;
+            }
+            
+            // Include items with pending or partial status even if amount is 0
+            if ($totalAmount <= 0 && !in_array($paymentStatus, ['pending', 'partial', 'partially_paid'])) {
+                continue;
+            }
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'paid') {
+                $status = 'Paid';
+            } elseif (in_array($paymentStatus, ['partial', 'partially_paid'])) {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Only add if unpaid or partially paid
+            if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                $invoiceDetails->push([
+                    'type' => 'Surgery',
+                    'invoice_number' => $surgery->global_appointment_code ?? ('SUR-' . $surgery->id),
+                    'invoice_date' => $surgery->surgery_date->format('Y-m-d'),
+                    'customer' => $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $surgery->id,
+                ]);
+            }
+        }
+        
+        // Add admissions with details (only unpaid or partially paid)
+        foreach ($admissions as $admission) {
+            // Calculate total amount if not set or is 0 - use the model's calculation method
+            $totalAmount = $admission->total_amount ?? 0;
+            if ($totalAmount <= 0) {
+                // Calculate admission cost based on days and nightly rate
+                $totalAmount = $admission->calculateAdmissionCost();
+            }
+            
+            $amountPaid = $admission->amount_paid ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = $admission->payment_status ?? 'Unpaid';
+            
+            // Skip if total amount is 0 or less AND payment status is Paid (free/paid admissions)
+            if ($totalAmount <= 0 && $paymentStatus === 'Paid') {
+                continue;
+            }
+            
+            // Include items with Unpaid or Partial status even if amount is 0
+            if ($totalAmount <= 0 && !in_array($paymentStatus, ['Unpaid', 'Partial'])) {
+                continue;
+            }
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Only add if unpaid or partially paid
+            if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                $invoiceDetails->push([
+                    'type' => 'Admission',
+                    'invoice_number' => $admission->global_appointment_code ?? ('ADM-' . $admission->id),
+                    'invoice_date' => $admission->admission_date->format('Y-m-d'),
+                    'customer' => $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $admission->id,
+                ]);
+            }
+        }
+        
+        // Sort invoices by date (newest first)
+        $invoiceDetails = $invoiceDetails->sortByDesc('invoice_date')->values();
+
+        // Collect detailed expense information for display
+        $expenseDetails = collect();
+        
+        // Get expenses from Expense model
+        $expenses = \App\Models\Expense::whereDate('expense_date', $date)
+            ->with(['expenseType', 'expenseCategory', 'financialAccount', 'createdBy'])
+            ->get();
+        
+        foreach ($expenses as $expense) {
+            $expenseDetails->push([
+                'type' => 'Expense',
+                'expense_number' => $expense->expense_number ?? 'EXP-' . substr($expense->id, 0, 8),
+                'expense_date' => $expense->expense_date->format('Y-m-d'),
+                'description' => $expense->description ?? 'N/A',
+                'expense_type' => $expense->expenseType->expense_name ?? $expense->expense_type ?? 'N/A',
+                'category' => $expense->expenseCategory->name ?? 'N/A',
+                'vendor' => $expense->vendor_name ?? 'N/A',
+                'amount' => $expense->total_amount ?? $expense->amount ?? 0,
+                'payment_method' => $expense->payment_method ?? 'N/A',
+                'account' => $expense->financialAccount->account_name ?? 'N/A',
+                'status' => ucfirst($expense->status ?? 'pending'),
+                'created_by' => $expense->createdBy->name ?? 'N/A',
+                'id' => $expense->id,
+            ]);
+        }
+        
+        // Get expenses from FinancialTransaction (expense type transactions)
+        $expenseTransactions = FinancialTransaction::whereDate('transaction_date', $date)
+            ->whereIn('transaction_type', ['expense', 'transfer_out'])
+            ->with(['account', 'creator'])
+            ->get();
+        
+        foreach ($expenseTransactions as $transaction) {
+            // Skip if already included from Expense model
+            if ($transaction->source_type === 'App\\Models\\Expense') {
+                continue;
+            }
+            
+            $expenseDetails->push([
+                'type' => 'Financial Transaction',
+                'expense_number' => $transaction->transaction_number ?? 'TXN-' . $transaction->id,
+                'expense_date' => $transaction->transaction_date->format('Y-m-d'),
+                'description' => $transaction->description ?? 'N/A',
+                'expense_type' => self::getExpenseTypeFromSource($transaction->source_type),
+                'category' => 'N/A',
+                'vendor' => 'N/A',
+                'amount' => $transaction->amount ?? 0,
+                'payment_method' => $transaction->payment_method ?? 'N/A',
+                'account' => $transaction->account->account_name ?? 'N/A',
+                'status' => ucfirst($transaction->status ?? 'completed'),
+                'created_by' => $transaction->creator->name ?? 'N/A',
+                'id' => $transaction->id,
+            ]);
+        }
+        
+        // Sort expenses by date (newest first)
+        $expenseDetails = $expenseDetails->sortByDesc('expense_date')->values();
+
+        // Collect detailed revenue information for display (for daily report)
+        $revenueDetails = collect();
+        
+        // Add income transactions
+        $incomeTransactions->load(['account', 'creator', 'source', 'patient']);
+        foreach ($incomeTransactions as $transaction) {
+            $revenueDetails->push([
+                'type' => 'Financial Transaction',
+                'transaction_number' => $transaction->transaction_number ?? 'TXN-' . $transaction->id,
+                'transaction_date' => $transaction->transaction_date->format('Y-m-d'),
+                'description' => $transaction->description ?? 'N/A',
+                'source_type' => self::getRevenueSourceType($transaction->source_type),
+                'customer' => $transaction->patient ? ($transaction->patient->first_name . ' ' . $transaction->patient->last_name) : 'N/A',
+                'amount' => $transaction->amount ?? 0,
+                'payment_method' => $transaction->payment_method ?? 'N/A',
+                'account' => $transaction->account->account_name ?? 'N/A',
+                'status' => ucfirst($transaction->status ?? 'completed'),
+                'id' => $transaction->id,
+            ]);
+        }
+        
+        // Add legacy payments
+        foreach ($payments as $payment) {
+            if ($payment->invoice) {
+                $revenueDetails->push([
+                    'type' => 'Payment',
+                    'transaction_number' => $payment->receipt_number ?? 'PAY-' . $payment->id,
+                    'transaction_date' => $payment->payment_date->format('Y-m-d'),
+                    'description' => 'Payment for Invoice ' . ($payment->invoice->invoice_number ?? 'N/A'),
+                    'source_type' => 'Invoice Payment',
+                    'customer' => $payment->invoice->patient ? ($payment->invoice->patient->first_name . ' ' . $payment->invoice->patient->last_name) : 'N/A',
+                    'amount' => $payment->amount ?? 0,
+                    'payment_method' => $payment->payment_method ?? 'N/A',
+                    'account' => 'N/A',
+                    'status' => ucfirst($payment->status ?? 'completed'),
+                    'id' => $payment->id,
+                ]);
+            }
+        }
+        
+        // Add paid invoices as revenue
+        foreach ($invoices as $invoice) {
+            if ($invoice->status === 'Paid' && ($invoice->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Invoice',
+                    'transaction_number' => $invoice->invoice_number ?? 'INV-' . $invoice->id,
+                    'transaction_date' => $invoice->created_at->format('Y-m-d'),
+                    'description' => 'Invoice ' . ($invoice->invoice_number ?? 'N/A'),
+                    'source_type' => 'Invoice',
+                    'customer' => $invoice->patient ? ($invoice->patient->first_name . ' ' . $invoice->patient->last_name) : 'N/A',
+                    'amount' => $invoice->amount_paid ?? ($invoice->final_amount ?? 0),
+                    'payment_method' => 'N/A',
+                    'account' => 'N/A',
+                    'status' => 'Paid',
+                    'id' => $invoice->id,
+                ]);
+            }
+        }
+        
+        // Add paid pharmacy invoices as revenue
+        foreach ($pharmacyInvoices as $invoice) {
+            if (in_array($invoice->payment_status, ['paid', 'partially_paid']) && ($invoice->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Pharmacy Invoice',
+                    'transaction_number' => $invoice->invoice_number ?? 'PHARM-' . $invoice->id,
+                    'transaction_date' => $invoice->invoice_date->format('Y-m-d'),
+                    'description' => 'Pharmacy Invoice ' . ($invoice->invoice_number ?? 'N/A'),
+                    'source_type' => 'Pharmacy Sale',
+                    'customer' => ($invoice->customer_id && $invoice->customer) ? $invoice->customer->name : ($invoice->customer_name ?? 'N/A'),
+                    'amount' => $invoice->amount_paid ?? 0,
+                    'payment_method' => ucfirst(str_replace('_', ' ', $invoice->payment_method ?? 'N/A')),
+                    'account' => $invoice->financialAccount ? $invoice->financialAccount->account_name : 'N/A',
+                    'status' => ucfirst(str_replace('_', ' ', $invoice->payment_status ?? 'paid')),
+                    'id' => $invoice->id,
+                ]);
+            }
+        }
+        
+        // Add paid appointments as revenue (only if not already recorded as FinancialTransaction)
+        // Check which appointments already have FinancialTransactions to avoid double-counting
+        $appointmentIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\Appointment')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($appointments as $appointment) {
+            // Skip if this appointment already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($appointment->id, $appointmentIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($appointment->payment_status, ['Paid', 'Partial']) && ($appointment->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Appointment',
+                    'transaction_number' => 'APT-' . ($appointment->global_appointment_code ?? $appointment->id),
+                    'transaction_date' => $appointment->appointment_date->format('Y-m-d'),
+                    'description' => 'Appointment Consultation',
+                    'source_type' => 'Appointment',
+                    'customer' => $appointment->patient ? ($appointment->patient->first_name . ' ' . $appointment->patient->last_name) : 'N/A',
+                    'amount' => $appointment->amount_paid ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $appointment->financialAccount ? $appointment->financialAccount->account_name : 'N/A',
+                    'status' => $appointment->payment_status,
+                    'id' => $appointment->id,
+                ]);
+            }
+        }
+        
+        // Add paid lab requests as revenue (only if not already recorded as FinancialTransaction)
+        // Check which lab requests already have FinancialTransactions to avoid double-counting
+        $labRequestIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\LabRequest')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($labRequests as $labRequest) {
+            // Skip if this lab request already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($labRequest->id, $labRequestIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($labRequest->payment_status, ['Paid', 'Partial']) && ($labRequest->paid_amount ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Lab Request',
+                    'transaction_number' => 'LAB-' . $labRequest->id,
+                    'transaction_date' => $labRequest->created_at->format('Y-m-d'),
+                    'description' => 'Lab Request ' . $labRequest->id,
+                    'source_type' => 'Lab Service',
+                    'customer' => $labRequest->patient ? ($labRequest->patient->first_name . ' ' . $labRequest->patient->last_name) : 'N/A',
+                    'amount' => $labRequest->paid_amount ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $labRequest->financialAccount ? $labRequest->financialAccount->account_name : 'N/A',
+                    'status' => $labRequest->payment_status,
+                    'id' => $labRequest->id,
+                ]);
+            }
+        }
+        
+        // Add paid radiology requests as revenue (only if not already recorded as FinancialTransaction)
+        // Check which radiology requests already have FinancialTransactions to avoid double-counting
+        $radiologyRequestIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\RadiologyRequest')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($radiologyRequests as $radiologyRequest) {
+            // Skip if this radiology request already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($radiologyRequest->id, $radiologyRequestIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($radiologyRequest->payment_status, ['Paid', 'Partial']) && ($radiologyRequest->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Radiology Request',
+                    'transaction_number' => $radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id,
+                    'transaction_date' => $radiologyRequest->created_at->format('Y-m-d'),
+                    'description' => 'Radiology Request ' . ($radiologyRequest->request_number ?? $radiologyRequest->id),
+                    'source_type' => 'Radiology Service',
+                    'customer' => $radiologyRequest->patient ? ($radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name) : 'N/A',
+                    'amount' => $radiologyRequest->amount_paid ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $radiologyRequest->financialAccount ? $radiologyRequest->financialAccount->account_name : 'N/A',
+                    'status' => $radiologyRequest->payment_status,
+                    'id' => $radiologyRequest->id,
+                ]);
+            }
+        }
+        
+        // Add paid surgeries as revenue (only if not already recorded as FinancialTransaction)
+        // Check which surgeries already have FinancialTransactions to avoid double-counting
+        $surgeryIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\Surgery')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($surgeries as $surgery) {
+            // Skip if this surgery already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($surgery->id, $surgeryIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($surgery->payment_status, ['paid', 'partial']) && ($surgery->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Surgery',
+                    'transaction_number' => 'SUR-' . $surgery->id,
+                    'transaction_date' => $surgery->surgery_date->format('Y-m-d'),
+                    'description' => 'Surgery ' . $surgery->id,
+                    'source_type' => 'Surgery',
+                    'customer' => $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'N/A',
+                    'amount' => $surgery->amount_paid ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $surgery->financialAccount ? $surgery->financialAccount->account_name : 'N/A',
+                    'status' => ucfirst($surgery->payment_status),
+                    'id' => $surgery->id,
+                ]);
+            }
+        }
+        
+        // Add paid admissions as revenue (only if not already recorded as FinancialTransaction)
+        // Check which admissions already have FinancialTransactions to avoid double-counting
+        $admissionIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\Admission')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($admissions as $admission) {
+            // Skip if this admission already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($admission->id, $admissionIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($admission->payment_status, ['Paid', 'Partial']) && ($admission->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Admission',
+                    'transaction_number' => 'ADM-' . $admission->id,
+                    'transaction_date' => $admission->admission_date->format('Y-m-d'),
+                    'description' => 'Admission ' . $admission->id,
+                    'source_type' => 'Admission',
+                    'customer' => $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A',
+                    'amount' => $admission->amount_paid ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $admission->financialAccount ? $admission->financialAccount->account_name : 'N/A',
+                    'status' => $admission->payment_status,
+                    'id' => $admission->id,
+                ]);
+            }
+        }
+        
+        // Sort revenue by date (newest first)
+        $revenueDetails = $revenueDetails->sortByDesc('transaction_date')->values();
+
+        // Recalculate total_revenue to match the sum of all revenue_details (real revenue)
+        // This ensures consistency between the summary card and the revenue table
+        $calculatedTotalRevenue = $revenueDetails->sum('amount');
+        // Use the calculated revenue from details (more accurate) if it's greater than the FinancialTransaction sum
+        // This handles cases where revenue comes from direct payments not recorded in FinancialTransactions
+        if ($calculatedTotalRevenue > $totalRevenue) {
+            $totalRevenue = $calculatedTotalRevenue;
+        }
+
+        $breakdown = [
+            'cash' => $incomeTransactions->where('payment_method', 'Cash')->sum('amount') + $payments->where('payment_method', 'Cash')->sum('amount'),
+            'card' => $incomeTransactions->where('payment_method', 'Card')->sum('amount') + $payments->where('payment_method', 'Card')->sum('amount'),
+            'bank_transfer' => $incomeTransactions->where('payment_method', 'Bank Transfer')->sum('amount'),
+            'mobile_money' => $incomeTransactions->where('payment_method', 'Mobile Money')->sum('amount'),
+            'other' => $incomeTransactions->whereNotIn('payment_method', ['Cash', 'Card', 'Bank Transfer', 'Mobile Money'])->sum('amount'),
+            'invoice_details' => $invoiceDetails->toArray(),
+            'expense_details' => $expenseDetails->toArray(),
+            'revenue_details' => $revenueDetails->toArray(),
+        ];
+
         return [
             'date' => $date->format('Y-m-d'),
             'total_revenue' => $totalRevenue,
             'total_expenses' => $totalExpenses,
             'net_profit' => $totalRevenue - $totalExpenses,
-            'total_invoices' => $invoices->count(),
-            'new_invoices' => $invoices->count(),
-            'paid_invoices' => $invoices->where('status', 'Paid')->count(),
-            'unpaid_invoices' => $invoices->where('status', 'Unpaid')->count(),
-            'partial_invoices' => $invoices->where('status', 'Partially Paid')->count(),
+            'total_invoices' => $allInvoicesForStats->count(),
+            'new_invoices' => $allInvoicesForStats->count(),
+            'paid_invoices' => $allInvoicesForStats->where('status', 'Paid')->count(),
+            'unpaid_invoices' => $allInvoicesForStats->where('status', 'Unpaid')->count(),
+            'partial_invoices' => $allInvoicesForStats->where('status', 'Partially Paid')->count(),
             'total_payments' => $incomeTransactions->count() + $payments->count(),
-            'outstanding_balance' => Invoice::where('status', '!=', 'Paid')->sum('remaining_balance'),
-            'breakdown' => [
-                'cash' => $incomeTransactions->where('payment_method', 'Cash')->sum('amount') + $payments->where('payment_method', 'Cash')->sum('amount'),
-                'card' => $incomeTransactions->where('payment_method', 'Card')->sum('amount') + $payments->where('payment_method', 'Card')->sum('amount'),
-                'bank_transfer' => $incomeTransactions->where('payment_method', 'Bank Transfer')->sum('amount'),
-                'mobile_money' => $incomeTransactions->where('payment_method', 'Mobile Money')->sum('amount'),
-                'other' => $incomeTransactions->whereNotIn('payment_method', ['Cash', 'Card', 'Bank Transfer', 'Mobile Money'])->sum('amount'),
-            ],
+            'outstanding_balance' => $outstandingBalance,
+            'breakdown' => $breakdown,
+            'revenue_details' => $revenueDetails->toArray(),
         ];
     }
 
@@ -140,8 +952,99 @@ class AccountingService
         $totalRevenue = $incomeTransactions->sum('amount');
         $totalExpenses = $expenseTransactions->sum('amount');
 
-        // Legacy invoice and payment data (if still being used)
-        $invoices = Invoice::whereBetween('created_at', [$startDate, $endDate])->get();
+        // Get all invoice types from the hospital - FOR STATISTICS (date-specific only)
+        // Regular invoices
+        $invoicesForStats = Invoice::whereBetween('created_at', [$startDate, $endDate])
+            ->get();
+        
+        // Pharmacy invoices - use invoice_date instead of created_at
+        $pharmacyInvoicesForStats = \App\Models\PharmacyInvoice::whereBetween('invoice_date', [$startDate, $endDate])->get();
+        
+        // Payable invoices (these are expenses, but count them for completeness)
+        $payableInvoicesForStats = \App\Models\PayableInvoice::whereBetween('created_at', [$startDate, $endDate])->get();
+        
+        // Hospital services FOR STATISTICS (date-specific only)
+        $appointmentsForStats = \App\Models\Appointment::whereBetween('appointment_date', [$startDate, $endDate])->get();
+        $labRequestsForStats = \App\Models\LabRequest::whereBetween('created_at', [$startDate, $endDate])
+            ->where('total_amount', '>', 0)
+            ->get();
+        // Include approved Radiology Requests OR partial/unpaid requests for statistics
+        $radiologyRequestsForStats = \App\Models\RadiologyRequest::whereBetween('created_at', [$startDate, $endDate])
+            ->where('total_amount', '>', 0)
+            ->where(function($q) {
+                $q->where('approved', true) // Approved requests
+                  ->orWhereIn('payment_status', ['Partial', 'Unpaid', 'Pending Payment']); // Partial/Unpaid requests
+            })
+            ->get();
+        // Include surgeries from the date range OR unpaid surgeries created in the date range
+        $surgeriesForStats = \App\Models\Surgery::where(function($q) use ($startDate, $endDate) {
+                $q->whereBetween('surgery_date', [$startDate, $endDate])
+                  ->orWhere(function($subQ) use ($startDate, $endDate) {
+                      // Include unpaid surgeries created in this date range
+                      $subQ->whereBetween('created_at', [$startDate, $endDate])
+                           ->whereIn('payment_status', ['pending', 'partially_paid']);
+                  });
+            })
+            ->get();
+        $admissionsForStats = \App\Models\Admission::whereBetween('admission_date', [$startDate, $endDate])->get();
+        $emergencyBillingsForStats = \App\Models\EmergencyBilling::whereBetween('payment_date', [$startDate, $endDate])->get();
+        
+        // Now get data FOR INVOICE DETAILS (date-specific only - matching statistics)
+        $invoices = Invoice::whereBetween('created_at', [$startDate, $endDate])
+            ->with('patient')
+            ->get();
+        
+        // Pharmacy invoices - use invoice_date instead of created_at
+        $pharmacyInvoices = \App\Models\PharmacyInvoice::whereBetween('invoice_date', [$startDate, $endDate])
+            ->with('customer', 'financialAccount')
+            ->get();
+        
+        // Payable invoices
+        $payableInvoices = \App\Models\PayableInvoice::whereBetween('created_at', [$startDate, $endDate])->get();
+        
+        // Hospital services - Include items from date range ONLY (matching statistics)
+        $appointments = \App\Models\Appointment::whereBetween('appointment_date', [$startDate, $endDate])
+            ->with('patient', 'doctor', 'financialAccount')
+            ->get();
+        
+        // Include ALL lab requests with total_amount > 0 (for financial reporting)
+        // This ensures unpaid/partially paid requests are included regardless of approval status
+        $labRequests = \App\Models\LabRequest::whereBetween('created_at', [$startDate, $endDate])
+            ->where('total_amount', '>', 0)
+            ->with('patient', 'doctor', 'approvedBy', 'financialAccount')
+            ->get();
+        
+        // Show approved Radiology Requests OR partial/unpaid requests (for financial reporting)
+        $radiologyRequests = \App\Models\RadiologyRequest::whereBetween('created_at', [$startDate, $endDate])
+            ->where('total_amount', '>', 0)
+            ->where(function($q) {
+                $q->where('approved', true) // Approved requests
+                  ->orWhereIn('payment_status', ['Partial', 'Unpaid', 'Pending Payment']); // Partial/Unpaid requests
+            })
+            ->with('patient', 'doctor', 'financialAccount')
+            ->get();
+        
+        // Include surgeries from the date range OR unpaid surgeries created in the date range
+        $surgeries = \App\Models\Surgery::where(function($q) use ($startDate, $endDate) {
+                $q->whereBetween('surgery_date', [$startDate, $endDate])
+                  ->orWhere(function($subQ) use ($startDate, $endDate) {
+                      // Include unpaid surgeries created in this date range
+                      $subQ->whereBetween('created_at', [$startDate, $endDate])
+                           ->whereIn('payment_status', ['pending', 'partially_paid']);
+                  });
+            })
+            ->with('patient', 'doctor', 'financialAccount')
+            ->get();
+        
+        $admissions = \App\Models\Admission::whereBetween('admission_date', [$startDate, $endDate])
+            ->with('patient', 'doctor', 'ward', 'financialAccount')
+            ->get();
+        
+        $emergencyBillings = \App\Models\EmergencyBilling::whereBetween('payment_date', [$startDate, $endDate])
+            ->with('patient', 'collectedBy', 'financialAccount', 'services')
+            ->get();
+        
+        // Legacy payments
         $payments = Payment::whereBetween('payment_date', [$startDate, $endDate])
             ->where('status', 'Completed')
             ->get();
@@ -150,7 +1053,148 @@ class AccountingService
         $legacyRevenue = $payments->sum('amount');
         $totalRevenue += $legacyRevenue;
 
+        // Combine all invoices FOR STATISTICS (date-specific only)
+        $allInvoicesForStats = collect();
+        
+        // Add regular invoices for stats
+        foreach ($invoicesForStats as $invoice) {
+            $allInvoicesForStats->push([
+                'type' => 'Invoice',
+                'status' => $invoice->status,
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add pharmacy invoices for stats
+        foreach ($pharmacyInvoicesForStats as $invoice) {
+            $allInvoicesForStats->push([
+                'type' => 'PharmacyInvoice',
+                'status' => $invoice->payment_status === 'paid' ? 'Paid' : ($invoice->payment_status === 'partially_paid' ? 'Partially Paid' : 'Unpaid'),
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add payable invoices for stats
+        foreach ($payableInvoicesForStats as $invoice) {
+            $allInvoicesForStats->push([
+                'type' => 'PayableInvoice',
+                'status' => $invoice->payment_status === 'Paid' ? 'Paid' : ($invoice->payment_status === 'Partial' ? 'Partially Paid' : 'Unpaid'),
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add appointments for stats
+        foreach ($appointmentsForStats as $appointment) {
+            $status = 'Unpaid';
+            if ($appointment->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($appointment->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'Appointment',
+                'status' => $status,
+                'id' => $appointment->id,
+            ]);
+        }
+        
+        // Add lab requests for stats
+        foreach ($labRequestsForStats as $labRequest) {
+            $status = 'Unpaid';
+            if ($labRequest->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($labRequest->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'LabRequest',
+                'status' => $status,
+                'id' => $labRequest->id,
+            ]);
+        }
+        
+        // Add radiology requests for stats
+        foreach ($radiologyRequestsForStats as $radiologyRequest) {
+            $status = 'Unpaid';
+            if ($radiologyRequest->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($radiologyRequest->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'RadiologyRequest',
+                'status' => $status,
+                'id' => $radiologyRequest->id,
+            ]);
+        }
+        
+        // Add surgeries for stats
+        foreach ($surgeriesForStats as $surgery) {
+            $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
+            $totalAmount = (float)($surgery->surgery_cost ?? 0);
+            $amountPaid = (float)($surgery->amount_paid ?? 0);
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'paid') {
+                $status = 'Paid';
+            } elseif (in_array($paymentStatus, ['partial', 'partially_paid'])) {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            $allInvoicesForStats->push([
+                'type' => 'Surgery',
+                'status' => $status,
+                'id' => $surgery->id,
+            ]);
+        }
+        
+        // Add admissions for stats
+        foreach ($admissionsForStats as $admission) {
+            $status = 'Unpaid';
+            if ($admission->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($admission->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'Admission',
+                'status' => $status,
+                'id' => $admission->id,
+            ]);
+        }
+        
+        // Add emergency billings for stats
+        foreach ($emergencyBillingsForStats as $emergencyBilling) {
+            $status = 'Unpaid';
+            if ($emergencyBilling->payment_status === 'Paid') {
+                $status = 'Paid';
+            } elseif ($emergencyBilling->payment_status === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'EmergencyBilling',
+                'status' => $status,
+                'id' => $emergencyBilling->id,
+            ]);
+        }
+        
+        // Calculate outstanding balance from all invoice types
         $outstandingBalance = Invoice::where('status', '!=', 'Paid')->sum('remaining_balance');
+        $outstandingBalance += \App\Models\PharmacyInvoice::whereIn('payment_status', ['unpaid', 'partially_paid'])->sum('balance');
+        $outstandingBalance += \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])->sum('remaining_balance');
+        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('consultation_fee - amount_paid'));
+        $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - paid_amount'));
+        $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
+        $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('surgery_cost - amount_paid'));
+        $outstandingBalance += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
+        $outstandingBalance += \App\Models\EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
 
         $breakdown = [
             'by_day' => $incomeTransactions->groupBy(function ($transaction) {
@@ -159,11 +1203,678 @@ class AccountingService
             'by_method' => $incomeTransactions->groupBy('payment_method')->map->sum('amount'),
             'by_source' => $incomeTransactions->groupBy('source_type')->map->sum('amount'),
             'by_status' => [
-                'paid' => $invoices->where('status', 'Paid')->count(),
-                'unpaid' => $invoices->where('status', 'Unpaid')->count(),
-                'partial' => $invoices->where('status', 'Partially Paid')->count(),
+                'paid' => $allInvoicesForStats->where('status', 'Paid')->count(),
+                'unpaid' => $allInvoicesForStats->where('status', 'Unpaid')->count(),
+                'partial' => $allInvoicesForStats->where('status', 'Partially Paid')->count(),
             ],
         ];
+
+        // Collect detailed invoice information for display
+        $invoiceDetails = collect();
+        
+        // Add regular invoices with details
+        foreach ($invoices as $invoice) {
+            $invoiceDetails->push([
+                'type' => 'Invoice',
+                'invoice_number' => $invoice->invoice_number ?? 'INV-' . $invoice->id,
+                'invoice_date' => $invoice->created_at->format('Y-m-d'),
+                'customer' => $invoice->patient ? ($invoice->patient->first_name . ' ' . $invoice->patient->last_name) : 'N/A',
+                'total_amount' => $invoice->final_amount ?? $invoice->total_amount ?? 0,
+                'amount_paid' => $invoice->amount_paid ?? 0,
+                'remaining_balance' => $invoice->remaining_balance ?? ($invoice->final_amount ?? $invoice->total_amount ?? 0),
+                'status' => $invoice->status,
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add pharmacy invoices with details
+        foreach ($pharmacyInvoices as $invoice) {
+            $invoiceDetails->push([
+                'type' => 'Pharmacy Invoice',
+                'invoice_number' => $invoice->invoice_number ?? 'PHARM-' . $invoice->id,
+                'invoice_date' => $invoice->invoice_date->format('Y-m-d'),
+                'customer' => ($invoice->customer_id && $invoice->customer) ? $invoice->customer->name : ($invoice->customer_name ?? 'N/A'),
+                'total_amount' => $invoice->grand_total ?? $invoice->total_amount ?? 0,
+                'amount_paid' => $invoice->amount_paid ?? 0,
+                'remaining_balance' => $invoice->balance ?? 0,
+                'status' => $invoice->payment_status === 'paid' ? 'Paid' : ($invoice->payment_status === 'partially_paid' ? 'Partially Paid' : 'Unpaid'),
+                'id' => $invoice->id,
+            ]);
+        }
+        
+        // Add payable invoices with details (only unpaid or partially paid)
+        foreach ($payableInvoices as $invoice) {
+            $status = $invoice->payment_status === 'Paid' ? 'Paid' : ($invoice->payment_status === 'Partial' ? 'Partially Paid' : 'Unpaid');
+            if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                $invoiceDetails->push([
+                    'type' => 'Payable Invoice',
+                    'invoice_number' => $invoice->invoice_number ?? 'PAY-' . $invoice->id,
+                    'invoice_date' => $invoice->invoice_date->format('Y-m-d'),
+                    'customer' => $invoice->company_supplier_name ?? 'N/A',
+                    'total_amount' => $invoice->total_amount ?? 0,
+                    'amount_paid' => $invoice->amount_paid ?? 0,
+                    'remaining_balance' => $invoice->remaining_balance ?? 0,
+                    'status' => $status,
+                    'id' => $invoice->id,
+                ]);
+            }
+        }
+        
+        // Add appointments with details (only unpaid or partially paid)
+        foreach ($appointments as $appointment) {
+            $totalAmount = $appointment->consultation_fee ?? 0;
+            $amountPaid = $appointment->amount_paid ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = $appointment->payment_status ?? 'Unpaid';
+            
+            // Skip if total amount is 0 or less AND payment status is Paid (free/paid appointments)
+            if ($totalAmount <= 0 && $paymentStatus === 'Paid') {
+                continue;
+            }
+            
+            // Include items with Unpaid or Partial status even if amount is 0
+            if ($totalAmount <= 0 && !in_array($paymentStatus, ['Unpaid', 'Partial'])) {
+                continue;
+            }
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Only add if unpaid or partially paid
+            if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                $invoiceDetails->push([
+                    'type' => 'Appointment',
+                    'invoice_number' => 'APT-' . ($appointment->global_appointment_code ?? $appointment->id),
+                    'invoice_date' => $appointment->appointment_date->format('Y-m-d'),
+                    'customer' => $appointment->patient ? ($appointment->patient->first_name . ' ' . $appointment->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $appointment->id,
+                ]);
+            }
+        }
+        
+        // Add lab requests with details (unpaid, partially paid, or approved)
+        foreach ($labRequests as $labRequest) {
+            $totalAmount = $labRequest->total_amount ?? 0;
+            $amountPaid = $labRequest->paid_amount ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = $labRequest->payment_status ?? 'Unpaid';
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Include if unpaid, partially paid, or approved (regardless of payment status)
+            $isApproved = ($labRequest->approval_status ?? 'Pending Approval') === 'Approved';
+            if (in_array($status, ['Unpaid', 'Partially Paid']) || $isApproved) {
+                $invoiceDetails->push([
+                    'type' => 'Lab Request',
+                    'invoice_number' => 'LAB-' . $labRequest->id,
+                    'invoice_date' => $labRequest->created_at->format('Y-m-d'),
+                    'customer' => $labRequest->patient ? ($labRequest->patient->first_name . ' ' . $labRequest->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'approval_status' => $labRequest->approval_status ?? 'Pending Approval',
+                    'approved_by' => $labRequest->approvedBy ? $labRequest->approvedBy->name : 'N/A',
+                    'approved_at' => $labRequest->approved_at ? $labRequest->approved_at->format('M d, Y H:i') : 'N/A',
+                    'id' => $labRequest->id,
+                ]);
+            }
+        }
+        
+        // Add radiology requests with details (unpaid, partially paid, or approved)
+        foreach ($radiologyRequests as $radiologyRequest) {
+            $totalAmount = $radiologyRequest->total_amount ?? 0;
+            $amountPaid = $radiologyRequest->amount_paid ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = $radiologyRequest->payment_status ?? 'Unpaid';
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Include if unpaid, partially paid, or approved (regardless of payment status)
+            if (in_array($status, ['Unpaid', 'Partially Paid']) || $radiologyRequest->approved) {
+                $invoiceDetails->push([
+                    'type' => 'Radiology Request',
+                    'invoice_number' => $radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id,
+                    'invoice_date' => $radiologyRequest->created_at->format('Y-m-d'),
+                    'customer' => $radiologyRequest->patient ? ($radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'approved' => $radiologyRequest->approved ?? false,
+                    'id' => $radiologyRequest->id,
+                ]);
+            }
+        }
+        
+        // Add surgeries with details (only unpaid or partially paid)
+        foreach ($surgeries as $surgery) {
+            $totalAmount = $surgery->surgery_cost ?? 0;
+            $amountPaid = $surgery->amount_paid ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
+            
+            // Skip if total amount is 0 or less AND payment status is paid (free/paid surgeries)
+            if ($totalAmount <= 0 && $paymentStatus === 'paid') {
+                continue;
+            }
+            
+            // Include items with pending or partial status even if amount is 0
+            if ($totalAmount <= 0 && !in_array($paymentStatus, ['pending', 'partial', 'partially_paid'])) {
+                continue;
+            }
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'paid') {
+                $status = 'Paid';
+            } elseif (in_array($paymentStatus, ['partial', 'partially_paid'])) {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Only add if unpaid or partially paid
+            if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                $invoiceDetails->push([
+                    'type' => 'Surgery',
+                    'invoice_number' => $surgery->global_appointment_code ?? ('SUR-' . $surgery->id),
+                    'invoice_date' => $surgery->surgery_date->format('Y-m-d'),
+                    'customer' => $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $surgery->id,
+                ]);
+            }
+        }
+        
+        // Add admissions with details (only unpaid or partially paid)
+        foreach ($admissions as $admission) {
+            // Calculate total amount if not set or is 0 - use the model's calculation method
+            $totalAmount = $admission->total_amount ?? 0;
+            if ($totalAmount <= 0) {
+                // Calculate admission cost based on days and nightly rate
+                $totalAmount = $admission->calculateAdmissionCost();
+            }
+            
+            $amountPaid = $admission->amount_paid ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = $admission->payment_status ?? 'Unpaid';
+            
+            // Skip if total amount is 0 or less AND payment status is Paid (free/paid admissions)
+            if ($totalAmount <= 0 && $paymentStatus === 'Paid') {
+                continue;
+            }
+            
+            // Include items with Unpaid or Partial status even if amount is 0
+            if ($totalAmount <= 0 && !in_array($paymentStatus, ['Unpaid', 'Partial'])) {
+                continue;
+            }
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Only add if unpaid or partially paid
+            if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                $invoiceDetails->push([
+                    'type' => 'Admission',
+                    'invoice_number' => $admission->global_appointment_code ?? ('ADM-' . $admission->id),
+                    'invoice_date' => $admission->admission_date->format('Y-m-d'),
+                    'customer' => $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $admission->id,
+                ]);
+            }
+        }
+        
+        // Add emergency billings with details (only unpaid or partially paid)
+        foreach ($emergencyBillings as $emergencyBilling) {
+            $totalAmount = $emergencyBilling->total_amount ?? 0;
+            $amountPaid = $emergencyBilling->amount_paid ?? 0;
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Check payment status first
+            $paymentStatus = $emergencyBilling->payment_status ?? 'Unpaid';
+            
+            // Skip if total amount is 0 or less AND payment status is Paid (free/paid emergency billings)
+            if ($totalAmount <= 0 && $paymentStatus === 'Paid') {
+                continue;
+            }
+            
+            // Include items with Unpaid or Partial status even if amount is 0
+            if ($totalAmount <= 0 && !in_array($paymentStatus, ['Unpaid', 'Partial'])) {
+                continue;
+            }
+            
+            // Determine status based on payment_status first, then calculate if needed
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+                $status = 'Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+            
+            // Only add if unpaid or partially paid
+            if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                $invoiceDetails->push([
+                    'type' => 'Emergency Billing',
+                    'invoice_number' => 'EMG-' . $emergencyBilling->id,
+                    'invoice_date' => $emergencyBilling->payment_date ? $emergencyBilling->payment_date->format('Y-m-d') : $emergencyBilling->created_at->format('Y-m-d'),
+                    'customer' => $emergencyBilling->patient ? ($emergencyBilling->patient->first_name . ' ' . $emergencyBilling->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $emergencyBilling->id,
+                ]);
+            }
+        }
+        
+        // Sort invoices by date (newest first)
+        $invoiceDetails = $invoiceDetails->sortByDesc('invoice_date')->values();
+
+        // Collect detailed expense information for display
+        $expenseDetails = collect();
+        
+        // Get expenses from Expense model
+        $expenses = \App\Models\Expense::whereBetween('expense_date', [$startDate, $endDate])
+            ->with(['expenseType', 'expenseCategory', 'financialAccount', 'createdBy'])
+            ->get();
+        
+        foreach ($expenses as $expense) {
+            $expenseDetails->push([
+                'type' => 'Expense',
+                'expense_number' => $expense->expense_number ?? 'EXP-' . substr($expense->id, 0, 8),
+                'expense_date' => $expense->expense_date->format('Y-m-d'),
+                'description' => $expense->description ?? 'N/A',
+                'expense_type' => $expense->expenseType->expense_name ?? $expense->expense_type ?? 'N/A',
+                'category' => $expense->expenseCategory->name ?? 'N/A',
+                'vendor' => $expense->vendor_name ?? 'N/A',
+                'amount' => $expense->total_amount ?? $expense->amount ?? 0,
+                'payment_method' => $expense->payment_method ?? 'N/A',
+                'account' => $expense->financialAccount->account_name ?? 'N/A',
+                'status' => ucfirst($expense->status ?? 'pending'),
+                'created_by' => $expense->createdBy->name ?? 'N/A',
+                'id' => $expense->id,
+            ]);
+        }
+        
+        // Get expenses from FinancialTransaction (expense type transactions)
+        $expenseTransactions->load(['account', 'creator']);
+        foreach ($expenseTransactions as $transaction) {
+            // Skip if already included from Expense model
+            if ($transaction->source_type === 'App\\Models\\Expense') {
+                continue;
+            }
+            
+            $expenseDetails->push([
+                'type' => 'Financial Transaction',
+                'expense_number' => $transaction->transaction_number ?? 'TXN-' . $transaction->id,
+                'expense_date' => $transaction->transaction_date->format('Y-m-d'),
+                'description' => $transaction->description ?? 'N/A',
+                'expense_type' => self::getExpenseTypeFromSource($transaction->source_type),
+                'category' => 'N/A',
+                'vendor' => 'N/A',
+                'amount' => $transaction->amount ?? 0,
+                'payment_method' => $transaction->payment_method ?? 'N/A',
+                'account' => $transaction->account->account_name ?? 'N/A',
+                'status' => ucfirst($transaction->status ?? 'completed'),
+                'created_by' => $transaction->creator->name ?? 'N/A',
+                'id' => $transaction->id,
+            ]);
+        }
+        
+        // Sort expenses by date (newest first)
+        $expenseDetails = $expenseDetails->sortByDesc('expense_date')->values();
+
+        // Collect detailed revenue information for display
+        $revenueDetails = collect();
+        
+        // Add income transactions
+        $incomeTransactions->load(['account', 'creator', 'source']);
+        foreach ($incomeTransactions as $transaction) {
+            $revenueDetails->push([
+                'type' => 'Financial Transaction',
+                'transaction_number' => $transaction->transaction_number ?? 'TXN-' . $transaction->id,
+                'transaction_date' => $transaction->transaction_date->format('Y-m-d'),
+                'description' => $transaction->description ?? 'N/A',
+                'source_type' => self::getRevenueSourceType($transaction->source_type),
+                'customer' => $transaction->patient ? ($transaction->patient->first_name . ' ' . $transaction->patient->last_name) : 'N/A',
+                'amount' => $transaction->amount ?? 0,
+                'payment_method' => $transaction->payment_method ?? 'N/A',
+                'account' => $transaction->account->account_name ?? 'N/A',
+                'status' => ucfirst($transaction->status ?? 'completed'),
+                'id' => $transaction->id,
+            ]);
+        }
+        
+        // Add legacy payments
+        foreach ($payments as $payment) {
+            if ($payment->invoice) {
+                $revenueDetails->push([
+                    'type' => 'Payment',
+                    'transaction_number' => $payment->receipt_number ?? 'PAY-' . $payment->id,
+                    'transaction_date' => $payment->payment_date->format('Y-m-d'),
+                    'description' => 'Payment for Invoice ' . ($payment->invoice->invoice_number ?? 'N/A'),
+                    'source_type' => 'Invoice Payment',
+                    'customer' => $payment->invoice->patient ? ($payment->invoice->patient->first_name . ' ' . $payment->invoice->patient->last_name) : 'N/A',
+                    'amount' => $payment->amount ?? 0,
+                    'payment_method' => $payment->payment_method ?? 'N/A',
+                    'account' => 'N/A',
+                    'status' => ucfirst($payment->status ?? 'completed'),
+                    'id' => $payment->id,
+                ]);
+            }
+        }
+        
+        // Add paid invoices as revenue
+        foreach ($invoices as $invoice) {
+            if ($invoice->status === 'Paid' && ($invoice->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Invoice',
+                    'transaction_number' => $invoice->invoice_number ?? 'INV-' . $invoice->id,
+                    'transaction_date' => $invoice->created_at->format('Y-m-d'),
+                    'description' => 'Invoice ' . ($invoice->invoice_number ?? 'N/A'),
+                    'source_type' => 'Invoice',
+                    'customer' => $invoice->patient ? ($invoice->patient->first_name . ' ' . $invoice->patient->last_name) : 'N/A',
+                    'amount' => $invoice->amount_paid ?? ($invoice->final_amount ?? 0),
+                    'payment_method' => 'N/A',
+                    'account' => 'N/A',
+                    'status' => 'Paid',
+                    'id' => $invoice->id,
+                ]);
+            }
+        }
+        
+        // Add paid pharmacy invoices as revenue
+        foreach ($pharmacyInvoices as $invoice) {
+            if (in_array($invoice->payment_status, ['paid', 'partially_paid']) && ($invoice->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Pharmacy Invoice',
+                    'transaction_number' => $invoice->invoice_number ?? 'PHARM-' . $invoice->id,
+                    'transaction_date' => $invoice->invoice_date->format('Y-m-d'),
+                    'description' => 'Pharmacy Invoice ' . ($invoice->invoice_number ?? 'N/A'),
+                    'source_type' => 'Pharmacy Sale',
+                    'customer' => ($invoice->customer_id && $invoice->customer) ? $invoice->customer->name : ($invoice->customer_name ?? 'N/A'),
+                    'amount' => $invoice->amount_paid ?? 0,
+                    'payment_method' => ucfirst(str_replace('_', ' ', $invoice->payment_method ?? 'N/A')),
+                    'account' => $invoice->financialAccount ? $invoice->financialAccount->account_name : 'N/A',
+                    'status' => ucfirst(str_replace('_', ' ', $invoice->payment_status ?? 'paid')),
+                    'id' => $invoice->id,
+                ]);
+            }
+        }
+        
+        // Add paid appointments as revenue (only if not already recorded as FinancialTransaction)
+        // Check which appointments already have FinancialTransactions to avoid double-counting
+        $appointmentIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\Appointment')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($appointments as $appointment) {
+            // Skip if this appointment already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($appointment->id, $appointmentIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($appointment->payment_status, ['Paid', 'Partial']) && ($appointment->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Appointment',
+                    'transaction_number' => 'APT-' . ($appointment->global_appointment_code ?? $appointment->id),
+                    'transaction_date' => $appointment->appointment_date->format('Y-m-d'),
+                    'description' => 'Appointment Consultation',
+                    'source_type' => 'Appointment',
+                    'customer' => $appointment->patient ? ($appointment->patient->first_name . ' ' . $appointment->patient->last_name) : 'N/A',
+                    'amount' => $appointment->amount_paid ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $appointment->financialAccount ? $appointment->financialAccount->account_name : 'N/A',
+                    'status' => $appointment->payment_status,
+                    'id' => $appointment->id,
+                ]);
+            }
+        }
+        
+        // Add paid lab requests as revenue (only if not already recorded as FinancialTransaction)
+        // Check which lab requests already have FinancialTransactions to avoid double-counting
+        $labRequestIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\LabRequest')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($labRequests as $labRequest) {
+            // Skip if this lab request already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($labRequest->id, $labRequestIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($labRequest->payment_status, ['Paid', 'Partial']) && ($labRequest->paid_amount ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Lab Request',
+                    'transaction_number' => 'LAB-' . $labRequest->id,
+                    'transaction_date' => $labRequest->created_at->format('Y-m-d'),
+                    'description' => 'Lab Request ' . $labRequest->id,
+                    'source_type' => 'Lab Service',
+                    'customer' => $labRequest->patient ? ($labRequest->patient->first_name . ' ' . $labRequest->patient->last_name) : 'N/A',
+                    'amount' => $labRequest->paid_amount ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $labRequest->financialAccount ? $labRequest->financialAccount->account_name : 'N/A',
+                    'status' => $labRequest->payment_status,
+                    'id' => $labRequest->id,
+                ]);
+            }
+        }
+        
+        // Add paid radiology requests as revenue (only if not already recorded as FinancialTransaction)
+        // Check which radiology requests already have FinancialTransactions to avoid double-counting
+        $radiologyRequestIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\RadiologyRequest')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($radiologyRequests as $radiologyRequest) {
+            // Skip if this radiology request already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($radiologyRequest->id, $radiologyRequestIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($radiologyRequest->payment_status, ['Paid', 'Partial']) && ($radiologyRequest->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Radiology Request',
+                    'transaction_number' => $radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id,
+                    'transaction_date' => $radiologyRequest->created_at->format('Y-m-d'),
+                    'description' => 'Radiology Request ' . ($radiologyRequest->request_number ?? $radiologyRequest->id),
+                    'source_type' => 'Radiology Service',
+                    'customer' => $radiologyRequest->patient ? ($radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name) : 'N/A',
+                    'amount' => $radiologyRequest->amount_paid ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $radiologyRequest->financialAccount ? $radiologyRequest->financialAccount->account_name : 'N/A',
+                    'status' => $radiologyRequest->payment_status,
+                    'id' => $radiologyRequest->id,
+                ]);
+            }
+        }
+        
+        // Add paid surgeries as revenue (only if not already recorded as FinancialTransaction)
+        // Check which surgeries already have FinancialTransactions to avoid double-counting
+        $surgeryIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\Surgery')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($surgeries as $surgery) {
+            // Skip if this surgery already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($surgery->id, $surgeryIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($surgery->payment_status, ['paid', 'partial']) && ($surgery->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Surgery',
+                    'transaction_number' => 'SUR-' . $surgery->id,
+                    'transaction_date' => $surgery->surgery_date->format('Y-m-d'),
+                    'description' => 'Surgery ' . $surgery->id,
+                    'source_type' => 'Surgery',
+                    'customer' => $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'N/A',
+                    'amount' => $surgery->amount_paid ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $surgery->financialAccount ? $surgery->financialAccount->account_name : 'N/A',
+                    'status' => ucfirst($surgery->payment_status),
+                    'id' => $surgery->id,
+                ]);
+            }
+        }
+        
+        // Add paid admissions as revenue (only if not already recorded as FinancialTransaction)
+        // Check which admissions already have FinancialTransactions to avoid double-counting
+        $admissionIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\Admission')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($admissions as $admission) {
+            // Skip if this admission already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($admission->id, $admissionIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($admission->payment_status, ['Paid', 'Partial']) && ($admission->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Admission',
+                    'transaction_number' => 'ADM-' . $admission->id,
+                    'transaction_date' => $admission->admission_date->format('Y-m-d'),
+                    'description' => 'Admission ' . $admission->id,
+                    'source_type' => 'Admission',
+                    'customer' => $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A',
+                    'amount' => $admission->amount_paid ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $admission->financialAccount ? $admission->financialAccount->account_name : 'N/A',
+                    'status' => $admission->payment_status,
+                    'id' => $admission->id,
+                ]);
+            }
+        }
+        
+        // Add paid emergency billings as revenue (only if not already recorded as FinancialTransaction)
+        // Check which emergency billings already have FinancialTransactions to avoid double-counting
+        $emergencyBillingIdsWithTransactions = $incomeTransactions
+            ->where('source_type', 'App\\Models\\EmergencyBilling')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        foreach ($emergencyBillings as $emergencyBilling) {
+            // Skip if this emergency billing already has a FinancialTransaction (to avoid double-counting)
+            if (in_array($emergencyBilling->id, $emergencyBillingIdsWithTransactions)) {
+                continue;
+            }
+            
+            if (in_array($emergencyBilling->payment_status, ['Paid', 'Partial']) && ($emergencyBilling->amount_paid ?? 0) > 0) {
+                $revenueDetails->push([
+                    'type' => 'Emergency Billing',
+                    'transaction_number' => 'EMG-' . $emergencyBilling->id,
+                    'transaction_date' => $emergencyBilling->payment_date ? $emergencyBilling->payment_date->format('Y-m-d') : $emergencyBilling->created_at->format('Y-m-d'),
+                    'description' => 'Emergency Billing ' . $emergencyBilling->id,
+                    'source_type' => 'Emergency Service',
+                    'customer' => $emergencyBilling->patient ? ($emergencyBilling->patient->first_name . ' ' . $emergencyBilling->patient->last_name) : 'N/A',
+                    'amount' => $emergencyBilling->amount_paid ?? 0,
+                    'payment_method' => 'N/A',
+                    'account' => $emergencyBilling->financialAccount ? $emergencyBilling->financialAccount->account_name : 'N/A',
+                    'status' => $emergencyBilling->payment_status,
+                    'id' => $emergencyBilling->id,
+                ]);
+            }
+        }
+        
+        // Sort revenue by date (newest first)
+        $revenueDetails = $revenueDetails->sortByDesc('transaction_date')->values();
+
+        // Recalculate total_revenue to match the sum of all revenue_details (real revenue)
+        // This ensures consistency between the summary card and the revenue table
+        $calculatedTotalRevenue = $revenueDetails->sum('amount');
+        // Use the calculated revenue from details (more accurate) if it's greater than the FinancialTransaction sum
+        // This handles cases where revenue comes from direct payments not recorded in FinancialTransactions
+        if ($calculatedTotalRevenue > $totalRevenue) {
+            $totalRevenue = $calculatedTotalRevenue;
+        }
+
+        $breakdown['invoice_details'] = $invoiceDetails->toArray();
+        $breakdown['expense_details'] = $expenseDetails->toArray();
+        $breakdown['revenue_details'] = $revenueDetails->toArray();
 
         return [
             'period_start' => $startDate->format('Y-m-d'),
@@ -172,13 +1883,16 @@ class AccountingService
             'total_revenue' => $totalRevenue,
             'total_expenses' => $totalExpenses,
             'net_profit' => $totalRevenue - $totalExpenses,
-            'total_invoices' => $invoices->count(),
-            'paid_invoices' => $invoices->where('status', 'Paid')->count(),
-            'unpaid_invoices' => $invoices->where('status', 'Unpaid')->count(),
-            'partial_invoices' => $invoices->where('status', 'Partially Paid')->count(),
+            'total_invoices' => $allInvoicesForStats->count(),
+            'paid_invoices' => $allInvoicesForStats->where('status', 'Paid')->count(),
+            'unpaid_invoices' => $allInvoicesForStats->where('status', 'Unpaid')->count(),
+            'partial_invoices' => $allInvoicesForStats->where('status', 'Partially Paid')->count(),
             'outstanding_balance' => $outstandingBalance,
             'total_payments' => $incomeTransactions->count() + $payments->count(),
             'breakdown' => $breakdown,
+            'invoice_details' => $invoiceDetails->toArray(),
+            'expense_details' => $expenseDetails->toArray(),
+            'revenue_details' => $revenueDetails->toArray(),
         ];
     }
 
@@ -207,6 +1921,52 @@ class AccountingService
         }
 
         return $errors;
+    }
+
+    /**
+     * Get expense type label from source type
+     */
+    private static function getExpenseTypeFromSource(?string $sourceType): string
+    {
+        if (!$sourceType) {
+            return 'Other';
+        }
+
+        $typeMap = [
+            'App\\Models\\PayablePayment' => 'Payable Payment',
+            'App\\Models\\PayableInvoice' => 'Payable Invoice',
+            'App\\Models\\SupplierPayment' => 'Supplier Payment',
+            'App\\Models\\Expense' => 'Expense',
+        ];
+
+        // Extract class name if full namespace
+        $className = class_basename($sourceType);
+        
+        return $typeMap[$sourceType] ?? str_replace('_', ' ', $className);
+    }
+    
+    /**
+     * Get revenue source type label
+     */
+    private static function getRevenueSourceType(?string $sourceType): string
+    {
+        if (!$sourceType) {
+            return 'Other';
+        }
+
+        $typeMap = [
+            'App\\Models\\PharmacySale' => 'Pharmacy Sale',
+            'App\\Models\\PharmacyInvoice' => 'Pharmacy Invoice',
+            'App\\Models\\Appointment' => 'Appointment',
+            'App\\Models\\LabRequest' => 'Lab Service',
+            'App\\Models\\RadiologyRequest' => 'Radiology Service',
+            'App\\Models\\Surgery' => 'Surgery',
+            'App\\Models\\Admission' => 'Admission',
+            'App\\Models\\Invoice' => 'Invoice',
+            'App\\Models\\Payment' => 'Payment',
+        ];
+
+        return $typeMap[$sourceType] ?? str_replace('_', ' ', class_basename($sourceType));
     }
 }
 

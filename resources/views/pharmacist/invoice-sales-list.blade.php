@@ -134,7 +134,14 @@
                                 <div class="text-xs text-gray-500">{{ $invoice->invoice_date->format('h:i A') }}</div>
                             </td>
                             <td class="px-6 py-4">
-                                <div class="font-medium text-gray-900">{{ $invoice->customer_name }}</div>
+                                @if($invoice->customer_id && $invoice->customer)
+                                    <div class="font-medium text-gray-900">{{ $invoice->customer->name }}</div>
+                                    @if($invoice->customer->phone)
+                                        <div class="text-xs text-gray-500">{{ $invoice->customer->phone }}</div>
+                                    @endif
+                                @else
+                                    <div class="font-medium text-gray-900">{{ $invoice->customer_name }}</div>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
                                 {{ $invoice->customer_phone }}

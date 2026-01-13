@@ -419,7 +419,7 @@ class SupplierController extends Controller
             
             FinancialTransaction::create([
                 'financial_account_id' => $account->id,
-                'transaction_type' => 'debit',
+                'transaction_type' => 'expense',
                 'amount' => $paymentAmount, // Deduct final amount after discount
                 'source_type' => SupplierPayment::class,
                 'source_id' => (string) $payment->id,

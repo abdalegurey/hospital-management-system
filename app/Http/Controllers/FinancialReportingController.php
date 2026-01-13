@@ -183,7 +183,7 @@ class FinancialReportingController extends Controller
             'endDate'
         ))->setPaper('a4', 'portrait');
 
-        return $pdf->download("account-statement-{$account->account_name}-{$startDate->format('Y-m-d')}-{$endDate->format('Y-m-d')}.pdf");
+        return $pdf->stream("account-statement-{$account->account_name}-{$startDate->format('Y-m-d')}-{$endDate->format('Y-m-d')}.pdf");
     }
 
     /**
@@ -222,6 +222,17 @@ class FinancialReportingController extends Controller
         $totalExpenses = $transactions->whereIn('transaction_type', ['expense', 'transfer_out'])->sum('amount');
         $netProfit = $totalIncome - $totalExpenses;
 
+        // Group by module for summary table
+        $incomeByModule = $transactions->whereIn('transaction_type', ['income', 'transfer_in'])
+            ->groupBy('source_type')
+            ->map(function ($group) {
+                return [
+                    'module' => $this->getModuleNameFromSourceType($group->first()->source_type),
+                    'total' => $group->sum('amount'),
+                    'count' => $group->count(),
+                ];
+            })->sortByDesc('total');
+
         $selectedAccount = !empty($validated['account_id']) 
             ? FinancialAccount::find($validated['account_id']) 
             : null;
@@ -231,6 +242,7 @@ class FinancialReportingController extends Controller
             'totalIncome',
             'totalExpenses',
             'netProfit',
+            'incomeByModule',
             'startDate',
             'endDate',
             'selectedAccount'
@@ -238,7 +250,7 @@ class FinancialReportingController extends Controller
 
         $filename = 'transaction-report-' . $startDate->format('Y-m-d') . '-' . $endDate->format('Y-m-d') . '.pdf';
         
-        return $pdf->download($filename);
+        return $pdf->stream($filename);
     }
 
     /**
@@ -299,7 +311,7 @@ class FinancialReportingController extends Controller
             'selectedAccount'
         ))->setPaper('a4', 'landscape');
 
-        return $pdf->download("monthly-breakdown-{$year}.pdf");
+        return $pdf->stream("monthly-breakdown-{$year}.pdf");
     }
 
     /**
@@ -313,6 +325,7 @@ class FinancialReportingController extends Controller
             'radiology' => 'App\\Models\\RadiologyRequest',
             'appointment' => 'App\\Models\\Appointment',
             'admission' => 'App\\Models\\Admission',
+            'emergency' => 'App\\Models\\EmergencyBilling',
             'pharmacy' => 'App\\Models\\PharmacySale',
             'prescription' => 'App\\Models\\Prescription',
             'invoice' => 'App\\Models\\Invoice',
@@ -331,6 +344,7 @@ class FinancialReportingController extends Controller
             'App\\Models\\RadiologyRequest' => 'Radiology Request',
             'App\\Models\\Appointment' => 'Appointment',
             'App\\Models\\Admission' => 'Admission',
+            'App\\Models\\EmergencyBilling' => 'Emergency Billing',
             'App\\Models\\PharmacySale' => 'Pharmacy Sale',
             'App\\Models\\PharmacyInvoice' => 'Pharmacy Invoice',
             'App\\Models\\Prescription' => 'Prescription',

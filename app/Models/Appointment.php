@@ -28,6 +28,7 @@ class Appointment extends Model
         'patient_id',
         'doctor_id',
         'department_id',
+        'created_by',
         'appointment_date',
         'completed_at',
         'status',
@@ -236,6 +237,16 @@ class Appointment extends Model
     public function paymentReceiver()
     {
         return $this->belongsTo(User::class, 'payment_received_by');
+    }
+
+    public function creator()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function financialAccount()
+    {
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
     }
 
     /**

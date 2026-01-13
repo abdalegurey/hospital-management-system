@@ -252,6 +252,27 @@
                 </div>
             </div>
 
+            <!-- Approval Checkbox (Admin/Accountant only - for Paid/Partial payments) -->
+            @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
+            <div class="mb-6 bg-blue-50 border-l-4 border-blue-500 p-4 rounded-lg" id="approvalCheckboxSection" style="display: none;">
+                <div class="flex items-start">
+                    <input type="checkbox" 
+                           id="approve_after_payment" 
+                           name="approve_after_payment" 
+                           value="1"
+                           class="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded">
+                    <label for="approve_after_payment" class="ml-3 block">
+                        <span class="text-sm font-semibold text-blue-800">
+                            <i class="fas fa-check-circle mr-1"></i>Approve Request After Payment
+                        </span>
+                        <p class="text-xs text-blue-700 mt-1">
+                            If checked, the request will be automatically approved after payment is processed, allowing the Lab Technician to proceed immediately.
+                        </p>
+                    </label>
+                </div>
+            </div>
+            @endif
+
             <!-- Payment Notes -->
             <div class="mb-6">
                 <label for="payment_notes" class="block text-sm font-medium text-gray-700 mb-2">
@@ -306,6 +327,7 @@ function calculateBalance() {
     
     const balanceSection = document.getElementById('balanceSection');
     const unpaidApprovalSection = document.getElementById('unpaidApprovalSection');
+    const approvalCheckboxSection = document.getElementById('approvalCheckboxSection');
     
     if (balance > 0.01) {
         balanceSection.style.display = 'block';
@@ -314,14 +336,23 @@ function calculateBalance() {
         // Show unpaid approval section only if paid_amount is 0 or very small
         if (paidAmount < 0.01) {
             unpaidApprovalSection.style.display = 'block';
+            if (approvalCheckboxSection) approvalCheckboxSection.style.display = 'none';
         } else {
             unpaidApprovalSection.style.display = 'none';
             document.getElementById('allow_service_without_payment').checked = false;
+            // Show approval checkbox if payment > 0 (Paid/Partial)
+            if (approvalCheckboxSection) approvalCheckboxSection.style.display = 'block';
         }
     } else {
         balanceSection.style.display = 'none';
         unpaidApprovalSection.style.display = 'none';
         document.getElementById('allow_service_without_payment').checked = false;
+        // Show approval checkbox if fully paid (Paid status)
+        if (approvalCheckboxSection && paidAmount > 0) {
+            approvalCheckboxSection.style.display = 'block';
+        } else if (approvalCheckboxSection) {
+            approvalCheckboxSection.style.display = 'none';
+        }
     }
 }
 

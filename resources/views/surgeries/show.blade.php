@@ -50,20 +50,11 @@
         <div class="flex justify-between items-center mb-6">
             <h1 class="text-3xl font-bold">Surgery Details</h1>
             <div class="flex gap-2">
-                <a href="{{ route('surgeries.letter-print', $surgery) }}" target="_blank" class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700">
-                    <i class="fas fa-file-alt mr-2"></i> Print Letter
-                </a>
-                <a href="{{ route('surgeries.patient-letter-print', $surgery) }}" target="_blank" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                <a href="{{ route('surgeries.patient-letter-pdf', $surgery) }}" target="_blank" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
                     <i class="fas fa-user-check mr-2"></i> Patient Letter (With Signatures)
                 </a>
-                <a href="{{ route('surgeries.receptionist-invoice-print', $surgery) }}" target="_blank" class="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700">
+                <a href="{{ route('surgeries.receptionist-invoice-pdf', $surgery) }}" target="_blank" class="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700">
                     <i class="fas fa-receipt mr-2"></i> Receptionist Invoice
-                </a>
-                <a href="{{ route('surgeries.receptionist-consent-form', $surgery) }}" target="_blank" class="px-4 py-2 bg-teal-600 text-white rounded hover:bg-teal-700">
-                    <i class="fas fa-file-contract mr-2"></i> Consent Form
-                </a>
-                <a href="{{ route('surgeries.index') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
-                    <i class="fas fa-arrow-left mr-2"></i>Back to Surgeries
                 </a>
             </div>
         </div>
@@ -152,6 +143,58 @@
                             </div>
                         </div>
                     </div>
+                </div>
+            @endif
+
+            <!-- Payment Information Section -->
+            @if(in_array(auth()->user()->role, ['Receptionist', 'Admin', 'Accountant']))
+                @php
+                    $finalAmount = $surgery->final_amount ?? (($surgery->surgery_cost ?? $surgery->price ?? 0) - ($surgery->discount ?? 0));
+                    $amountPaid = $surgery->amount_paid ?? 0;
+                    $remainingBalance = max(0, $finalAmount - $amountPaid);
+                    $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
+                @endphp
+                <div class="bg-white rounded-lg shadow p-6 mb-6 border {{ $paymentStatus === 'paid' ? 'border-green-300' : ($paymentStatus === 'partially_paid' ? 'border-yellow-300' : 'border-gray-300') }}">
+                    <h3 class="text-lg font-semibold mb-4 text-gray-800">
+                        <i class="fas fa-dollar-sign text-green-600 mr-2"></i>
+                        Payment Information
+                    </h3>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+                        <div>
+                            <div class="text-sm text-gray-600">Total Amount</div>
+                            <div class="text-lg font-semibold text-gray-800">${{ number_format($finalAmount, 2) }}</div>
+                        </div>
+                        <div>
+                            <div class="text-sm text-gray-600">Amount Paid</div>
+                            <div class="text-lg font-semibold {{ $amountPaid > 0 ? 'text-green-600' : 'text-gray-500' }}">${{ number_format($amountPaid, 2) }}</div>
+                        </div>
+                        <div>
+                            <div class="text-sm text-gray-600">Balance</div>
+                            <div class="text-lg font-semibold {{ $remainingBalance > 0 ? 'text-red-600' : 'text-green-600' }}">${{ number_format($remainingBalance, 2) }}</div>
+                        </div>
+                        <div>
+                            <div class="text-sm text-gray-600">Status</div>
+                            <div class="text-lg font-semibold {{ $paymentStatus === 'paid' ? 'text-green-600' : ($paymentStatus === 'partially_paid' ? 'text-yellow-600' : 'text-red-600') }}">
+                                {{ ucfirst(str_replace('_', ' ', $paymentStatus)) }}
+                            </div>
+                        </div>
+                    </div>
+                    @if($surgery->paymentReceivedBy)
+                    <div class="text-xs text-gray-500 mb-3">
+                        <i class="fas fa-user mr-1"></i>Collected by: {{ $surgery->paymentReceivedBy->name }} 
+                        @if($surgery->payment_date)
+                            on {{ $surgery->payment_date->format('M d, Y h:i A') }}
+                        @endif
+                    </div>
+                    @endif
+                    @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && ($amountPaid > 0 || $paymentStatus === 'partially_paid'))
+                    <div class="mt-4 pt-4 border-t">
+                        <a href="{{ route('payments.edit-surgery', $surgery) }}" 
+                           class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-semibold inline-block">
+                            <i class="fas fa-edit mr-1"></i>Edit Payment
+                        </a>
+                    </div>
+                    @endif
                 </div>
             @endif
 

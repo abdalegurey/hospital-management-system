@@ -33,12 +33,19 @@ class RadiologyRequest extends Model
         'amount_paid',
         'payment_date',
         'payment_received_by',
+        'approval_status',
+        'approved',
+        'approved_by',
+        'approved_at',
+        'approval_notes',
         'status',
         'priority',
         'is_stat',
         'cancellation_reason',
         'cancelled_at',
         'cancelled_by',
+        'financial_account_id',
+        'invoice_id',
     ];
 
     protected $casts = [
@@ -51,6 +58,8 @@ class RadiologyRequest extends Model
         'total_amount' => 'decimal:2',
         'amount_paid' => 'decimal:2',
         'is_stat' => 'boolean',
+        'approved' => 'boolean',
+        'approved_at' => 'datetime',
         'cancelled_at' => 'datetime',
     ];
 
@@ -142,6 +151,21 @@ class RadiologyRequest extends Model
     public function cancelledBy()
     {
         return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
+    public function approvedBy()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function financialAccount()
+    {
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
+    }
+
+    public function invoice()
+    {
+        return $this->belongsTo(Invoice::class, 'invoice_id');
     }
 
     // Single result relationship (for backward compatibility)
@@ -243,6 +267,7 @@ class RadiologyRequest extends Model
 
     // Standardized status constants
     public const STATUS_REQUESTED = 'Requested';
+    public const STATUS_APPROVED = 'Approved'; // CRITICAL: Added Approved status
     public const STATUS_SCHEDULED = 'Scheduled';
     public const STATUS_PENDING_PAYMENT = 'Pending Payment';
     public const STATUS_IN_PROGRESS = 'In Progress';
@@ -252,6 +277,7 @@ class RadiologyRequest extends Model
 
     public const STATUS_OPTIONS = [
         self::STATUS_REQUESTED,
+        self::STATUS_APPROVED, // Added Approved to options
         self::STATUS_SCHEDULED,
         self::STATUS_PENDING_PAYMENT,
         self::STATUS_IN_PROGRESS,

@@ -262,7 +262,7 @@ class LabTestPaymentController extends Controller
 
         $fileName = 'Lab_Test_Receipt_' . $payment->id . '_' . now()->format('Ymd') . '.pdf';
 
-        return $pdf->download($fileName);
+        return $pdf->stream($fileName);
     }
 }
 

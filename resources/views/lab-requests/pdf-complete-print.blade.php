@@ -35,7 +35,7 @@
         .pdf-header-image {
             width: 100% !important;
             max-width: 100% !important;
-            height: auto !important;
+            height: 65px !important;
             display: block;
             margin: 0 !important;
             padding: 0 !important;
@@ -270,14 +270,7 @@
             </button>
         </div>
 
-        <div class="header">
-            <h1 class="hospital-name">🏥 HOSPITAL MANAGEMENT SYSTEM</h1>
-            <p class="hospital-info">
-                Medical Center | Healthcare Services<br>
-                Phone: (123) 456-7890 | Email: info@hospital.com<br>
-                Laboratory Department
-            </p>
-        </div>
+       
 
     <div class="document-title">LABORATORY TEST REQUEST & RESULTS REPORT</div>
 
@@ -289,113 +282,69 @@
             $dailyNumber = $appointment ? $appointment->daily_appointment_number : null;
         @endphp
         
-        @if($globalCode)
-        <div class="global-code">
-            Global Appointment Code: {{ $globalCode }}
-        </div>
-        @endif
+      
+      
+    </div>
+
+  <!-- Patient Information -->
+
+
+
+   <!-- Patient Information -->
+<div class="info-section">
+    <h3 style="color:#4F46E5;margin-bottom:8px;border-bottom:2px solid #4F46E5;padding-bottom:4px;">
+        <i class="fas fa-user"></i> Patient Information
+    </h3>
+
+    @php
+        $patient = $labRequest->patient;
+        $appointment = $labRequest->appointment;
+        $dailyNumber = $appointment?->daily_appointment_number;
+        $age = $patient->age;
+    @endphp
+
+    <div class="info-grid" style="margin-bottom:0;">
         
-        @if($dailyNumber && $appointment)
-        <div class="daily-number">
-            Daily Appointment #{{ $dailyNumber }} (Dr. {{ $appointment->doctor->first_name ?? '' }} {{ $appointment->doctor->last_name ?? '' }})
-        </div>
-        @endif
-    </div>
+        <!-- Row 1 -->
+        <div class="info-row">
+            <div class="info-cell" style="width:33%;">
+                <div class="info-label">Name</div>
+                <div class="info-value"><strong>{{ $patient->first_name }} {{ $patient->last_name }}</strong></div>
+            </div>
 
-    <!-- Request Information Section -->
-    <div class="info-section">
-        <h3 style="color: #4F46E5; margin-bottom: 10px; border-bottom: 2px solid #4F46E5; padding-bottom: 5px;">
-            <i class="fas fa-file-medical"></i> Request Information
-        </h3>
-        <div class="info-grid">
-            <div class="info-row">
-                <div class="info-cell">
-                    <div class="info-label">Request ID:</div>
-                    <div class="info-value"><strong>#{{ $labRequest->id }}</strong></div>
-                </div>
-                <div class="info-cell">
-                    <div class="info-label">Request Date:</div>
-                    <div class="info-value">{{ $labRequest->requested_at->format('M d, Y h:i A') }}</div>
-                </div>
+            <div class="info-cell" style="width:33%;">
+                <div class="info-label">Gender</div>
+                <div class="info-value">{{ $patient->gender ?? 'N/A' }}</div>
             </div>
-            @if($labRequest->completed_at)
-            <div class="info-row">
-                <div class="info-cell">
-                    <div class="info-label">Completed Date:</div>
-                    <div class="info-value">{{ $labRequest->completed_at->format('M d, Y h:i A') }}</div>
-                </div>
-                <div class="info-cell">
-                    <div class="info-label">Status:</div>
-                    <div class="info-value">
-                        <span style="background-color: #D1FAE5; color: #065F46; padding: 4px 12px; border-radius: 12px; font-size: 10px; font-weight: bold;">
-                            {{ ucfirst($labRequest->status) }}
-                        </span>
-                    </div>
-                </div>
-            </div>
-            @endif
-        </div>
-    </div>
 
-    <!-- Patient Information -->
-    <div class="info-section">
-        <h3 style="color: #4F46E5; margin-bottom: 10px; border-bottom: 2px solid #4F46E5; padding-bottom: 5px;">
-            <i class="fas fa-user"></i> Patient Information
-        </h3>
-        <div class="info-grid">
-            <div class="info-row">
-                <div class="info-cell">
-                    <div class="info-label">Patient Name:</div>
-                    <div class="info-value"><strong>{{ $labRequest->patient->first_name }} {{ $labRequest->patient->last_name }}</strong></div>
-                </div>
-                <div class="info-cell">
-                    <div class="info-label">Patient ID:</div>
-                    <div class="info-value">#{{ $labRequest->patient->id }}</div>
-                </div>
+            <div class="info-cell" style="width:33%;">
+                <div class="info-label">Age</div>
+                <div class="info-value">{{ $age ? $age.' yrs' : 'N/A' }}</div>
             </div>
-            @php
-                $appointment = $labRequest->appointment;
-                $globalCode = $labRequest->global_appointment_code;
-                $dailyNumber = $appointment ? $appointment->daily_appointment_number : null;
-            @endphp
-            @if($globalCode)
-            <div class="info-row">
-                <div class="info-cell">
-                    <div class="info-label">Global Code:</div>
-                    <div class="info-value"><strong style="color: #dc2626;">{{ $globalCode }}</strong></div>
-                </div>
-                @if($dailyNumber && $appointment)
-                <div class="info-cell">
-                    <div class="info-label">Daily #:</div>
-                    <div class="info-value"><strong style="color: #059669;">#{{ $dailyNumber }}</strong></div>
-                </div>
-                @endif
+        </div>
+
+        <!-- Row 2 -->
+        <div class="info-row">
+            <div class="info-cell" style="width:33%;">
+                <div class="info-label">Phone</div>
+                <div class="info-value">{{ $patient->phone }}</div>
             </div>
-            @endif
-            <div class="info-row">
-                <div class="info-cell">
-                    <div class="info-label">Gender:</div>
-                    <div class="info-value">{{ $labRequest->patient->gender ?? 'N/A' }}</div>
-                </div>
-                <div class="info-cell">
-                    <div class="info-label">Contact:</div>
-                    <div class="info-value">{{ $labRequest->patient->phone }}</div>
-                </div>
-            </div>
-            @if($labRequest->patient->date_of_birth)
-            <div class="info-row">
-                <div class="info-cell">
-                    <div class="info-label">Date of Birth:</div>
-                    <div class="info-value">{{ $labRequest->patient->date_of_birth->format('M d, Y') }}</div>
-                </div>
-                <div class="info-cell">
-                    <div class="info-label">Email:</div>
-                    <div class="info-value">{{ $labRequest->patient->email ?? 'N/A' }}</div>
+
+           
+
+            @if($dailyNumber)
+            <div class="info-cell" style="width:33%;">
+                <div class="info-label">Daily #</div>
+                <div class="info-value">
+                    <strong style="color:#059669;">#{{ $dailyNumber }}</strong>
                 </div>
             </div>
             @endif
         </div>
+
     </div>
+</div>
+
 
     <!-- Request Information -->
     <div class="info-section">
@@ -523,54 +472,19 @@
         </div>
         @endforeach
 
-        <div style="background-color: #F0FDF4; border: 2px solid #10B981; padding: 15px; margin: 20px 0; border-radius: 5px;">
-            <h4 style="color: #065F46; margin: 0 0 10px 0;">Important Notes:</h4>
-            <ul style="margin: 0; padding-left: 20px; font-size: 10px; color: #065F46;">
-                <li>These results should be interpreted by the requesting physician in conjunction with clinical findings.</li>
-                <li>If you have any questions about these results, please contact your healthcare provider.</li>
-                <li>Reference ranges may vary based on laboratory methods and patient demographics.</li>
-                <li>Abnormal results do not necessarily indicate disease and should be evaluated by a physician.</li>
-            </ul>
-        </div>
+       
     @else
     <div class="section-divider">
-        <div style="text-align: center; padding: 20px; background-color: #FEF3C7; border: 2px solid #F59E0B; border-radius: 5px;">
-            <p style="color: #92400E; font-weight: bold;">⚠️ Test Results Not Available</p>
-            <p style="color: #92400E; font-size: 11px;">The laboratory tests are still in progress. Results will be available once completed.</p>
-        </div>
+      
     </div>
     @endif
 
-    <div class="signature-section">
-        <div class="signature-box">
-            <div class="signature-line">
-                <strong>Requesting Doctor's Signature</strong><br>
-                @if($labRequest->doctor_id && $labRequest->doctor)
-                    Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
-                @elseif($labRequest->doctor_name)
-                    Dr. {{ $labRequest->doctor_name }}
-                @else
-                    N/A
-                @endif
-            </div>
-        </div>
-        <div class="signature-box">
-            <div class="signature-line">
-                <strong>Lab Technician's Signature</strong><br>
-                @if($labRequest->labResults && $labRequest->labResults->count() > 0 && $labRequest->labResults->first()->technician)
-                    {{ $labRequest->labResults->first()->technician->name }}
-                @else
-                    Lab Department
-                @endif
-            </div>
-        </div>
-    </div>
+    
 
     <div class="footer">
         <p><strong>Hospital Management System</strong></p>
         <p>Document Generated on {{ now()->format('M d, Y H:i:s') }}</p>
-        <p>Lab Request ID: #{{ $labRequest->id }}</p>
-        <p>This is a computer-generated document. Digital signatures are electronically verified.</p>
+      
     </div>
     </div>
 </body>

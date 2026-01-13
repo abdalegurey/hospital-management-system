@@ -20,7 +20,7 @@
 
         <!-- Filters -->
         <form action="{{ route('doctor.radiology-requests') }}" method="GET" class="bg-white shadow rounded-lg p-4 mb-6">
-            <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>
                     <input type="text" 
@@ -55,15 +55,6 @@
                         <option value="Completed" @selected(($filters['status'] ?? '') === 'Completed')>Completed</option>
                     </select>
                 </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Payment Status</label>
-                    <select name="payment_status" class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                        <option value="">All Payment Statuses</option>
-                        <option value="Paid" @selected(($filters['payment_status'] ?? '') === 'Paid')>Paid</option>
-                        <option value="Partial" @selected(($filters['payment_status'] ?? '') === 'Partial')>Partial</option>
-                        <option value="Unpaid" @selected(($filters['payment_status'] ?? '') === 'Unpaid')>Unpaid</option>
-                    </select>
-                </div>
             </div>
             <div class="flex justify-end gap-2 mt-4">
                 <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition">
@@ -86,7 +77,6 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Test Name</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Request Date</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Status</th>
-                            <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -185,17 +175,6 @@
                                     </span>
                                 @endif
                             </td>
-                            <td class="px-6 py-4 text-center whitespace-nowrap">
-                                <span class="px-3 py-1 rounded-full text-xs font-semibold
-                                    {{ $radiologyRequest->payment_status === 'Paid' ? 'bg-green-100 text-green-800' : '' }}
-                                    {{ $radiologyRequest->payment_status === 'Partial' ? 'bg-orange-100 text-orange-800' : '' }}
-                                    {{ $radiologyRequest->payment_status === 'Unpaid' ? 'bg-red-100 text-red-800' : '' }}">
-                                    {{ $radiologyRequest->payment_status }}
-                                </span>
-                                @if($radiologyRequest->total_amount)
-                                    <div class="text-xs text-gray-500 mt-1">${{ number_format($radiologyRequest->total_amount, 2) }}</div>
-                                @endif
-                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
                                 <div class="flex items-center justify-center gap-2">
                                     <a href="{{ route('radiology.requests.show', $radiologyRequest) }}" 
@@ -209,11 +188,19 @@
                                     </a>
                                     @endif
                                     @if($radiologyRequest->id)
-                                    <a href="{{ route('radiology.requests.pdf', ['radiologyRequest' => $radiologyRequest->id]) }}" 
-                                       target="_blank"
-                                       class="text-red-600 hover:text-red-900" title="Print Request PDF">
-                                        <i class="fas fa-file-pdf"></i> PDF
-                                    </a>
+                                        @if(in_array(strtolower(auth()->user()->role), ['receptionist', 'admin', 'accountant']))
+                                        <a href="{{ route('radiology.requests.pdf', ['radiologyRequest' => $radiologyRequest->id]) }}" 
+                                           target="_blank"
+                                           class="text-red-600 hover:text-red-900" title="Print Request PDF">
+                                            <i class="fas fa-file-pdf"></i> PDF
+                                        </a>
+                                        @elseif(strtolower(auth()->user()->role) === 'doctor')
+                                        <a href="{{ route('radiology.requests.doctor-pdf', ['radiologyRequest' => $radiologyRequest->id]) }}" 
+                                           target="_blank"
+                                           class="text-red-600 hover:text-red-900" title="Print Request PDF">
+                                            <i class="fas fa-file-pdf"></i> PDF
+                                        </a>
+                                        @endif
                                     @endif
                                     @if($radiologyRequest->result && $radiologyRequest->result->report_status === 'Final')
                                     <a href="{{ route('radiology.requests.result-pdf', ['radiologyRequest' => $radiologyRequest->id]) }}" 
@@ -227,7 +214,7 @@
                         </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="px-6 py-8 text-center text-gray-500">
+                                <td colspan="6" class="px-6 py-8 text-center text-gray-500">
                                     <i class="fas fa-x-ray text-4xl mb-3 block opacity-50"></i>
                                     <p class="text-lg font-semibold">No radiology requests found</p>
                                     <p class="text-sm mt-2">You haven't created any radiology requests yet.</p>

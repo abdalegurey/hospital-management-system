@@ -65,13 +65,19 @@ class PatientDebtController extends Controller
         // Get patients for filter dropdown
         $patients = Patient::orderBy('first_name')->get();
 
-        // Calculate totals
+        // Calculate totals from filtered debts
         $totalBalance = $debts->sum('balance');
         $totalUnpaid = $debts->where('payment_status', 'Unpaid')->sum('balance');
         $totalPartial = $debts->where('payment_status', 'Partial')->sum('balance');
 
-        // Group by service type for summary
-        $groupedByService = $this->debtService->getDebtsGroupedByService($filters);
+        // Group by service type from the filtered debts (respects all filters including service_type)
+        $groupedByService = $debts->groupBy('service_type')->map(function ($group) {
+            return [
+                'count' => $group->count(),
+                'total_balance' => $group->sum('balance'),
+                'items' => $group->values(),
+            ];
+        })->toArray();
 
         return view('accounting.patient-debts.index', compact(
             'debts',
@@ -298,14 +304,49 @@ class PatientDebtController extends Controller
             return back()->with('error', 'Invoice not found or already paid.');
         }
 
-        $pdf = Pdf::loadView('accounting.patient-debts.pdf.single-invoice', compact('debt'))
+        // Load Emergency Billing services if type is Emergency Billing
+        $emergencyBilling = null;
+        if ($type === 'Emergency Billing') {
+            $emergencyBilling = \App\Models\EmergencyBilling::with(['services', 'patient', 'collectedBy', 'financialAccount'])
+                ->find($id);
+        }
+
+        // Load Pharmacy Invoice items if type is Pharmacy Invoice
+        $pharmacyInvoice = null;
+        if ($type === 'Pharmacy Invoice') {
+            $pharmacyInvoice = \App\Models\PharmacyInvoice::with(['patient', 'pharmacist', 'financialAccount', 'sales'])
+                ->find($id);
+        }
+
+        // Load Lab Request tests if type is Lab Request
+        $labRequest = null;
+        if ($type === 'Lab Request') {
+            $labRequest = \App\Models\LabRequest::with(['patient', 'doctor', 'paymentReceiver', 'financialAccount'])
+                ->find($id);
+        }
+
+        // Load Radiology Request tests if type is Radiology Request
+        $radiologyRequest = null;
+        if ($type === 'Radiology Request') {
+            $radiologyRequest = \App\Models\RadiologyRequest::with(['patient', 'doctor', 'paymentReceivedBy', 'financialAccount', 'radiologyTests', 'radiologyTest'])
+                ->find($id);
+        }
+
+        // Load Surgery details if type is Surgery
+        $surgery = null;
+        if ($type === 'Surgery') {
+            $surgery = \App\Models\Surgery::with(['patient', 'doctor', 'paymentReceivedBy', 'financialAccount'])
+                ->find($id);
+        }
+
+        $pdf = Pdf::loadView('accounting.patient-debts.pdf.single-invoice', compact('debt', 'emergencyBilling', 'pharmacyInvoice', 'labRequest', 'radiologyRequest', 'surgery'))
             ->setPaper('a4', 'portrait');
 
         $fileName = $debt['reference_id'] . '_Invoice_' . date('Y-m-d') . '.pdf';
         
         // Check if download parameter is set
         if ($request->has('download') && $request->get('download') === 'true') {
-            return $pdf->download($fileName);
+            return $pdf->stream($fileName);
         }
         
         return $pdf->stream($fileName);
@@ -328,11 +369,97 @@ class PatientDebtController extends Controller
             return back()->with('error', 'No valid invoices found to print.');
         }
 
+        // Load Emergency Billing services for Emergency Billing debts
+        $emergencyBillingIds = $debts->where('type', 'Emergency Billing')->pluck('id')->unique();
+        $emergencyBillings = [];
+        if ($emergencyBillingIds->isNotEmpty()) {
+            $emergencyBillingsCollection = \App\Models\EmergencyBilling::with(['services', 'patient', 'collectedBy', 'financialAccount'])
+                ->whereIn('id', $emergencyBillingIds)
+                ->get();
+            
+            foreach ($emergencyBillingsCollection as $eb) {
+                $emergencyBillings[$eb->id] = $eb;
+            }
+        }
+
+        // Load Pharmacy Invoice items for Pharmacy Invoice debts
+        $pharmacyInvoiceIds = $debts->where('type', 'Pharmacy Invoice')->pluck('id')->unique();
+        $pharmacyInvoices = [];
+        if ($pharmacyInvoiceIds->isNotEmpty()) {
+            $pharmacyInvoicesCollection = \App\Models\PharmacyInvoice::with(['patient', 'pharmacist', 'financialAccount', 'sales'])
+                ->whereIn('id', $pharmacyInvoiceIds)
+                ->get();
+            
+            foreach ($pharmacyInvoicesCollection as $pi) {
+                $pharmacyInvoices[$pi->id] = $pi;
+            }
+        }
+
+        // Load Lab Request tests for Lab Request debts
+        $labRequestIds = $debts->where('type', 'Lab Request')->pluck('id')->unique();
+        $labRequests = [];
+        if ($labRequestIds->isNotEmpty()) {
+            $labRequestsCollection = \App\Models\LabRequest::with(['patient', 'doctor', 'paymentReceiver', 'financialAccount'])
+                ->whereIn('id', $labRequestIds)
+                ->get();
+            
+            foreach ($labRequestsCollection as $lr) {
+                $labRequests[$lr->id] = $lr;
+            }
+        }
+
+        // Load Radiology Request tests for Radiology Request debts
+        $radiologyRequestIds = $debts->where('type', 'Radiology Request')->pluck('id')->unique();
+        $radiologyRequests = [];
+        if ($radiologyRequestIds->isNotEmpty()) {
+            $radiologyRequestsCollection = \App\Models\RadiologyRequest::with(['patient', 'doctor', 'paymentReceivedBy', 'financialAccount', 'radiologyTests', 'radiologyTest'])
+                ->whereIn('id', $radiologyRequestIds)
+                ->get();
+            
+            foreach ($radiologyRequestsCollection as $rr) {
+                $radiologyRequests[$rr->id] = $rr;
+            }
+        }
+
+        // Load Surgery details for Surgery debts
+        $surgeryIds = $debts->where('type', 'Surgery')->pluck('id')->unique();
+        $surgeries = [];
+        if ($surgeryIds->isNotEmpty()) {
+            $surgeriesCollection = \App\Models\Surgery::with(['patient', 'doctor', 'paymentReceivedBy', 'financialAccount'])
+                ->whereIn('id', $surgeryIds)
+                ->get();
+            
+            foreach ($surgeriesCollection as $s) {
+                $surgeries[$s->id] = $s;
+            }
+        }
+
+        // Get date range from request for PDF header
+        $dateFrom = $request->get('date_from');
+        $dateTo = $request->get('date_to');
+
         // Group by patient for better organization
         $groupedByPatient = $debts->groupBy('patient_id');
 
-        $pdf = Pdf::loadView('accounting.patient-debts.pdf.bulk-invoices', compact('debts', 'groupedByPatient'))
-            ->setPaper('a4', 'portrait');
+        // Calculate totals for PDF
+        $totalBalance = $debts->sum('balance');
+        $totalUnpaid = $debts->where('payment_status', 'Unpaid')->sum('balance');
+        $totalPartial = $debts->where('payment_status', 'Partial')->sum('balance');
+
+        $pdf = Pdf::loadView('accounting.patient-debts.pdf.bulk-invoices', compact(
+            'debts', 
+            'groupedByPatient',
+            'dateFrom',
+            'dateTo',
+            'totalBalance',
+            'totalUnpaid',
+            'totalPartial',
+            'emergencyBillings',
+            'pharmacyInvoices',
+            'labRequests',
+            'radiologyRequests',
+            'surgeries'
+        ))->setPaper('a4', 'portrait');
 
         $fileName = 'Bulk_Invoices_' . date('Y-m-d') . '.pdf';
         
@@ -356,15 +483,31 @@ class PatientDebtController extends Controller
             return back()->with('error', 'No valid invoices found to download.');
         }
 
+        // Get date range from request for PDF header
+        $dateFrom = $request->get('date_from');
+        $dateTo = $request->get('date_to');
+
         // Group by patient for better organization
         $groupedByPatient = $debts->groupBy('patient_id');
 
-        $pdf = Pdf::loadView('accounting.patient-debts.pdf.bulk-invoices', compact('debts', 'groupedByPatient'))
-            ->setPaper('a4', 'portrait');
+        // Calculate totals for PDF
+        $totalBalance = $debts->sum('balance');
+        $totalUnpaid = $debts->where('payment_status', 'Unpaid')->sum('balance');
+        $totalPartial = $debts->where('payment_status', 'Partial')->sum('balance');
+
+        $pdf = Pdf::loadView('accounting.patient-debts.pdf.bulk-invoices', compact(
+            'debts', 
+            'groupedByPatient',
+            'dateFrom',
+            'dateTo',
+            'totalBalance',
+            'totalUnpaid',
+            'totalPartial'
+        ))->setPaper('a4', 'portrait');
 
         $fileName = 'Bulk_Invoices_' . date('Y-m-d') . '.pdf';
         
-        return $pdf->download($fileName);
+        return $pdf->stream($fileName);
     }
 }
 

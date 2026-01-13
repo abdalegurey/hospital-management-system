@@ -337,6 +337,12 @@ class AppointmentController extends Controller
 
         DB::beginTransaction();
         try {
+            // Set created_by if user is a Receptionist or Admin
+            $user = Auth::user();
+            if (in_array(strtolower($user->role), ['receptionist', 'admin'])) {
+                $validated['created_by'] = $user->id;
+            }
+            
             $appointment = Appointment::create($validated);
             
             // Record financial transaction if payment was made (Paid or Partial)
@@ -410,6 +416,11 @@ class AppointmentController extends Controller
         // Load departments
         $departments = Department::orderBy('name')->get();
         
+        // Get all active accounts for selection
+        $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get();
+        
         // Build a clean data structure for JavaScript
         // CRITICAL: Each department should ONLY have doctors where department_id exactly matches
         $departmentsData = $departments->map(function($department) {
@@ -475,7 +486,7 @@ class AppointmentController extends Controller
             ];
         });
 
-        return view('appointments.edit', compact('appointment', 'patients', 'departments', 'departmentsData'));
+        return view('appointments.edit', compact('appointment', 'patients', 'departments', 'departmentsData', 'accounts'));
     }
 
     /**
@@ -494,7 +505,19 @@ class AppointmentController extends Controller
             'payment_status' => 'required|in:Paid,Unpaid,Partial,Free',
             'amount_paid' => 'nullable|numeric|min:0',
             'consultation_fee' => 'nullable|numeric|min:0',
+            'financial_account_id' => 'nullable|exists:financial_accounts,id',
         ]);
+
+        // Validate financial_account_id is required when payment is Paid or Partial
+        if (in_array($validated['payment_status'], ['Paid', 'Partial'])) {
+            $request->validate([
+                'financial_account_id' => 'required|exists:financial_accounts,id',
+            ]);
+            $validated['financial_account_id'] = $request->input('financial_account_id');
+        } else {
+            // Clear financial_account_id for Unpaid/Free
+            $validated['financial_account_id'] = null;
+        }
 
         // Handle checkbox values
         $validated['is_emergency'] = $request->has('is_emergency') ? (bool)$request->input('is_emergency') : false;
@@ -503,16 +526,23 @@ class AppointmentController extends Controller
         $paymentStatus = $validated['payment_status'];
         $doctorFee = $doctor->consultation_fee ?? 0;
         
+        // Store old payment info for transaction updates
+        $oldAccountId = $appointment->financial_account_id;
+        $oldAmountPaid = $appointment->amount_paid ?? 0;
+        $oldPaymentStatus = $appointment->payment_status;
+        
         // Set consultation_fee based on payment status
         if ($paymentStatus === 'Free') {
             $validated['consultation_fee'] = 0;
             $validated['amount_paid'] = 0;
             $validated['is_free'] = true;
+            $validated['financial_account_id'] = null; // Clear account for Free
         } elseif ($paymentStatus === 'Unpaid') {
             // For unpaid, consultation_fee should be 0 so it doesn't count in revenue
             $validated['consultation_fee'] = 0;
             $validated['amount_paid'] = 0;
             $validated['is_free'] = false;
+            $validated['financial_account_id'] = null; // Clear account for Unpaid
         } elseif ($paymentStatus === 'Partial') {
             // For partial, consultation_fee should be the doctor's fee
             $validated['consultation_fee'] = $doctorFee;
@@ -531,7 +561,86 @@ class AppointmentController extends Controller
             $validated['is_free'] = false;
         }
 
+        // Update appointment
         $appointment->update($validated);
+        
+        // Update financial transaction if payment info changed
+        if (in_array($paymentStatus, ['Paid', 'Partial']) && $validated['amount_paid'] > 0) {
+            $newAccountId = $validated['financial_account_id'] ?? null;
+            $newAmountPaid = $validated['amount_paid'] ?? 0;
+            
+            // Check if we need to update the financial transaction
+            $transaction = \App\Models\FinancialTransaction::where('source_type', Appointment::class)
+                ->where('source_id', $appointment->id)
+                ->where('transaction_type', 'income')
+                ->orderBy('created_at', 'desc')
+                ->first();
+            
+            if ($transaction) {
+                // Update existing transaction
+                $newAccount = $newAccountId ? \App\Models\FinancialAccount::findOrFail($newAccountId) : null;
+                $oldAccount = $oldAccountId ? \App\Models\FinancialAccount::find($oldAccountId) : null;
+                
+                // If account changed or amount changed, update transaction
+                if ($oldAccountId != $newAccountId || $oldAmountPaid != $newAmountPaid) {
+                    // Reverse old transaction if account changed
+                    if ($oldAccount && $oldAmountPaid > 0) {
+                        $oldAccount->debit($oldAmountPaid);
+                        $oldAccount->save();
+                    }
+                    
+                    // Apply new transaction if new account exists
+                    if ($newAccount && $newAmountPaid > 0) {
+                        $previousBalance = $newAccount->current_balance;
+                        $newAccount->credit($newAmountPaid);
+                        $newAccount->save();
+                        $newAccount->refresh();
+                        
+                        $transaction->update([
+                            'financial_account_id' => $newAccount->id,
+                            'amount' => $newAmountPaid,
+                            'previous_balance' => $previousBalance,
+                            'new_balance' => $newAccount->current_balance,
+                            'notes' => 'Updated via appointment edit',
+                        ]);
+                    }
+                }
+            } elseif ($newAccountId && $newAmountPaid > 0) {
+                // Create new transaction if it doesn't exist
+                $newAccount = \App\Models\FinancialAccount::findOrFail($newAccountId);
+                $transactionService = app(\App\Services\FinancialTransactionService::class);
+                $transactionService->recordIncome(
+                    account: $newAccount,
+                    amount: $newAmountPaid,
+                    sourceType: Appointment::class,
+                    sourceId: $appointment->id,
+                    patientId: $appointment->patient_id,
+                    doctorId: $appointment->doctor_id,
+                    paymentMethod: $appointment->payment_method ?? null,
+                    description: "Appointment #{$appointment->id} Payment (Updated)",
+                    notes: 'Payment recorded via appointment edit'
+                );
+            }
+        } elseif (in_array($oldPaymentStatus, ['Paid', 'Partial']) && !in_array($paymentStatus, ['Paid', 'Partial'])) {
+            // If payment status changed from Paid/Partial to Unpaid/Free, reverse transaction
+            $transaction = \App\Models\FinancialTransaction::where('source_type', Appointment::class)
+                ->where('source_id', $appointment->id)
+                ->where('transaction_type', 'income')
+                ->orderBy('created_at', 'desc')
+                ->first();
+            
+            if ($transaction && $oldAccountId && $oldAmountPaid > 0) {
+                $oldAccount = \App\Models\FinancialAccount::find($oldAccountId);
+                if ($oldAccount) {
+                    $oldAccount->debit($oldAmountPaid);
+                    $oldAccount->save();
+                }
+                // Optionally delete or mark transaction as reversed
+                $transaction->update([
+                    'notes' => ($transaction->notes ?? '') . ' | Reversed: Payment status changed to ' . $paymentStatus,
+                ]);
+            }
+        }
 
         return redirect()->route('appointments.show', $appointment)
             ->with('success', '✅ Appointment updated successfully!');
@@ -872,7 +981,7 @@ class AppointmentController extends Controller
         
         $fileName = 'Appointment_' . $appointment->id . '_' . $appointment->patient->first_name . '_' . $appointment->patient->last_name . '.pdf';
         
-        return $pdf->download($fileName);
+        return $pdf->stream($fileName);
     }
 
     /**

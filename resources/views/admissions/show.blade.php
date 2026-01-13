@@ -227,6 +227,34 @@
                             @endif
                         </div>
 
+                        <!-- Payment Status Display -->
+                        <div class="mt-4 bg-white rounded-lg p-4 shadow-sm border {{ $admission->payment_status === 'Paid' ? 'border-green-300' : ($admission->payment_status === 'Partial' ? 'border-yellow-300' : 'border-gray-300') }}">
+                            <div class="flex justify-between items-center">
+                                <div>
+                                    <div class="text-sm text-gray-600">Payment Status:</div>
+                                    <div class="text-lg font-semibold {{ $admission->payment_status === 'Paid' ? 'text-green-600' : ($admission->payment_status === 'Partial' ? 'text-yellow-600' : 'text-red-600') }}">
+                                        {{ $admission->payment_status ?? 'Unpaid' }}
+                                    </div>
+                                    @if($admission->amount_paid > 0)
+                                        <div class="text-sm text-gray-600 mt-1">
+                                            Amount Paid: <span class="font-semibold">${{ number_format($admission->amount_paid, 2) }}</span>
+                                        </div>
+                                        @if($admission->paymentReceiver)
+                                        <div class="text-xs text-gray-500 mt-1">
+                                            Collected by: {{ $admission->paymentReceiver->name }} on {{ $admission->payment_date ? $admission->payment_date->format('M d, Y h:i A') : 'N/A' }}
+                                        </div>
+                                        @endif
+                                    @endif
+                                </div>
+                                @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && ($admission->amount_paid > 0 || $admission->payment_status === 'Partial'))
+                                <a href="{{ route('payments.edit-admission', $admission) }}" 
+                                   class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-semibold">
+                                    <i class="fas fa-edit mr-1"></i>Edit Payment
+                                </a>
+                                @endif
+                            </div>
+                        </div>
+
                         @if(!$admission->discharge_date && Gate::check('is_receptionist'))
                         <div class="mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
                             <p class="text-sm text-yellow-800">

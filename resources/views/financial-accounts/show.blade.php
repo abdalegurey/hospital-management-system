@@ -142,26 +142,48 @@
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse($transactions as $transaction)
-                        <tr class="hover:bg-gray-50">
-                            <td class="px-6 py-4 text-sm">{{ $transaction->transaction_date->format('M d, Y H:i') }}</td>
+                        <tr class="hover:bg-gray-50 cursor-pointer" onclick="window.location='{{ route('financial-accounts.transaction.show', $transaction) }}'">
+                            <td class="px-6 py-4 text-sm">
+                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
+                                    {{ $transaction->transaction_date->format('M d, Y H:i') }}
+                                </a>
+                            </td>
                             <td class="px-6 py-4">
-                                <span class="px-2 py-1 rounded text-xs font-bold 
-                                    {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
-                                    {{ ucfirst(str_replace('_', ' ', $transaction->transaction_type)) }}
-                                </span>
+                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="hover:underline">
+                                    <span class="px-2 py-1 rounded text-xs font-bold 
+                                        {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
+                                        {{ ucfirst(str_replace('_', ' ', $transaction->transaction_type)) }}
+                                    </span>
+                                </a>
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
-                                {{ $transaction->source_name ?? 'N/A' }}
-                                @if($transaction->source_id)
-                                <span class="text-gray-400">#{{ $transaction->source_id }}</span>
-                                @endif
+                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
+                                    {{ $transaction->source_name ?? 'N/A' }}
+                                    @if($transaction->source_id)
+                                    <span class="text-gray-400">#{{ $transaction->source_id }}</span>
+                                    @endif
+                                </a>
                             </td>
                             <td class="px-6 py-4 text-sm font-semibold {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? 'text-green-600' : 'text-red-600' }}">
-                                {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? '+' : '-' }}${{ number_format($transaction->amount, 2) }}
+                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="hover:underline">
+                                    {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? '+' : '-' }}${{ number_format($transaction->amount, 2) }}
+                                </a>
                             </td>
-                            <td class="px-6 py-4 text-sm text-gray-600">${{ number_format($transaction->new_balance, 2) }}</td>
-                            <td class="px-6 py-4 text-sm text-gray-600">{{ $transaction->creator->name ?? 'System' }}</td>
-                            <td class="px-6 py-4 text-sm text-gray-600">{{ Str::limit($transaction->description, 50) }}</td>
+                            <td class="px-6 py-4 text-sm text-gray-600">
+                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
+                                    ${{ number_format($transaction->new_balance, 2) }}
+                                </a>
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-600">
+                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
+                                    {{ $transaction->creator->name ?? 'System' }}
+                                </a>
+                            </td>
+                            <td class="px-6 py-4 text-sm text-gray-600">
+                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
+                                    {{ Str::limit($transaction->description, 50) }}
+                                </a>
+                            </td>
                         </tr>
                         @empty
                         <tr>

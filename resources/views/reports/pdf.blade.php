@@ -344,6 +344,42 @@
                     @endif
                 </td>
             </tr>
+            <tr>
+                <td>Emergency Payments</td>
+                <td>{{ $revenueStats['emergency_count'] ?? 0 }}</td>
+                <td>₹{{ number_format($revenueStats['emergency_revenue'] ?? 0, 2) }}</td>
+                <td>
+                    @if(($revenueStats['total_revenue'] ?? 0) > 0)
+                        {{ number_format((($revenueStats['emergency_revenue'] ?? 0) / ($revenueStats['total_revenue'] ?? 1)) * 100, 1) }}%
+                    @else
+                        0%
+                    @endif
+                </td>
+            </tr>
+            <tr>
+                <td>Pharmacy Income</td>
+                <td>{{ $revenueStats['pharmacy_count'] ?? 0 }}</td>
+                <td>₹{{ number_format($revenueStats['pharmacy_revenue'] ?? 0, 2) }}</td>
+                <td>
+                    @if(($revenueStats['total_revenue'] ?? 0) > 0)
+                        {{ number_format((($revenueStats['pharmacy_revenue'] ?? 0) / ($revenueStats['total_revenue'] ?? 1)) * 100, 1) }}%
+                    @else
+                        0%
+                    @endif
+                </td>
+            </tr>
+            <tr>
+                <td>Pharmacy Profit</td>
+                <td>-</td>
+                <td>₹{{ number_format($revenueStats['pharmacy_profit'] ?? 0, 2) }}</td>
+                <td>
+                    @if(($revenueStats['pharmacy_revenue'] ?? 0) > 0)
+                        {{ number_format((($revenueStats['pharmacy_profit'] ?? 0) / ($revenueStats['pharmacy_revenue'] ?? 1)) * 100, 1) }}%
+                    @else
+                        0%
+                    @endif
+                </td>
+            </tr>
             <tr style="background: #dbeafe; font-weight: bold;">
                 <td>Total Revenue</td>
                 <td>{{ $revenueStats['total_transactions'] ?? 0 }}</td>

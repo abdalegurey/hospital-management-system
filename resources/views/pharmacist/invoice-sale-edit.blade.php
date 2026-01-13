@@ -39,15 +39,35 @@
                 <!-- Customer Details -->
                 <div class="mb-6">
                     <h3 class="text-lg font-semibold text-gray-900 mb-4">Customer Information</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Select Customer (Optional)</label>
+                            <select name="customer_id" id="customer-select" 
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
+                                <option value="">-- Select Existing Customer --</option>
+                                @foreach($customers as $customer)
+                                    <option value="{{ $customer->id }}" 
+                                            data-name="{{ $customer->name ?? '' }}"
+                                            data-phone="{{ $customer->phone ?? '' }}"
+                                            {{ old('customer_id', $invoice->customer_id) == $customer->id ? 'selected' : '' }}>
+                                        {{ $customer->name ?? 'Unnamed' }} - {{ $customer->phone ?? 'No Phone' }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            <a href="{{ route('pharmacist.customers.create') }}" target="_blank" class="mt-2 text-sm text-blue-600 hover:underline block">
+                                <i class="fas fa-plus mr-1"></i>Create New Customer
+                            </a>
+                        </div>
+                    </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Customer Name <span class="text-red-500">*</span></label>
-                            <input type="text" name="customer_name" required value="{{ $invoice->customer_name }}"
+                            <input type="text" name="customer_name" id="customer-name" required value="{{ old('customer_name', $invoice->customer_name) }}"
                                    class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Phone Number <span class="text-red-500">*</span></label>
-                            <input type="text" name="customer_phone" required value="{{ $invoice->customer_phone }}"
+                            <input type="text" name="customer_phone" id="customer-phone" required value="{{ old('customer_phone', $invoice->customer_phone) }}"
                                    class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
                         </div>
                     </div>
@@ -265,6 +285,17 @@ function calculateTotal() {
 
 document.getElementById('tax-input').addEventListener('input', calculateTotal);
 document.getElementById('discount-input').addEventListener('input', calculateTotal);
+
+// Customer selection auto-fill
+if (document.getElementById('customer-select')) {
+    document.getElementById('customer-select').addEventListener('change', function() {
+        const option = this.options[this.selectedIndex];
+        if (option.value) {
+            document.getElementById('customer-name').value = option.getAttribute('data-name') || '';
+            document.getElementById('customer-phone').value = option.getAttribute('data-phone') || '';
+        }
+    });
+}
 
 attachEventListeners();
 </script>

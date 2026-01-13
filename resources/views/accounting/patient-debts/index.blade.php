@@ -18,6 +18,12 @@
                     @foreach($debts as $debt)
                         <input type="hidden" name="debt_ids[]" value="{{ $debt['type'] }}-{{ $debt['id'] }}">
                     @endforeach
+                    @if(isset($filters['date_from']))
+                        <input type="hidden" name="date_from" value="{{ $filters['date_from'] }}">
+                    @endif
+                    @if(isset($filters['date_to']))
+                        <input type="hidden" name="date_to" value="{{ $filters['date_to'] }}">
+                    @endif
                     <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
                         <i class="fas fa-download mr-2"></i>Download All ({{ $debts->count() }})
                     </button>
@@ -127,12 +133,13 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Service Type</label>
                     <select name="service_type" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Services</option>
+                        <option value="Appointment" @selected(($filters['service_type'] ?? '') === 'Appointment')>Appointment</option>
                         <option value="Lab" @selected(($filters['service_type'] ?? '') === 'Lab')>Lab</option>
                         <option value="Radiology" @selected(($filters['service_type'] ?? '') === 'Radiology')>Radiology</option>
                         <option value="Surgery" @selected(($filters['service_type'] ?? '') === 'Surgery')>Surgery</option>
                         <option value="Admission" @selected(($filters['service_type'] ?? '') === 'Admission')>Admission</option>
+                        <option value="Emergency" @selected(($filters['service_type'] ?? '') === 'Emergency')>Emergency</option>
                         <option value="Pharmacy" @selected(($filters['service_type'] ?? '') === 'Pharmacy')>Pharmacy</option>
-                        <option value="Appointment" @selected(($filters['service_type'] ?? '') === 'Appointment')>Appointment</option>
                     </select>
                 </div>
                 <div>

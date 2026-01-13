@@ -153,9 +153,16 @@ class LabResultController extends Controller
             'labRequest.patient',
             'labRequest.doctor',
             'labRequest.receptionist',
-        ])->whereNotNull('completed_at');
+        ])->where(function($q) {
+            // Include results that have completed_at OR created_at (for older results)
+            $q->whereNotNull('completed_at')
+              ->orWhereNotNull('created_at');
+        });
 
-        if ($isDoctor && !$isAdmin) {
+        // Apply role-based filters
+        if ($isAdmin) {
+            // Admin can see all results - no additional filtering needed
+        } elseif ($isDoctor && !$isAdmin) {
             if (!$user->doctor) {
                 abort(403, 'Doctor profile not found.');
             }
@@ -163,11 +170,29 @@ class LabResultController extends Controller
             $resultsQuery->whereHas('labRequest', function ($query) use ($doctorId) {
                 $query->where('doctor_id', $doctorId);
             });
-        }
-
-        if (!$isAdmin && $isLabTechnician) {
-            $resultsQuery->whereHas('labRequest', function ($query) {
-                $query->where('payment_status', 'Paid');
+        } elseif ($isLabTechnician && !$isAdmin) {
+            // Lab Technicians can see:
+            // 1. Results where lab request exists and has payment (Paid/Partial) OR approved unpaid
+            // 2. Results where lab request doesn't exist (legacy data)
+            $resultsQuery->where(function($q) {
+                $q->whereHas('labRequest', function ($query) {
+                    $query->where(function($subQ) {
+                        // Option 1: Paid or Partial with payment amount > 0
+                        $subQ->where(function($paymentQ) {
+                            $paymentQ->whereIn('payment_status', ['Paid', 'Partial'])
+                                    ->where('paid_amount', '>', 0);
+                        })
+                        // Option 2: Approved unpaid requests
+                        ->orWhere(function($approvedQ) {
+                            $approvedQ->where('approved_unpaid', true)
+                                     ->where('approval_status', 'Approved');
+                        })
+                        // Option 3: Any request with paid_amount > 0 (catch-all for different payment status labels)
+                        ->orWhere('paid_amount', '>', 0);
+                    });
+                })
+                // Option 4: Results without lab requests (legacy data)
+                ->orWhereDoesntHave('labRequest');
             });
         }
 
@@ -199,32 +224,75 @@ class LabResultController extends Controller
         }
 
         if (!empty($filters['from_date'])) {
-            $resultsQuery->whereDate('completed_at', '>=', $filters['from_date']);
+            $resultsQuery->where(function($q) use ($filters) {
+                $q->whereDate('completed_at', '>=', $filters['from_date'])
+                  ->orWhere(function($subQ) use ($filters) {
+                      $subQ->whereNull('completed_at')
+                           ->whereDate('created_at', '>=', $filters['from_date']);
+                  });
+            });
         }
 
         if (!empty($filters['to_date'])) {
-            $resultsQuery->whereDate('completed_at', '<=', $filters['to_date']);
+            $resultsQuery->where(function($q) use ($filters) {
+                $q->whereDate('completed_at', '<=', $filters['to_date'])
+                  ->orWhere(function($subQ) use ($filters) {
+                      $subQ->whereNull('completed_at')
+                           ->whereDate('created_at', '<=', $filters['to_date']);
+                  });
+            });
         }
 
         if (!empty($filters['period']) && in_array($filters['period'], ['today', 'week', 'month', 'year'], true)) {
             $now = now();
             switch ($filters['period']) {
                 case 'today':
-                    $resultsQuery->whereDate('completed_at', $now->toDateString());
+                    $resultsQuery->where(function($q) use ($now) {
+                        $q->whereDate('completed_at', $now->toDateString())
+                          ->orWhere(function($subQ) use ($now) {
+                              $subQ->whereNull('completed_at')
+                                   ->whereDate('created_at', $now->toDateString());
+                          });
+                    });
                     break;
                 case 'week':
-                    $resultsQuery->whereBetween('completed_at', [$now->startOfWeek(), now()]);
+                    $weekStart = $now->copy()->startOfWeek();
+                    $resultsQuery->where(function($q) use ($weekStart, $now) {
+                        $q->whereBetween('completed_at', [$weekStart, $now])
+                          ->orWhere(function($subQ) use ($weekStart, $now) {
+                              $subQ->whereNull('completed_at')
+                                   ->whereBetween('created_at', [$weekStart, $now]);
+                          });
+                    });
                     break;
                 case 'month':
-                    $resultsQuery->whereBetween('completed_at', [$now->startOfMonth(), now()]);
+                    $monthStart = $now->copy()->startOfMonth();
+                    $monthEnd = $now->copy()->endOfDay();
+                    $resultsQuery->where(function($q) use ($monthStart, $monthEnd) {
+                        $q->where(function($dateQ) use ($monthStart, $monthEnd) {
+                            $dateQ->whereNotNull('completed_at')
+                                  ->whereBetween('completed_at', [$monthStart, $monthEnd]);
+                        })->orWhere(function($subQ) use ($monthStart, $monthEnd) {
+                            $subQ->whereNull('completed_at')
+                                 ->whereNotNull('created_at')
+                                 ->whereBetween('created_at', [$monthStart, $monthEnd]);
+                        });
+                    });
                     break;
                 case 'year':
-                    $resultsQuery->whereBetween('completed_at', [$now->startOfYear(), now()]);
+                    $yearStart = $now->copy()->startOfYear();
+                    $resultsQuery->where(function($q) use ($yearStart, $now) {
+                        $q->whereBetween('completed_at', [$yearStart, $now])
+                          ->orWhere(function($subQ) use ($yearStart, $now) {
+                              $subQ->whereNull('completed_at')
+                                   ->whereBetween('created_at', [$yearStart, $now]);
+                          });
+                    });
                     break;
             }
         }
 
-        $resultsQuery->orderByDesc('completed_at');
+        $resultsQuery->orderByDesc(\DB::raw('COALESCE(completed_at, created_at)'));
 
         $summaryQuery = clone $resultsQuery;
 

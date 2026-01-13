@@ -44,8 +44,13 @@
             @endif
             
             {{-- Ensure appointment_id is always submitted if present in URL or prefill --}}
-            @if(!empty($prefill['appointment_id']) || request()->get('appointment_id'))
-                <input type="hidden" name="appointment_id" id="appointment_id_hidden" value="{{ $prefill['appointment_id'] ?? request()->get('appointment_id') }}">
+            @php
+                $urlAppointmentId = request()->get('appointment_id');
+                $prefillAppointmentId = $prefill['appointment_id'] ?? null;
+                $appointmentIdValue = old('appointment_id', $prefillAppointmentId ?? $urlAppointmentId);
+            @endphp
+            @if(!empty($appointmentIdValue))
+                <input type="hidden" name="appointment_id" id="appointment_id_hidden" value="{{ $appointmentIdValue }}">
             @endif
             
             <!-- Patient Selection -->
@@ -61,7 +66,7 @@
                                 <option value="{{ $appointment->id }}" 
                                         data-patient-id="{{ $appointment->patient_id }}"
                                         data-doctor-id="{{ $appointment->doctor_id }}"
-                                        @selected(old('appointment_id', $prefill['appointment_id'] ?? request()->get('appointment_id')) == $appointment->id)>
+                                        @selected(old('appointment_id', $appointmentIdValue ?? $prefill['appointment_id'] ?? request()->get('appointment_id')) == $appointment->id)>
                                     {{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }} - 
                                     Dr. {{ $appointment->doctor?->first_name ?? '' }} {{ $appointment->doctor?->last_name ?? '' }} - 
                                     {{ $appointment->appointment_date->format('M d, Y H:i') }}

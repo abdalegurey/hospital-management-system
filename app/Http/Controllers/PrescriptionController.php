@@ -351,6 +351,6 @@ class PrescriptionController extends Controller
             ->setPaper('a5', 'portrait');
         
         $filename = 'prescription-' . $prescription->id . '-' . $prescription->created_at->format('Y-m-d') . '.pdf';
-        return $pdf->download($filename);
+        return $pdf->stream($filename);
     }
 }

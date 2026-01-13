@@ -3,10 +3,18 @@
     <span class="text-2xl font-bold">🏥 HMS</span>
   </div>
   
+  <!-- Sidebar Search -->
+  <div class="p-4 border-b border-gray-700">
+    <input type="text" 
+           id="sidebar-search" 
+           placeholder="Search menu..." 
+           class="w-full px-3 py-2 bg-gray-700 text-white border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 placeholder-gray-400">
+  </div>
+  
   <nav class="flex-1 overflow-y-auto max-h-screen">
     <ul class="mt-6">
       <!-- Dashboard -->
-      <li class="relative">
+      <li class="relative" data-menu-text="Dashboard">
         <a href="{{ route('dashboard') }}" class="relative flex items-center rounded-xl bg-gray-900 py-3 pl-4 text-sm text-white hover:bg-gray-700 transition">
           <i class="fas fa-tachometer-alt text-xl mr-4"></i>
           <span>Dashboard</span>
@@ -38,6 +46,18 @@
           <a href="{{ route('departments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-building text-xl mr-4"></i>
             <span>Departments</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'HR_Manager', 'Accountant']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Emergency Services</li>
+        
+        <!-- Emergency Services Management -->
+        <li class="relative">
+          <a href="{{ route('emergency-services.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-tools text-xl mr-4"></i>
+            <span>Emergency Services</span>
           </a>
         </li>
       @endif
@@ -258,7 +278,7 @@
         </li>
 
         <!-- Appointments -->
-        <li class="relative">
+        <li class="relative" data-menu-text="Appointments">
           <a href="{{ route('appointments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-calendar-check text-xl mr-4"></i>
             <span>Appointments</span>
@@ -294,6 +314,14 @@
           <a href="{{ route('admissions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-hospital-user text-xl mr-4"></i>
             <span>Admission Payments</span>
+          </a>
+        </li>
+
+        <!-- Emergency Billing -->
+        <li class="relative">
+          <a href="{{ route('emergency-billings.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-ambulance text-xl mr-4"></i>
+            <span>Emergency Billing</span>
           </a>
         </li>
 
@@ -529,6 +557,14 @@
           </a>
         </li>
 
+        <!-- Customers -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.customers.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-users text-xl mr-4"></i>
+            <span>Customers</span>
+          </a>
+        </li>
+
         <!-- Prescriptions (with notification badge) -->
         <li class="relative">
           <a href="{{ route('pharmacist.prescriptions') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -543,11 +579,11 @@
           </a>
         </li>
 
-        <!-- Invoice Sales (Hospital/Credit) -->
+        <!-- Sales Invoices -->
         <li class="relative">
           <a href="{{ route('pharmacist.invoice-sale') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
-            <span>Invoice Sales</span>
+            <span>Sales Invoices</span>
           </a>
         </li>
 
@@ -591,11 +627,19 @@
           </a>
         </li>
 
-        <!-- Sales Report -->
+        <!-- Sales Reports -->
         <li class="relative">
           <a href="{{ route('pharmacist.sales-report') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
-            <span>Sales Report</span>
+            <span>Sales Reports</span>
+          </a>
+        </li>
+
+        <!-- Profit Report -->
+        <li class="relative">
+          <a href="{{ route('pharmacist.profit-report') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-chart-line text-xl mr-4"></i>
+            <span>Profit Report</span>
           </a>
         </li>
 
@@ -1007,3 +1051,61 @@
     </ul>
   </nav>
 </aside>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('sidebar-search');
+    if (!searchInput) return;
+    
+    const menuItems = document.querySelectorAll('aside nav li');
+    
+    searchInput.addEventListener('input', function(e) {
+        const searchTerm = e.target.value.toLowerCase().trim();
+        
+        menuItems.forEach(function(item) {
+            // Get the text content from the link inside the li
+            const link = item.querySelector('a');
+            if (!link) return;
+            
+            const text = link.textContent.toLowerCase().trim();
+            const span = link.querySelector('span');
+            const menuText = span ? span.textContent.toLowerCase().trim() : text;
+            
+            // Check if this is a separator (has class with 'uppercase' or contains 'Panel', 'Financial', etc.)
+            const isSeparator = item.classList.contains('px-4') && item.classList.contains('py-3');
+            
+            if (isSeparator) {
+                // For separators, show them if any following items match
+                let hasMatchingSibling = false;
+                let nextSibling = item.nextElementSibling;
+                let count = 0;
+                
+                while (nextSibling && count < 50) {
+                    if (nextSibling.classList.contains('px-4') && nextSibling.classList.contains('py-3')) {
+                        break; // Hit next separator
+                    }
+                    const nextLink = nextSibling.querySelector('a');
+                    if (nextLink) {
+                        const nextText = nextLink.textContent.toLowerCase().trim();
+                        if (nextText.includes(searchTerm) || searchTerm === '') {
+                            hasMatchingSibling = true;
+                            break;
+                        }
+                    }
+                    nextSibling = nextSibling.nextElementSibling;
+                    count++;
+                }
+                
+                item.style.display = (hasMatchingSibling || searchTerm === '') ? '' : 'none';
+            } else {
+                // For menu items, check if text matches
+                if (menuText.includes(searchTerm) || searchTerm === '') {
+                    item.style.display = '';
+                } else {
+                    item.style.display = 'none';
+                }
+            }
+        });
+    });
+});
+</script>

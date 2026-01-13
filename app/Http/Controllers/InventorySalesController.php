@@ -239,7 +239,7 @@ class InventorySalesController extends Controller
             'totalProfit'
         ))->setPaper('a4', 'landscape');
 
-        return $pdf->download('sales-report-' . now()->format('Ymd_His') . '.pdf');
+        return $pdf->stream('sales-report-' . now()->format('Ymd_His') . '.pdf');
     }
 
     /**

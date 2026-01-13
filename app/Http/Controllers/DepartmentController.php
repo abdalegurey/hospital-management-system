@@ -62,7 +62,7 @@ class DepartmentController extends Controller
         $pdf = PDF::loadView('departments.pdf', compact('departments'))
             ->setPaper('a4', 'portrait');
 
-        return $pdf->download('departments-' . now()->format('Ymd_His') . '.pdf');
+        return $pdf->stream('departments-' . now()->format('Ymd_His') . '.pdf');
     }
 }
 

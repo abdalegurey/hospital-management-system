@@ -19,6 +19,8 @@ class AuthServiceProvider extends ServiceProvider
         \App\Models\LabRequest::class => \App\Policies\LabRequestPolicy::class,
         \App\Models\FinancialAccount::class => \App\Policies\FinancialAccountPolicy::class,
         \App\Models\Equipment::class => \App\Policies\EquipmentPolicy::class,
+        \App\Models\EmergencyService::class => \App\Policies\EmergencyServicePolicy::class,
+        \App\Models\EmergencyBilling::class => \App\Policies\EmergencyBillingPolicy::class,
     ];
 
     /**

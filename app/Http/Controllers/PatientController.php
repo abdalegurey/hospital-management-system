@@ -11,6 +11,9 @@ use App\Models\Surgery;
 use App\Models\Admission;
 use App\Models\Prescription;
 use App\Models\Invoice;
+use App\Models\EmergencyBilling;
+use App\Models\PharmacyInvoice;
+use App\Models\LabTestManagement;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Auth;
@@ -32,7 +35,7 @@ class PatientController extends Controller
             ->filterDateRange($filters['start_date'] ?? null, $filters['end_date'] ?? null)
             ->orderByDesc('created_at');
 
-        $patients = $patientsQuery->paginate(15)->withQueryString();
+        $patients = $patientsQuery->paginate(15)->appends(request()->query());
         $totalPatients = (clone $patientsQuery)->count();
 
         return view('patients.index', [
@@ -75,6 +78,682 @@ class PatientController extends Controller
         return view('patients.show', [
             'patient' => $patient,
         ]);
+    }
+
+    /**
+     * Unified Patient Services View
+     * Shows ALL services ever provided to a patient, regardless of service type
+     * Access: Receptionist, Admin, Doctor, Accountant
+     */
+    public function unifiedServices(Patient $patient, Request $request)
+    {
+        $user = Auth::user();
+        
+        // Access control
+        if (!in_array($user->role, ['Receptionist', 'Admin', 'Doctor', 'Accountant'])) {
+            abort(403, 'You do not have permission to view patient services.');
+        }
+
+        // Get filters
+        $serviceTypeFilter = $request->get('service_type', 'all');
+        $dateFrom = $request->get('date_from');
+        $dateTo = $request->get('date_to');
+
+        // Initialize services collection
+        $allServices = collect();
+
+        // 1. Emergency Billings
+        $emergencyBillings = EmergencyBilling::with(['services', 'collectedBy', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $emergencyBillings->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $emergencyBillings->whereDate('created_at', '<=', $dateTo);
+        }
+        $emergencyBillings = $emergencyBillings->get();
+        
+        foreach ($emergencyBillings as $eb) {
+            if ($eb->services && $eb->services->count() > 0) {
+                foreach ($eb->services as $service) {
+                    $allServices->push([
+                        'type' => 'Emergency',
+                        'service_name' => $service->service_name ?? 'Emergency Service',
+                        'date' => $eb->created_at,
+                        'amount' => $service->pivot->service_price ?? $service->price ?? 0,
+                        'total_amount' => $eb->total_amount ?? 0,
+                        'discount' => $eb->discount ?? 0,
+                        'paid_amount' => $eb->amount_paid ?? 0,
+                        'payment_status' => $eb->payment_status ?? 'Unpaid',
+                        'reference_id' => 'EMG-' . $eb->id,
+                        'reference' => $eb,
+                    ]);
+                }
+            } else {
+                // If no services, show the emergency billing as a single entry
+                $allServices->push([
+                    'type' => 'Emergency',
+                    'service_name' => 'Emergency Service',
+                    'date' => $eb->created_at,
+                    'amount' => $eb->total_amount ?? 0,
+                    'total_amount' => $eb->total_amount ?? 0,
+                    'discount' => $eb->discount ?? 0,
+                    'paid_amount' => $eb->amount_paid ?? 0,
+                    'payment_status' => $eb->payment_status ?? 'Unpaid',
+                    'reference_id' => 'EMG-' . $eb->id,
+                    'reference' => $eb,
+                ]);
+            }
+        }
+
+        // 2. Pharmacy Invoices (Medicines)
+        $pharmacyInvoices = \App\Models\PharmacyInvoice::with(['sales', 'pharmacist', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $pharmacyInvoices->whereDate('invoice_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $pharmacyInvoices->whereDate('invoice_date', '<=', $dateTo);
+        }
+        $pharmacyInvoices = $pharmacyInvoices->get();
+        
+        foreach ($pharmacyInvoices as $pi) {
+            $items = $pi->items ?? [];
+            if (empty($items) && $pi->sales && $pi->sales->count() > 0) {
+                foreach ($pi->sales as $sale) {
+                    $allServices->push([
+                        'type' => 'Pharmacy',
+                        'service_name' => $sale->medicine_name ?? 'Medicine',
+                        'date' => $pi->invoice_date ?? $pi->created_at,
+                        'amount' => $sale->unit_price ?? 0,
+                        'quantity' => $sale->quantity ?? 1,
+                        'total_amount' => $sale->total_amount ?? ($sale->unit_price ?? 0) * ($sale->quantity ?? 1),
+                        'discount' => 0,
+                        'paid_amount' => $pi->amount_paid,
+                        'payment_status' => $pi->payment_status,
+                        'reference_id' => $pi->invoice_number ?? 'PHARM-' . $pi->id,
+                        'reference' => $pi,
+                    ]);
+                }
+            } else {
+                foreach ($items as $item) {
+                    $allServices->push([
+                        'type' => 'Pharmacy',
+                        'service_name' => $item['medicine_name'] ?? $item['item_name'] ?? 'Medicine',
+                        'date' => $pi->invoice_date ?? $pi->created_at,
+                        'amount' => $item['unit_price'] ?? 0,
+                        'quantity' => $item['quantity'] ?? 1,
+                        'total_amount' => $item['total'] ?? ($item['unit_price'] ?? 0) * ($item['quantity'] ?? 1),
+                        'discount' => 0,
+                        'paid_amount' => $pi->amount_paid,
+                        'payment_status' => $pi->payment_status,
+                        'reference_id' => $pi->invoice_number ?? 'PHARM-' . $pi->id,
+                        'reference' => $pi,
+                    ]);
+                }
+            }
+        }
+
+        // 3. Lab Requests
+        $labRequests = LabRequest::with(['doctor', 'paymentReceiver', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $labRequests->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $labRequests->whereDate('created_at', '<=', $dateTo);
+        }
+        $labRequests = $labRequests->get();
+        
+        foreach ($labRequests as $lr) {
+            $testDetails = $lr->testDetails ?? collect();
+            if ($testDetails->isEmpty() && $lr->selected_tests) {
+                $testDetails = LabTestManagement::whereIn('id', $lr->selected_tests)->get();
+            }
+            
+            // If no test details but has custom_test_name, create a single entry
+            if ($testDetails->isEmpty() && $lr->custom_test_name) {
+                $testDetails = collect([
+                    (object) [
+                        'test_name' => $lr->custom_test_name,
+                        'price' => $lr->total_amount ?? 0,
+                    ],
+                ]);
+            }
+            
+            // If still no test details, show the lab request as a single entry
+            if ($testDetails->isEmpty()) {
+                $allServices->push([
+                    'type' => 'Lab',
+                    'service_name' => 'Lab Request',
+                    'date' => $lr->created_at,
+                    'amount' => $lr->total_amount ?? 0,
+                    'total_amount' => $lr->total_amount ?? 0,
+                    'discount' => $lr->discount ?? 0,
+                    'paid_amount' => $lr->paid_amount ?? 0,
+                    'payment_status' => $lr->payment_status ?? 'Unpaid',
+                    'reference_id' => 'LAB-' . $lr->id,
+                    'reference' => $lr,
+                ]);
+            } else {
+                foreach ($testDetails as $test) {
+                    $allServices->push([
+                        'type' => 'Lab',
+                        'service_name' => $test->test_name ?? 'Lab Test',
+                        'date' => $lr->created_at,
+                        'amount' => $test->price ?? 0,
+                        'total_amount' => $lr->total_amount ?? 0,
+                        'discount' => $lr->discount ?? 0,
+                        'paid_amount' => $lr->paid_amount ?? 0,
+                    'payment_status' => $lr->payment_status ?? 'Unpaid',
+                        'reference_id' => 'LAB-' . $lr->id,
+                        'reference' => $lr,
+                    ]);
+                }
+            }
+        }
+
+        // 4. Radiology Requests
+        $radiologyRequests = RadiologyRequest::with(['radiologyTests', 'radiologyTest', 'doctor', 'paymentReceivedBy', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $radiologyRequests->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $radiologyRequests->whereDate('created_at', '<=', $dateTo);
+        }
+        $radiologyRequests = $radiologyRequests->get();
+        
+        foreach ($radiologyRequests as $rr) {
+            $tests = $rr->radiologyTests ?? collect();
+            if ($tests->isEmpty() && $rr->radiologyTest) {
+                $tests = collect([$rr->radiologyTest]);
+            }
+            
+            // If no tests, show the radiology request as a single entry
+            if ($tests->isEmpty()) {
+                $allServices->push([
+                    'type' => 'Radiology',
+                    'service_name' => 'Radiology Request',
+                    'date' => $rr->created_at,
+                    'amount' => $rr->total_amount ?? 0,
+                    'total_amount' => $rr->total_amount ?? 0,
+                    'discount' => $rr->discount ?? 0,
+                    'paid_amount' => $rr->amount_paid ?? 0,
+                    'payment_status' => $rr->payment_status ?? 'Unpaid',
+                    'reference_id' => $rr->request_number ?? 'RAD-' . $rr->id,
+                    'reference' => $rr,
+                ]);
+            } else {
+                foreach ($tests as $test) {
+                    $allServices->push([
+                        'type' => 'Radiology',
+                        'service_name' => $test->test_name ?? $test->name ?? 'Radiology Test',
+                        'date' => $rr->created_at,
+                        'amount' => $test->pivot->test_price ?? $test->price ?? $rr->test_price ?? 0,
+                        'total_amount' => $rr->total_amount ?? 0,
+                        'discount' => $rr->discount ?? 0,
+                        'paid_amount' => $rr->amount_paid ?? 0,
+                        'payment_status' => $rr->payment_status ?? 'Unpaid',
+                        'reference_id' => $rr->request_number ?? 'RAD-' . $rr->id,
+                        'reference' => $rr,
+                    ]);
+                }
+            }
+        }
+
+        // 5. Surgeries
+        $surgeries = Surgery::with(['doctor', 'paymentReceivedBy', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $surgeries->where(function($q) use ($dateFrom) {
+                $q->whereDate('surgery_date', '>=', $dateFrom)
+                  ->orWhereDate('created_at', '>=', $dateFrom);
+            });
+        }
+        if ($dateTo) {
+            $surgeries->where(function($q) use ($dateTo) {
+                $q->whereDate('surgery_date', '<=', $dateTo)
+                  ->orWhereDate('created_at', '<=', $dateTo);
+            });
+        }
+        $surgeries = $surgeries->get();
+        
+        foreach ($surgeries as $surgery) {
+            $allServices->push([
+                'type' => 'Surgery',
+                'service_name' => $surgery->surgery_type ?? 'Surgery',
+                'date' => $surgery->surgery_date ?? $surgery->created_at,
+                'amount' => $surgery->surgery_cost ?? $surgery->price ?? 0,
+                'total_amount' => ($surgery->surgery_cost ?? $surgery->price ?? 0) - ($surgery->discount ?? 0),
+                'discount' => $surgery->discount ?? 0,
+                'paid_amount' => $surgery->amount_paid ?? 0,
+                'payment_status' => $surgery->payment_status ?? 'pending',
+                'reference_id' => 'SURG-' . $surgery->id,
+                'reference' => $surgery,
+            ]);
+        }
+
+        // 6. Admissions
+        $admissions = Admission::with(['ward', 'doctor', 'paymentReceivedBy', 'financialAccount', 'equipmentUsages'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $admissions->whereDate('admission_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $admissions->whereDate('admission_date', '<=', $dateTo);
+        }
+        $admissions = $admissions->get();
+        
+        // Use AdmissionBillingService to calculate accurate billing amounts
+        $billingService = app(\App\Services\AdmissionBillingService::class);
+        
+        foreach ($admissions as $admission) {
+            $billing = $billingService->calculateBill($admission);
+            
+            $allServices->push([
+                'type' => 'Admission',
+                'service_name' => ($admission->ward ? $admission->ward->ward_name : 'Ward') . ' - ' . ($admission->bed_number ?? 'Bed'),
+                'date' => $admission->admission_date ?? $admission->created_at,
+                'amount' => $billing['ward_subtotal'] + $billing['equipment_total'], // Subtotal before discount
+                'total_amount' => $billing['total_amount'], // Total after discount
+                'discount' => $billing['discount'],
+                'paid_amount' => $billing['amount_paid'],
+                'payment_status' => $billing['payment_status'],
+                'reference_id' => 'ADM-' . $admission->id,
+                'reference' => $admission,
+            ]);
+        }
+
+        // 7. Appointments
+        $appointments = Appointment::with(['doctor', 'paymentReceiver', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $appointments->whereDate('appointment_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $appointments->whereDate('appointment_date', '<=', $dateTo);
+        }
+        $appointments = $appointments->get();
+        
+        foreach ($appointments as $appointment) {
+            // Skip free appointments
+            if ($appointment->is_free || ($appointment->consultation_fee ?? 0) <= 0) {
+                continue;
+            }
+            
+            $allServices->push([
+                'type' => 'Appointment',
+                'service_name' => 'Consultation' . ($appointment->appointment_type === 'follow_up' ? ' (Follow-up)' : ''),
+                'date' => $appointment->appointment_date ?? $appointment->created_at,
+                'amount' => $appointment->consultation_fee ?? 0,
+                'total_amount' => $appointment->consultation_fee ?? 0,
+                'discount' => 0,
+                'paid_amount' => $appointment->amount_paid ?? 0,
+                'payment_status' => $appointment->payment_status ?? 'Unpaid',
+                'reference_id' => $appointment->global_appointment_code ?? 'APT-' . $appointment->id,
+                'reference' => $appointment,
+            ]);
+        }
+
+        // Apply service type filter
+        if ($serviceTypeFilter !== 'all') {
+            $allServices = $allServices->filter(function ($service) use ($serviceTypeFilter) {
+                return strtolower($service['type']) === strtolower($serviceTypeFilter);
+            });
+        }
+
+        // Sort by date (newest first)
+        $allServices = $allServices->sortByDesc('date')->values();
+
+        return view('patients.unified-services', compact('patient', 'allServices', 'serviceTypeFilter', 'dateFrom', 'dateTo'));
+    }
+
+    /**
+     * Generate PDF for unified patient services
+     */
+    public function generateUnifiedServicesPdf(Patient $patient, Request $request)
+    {
+        $user = Auth::user();
+        
+        // Access control
+        if (!in_array($user->role, ['Receptionist', 'Admin', 'Doctor', 'Accountant'])) {
+            abort(403, 'You do not have permission to view patient services.');
+        }
+
+        // Get filters (same as unifiedServices method)
+        $serviceTypeFilter = $request->get('service_type', 'all');
+        $dateFrom = $request->get('date_from');
+        $dateTo = $request->get('date_to');
+
+        // Initialize services collection
+        $allServices = collect();
+
+        // 1. Emergency Billings
+        $emergencyBillings = EmergencyBilling::with(['services', 'collectedBy', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $emergencyBillings->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $emergencyBillings->whereDate('created_at', '<=', $dateTo);
+        }
+        $emergencyBillings = $emergencyBillings->get();
+        
+        foreach ($emergencyBillings as $eb) {
+            if ($eb->services && $eb->services->count() > 0) {
+                foreach ($eb->services as $service) {
+                    $allServices->push([
+                        'type' => 'Emergency',
+                        'service_name' => $service->service_name ?? 'Emergency Service',
+                        'date' => $eb->created_at,
+                        'amount' => $service->pivot->service_price ?? $service->price ?? 0,
+                        'total_amount' => $eb->total_amount ?? 0,
+                        'discount' => $eb->discount ?? 0,
+                        'paid_amount' => $eb->amount_paid ?? 0,
+                        'payment_status' => $eb->payment_status ?? 'Unpaid',
+                        'reference_id' => 'EMG-' . $eb->id,
+                        'reference' => $eb,
+                    ]);
+                }
+            } else {
+                $allServices->push([
+                    'type' => 'Emergency',
+                    'service_name' => 'Emergency Service',
+                    'date' => $eb->created_at,
+                    'amount' => $eb->total_amount ?? 0,
+                    'total_amount' => $eb->total_amount ?? 0,
+                    'discount' => $eb->discount ?? 0,
+                    'paid_amount' => $eb->amount_paid ?? 0,
+                    'payment_status' => $eb->payment_status ?? 'Unpaid',
+                    'reference_id' => 'EMG-' . $eb->id,
+                    'reference' => $eb,
+                ]);
+            }
+        }
+
+        // 2. Pharmacy Invoices
+        $pharmacyInvoices = PharmacyInvoice::with(['sales', 'pharmacist', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $pharmacyInvoices->whereDate('invoice_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $pharmacyInvoices->whereDate('invoice_date', '<=', $dateTo);
+        }
+        $pharmacyInvoices = $pharmacyInvoices->get();
+        
+        foreach ($pharmacyInvoices as $pi) {
+            $items = $pi->items ?? [];
+            if (empty($items) && $pi->sales && $pi->sales->count() > 0) {
+                foreach ($pi->sales as $sale) {
+                    $allServices->push([
+                        'type' => 'Pharmacy',
+                        'service_name' => $sale->medicine_name ?? 'Medicine',
+                        'date' => $pi->invoice_date ?? $pi->created_at,
+                        'amount' => $sale->unit_price ?? 0,
+                        'quantity' => $sale->quantity ?? 1,
+                        'total_amount' => $sale->total_amount ?? ($sale->unit_price ?? 0) * ($sale->quantity ?? 1),
+                        'discount' => 0,
+                        'paid_amount' => $pi->amount_paid,
+                        'payment_status' => $pi->payment_status,
+                        'reference_id' => $pi->invoice_number ?? 'PHARM-' . $pi->id,
+                        'reference' => $pi,
+                    ]);
+                }
+            } else {
+                foreach ($items as $item) {
+                    $allServices->push([
+                        'type' => 'Pharmacy',
+                        'service_name' => $item['medicine_name'] ?? $item['item_name'] ?? 'Medicine',
+                        'date' => $pi->invoice_date ?? $pi->created_at,
+                        'amount' => $item['unit_price'] ?? 0,
+                        'quantity' => $item['quantity'] ?? 1,
+                        'total_amount' => $item['total'] ?? ($item['unit_price'] ?? 0) * ($item['quantity'] ?? 1),
+                        'discount' => 0,
+                        'paid_amount' => $pi->amount_paid,
+                        'payment_status' => $pi->payment_status,
+                        'reference_id' => $pi->invoice_number ?? 'PHARM-' . $pi->id,
+                        'reference' => $pi,
+                    ]);
+                }
+            }
+        }
+
+        // 3. Lab Requests
+        $labRequests = LabRequest::with(['doctor', 'paymentReceiver', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $labRequests->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $labRequests->whereDate('created_at', '<=', $dateTo);
+        }
+        $labRequests = $labRequests->get();
+        
+        foreach ($labRequests as $lr) {
+            $testDetails = $lr->testDetails ?? collect();
+            if ($testDetails->isEmpty() && $lr->selected_tests) {
+                $testDetails = LabTestManagement::whereIn('id', $lr->selected_tests)->get();
+            }
+            
+            if ($testDetails->isEmpty() && $lr->custom_test_name) {
+                $testDetails = collect([
+                    (object) [
+                        'test_name' => $lr->custom_test_name,
+                        'price' => $lr->total_amount ?? 0,
+                    ],
+                ]);
+            }
+            
+            if ($testDetails->isEmpty()) {
+                $allServices->push([
+                    'type' => 'Lab',
+                    'service_name' => 'Lab Request',
+                    'date' => $lr->created_at,
+                    'amount' => $lr->total_amount ?? 0,
+                    'total_amount' => $lr->total_amount ?? 0,
+                    'discount' => $lr->discount ?? 0,
+                    'paid_amount' => $lr->paid_amount ?? 0,
+                    'payment_status' => $lr->payment_status ?? 'Unpaid',
+                    'reference_id' => 'LAB-' . $lr->id,
+                    'reference' => $lr,
+                ]);
+            } else {
+                foreach ($testDetails as $test) {
+                    $allServices->push([
+                        'type' => 'Lab',
+                        'service_name' => $test->test_name ?? 'Lab Test',
+                        'date' => $lr->created_at,
+                        'amount' => $test->price ?? 0,
+                        'total_amount' => $lr->total_amount ?? 0,
+                        'discount' => $lr->discount ?? 0,
+                        'paid_amount' => $lr->paid_amount ?? 0,
+                        'payment_status' => $lr->payment_status ?? 'Unpaid',
+                        'reference_id' => 'LAB-' . $lr->id,
+                        'reference' => $lr,
+                    ]);
+                }
+            }
+        }
+
+        // 4. Radiology Requests
+        $radiologyRequests = RadiologyRequest::with(['radiologyTests', 'radiologyTest', 'doctor', 'paymentReceivedBy', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $radiologyRequests->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $radiologyRequests->whereDate('created_at', '<=', $dateTo);
+        }
+        $radiologyRequests = $radiologyRequests->get();
+        
+        foreach ($radiologyRequests as $rr) {
+            $tests = $rr->radiologyTests ?? collect();
+            if ($tests->isEmpty() && $rr->radiologyTest) {
+                $tests = collect([$rr->radiologyTest]);
+            }
+            
+            if ($tests->isEmpty()) {
+                $allServices->push([
+                    'type' => 'Radiology',
+                    'service_name' => 'Radiology Request',
+                    'date' => $rr->created_at,
+                    'amount' => $rr->total_amount ?? 0,
+                    'total_amount' => $rr->total_amount ?? 0,
+                    'discount' => $rr->discount ?? 0,
+                    'paid_amount' => $rr->amount_paid ?? 0,
+                    'payment_status' => $rr->payment_status ?? 'Unpaid',
+                    'reference_id' => $rr->request_number ?? 'RAD-' . $rr->id,
+                    'reference' => $rr,
+                ]);
+            } else {
+                foreach ($tests as $test) {
+                    $allServices->push([
+                        'type' => 'Radiology',
+                        'service_name' => $test->test_name ?? $test->name ?? 'Radiology Test',
+                        'date' => $rr->created_at,
+                        'amount' => $test->pivot->test_price ?? $test->price ?? $rr->test_price ?? 0,
+                        'total_amount' => $rr->total_amount ?? 0,
+                        'discount' => $rr->discount ?? 0,
+                        'paid_amount' => $rr->amount_paid ?? 0,
+                        'payment_status' => $rr->payment_status ?? 'Unpaid',
+                        'reference_id' => $rr->request_number ?? 'RAD-' . $rr->id,
+                        'reference' => $rr,
+                    ]);
+                }
+            }
+        }
+
+        // 5. Surgeries
+        $surgeries = Surgery::with(['doctor', 'paymentReceivedBy', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $surgeries->where(function($q) use ($dateFrom) {
+                $q->whereDate('surgery_date', '>=', $dateFrom)
+                  ->orWhereDate('created_at', '>=', $dateFrom);
+            });
+        }
+        if ($dateTo) {
+            $surgeries->where(function($q) use ($dateTo) {
+                $q->whereDate('surgery_date', '<=', $dateTo)
+                  ->orWhereDate('created_at', '<=', $dateTo);
+            });
+        }
+        $surgeries = $surgeries->get();
+        
+        foreach ($surgeries as $surgery) {
+            $allServices->push([
+                'type' => 'Surgery',
+                'service_name' => $surgery->surgery_type ?? 'Surgery',
+                'date' => $surgery->surgery_date ?? $surgery->created_at,
+                'amount' => $surgery->surgery_cost ?? $surgery->price ?? 0,
+                'total_amount' => ($surgery->surgery_cost ?? $surgery->price ?? 0) - ($surgery->discount ?? 0),
+                'discount' => $surgery->discount ?? 0,
+                'paid_amount' => $surgery->amount_paid ?? 0,
+                'payment_status' => $surgery->payment_status ?? 'pending',
+                'reference_id' => 'SURG-' . $surgery->id,
+                'reference' => $surgery,
+            ]);
+        }
+
+        // 6. Admissions
+        $admissions = Admission::with(['ward', 'doctor', 'paymentReceivedBy', 'financialAccount', 'equipmentUsages'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $admissions->whereDate('admission_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $admissions->whereDate('admission_date', '<=', $dateTo);
+        }
+        $admissions = $admissions->get();
+        
+        // Use AdmissionBillingService to calculate accurate billing amounts
+        $billingService = app(\App\Services\AdmissionBillingService::class);
+        
+        foreach ($admissions as $admission) {
+            $billing = $billingService->calculateBill($admission);
+            
+            $allServices->push([
+                'type' => 'Admission',
+                'service_name' => ($admission->ward ? $admission->ward->ward_name : 'Ward') . ' - ' . ($admission->bed_number ?? 'Bed'),
+                'date' => $admission->admission_date ?? $admission->created_at,
+                'amount' => $billing['ward_subtotal'] + $billing['equipment_total'], // Subtotal before discount
+                'total_amount' => $billing['total_amount'], // Total after discount
+                'discount' => $billing['discount'],
+                'paid_amount' => $billing['amount_paid'],
+                'payment_status' => $billing['payment_status'],
+                'reference_id' => 'ADM-' . $admission->id,
+                'reference' => $admission,
+            ]);
+        }
+
+        // 7. Appointments
+        $appointments = Appointment::with(['doctor', 'paymentReceiver', 'financialAccount'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $appointments->whereDate('appointment_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $appointments->whereDate('appointment_date', '<=', $dateTo);
+        }
+        $appointments = $appointments->get();
+        
+        foreach ($appointments as $appointment) {
+            if ($appointment->is_free || ($appointment->consultation_fee ?? 0) <= 0) {
+                continue;
+            }
+            
+            $allServices->push([
+                'type' => 'Appointment',
+                'service_name' => 'Consultation' . ($appointment->appointment_type === 'follow_up' ? ' (Follow-up)' : ''),
+                'date' => $appointment->appointment_date ?? $appointment->created_at,
+                'amount' => $appointment->consultation_fee ?? 0,
+                'total_amount' => $appointment->consultation_fee ?? 0,
+                'discount' => 0,
+                'paid_amount' => $appointment->amount_paid ?? 0,
+                'payment_status' => $appointment->payment_status ?? 'Unpaid',
+                'reference_id' => $appointment->global_appointment_code ?? 'APT-' . $appointment->id,
+                'reference' => $appointment,
+            ]);
+        }
+
+        // Apply service type filter
+        if ($serviceTypeFilter !== 'all') {
+            $allServices = $allServices->filter(function ($service) use ($serviceTypeFilter) {
+                return strtolower($service['type']) === strtolower($serviceTypeFilter);
+            });
+        }
+
+        // Sort by date (newest first)
+        $allServices = $allServices->sortByDesc('date')->values();
+
+        // Calculate totals
+        $totalAmount = $allServices->sum('total_amount');
+        $totalDiscount = $allServices->sum('discount');
+        $totalPaid = $allServices->sum('paid_amount');
+
+        $pdf = Pdf::loadView('patients.unified-services-pdf', compact(
+            'patient',
+            'allServices',
+            'serviceTypeFilter',
+            'dateFrom',
+            'dateTo',
+            'totalAmount',
+            'totalDiscount',
+            'totalPaid'
+        ))->setPaper('a4', 'landscape');
+
+        $filename = 'Patient_Services_' . $patient->id . '_' . date('Y-m-d') . '.pdf';
+        
+        // Check if user wants to view or download
+        $action = $request->get('action', 'download'); // 'view' or 'download'
+        
+        if ($action === 'view') {
+            return $pdf->stream($filename);
+        }
+        
+        return $pdf->stream($filename);
     }
 
     public function edit(Patient $patient)

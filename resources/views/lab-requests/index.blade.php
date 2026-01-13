@@ -166,7 +166,9 @@
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Source / Created By</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Receptionist</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Tests</th>
+                            @if(!in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']))
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Total</th>
+                            @endif
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Requested</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Status</th>
                             <th class="px-6 py-4 text-center text-xs font-bold text-white uppercase">Actions</th>
@@ -275,6 +277,7 @@
                                         <span class="block text-xs text-blue-600 mt-1">+{{ $request->tests->count() - 2 }} more</span>
                                     @endif
                                 </td>
+                                @if(!in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician']))
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     <span class="font-bold text-green-600 text-lg">₹{{ number_format($request->total_amount, 2) }}</span>
                                     @if($request->paid_amount > 0)
@@ -319,6 +322,7 @@
                                         </div>
                                     @endif
                                 </td>
+                                @endif
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                     {{ $request->requested_at->format('M d, Y') }}
                                     <div class="text-xs">{{ $request->requested_at->format('h:i A') }}</div>
