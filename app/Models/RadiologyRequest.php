@@ -158,6 +158,14 @@ class RadiologyRequest extends Model
         return $this->belongsTo(User::class, 'approved_by');
     }
 
+    /**
+     * Get all financial transactions for this radiology request
+     */
+    public function financialTransactions()
+    {
+        return $this->morphMany(\App\Models\FinancialTransaction::class, 'source');
+    }
+
     public function financialAccount()
     {
         return $this->belongsTo(FinancialAccount::class, 'financial_account_id');

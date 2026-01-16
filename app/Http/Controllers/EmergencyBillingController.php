@@ -49,7 +49,12 @@ class EmergencyBillingController extends Controller
                 });
             })
             ->when($filters['payment_status'] ?? null, function ($q) use ($filters) {
-                $q->where('payment_status', $filters['payment_status']);
+                $paymentStatus = $filters['payment_status'];
+                if (is_array($paymentStatus)) {
+                    $q->whereIn('payment_status', $paymentStatus);
+                } else {
+                    $q->where('payment_status', $paymentStatus);
+                }
             })
             ->when($filters['start_date'] ?? null, function ($q) use ($filters) {
                 $q->whereDate('created_at', '>=', $filters['start_date']);
@@ -488,7 +493,7 @@ class EmergencyBillingController extends Controller
         $billing = $this->billingService->calculateBill($emergencyBilling);
 
         $pdf = Pdf::loadView('emergency-billings.pdf', compact('emergencyBilling', 'billing'))
-            ->setPaper('a4', 'portrait');
+            ->setPaper('a5', 'portrait');
 
         $fileName = 'Emergency_Billing_' . $emergencyBilling->id . '_' . $emergencyBilling->patient->first_name . '_' . $emergencyBilling->patient->last_name . '_' . date('Y-m-d') . '.pdf';
 

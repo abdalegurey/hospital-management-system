@@ -132,7 +132,6 @@
                                     @if($account->account_number)
                                         ({{ $account->account_number }})
                                     @endif
-                                    - Balance: ₹{{ number_format($account->current_balance, 2) }}
                                 </option>
                             @endforeach
                         </select>

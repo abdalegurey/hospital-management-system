@@ -18,6 +18,7 @@ use App\Models\RadiologyResult;
 use App\Models\EmergencyBilling;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use PDF;
 
@@ -304,11 +305,19 @@ class DashboardController extends Controller
             $currentYearStart = now()->startOfYear();
             $currentYearEnd = now()->endOfYear();
             
-            // Daily Revenue - Count consultation_fee for Paid/Partial/Free appointments (not Unpaid)
-            $dailyPatientRevenue = Appointment::whereBetween('appointment_date', [$todayStart, $todayEnd])
-                ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
-                ->where('consultation_fee', '>', 0)
-                ->sum('consultation_fee');
+            // Daily Revenue - Count actual amount paid for appointments paid today
+            // Use payment_date if available, otherwise fallback to updated_at for appointments with amount_paid > 0
+            $dailyPatientRevenue = Appointment::where('amount_paid', '>', 0)
+                ->where(function($q) use ($todayStart, $todayEnd) {
+                    $q->whereBetween('payment_date', [$todayStart, $todayEnd])
+                      ->orWhere(function($subQ) use ($todayStart, $todayEnd) {
+                          // Fallback: if payment_date is null, use updated_at for paid appointments
+                          $subQ->whereNull('payment_date')
+                               ->whereIn('payment_status', ['Paid', 'Partial'])
+                               ->whereBetween('updated_at', [$todayStart, $todayEnd]);
+                      });
+                })
+                ->sum('amount_paid');
             $dailyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$todayStart, $todayEnd])->sum('paid_amount');
             $dailySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
             $dailyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
@@ -316,11 +325,11 @@ class DashboardController extends Controller
             $dailyEmergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
             $dailyTotalRevenue = $dailyPatientRevenue + $dailyLabRevenue + $dailySurgeryRevenue + $dailyRadiologyRevenue + $dailyAdmissionRevenue + $dailyEmergencyRevenue;
             
-            // Monthly Revenue (Current Month) - Count consultation_fee for Paid/Partial/Free appointments
+            // Monthly Revenue (Current Month) - Count net revenue (consultation_fee - discount) for Paid/Partial/Free appointments
             $monthlyPatientRevenueCurrent = Appointment::whereBetween('appointment_date', [$currentMonthStart, $currentMonthEnd])
                 ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
                 ->where('consultation_fee', '>', 0)
-                ->sum('consultation_fee');
+                ->sum(DB::raw('COALESCE(consultation_fee, 0) - COALESCE(discount, 0)'));
             $monthlyLabRevenueCurrent = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentMonthStart, $currentMonthEnd])->sum('paid_amount');
             $monthlySurgeryRevenueCurrent = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
             $monthlyRadiologyRevenueCurrent = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
@@ -328,11 +337,11 @@ class DashboardController extends Controller
             $monthlyEmergencyRevenueCurrent = EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
             $monthlyTotalRevenueCurrent = $monthlyPatientRevenueCurrent + $monthlyLabRevenueCurrent + $monthlySurgeryRevenueCurrent + $monthlyRadiologyRevenueCurrent + $monthlyAdmissionRevenueCurrent + $monthlyEmergencyRevenueCurrent;
             
-            // Yearly Revenue (Current Year) - Count consultation_fee for Paid/Partial/Free appointments
+            // Yearly Revenue (Current Year) - Count net revenue (consultation_fee - discount) for Paid/Partial/Free appointments
             $yearlyPatientRevenue = Appointment::whereBetween('appointment_date', [$currentYearStart, $currentYearEnd])
                 ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
                 ->where('consultation_fee', '>', 0)
-                ->sum('consultation_fee');
+                ->sum(DB::raw('COALESCE(consultation_fee, 0) - COALESCE(discount, 0)'));
             $yearlyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentYearStart, $currentYearEnd])->sum('paid_amount');
             $yearlySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
             $yearlyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
@@ -417,8 +426,10 @@ class DashboardController extends Controller
                 ->orderBy('payment_date', 'desc')
                 ->get();
             
-            // Calculate totals for selected month - Use consultation_fee for appointments
-            $selectedMonthPatientRevenue = $appointmentTransactions->sum('consultation_fee');
+            // Calculate totals for selected month - Use net revenue (consultation_fee - discount) for appointments
+            $selectedMonthPatientRevenue = $appointmentTransactions->sum(function($appointment) {
+                return ($appointment->consultation_fee ?? 0) - ($appointment->discount ?? 0);
+            });
             $selectedMonthLabRevenue = $labTransactions->sum('paid_amount');
             $selectedMonthSurgeryRevenue = $surgeryTransactions->sum('amount_paid');
             $selectedMonthRadiologyRevenue = $radiologyTransactions->sum('amount_paid');

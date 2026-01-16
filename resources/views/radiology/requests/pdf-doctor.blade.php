@@ -160,8 +160,7 @@ table.tests th {
                 {{ $radiologyRequest->patient->last_name }}
             </td>
 
-            <td class="info-label">Patient ID</td>
-            <td class="info-value">#{{ $radiologyRequest->patient_id }}</td>
+         
         </tr>
         <tr>
             <td class="info-label">Global Code</td>
@@ -247,4 +246,8 @@ table.tests th {
 </div>
 
 @endsection
+
+
+
+
 

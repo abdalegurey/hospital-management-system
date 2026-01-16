@@ -14,7 +14,8 @@ class SurgeryPaymentController extends Controller
     public function __construct()
     {
         $this->middleware('auth');
-        // Only receptionist and admin can access payment methods
+        // Receptionist, Admin, and Accountant can access payment methods
+        // Accountant has read-only access (can view but not process payments)
         $this->middleware(function ($request, $next) {
             $userRole = Auth::user()->role;
             $hasSpatie = method_exists(Auth::user(), 'hasRole');
@@ -22,9 +23,10 @@ class SurgeryPaymentController extends Controller
             $isReceptionist = in_array($userRole, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
                 ($hasSpatie && (Auth::user()->hasRole('Receptionist') || Auth::user()->hasRole('Receptionalist')));
             $isAdmin = in_array($userRole, ['Admin', 'admin'], true) || ($hasSpatie && Auth::user()->hasRole('Admin'));
+            $isAccountant = in_array($userRole, ['Accountant', 'accountant'], true) || ($hasSpatie && Auth::user()->hasRole('Accountant'));
             
-            if (!($isReceptionist || $isAdmin)) {
-                abort(403, 'Only receptionists can handle surgery payments.');
+            if (!($isReceptionist || $isAdmin || $isAccountant)) {
+                abort(403, 'Only receptionists, admins, and accountants can access surgery payments.');
             }
             return $next($request);
         });
@@ -71,7 +73,12 @@ class SurgeryPaymentController extends Controller
                     });
             })
             ->when($filters['payment_status'] ?? null, function ($query) use ($filters) {
-                $query->where('payment_status', $filters['payment_status']);
+                $paymentStatus = $filters['payment_status'];
+                if (is_array($paymentStatus)) {
+                    $query->whereIn('payment_status', $paymentStatus);
+                } else {
+                    $query->where('payment_status', $paymentStatus);
+                }
             })
             ->when($filters['start_date'] ?? null, function ($query) use ($filters) {
                 $query->whereDate('created_at', '>=', $filters['start_date']);
@@ -111,6 +118,17 @@ class SurgeryPaymentController extends Controller
      */
     public function processPayment(Request $request, Surgery $surgery)
     {
+        // Only Receptionist and Admin can process payments (Accountant is read-only)
+        $userRole = Auth::user()->role;
+        $hasSpatie = method_exists(Auth::user(), 'hasRole');
+        $isReceptionist = in_array($userRole, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
+            ($hasSpatie && (Auth::user()->hasRole('Receptionist') || Auth::user()->hasRole('Receptionalist')));
+        $isAdmin = in_array($userRole, ['Admin', 'admin'], true) || ($hasSpatie && Auth::user()->hasRole('Admin'));
+        
+        if (!($isReceptionist || $isAdmin)) {
+            abort(403, 'Only receptionists and admins can process surgery payments. Accountants have read-only access.');
+        }
+        
         // Allow payment processing if surgery is awaiting payment OR partially paid
         if ($surgery->payment_status === 'paid') {
             return back()->with('error', 'This surgery has already been fully paid.');

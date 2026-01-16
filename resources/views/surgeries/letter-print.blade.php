@@ -139,7 +139,7 @@
     <div class="signature-row">
         <div class="signature-box">
             <div class="signature-line">
-                <strong>Responsible Person</strong><br>
+                <strong>Responsible Person One</strong><br>
                 {{ $surgery->responsible_person_name ?? 'N/A' }}
             </div>
             <div class="signature-date">
@@ -150,7 +150,7 @@
 
         <div class="signature-box">
             <div class="signature-line">
-                <strong>Second Responsible Person</strong><br>
+                <strong>Second Responsible Person Two</strong><br>
                 {{ $surgery->second_responsible_name ?? 'N/A' }}
             </div>
             <div class="signature-date">

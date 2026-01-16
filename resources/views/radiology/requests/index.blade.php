@@ -187,13 +187,28 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4">
-                                <div class="text-sm font-medium text-gray-900">
-                                    @if($radiologyRequest->radiologyTest)
-                                        {{ $radiologyRequest->radiologyTest->test_name ?? $radiologyRequest->radiologyTest->name ?? 'N/A' }}
-                                    @else
-                                        N/A
+                                @php
+                                    // Get all tests - prefer multi-test relationship, fallback to single test
+                                    $tests = $radiologyRequest->radiologyTests->count() > 0 
+                                        ? $radiologyRequest->radiologyTests 
+                                        : ($radiologyRequest->radiologyTest ? collect([$radiologyRequest->radiologyTest]) : collect());
+                                @endphp
+                                
+                                @if($tests->count() > 0)
+                                    @foreach($tests as $index => $test)
+                                        <div class="text-sm font-medium text-gray-900 {{ $index > 0 ? 'mt-2' : '' }}">
+                                            {{ $test->test_name ?? $test->name ?? 'N/A' }}
+                                        </div>
+                                    @endforeach
+                                    
+                                    @if($tests->count() > 1)
+                                        <div class="text-xs text-gray-500 mt-2 font-semibold">
+                                            <i class="fas fa-list mr-1"></i>{{ $tests->count() }} tests
+                                        </div>
                                     @endif
-                                </div>
+                                @else
+                                    <div class="text-sm font-medium text-gray-900">N/A</div>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                 @if($radiologyRequest->requested_at)

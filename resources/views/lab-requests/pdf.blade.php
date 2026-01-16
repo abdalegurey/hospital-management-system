@@ -15,7 +15,6 @@
         line-height: 1.6;
     }
 
-    /* TITLES */
     .document-title {
         text-align: center;
         font-size: 17px;
@@ -24,7 +23,6 @@
         color: #111827;
     }
 
-    /* SECTIONS */
     .info-section {
         margin-bottom: 18px;
     }
@@ -37,11 +35,19 @@
         color: #4f46e5;
     }
 
-    /* PATIENT TABLE */
-    .patient-table {
+    .patient-table,
+    .tests-table {
         width: 100%;
         border-collapse: collapse;
         margin-top: 6px;
+    }
+
+    .patient-table th,
+    .patient-table td,
+    .tests-table th,
+    .tests-table td {
+        border: 1px solid #e5e7eb;
+        padding: 7px;
     }
 
     .patient-table th {
@@ -49,47 +55,35 @@
         font-size: 9.5px;
         color: #374151;
         text-align: left;
-        padding: 6px;
-        border: 1px solid #e5e7eb;
     }
 
     .patient-table td {
         font-size: 11.5px;
         color: #111827;
-        padding: 7px;
-        border: 1px solid #e5e7eb;
     }
 
-    /* APPOINTMENT CODES */
-    .appointment-codes {
-        text-align: center;
-        margin-top: 10px;
-    }
-
-    .global-code,
-    .daily-number {
+    .code-badge {
+        display: inline-block;
         font-weight: bold;
+        padding: 4px 8px;
+        font-size: 12px;
         border-radius: 4px;
-        margin: 6px auto;
-        padding: 6px;
-        width: 80%;
+        margin: 2px;
+        white-space: nowrap;
     }
 
     .global-code {
         color: #b91c1c;
         background: #fef2f2;
         border: 1px solid #b91c1c;
-        font-size: 14px;
     }
 
     .daily-number {
         color: #065f46;
         background: #ecfdf5;
         border: 1px solid #059669;
-        font-size: 13px;
     }
 
-    /* REQUEST INFO GRID */
     .info-grid {
         width: 100%;
         display: table;
@@ -103,6 +97,7 @@
         display: table-cell;
         width: 50%;
         padding: 4px 6px;
+        vertical-align: top;
     }
 
     .info-label {
@@ -116,28 +111,17 @@
         color: #111827;
     }
 
-    /* TESTS TABLE */
-    .tests-table {
-        width: 100%;
-        border-collapse: collapse;
-        margin-top: 10px;
-    }
-
     .tests-table th {
         background: #4f46e5;
         color: #ffffff;
         font-size: 10px;
-        padding: 7px;
         text-align: left;
     }
 
     .tests-table td {
-        border: 1px solid #e5e7eb;
-        padding: 7px;
         font-size: 11px;
     }
 
-    /* NOTES */
     .notes-section {
         background: #f9fafb;
         border-left: 3px solid #6366f1;
@@ -151,7 +135,6 @@
         color: #4f46e5;
     }
 
-    /* FOOTER */
     .footer {
         position: fixed;
         bottom: 0;
@@ -168,14 +151,14 @@
 
 @section('content')
 @php
-    $appointment  = $labRequest->appointment;
-    $globalCode   = $labRequest->global_appointment_code;
-    $dailyNumber  = $appointment ? $appointment->daily_appointment_number : null;
+    $appointment = $labRequest->appointment;
+    $globalCode  = $labRequest->global_appointment_code;
+    $dailyNumber = $appointment?->daily_appointment_number;
 @endphp
 
 <div class="document-title">LABORATORY TEST REQUEST FORM</div>
 
-{{-- PATIENT INFORMATION --}}
+{{-- ================= PATIENT INFORMATION ================= --}}
 <div class="info-section">
     <h3>Patient Information</h3>
 
@@ -183,81 +166,62 @@
         <thead>
             <tr>
                 <th>Patient Name</th>
-                <th>Patient ID</th>
                 <th>Gender</th>
                 <th>Contact</th>
             </tr>
         </thead>
-
         <tbody>
-            {{-- PATIENT DATA --}}
             <tr>
                 <td>
                     {{ $labRequest->patient->first_name }}
                     {{ $labRequest->patient->last_name }}
                 </td>
-                <td>#{{ $labRequest->patient->id }}</td>
                 <td>{{ $labRequest->patient->gender }}</td>
                 <td>{{ $labRequest->patient->phone }}</td>
             </tr>
 
-            {{-- GLOBAL APPOINTMENT CODE --}}
-            @if($globalCode || ($dailyNumber && $appointment))
-            <td colspan="4" style="text-align:center; white-space:nowrap;">
-    @if($globalCode)
-        <span style="
-            font-weight:bold;
-            color:#b91c1c;
-            background:#fef2f2;
-            border:1px solid #b91c1c;
-            padding:3px 6px;
-            font-size:12px;
-            border-radius:3px;
-            margin-right:4px;
-        ">
-            Global Code: {{ $globalCode }}
-        </span>
-    @endif
+            {{-- CODES ROW --}}
+            @if($globalCode || $dailyNumber)
+            <tr>
+                <td colspan="3" style="text-align:center;">
+                    @if($globalCode)
+                        <span class="code-badge global-code">
+                            Global Code: {{ $globalCode }}
+                        </span>
+                    @endif
 
-    @if($dailyNumber && $appointment)
-        <span style="
-            font-weight:bold;
-            color:#065f46;
-            background:#ecfdf5;
-            border:1px solid #059669;
-            padding:3px 6px;
-            font-size:12px;
-            border-radius:3px;
-        ">
-            Daily #{{ $dailyNumber }} (Dr. {{ $appointment->doctor->first_name ?? '' }})
-        </span>
-    @endif
-</td>
-
-@endif
-
-
-            {{-- DAILY APPOINTMENT NUMBER --}}
-           
+                    @if($dailyNumber)
+                        <span class="code-badge daily-number">
+                            Daily #{{ $dailyNumber }}
+                            @if($appointment && $appointment->doctor)
+                                (Dr. {{ $appointment->doctor->first_name }})
+                            @endif
+                        </span>
+                    @endif
+                </td>
+            </tr>
+            @endif
         </tbody>
     </table>
 </div>
 
-
-
-{{-- REQUEST INFORMATION --}}
+{{-- ================= REQUEST INFORMATION ================= --}}
 <div class="info-section">
     <h3>Request Information</h3>
 
     <div class="info-grid">
         <div class="info-row">
             <div class="info-cell">
-                <div class="info-label">Requesting Doctor</div>
+                <div class="info-label">Requested By</div>
                 <div class="info-value">
                     @if($labRequest->doctor)
                         Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                    @elseif($labRequest->doctor_name)
+                        Dr. {{ $labRequest->doctor_name }}
+                    @elseif($labRequest->receptionist)
+                        {{ $labRequest->receptionist->name }} (Receptionist)
                     @else
-                        Dr. {{ $labRequest->doctor_name ?? 'N/A' }}
+                        N/A
                     @endif
                 </div>
             </div>
@@ -272,7 +236,7 @@
     </div>
 </div>
 
-{{-- NOTES --}}
+{{-- ================= NOTES ================= --}}
 @if($labRequest->doctor_notes)
 <div class="notes-section">
     <div class="notes-title">Clinical Notes</div>
@@ -280,7 +244,7 @@
 </div>
 @endif
 
-{{-- TESTS --}}
+{{-- ================= TESTS ================= --}}
 <h3 style="color:#4f46e5;margin-top:18px;">Requested Laboratory Tests</h3>
 
 <table class="tests-table">
@@ -300,7 +264,9 @@
             </tr>
         @empty
             <tr>
-                <td colspan="3">Custom Test: {{ $labRequest->custom_test_name }}</td>
+                <td colspan="3">
+                    Custom Test: {{ $labRequest->custom_test_name }}
+                </td>
             </tr>
         @endforelse
     </tbody>

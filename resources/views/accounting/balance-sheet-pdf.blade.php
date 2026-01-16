@@ -191,25 +191,67 @@
             <span class="item-label">Cash and Cash Equivalents</span>
             <span class="item-value"></span>
         </div>
-        @foreach($balanceSheet['assets']['current_assets']['cash']['accounts'] as $account)
+        @if(count($balanceSheet['assets']['current_assets']['cash']['cash_accounts']) > 0)
+        <div class="sub-item" style="font-weight: bold; color: #4F46E5;">
+            <span class="item-label">Cash Accounts:</span>
+            <span class="item-value"></span>
+        </div>
+        @foreach($balanceSheet['assets']['current_assets']['cash']['cash_accounts'] as $account)
         <div class="sub-item">
-            <span class="item-label">{{ $account->account_name }}</span>
+            <span class="item-label">{{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif</span>
             <span class="item-value">${{ number_format($account->current_balance, 2) }}</span>
         </div>
         @endforeach
+        @endif
+        @if(count($balanceSheet['assets']['current_assets']['cash']['bank_accounts']) > 0)
+        <div class="sub-item" style="font-weight: bold; color: #4F46E5;">
+            <span class="item-label">Bank Accounts:</span>
+            <span class="item-value"></span>
+        </div>
+        @foreach($balanceSheet['assets']['current_assets']['cash']['bank_accounts'] as $account)
+        <div class="sub-item">
+            <span class="item-label">{{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif</span>
+            <span class="item-value">${{ number_format($account->current_balance, 2) }}</span>
+        </div>
+        @endforeach
+        @endif
+        @if(count($balanceSheet['assets']['current_assets']['cash']['mobile_accounts']) > 0)
+        <div class="sub-item" style="font-weight: bold; color: #4F46E5;">
+            <span class="item-label">Mobile Money Accounts:</span>
+            <span class="item-value"></span>
+        </div>
+        @foreach($balanceSheet['assets']['current_assets']['cash']['mobile_accounts'] as $account)
+        <div class="sub-item">
+            <span class="item-label">{{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif</span>
+            <span class="item-value">${{ number_format($account->current_balance ?? 0, 2) }}</span>
+        </div>
+        @endforeach
+        @endif
+        @if(isset($balanceSheet['assets']['current_assets']['cash']['other_accounts']) && count($balanceSheet['assets']['current_assets']['cash']['other_accounts']) > 0)
+        <div class="sub-item" style="font-weight: bold; color: #4F46E5;">
+            <span class="item-label">Other Accounts:</span>
+            <span class="item-value"></span>
+        </div>
+        @foreach($balanceSheet['assets']['current_assets']['cash']['other_accounts'] as $account)
+        <div class="sub-item">
+            <span class="item-label">{{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif <span style="font-size: 9px; color: #666;">({{ $account->account_type }})</span></span>
+            <span class="item-value">${{ number_format($account->current_balance ?? 0, 2) }}</span>
+        </div>
+        @endforeach
+        @endif
         <div class="total-row" style="margin-left: 20px; background-color: transparent; border-top: 1px solid #ccc; padding: 5px 0;">
-            <span class="item-label" style="font-size: 11px;">Total Cash</span>
+            <span class="item-label" style="font-size: 11px;">Total Cash & Cash Equivalents</span>
             <span class="item-value" style="font-size: 11px;">${{ number_format($balanceSheet['assets']['current_assets']['cash']['total'], 2) }}</span>
         </div>
         
         <div class="item">
             <span class="item-label">Accounts Receivable</span>
-            <span class="item-value">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable'], 2) }}</span>
+            <span class="item-value">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['total'] ?? (is_numeric($balanceSheet['assets']['current_assets']['accounts_receivable']) ? $balanceSheet['assets']['current_assets']['accounts_receivable'] : 0), 2) }}</span>
         </div>
         
         <div class="item">
             <span class="item-label">Inventory (Pharmacy)</span>
-            <span class="item-value">${{ number_format($balanceSheet['assets']['current_assets']['inventory'], 2) }}</span>
+            <span class="item-value">${{ number_format($balanceSheet['assets']['current_assets']['inventory']['value'] ?? (is_numeric($balanceSheet['assets']['current_assets']['inventory']) ? $balanceSheet['assets']['current_assets']['inventory'] : 0), 2) }}</span>
         </div>
         
         <div class="total-row">
@@ -220,12 +262,16 @@
         <!-- Fixed Assets -->
         <div class="subsection-title" style="margin-top: 15px;">Fixed Assets</div>
         <div class="item">
-            <span class="item-label">Equipment and Property</span>
-            <span class="item-value">${{ number_format($balanceSheet['assets']['fixed_assets']['equipment'], 2) }}</span>
+            <span class="item-label">Asset Cost</span>
+            <span class="item-value">${{ number_format($balanceSheet['assets']['fixed_assets']['cost'] ?? 0, 2) }}</span>
+        </div>
+        <div class="item">
+            <span class="item-label">Less: Accumulated Depreciation</span>
+            <span class="item-value">-${{ number_format($balanceSheet['assets']['fixed_assets']['accumulated_depreciation'] ?? 0, 2) }}</span>
         </div>
         <div class="total-row">
-            <span class="item-label">Total Fixed Assets</span>
-            <span class="item-value">${{ number_format($balanceSheet['assets']['fixed_assets']['total'], 2) }}</span>
+            <span class="item-label">Net Fixed Assets</span>
+            <span class="item-value">${{ number_format($balanceSheet['assets']['fixed_assets']['net_value'] ?? $balanceSheet['assets']['fixed_assets']['total'] ?? 0, 2) }}</span>
         </div>
         
         <div class="grand-total">

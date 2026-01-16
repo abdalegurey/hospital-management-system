@@ -287,25 +287,22 @@ class InventoryController extends Controller
                 'created_by' => auth()->id(),
             ]);
 
-            // Deduct from financial account (using current_balance field)
-            if (!$account->debit($paymentAmount)) {
+            // Use FinancialTransactionService to properly handle balance updates
+            // This will check balance, debit account, and create transaction with proper previous_balance/new_balance
+            try {
+                $transactionService = app(\App\Services\FinancialTransactionService::class);
+                $transactionService->recordExpense(
+                    account: $account,
+                    amount: $paymentAmount,
+                    sourceType: SupplierPayment::class,
+                    sourceId: $payment->id,
+                    description: 'Payment to supplier: ' . $supplier->name . ' for item: ' . $medicine->name,
+                    notes: $validated['notes'] ?? null
+                );
+            } catch (\Exception $e) {
                 DB::rollBack();
-                return back()->with('error', 'Insufficient balance in selected account.')
-                    ->withInput();
+                return back()->with('error', $e->getMessage())->withInput();
             }
-
-            // Create financial transaction
-            FinancialTransaction::create([
-                'financial_account_id' => $account->id,
-                'transaction_type' => 'expense',
-                'amount' => $paymentAmount,
-                'source_type' => SupplierPayment::class,
-                'source_id' => (string) $payment->id,
-                'description' => 'Payment to supplier: ' . $supplier->name . ' for item: ' . $medicine->name,
-                'reference_number' => 'INV-PAY-' . $payment->id,
-                'performed_by' => auth()->id(),
-                'transaction_date' => $validated['payment_date'] ?? now(),
-            ]);
 
             // Update supplier balance and last payment date
             $supplier->update([

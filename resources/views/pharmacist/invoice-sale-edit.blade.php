@@ -132,7 +132,7 @@
                                 <option value="">-- Select Account --</option>
                                 @forelse($financialAccounts as $account)
                                     <option value="{{ $account->id }}" {{ $invoice->financial_account_id == $account->id ? 'selected' : '' }}>
-                                        {{ $account->account_name }} (${{ number_format($account->current_balance, 2) }})
+                                        {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif ({{ $account->account_type }})
                                     </option>
                                 @empty
                                     <option value="" disabled>No financial accounts available</option>

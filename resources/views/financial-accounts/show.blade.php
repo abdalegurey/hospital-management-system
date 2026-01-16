@@ -108,12 +108,18 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Source Module</label>
                     <select name="source_type" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Modules</option>
-                        <option value="App\Models\LabRequest" @selected(request('source_type') === 'App\Models\LabRequest')>Lab Request</option>
-                        <option value="App\Models\Surgery" @selected(request('source_type') === 'App\Models\Surgery')>Surgery</option>
-                        <option value="App\Models\RadiologyRequest" @selected(request('source_type') === 'App\Models\RadiologyRequest')>Radiology</option>
+                        <option value="App\Models\FinancialAccount" @selected(request('source_type') === 'App\Models\FinancialAccount')>Opening Balance</option>
                         <option value="App\Models\Appointment" @selected(request('source_type') === 'App\Models\Appointment')>Appointment</option>
+                        <option value="App\Models\LabRequest" @selected(request('source_type') === 'App\Models\LabRequest')>Lab Request</option>
+                        <option value="App\Models\RadiologyRequest" @selected(request('source_type') === 'App\Models\RadiologyRequest')>Radiology</option>
+                        <option value="App\Models\Surgery" @selected(request('source_type') === 'App\Models\Surgery')>Surgery</option>
                         <option value="App\Models\Admission" @selected(request('source_type') === 'App\Models\Admission')>Admission</option>
-                        <option value="App\Models\PharmacySale" @selected(request('source_type') === 'App\Models\PharmacySale')>Pharmacy</option>
+                        <option value="App\Models\PharmacySale" @selected(request('source_type') === 'App\Models\PharmacySale')>Pharmacy Sale</option>
+                        <option value="App\Models\PharmacyInvoice" @selected(request('source_type') === 'App\Models\PharmacyInvoice')>Pharmacy Invoice</option>
+                        <option value="App\Models\EmergencyBilling" @selected(request('source_type') === 'App\Models\EmergencyBilling')>Emergency Billing</option>
+                        <option value="App\Models\SupplierPayment" @selected(request('source_type') === 'App\Models\SupplierPayment')>Supplier Payment</option>
+                        <option value="App\Models\Asset" @selected(request('source_type') === 'App\Models\Asset')>Asset</option>
+                        <option value="App\Models\PayablePayment" @selected(request('source_type') === 'App\Models\PayablePayment')>Payable Payment</option>
                     </select>
                 </div>
                 <div class="flex items-end">
@@ -141,11 +147,15 @@
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
-                        @forelse($transactions as $transaction)
+                        @php
+                            // Sort transactions by date (oldest first) to show chronological order
+                            $sortedTransactions = $transactions->sortBy('transaction_date');
+                        @endphp
+                        @forelse($sortedTransactions as $transaction)
                         <tr class="hover:bg-gray-50 cursor-pointer" onclick="window.location='{{ route('financial-accounts.transaction.show', $transaction) }}'">
                             <td class="px-6 py-4 text-sm">
                                 <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
-                                    {{ $transaction->transaction_date->format('M d, Y H:i') }}
+                                    {{ $transaction->transaction_date ? $transaction->transaction_date->format('M d, Y H:i') : 'N/A' }}
                                 </a>
                             </td>
                             <td class="px-6 py-4">
@@ -158,9 +168,13 @@
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
                                 <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
-                                    {{ $transaction->source_name ?? 'N/A' }}
-                                    @if($transaction->source_id)
-                                    <span class="text-gray-400">#{{ $transaction->source_id }}</span>
+                                    @if($transaction->source_type === 'App\\Models\\FinancialAccount' && (str_contains($transaction->description ?? '', 'Opening Balance') || str_contains($transaction->description ?? '', 'Initial account balance')))
+                                        <span class="font-semibold text-blue-600">Opening Balance</span>
+                                    @else
+                                        {{ $transaction->source_name ?? 'N/A' }}
+                                        @if($transaction->source_id && $transaction->source_type !== 'App\\Models\\FinancialAccount')
+                                        <span class="text-gray-400">#{{ $transaction->source_id }}</span>
+                                        @endif
                                     @endif
                                 </a>
                             </td>
@@ -171,7 +185,7 @@
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
                                 <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
-                                    ${{ number_format($transaction->new_balance, 2) }}
+                                    ${{ number_format($transaction->new_balance ?? ($transaction->previous_balance ?? 0) + (in_array($transaction->transaction_type, ['income', 'transfer_in']) ? $transaction->amount : -$transaction->amount), 2) }}
                                 </a>
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
@@ -181,7 +195,7 @@
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
                                 <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
-                                    {{ Str::limit($transaction->description, 50) }}
+                                    {{ Str::limit($transaction->description ?? 'N/A', 50) }}
                                 </a>
                             </td>
                         </tr>

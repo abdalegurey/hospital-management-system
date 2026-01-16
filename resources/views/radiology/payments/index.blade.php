@@ -259,8 +259,12 @@
                                     <div class="text-xs text-green-600">Paid: ${{ number_format($radiologyRequest->amount_paid, 2) }}</div>
                                 @endif
                                 @if(in_array($radiologyRequest->payment_status, ['Partial', 'Unpaid', 'Pending Payment']))
+                                    @php
+                                        $totalAfterDiscount = ($radiologyRequest->total_amount ?? 0) - ($radiologyRequest->discount ?? 0);
+                                        $balance = max(0, $totalAfterDiscount - ($radiologyRequest->amount_paid ?? 0));
+                                    @endphp
                                     <div class="text-xs text-red-600">
-                                        Balance: ${{ number_format(($radiologyRequest->total_amount ?? 0) - ($radiologyRequest->amount_paid ?? 0), 2) }}
+                                        Balance: ${{ number_format($balance, 2) }}
                                     </div>
                                 @endif
                             </td>

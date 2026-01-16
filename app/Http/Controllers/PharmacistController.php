@@ -372,32 +372,21 @@ class PharmacistController extends Controller
                     'payment_date' => now(),
                 ]);
 
-                // Update financial account balance
+                // Update financial account balance using FinancialTransactionService
                 $financialAccount = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
-                $previousBalance = $financialAccount->current_balance;
-                $newBalance = $previousBalance + $amountPaid;
                 
-                $financialAccount->update([
-                    'current_balance' => $newBalance,
-                ]);
-
-                // Create financial transaction record with full traceability
-                \App\Models\FinancialTransaction::create([
-                    'financial_account_id' => $financialAccount->id,
-                    'transaction_type' => 'income',
-                    'source_type' => 'App\\Models\\PharmacyInvoice',
-                    'source_id' => $invoice->id,
-                    'amount' => $amountPaid,
-                    'previous_balance' => $previousBalance,
-                    'new_balance' => $newBalance,
-                    'payment_method' => 'cash',
-                    'description' => "Prescription sale #{$prescription->id} - {$patient->first_name} {$patient->last_name}",
-                    'notes' => "Direct Payment | Prescription ID: {$prescription->id} | Invoice: {$invoice->invoice_number} | Processed by: " . Auth::user()->name,
-                    'patient_id' => $patient->id,
-                    'created_by' => Auth::id(),
-                    'status' => 'completed',
-                    'transaction_date' => now(),
-                ]);
+                // Use FinancialTransactionService to properly increment balance
+                $transactionService = app(\App\Services\FinancialTransactionService::class);
+                $transactionService->recordIncome(
+                    account: $financialAccount,
+                    amount: $amountPaid,
+                    sourceType: 'App\\Models\\PharmacyInvoice',
+                    sourceId: $invoice->id,
+                    patientId: $patient->id,
+                    paymentMethod: 'cash',
+                    description: "Prescription sale #{$prescription->id} - {$patient->first_name} {$patient->last_name}",
+                    notes: "Direct Payment | Prescription ID: {$prescription->id} | Invoice: {$invoice->invoice_number} | Processed by: " . Auth::user()->name
+                );
             }
 
             // Create sales records and update stock
@@ -2578,8 +2567,14 @@ class PharmacistController extends Controller
             $query->where('sale_type', $request->sale_type);
         }
 
+        // Filter by payment status (supports single value or array for multiple statuses)
         if ($request->filled('payment_status')) {
-            $query->where('payment_status', $request->payment_status);
+            $paymentStatus = $request->payment_status;
+            if (is_array($paymentStatus)) {
+                $query->whereIn('payment_status', $paymentStatus);
+            } else {
+                $query->where('payment_status', $paymentStatus);
+            }
         }
 
         if ($request->filled('from_date') && $request->filled('to_date')) {
@@ -3005,28 +3000,16 @@ class PharmacistController extends Controller
                 'returned_at' => now(),
             ]);
 
-            // Deduct from financial account
-            $financialAccount->update([
-                'current_balance' => $newBalance,
-            ]);
-
-            // Create financial transaction (expense/refund)
-            \App\Models\FinancialTransaction::create([
-                'financial_account_id' => $financialAccount->id,
-                'transaction_type' => 'expense',
-                'source_type' => 'App\\Models\\PharmacyReturn',
-                'source_id' => $return->id,
-                'amount' => $refundAmount,
-                'previous_balance' => $previousBalance,
-                'new_balance' => $newBalance,
-                'payment_method' => 'refund',
-                'description' => "Medicine return/refund: {$sale->medicine_name} | Return #{$return->return_number}",
-                'notes' => "Return Reason: {$validated['reason']} | Sale ID: {$sale->id} | Processed by: " . Auth::user()->name . ($validated['notes'] ? " | Notes: {$validated['notes']}" : ''),
-                'patient_id' => $sale->patient_id,
-                'created_by' => Auth::id(),
-                'status' => 'completed',
-                'transaction_date' => now(),
-            ]);
+            // Use FinancialTransactionService to properly decrement balance
+            $transactionService = app(\App\Services\FinancialTransactionService::class);
+            $transactionService->recordExpense(
+                account: $financialAccount,
+                amount: $refundAmount,
+                sourceType: 'App\\Models\\PharmacyReturn',
+                sourceId: $return->id,
+                description: "Medicine return/refund: {$sale->medicine_name} | Return #{$return->return_number}",
+                notes: "Return Reason: {$validated['reason']} | Sale ID: {$sale->id} | Processed by: " . Auth::user()->name . ($validated['notes'] ? " | Notes: {$validated['notes']}" : '')
+            );
 
             // Restore stock if medicine_id exists
             if ($sale->medicine_id) {

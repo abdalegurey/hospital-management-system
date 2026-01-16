@@ -533,6 +533,28 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/dashboard', [App\Http\Controllers\AccountingController::class, 'dashboard'])->name('dashboard');
         Route::get('/balance-sheet', [App\Http\Controllers\AccountingController::class, 'balanceSheet'])->name('balance-sheet');
         Route::get('/balance-sheet/pdf', [App\Http\Controllers\AccountingController::class, 'balanceSheetPdf'])->name('balance-sheet.pdf');
+        // Assets Management
+        Route::resource('assets', App\Http\Controllers\AssetController::class)->names([
+            'index' => 'assets.index',
+            'create' => 'assets.create',
+            'store' => 'assets.store',
+            'show' => 'assets.show',
+            'edit' => 'assets.edit',
+            'update' => 'assets.update',
+            'destroy' => 'assets.destroy',
+        ]);
+        // Income Statement
+        Route::get('/income-statement', [App\Http\Controllers\AccountingController::class, 'incomeStatement'])->name('income-statement');
+        Route::get('/income-statement/pdf', [App\Http\Controllers\AccountingController::class, 'incomeStatementPdf'])->name('income-statement.pdf');
+        Route::get('/income-statement/comparison', [App\Http\Controllers\AccountingController::class, 'incomeStatementComparison'])->name('income-statement.comparison');
+        Route::get('/income-statement/journals', [App\Http\Controllers\AccountingController::class, 'incomeStatementJournals'])->name('income-statement.journals');
+        Route::get('/income-statement/posted-entries', [App\Http\Controllers\AccountingController::class, 'incomeStatementPostedEntries'])->name('income-statement.posted-entries');
+        Route::get('/income-statement/budget', [App\Http\Controllers\AccountingController::class, 'incomeStatementBudget'])->name('income-statement.budget');
+        Route::get('/income-statement/currency', [App\Http\Controllers\AccountingController::class, 'incomeStatementCurrency'])->name('income-statement.currency');
+        // Cash Flow Statement
+        Route::get('/cash-flow', [App\Http\Controllers\AccountingController::class, 'cashFlow'])->name('cash-flow');
+        Route::get('/cash-flow/pdf', [App\Http\Controllers\AccountingController::class, 'cashFlowPdf'])->name('cash-flow.pdf');
+        Route::get('/cash-flow/currency', [App\Http\Controllers\AccountingController::class, 'cashFlowCurrency'])->name('cash-flow.currency');
         Route::get('/invoices', [App\Http\Controllers\AccountingController::class, 'invoices'])->name('invoices.index');
         Route::get('/invoices/{invoice}', [App\Http\Controllers\AccountingController::class, 'showInvoice'])->name('invoices.show');
         Route::post('/invoices/{invoice}/status', [App\Http\Controllers\AccountingController::class, 'updateInvoiceStatus'])->name('invoices.update-status');

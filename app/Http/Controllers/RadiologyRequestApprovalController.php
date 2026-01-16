@@ -35,7 +35,7 @@ class RadiologyRequestApprovalController extends Controller
             // Update radiology_requests table EXACTLY as specified
             $radiologyRequest->update([
                 'approved' => true,
-                'status' => 'Approved',
+                'status' => RadiologyRequest::STATUS_APPROVED, // Use model constant
                 'approved_by' => Auth::id(),
                 'approved_at' => now(),
             ]);

@@ -297,17 +297,39 @@ class PaymentEditService
                 'edited_at' => now(),
             ]);
 
-            // Update radiology request
+            // CRITICAL: Update radiology request with cumulative payment logic
+            // Get ALL transactions to calculate total paid (excluding the one being edited)
+            $allTransactions = FinancialTransaction::where('source_type', RadiologyRequest::class)
+                ->where('source_id', $radiologyRequest->id)
+                ->where('transaction_type', 'income')
+                ->where('id', '!=', $transaction->id) // Exclude the transaction being edited
+                ->get();
+            
+            // Calculate total from other transactions
+            $totalFromOtherTransactions = $allTransactions->sum('amount');
+            
+            // New total paid = other transactions + edited transaction amount
+            $newTotalPaid = $totalFromOtherTransactions + $newAmount;
+            
+            // Calculate payment status based on total amount and discount
             $totalAmount = (float)($radiologyRequest->total_amount ?? 0);
-            $paymentStatus = 'Unpaid';
-            if ($newAmount >= $totalAmount) {
+            $discount = (float)($radiologyRequest->discount ?? 0);
+            $amountAfterDiscount = max(0, $totalAmount - $discount);
+            $remainingBalance = max(0, $amountAfterDiscount - $newTotalPaid);
+            
+            // Determine payment status
+            if ($remainingBalance <= 0.01 && $newTotalPaid > 0) {
                 $paymentStatus = 'Paid';
-            } elseif ($newAmount > 0) {
+                $newTotalPaid = $amountAfterDiscount; // Ensure exact amount
+            } elseif ($newTotalPaid > 0 && $newTotalPaid < $amountAfterDiscount - 0.01) {
                 $paymentStatus = 'Partial';
+            } else {
+                $paymentStatus = 'Unpaid';
+                $newTotalPaid = 0;
             }
 
             $radiologyRequest->update([
-                'amount_paid' => $newAmount,
+                'amount_paid' => $newTotalPaid, // CRITICAL: Cumulative total, not just this transaction
                 'payment_status' => $paymentStatus,
                 'financial_account_id' => $newAccount->id, // Update account reference
             ]);

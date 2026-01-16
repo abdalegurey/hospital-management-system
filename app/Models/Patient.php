@@ -124,4 +124,19 @@ class Patient extends Model
     {
         return $this->hasMany(RadiologyRequest::class);
     }
+
+    public function labRequests()
+    {
+        return $this->hasMany(LabRequest::class);
+    }
+
+    public function admissions()
+    {
+        return $this->hasMany(Admission::class);
+    }
+
+    public function emergencyBillings()
+    {
+        return $this->hasMany(EmergencyBilling::class);
+    }
 }

@@ -38,6 +38,7 @@ class Appointment extends Model
         'is_emergency',
         'is_free',
         'consultation_fee',
+        'discount',
         'payment_status',
         'amount_paid',
         'payment_method',
@@ -62,6 +63,7 @@ class Appointment extends Model
         'is_free' => 'boolean',
         'is_follow_up' => 'boolean',
         'consultation_fee' => 'decimal:2',
+        'discount' => 'decimal:2',
         'amount_paid' => 'decimal:2',
     ];
 

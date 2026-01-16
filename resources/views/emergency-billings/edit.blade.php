@@ -183,7 +183,7 @@
                     <option value="">-- Select Account --</option>
                     @foreach($accounts as $account)
                         <option value="{{ $account->id }}" @selected(old('financial_account_id', $emergencyBilling->financial_account_id) == $account->id)>
-                            {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
+                            {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif ({{ $account->account_type }})
                         </option>
                     @endforeach
                 </select>
@@ -296,6 +296,10 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 @endsection
+
+
+
+
 
 
 

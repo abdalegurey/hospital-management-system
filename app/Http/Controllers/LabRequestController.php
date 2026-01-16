@@ -90,8 +90,14 @@ class LabRequestController extends Controller
         }
 
         // Payment status filter
+        // Filter by payment status (supports single value or array for multiple statuses)
         if ($request->filled('payment_status') && $request->payment_status !== '') {
-            $query->where('payment_status', $request->payment_status);
+            $paymentStatus = $request->payment_status;
+            if (is_array($paymentStatus)) {
+                $query->whereIn('payment_status', $paymentStatus);
+            } else {
+                $query->where('payment_status', $paymentStatus);
+            }
         }
 
         if ($request->filled('from_date')) {
@@ -610,8 +616,12 @@ class LabRequestController extends Controller
             return back()->withErrors(['paid_amount' => 'Paid amount cannot be negative.'])->withInput();
         }
 
-        if ($paidAmount > $amountAfterDiscount) {
-            return back()->withErrors(['paid_amount' => 'Paid amount cannot exceed the total amount after discount.'])->withInput();
+        // CRITICAL: Paid amount cannot exceed the amount after discount
+        // This ensures users cannot enter more than the discounted amount
+        if ($paidAmount > $amountAfterDiscount + 0.01) { // Small tolerance for rounding
+            return back()->withErrors([
+                'paid_amount' => 'Paid amount (₹' . number_format($paidAmount, 2) . ') cannot exceed the amount after discount (₹' . number_format($amountAfterDiscount, 2) . '). Please enter a maximum of ₹' . number_format($amountAfterDiscount, 2) . '.'
+            ])->withInput();
         }
 
         // Determine payment status
@@ -710,18 +720,61 @@ class LabRequestController extends Controller
         }
 
         // Record financial transaction if payment was made and account is selected
+        // CRITICAL: Handle existing transactions to prevent double-counting and ensure correct amounts
         if ($paidAmount > 0 && $account) {
             $transactionService = app(\App\Services\FinancialTransactionService::class);
+            
+            // Check if there are existing transactions for this lab request
+            // CRITICAL: Get ALL existing transactions, not just one, to prevent double-counting
+            $existingTransactions = \App\Models\FinancialTransaction::with('account')
+                ->where('source_type', 'App\\Models\\LabRequest')
+                ->where('source_id', $labRequest->id)
+                ->where('transaction_type', 'income')
+                ->get();
+            
+            // If updating payment and there are existing transactions, reverse ALL of them first
+            if ($existingTransactions->count() > 0) {
+                foreach ($existingTransactions as $existingTransaction) {
+                    // Get the account from the existing transaction (might be different from current)
+                    $oldAccount = $existingTransaction->account;
+                    $oldTransactionAmount = (float)($existingTransaction->amount ?? 0);
+                    
+                    if ($oldAccount && $oldTransactionAmount > 0) {
+                        // Reverse the old transaction from the account it was originally recorded in
+                        // Use the transaction amount (not lab request paid_amount) to ensure accurate reversal
+                        $oldAccount->refresh();
+                        $oldAccount->debit($oldTransactionAmount); // Remove the old transaction amount
+                        $oldAccount->save();
+                    }
+                    
+                    // Mark the old transaction as reversed
+                    $existingTransaction->update([
+                        'notes' => ($existingTransaction->notes ?? '') . ' | Reversed: Payment updated with discount on ' . now()->format('Y-m-d H:i:s'),
+                    ]);
+                }
+            }
+            
+            // CRITICAL FIX: Always use the amount after discount for the transaction
+            // If user enters more than amountAfterDiscount, cap it to amountAfterDiscount
+            // This ensures the financial account balance matches the actual discounted amount
+            $transactionAmount = min($paidAmount, $amountAfterDiscount);
+            
+            // Additional safety: If this is a full payment, use exact amountAfterDiscount
+            if ($paymentStatus === 'Paid' && $newPaidAmount >= $amountAfterDiscount - 0.01) {
+                $transactionAmount = $amountAfterDiscount; // Use exact discounted amount for full payments
+            }
+            
+            // Create new transaction with correct discounted amount
             $transactionService->recordIncome(
                 account: $account,
-                amount: $paidAmount,
+                amount: $transactionAmount, // Actual amount being paid (after discount) - NEVER more than discounted amount
                 sourceType: 'App\\Models\\LabRequest',
                 sourceId: $labRequest->id,
                 patientId: $labRequest->patient_id,
                 doctorId: $labRequest->doctor_id,
                 paymentMethod: $validated['payment_method'] ?? null,
-                description: "Lab Request #{$labRequest->id} Payment",
-                notes: $validated['payment_notes'] ?? null
+                description: "Lab Request #{$labRequest->id} Payment" . ($discount > 0 ? " (Original: ₹" . number_format($labRequest->total_amount, 2) . ", Discount: -₹" . number_format($discount, 2) . ", Final: ₹" . number_format($transactionAmount, 2) . ")" : ""),
+                notes: ($validated['payment_notes'] ?? '') . ($existingTransactions->count() > 0 ? ' (Updated - ' . $existingTransactions->count() . ' previous transaction(s) reversed)' : '')
             );
         }
 
@@ -924,20 +977,24 @@ class LabRequestController extends Controller
         // Load all necessary relationships for lab request data
         $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'appointment.doctor']);
         
-        // Check if print parameter is set for direct printing
-        if (request()->has('print')) {
-            $pdf = PDF::loadView('lab-requests.pdf', compact('labRequest'))
-                ->setPaper('a5', 'portrait')
-                ->setOption('enable-javascript', true)
-                ->setOption('javascript-delay', 1000);
-            
-            return $pdf->stream('Lab_Request_' . $labRequest->id . '.pdf');
-        }
-        
         $pdf = PDF::loadView('lab-requests.pdf', compact('labRequest'))
             ->setPaper('a5', 'portrait');
         
-        return $pdf->stream('Lab_Request_' . $labRequest->id . '.pdf');
+        $fileName = 'Lab_Request_' . $labRequest->id . '.pdf';
+        
+        // Check if download parameter is set for forced download
+        if (request()->has('download')) {
+            return $pdf->download($fileName);
+        }
+        
+        // Check if print parameter is set for direct printing
+        if (request()->has('print')) {
+            $pdf->setOption('enable-javascript', true)
+                ->setOption('javascript-delay', 1000);
+        }
+        
+        // Default: stream (view in browser PDF viewer)
+        return $pdf->stream($fileName);
     }
 
     /**

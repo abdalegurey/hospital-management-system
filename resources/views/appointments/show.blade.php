@@ -706,7 +706,7 @@
                             ->orderByDesc('created_at')
                             ->get();
                         
-                        $labRequests = \App\Models\LabRequest::with(['doctor'])
+                        $labRequests = \App\Models\LabRequest::with(['doctor', 'receptionist'])
                             ->where('patient_id', $appointment->patient_id)
                             ->orderByDesc('created_at')
                             ->get();
@@ -800,7 +800,18 @@
                                                     {{ $labRequest->created_at->format('M d, Y - H:i') }}
                                                 </div>
                                                 <div class="text-xs text-gray-600">
-                                                    Requested by: Dr. {{ $labRequest->doctor->first_name ?? 'Unknown' }} {{ $labRequest->doctor->last_name ?? '' }}
+                                                    Requested by: 
+                                                    @if($labRequest->doctor_id && $labRequest->doctor)
+                                                        Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                                                    @elseif($labRequest->doctor_id && $labRequest->doctor_name)
+                                                        Dr. {{ $labRequest->doctor_name }}
+                                                    @elseif($labRequest->receptionist_id && $labRequest->receptionist)
+                                                        {{ $labRequest->receptionist->name }} <span class="text-gray-500">(Receptionist)</span>
+                                                    @elseif($labRequest->receptionist_id && $labRequest->receptionist_name)
+                                                        {{ $labRequest->receptionist_name }} <span class="text-gray-500">(Receptionist)</span>
+                                                    @else
+                                                        <span class="text-gray-500">N/A</span>
+                                                    @endif
                                                 </div>
                                             </div>
                                             <span class="px-2 py-1 text-xs font-semibold rounded-full 
@@ -1068,7 +1079,8 @@
                 }
                 
                 $amountPaid = (float) ($appointment->amount_paid ?? 0);
-                $balanceDue = max(0, $doctorFee - $amountPaid);
+                $discount = (float) ($appointment->discount ?? 0);
+                $balanceDue = max(0, $doctorFee - $discount - $amountPaid);
                 $accounts = \App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
                 $isUnpaidOrPartial = in_array($appointment->payment_status, ['Unpaid', 'Partial']);
                 $paymentMethods = \App\Models\Payment::getPaymentMethods();
@@ -1133,7 +1145,7 @@
                             <div class="grid grid-cols-2 gap-4 text-sm">
                                 <div>
                                     <p class="text-gray-600">Doctor Fee:</p>
-                                    <p class="font-bold text-lg">${{ number_format($doctorFee, 2) }}</p>
+                                    <p class="font-bold text-lg">$<span id="doctor-fee-display">{{ number_format($doctorFee, 2) }}</span></p>
                                     @if($doctorFee == 0 && $appointment->doctor)
                                         <p class="text-xs text-red-600 mt-1">
                                             <i class="fas fa-exclamation-triangle"></i> Doctor's consultation fee is not set. Please set it in doctor settings.
@@ -1144,11 +1156,34 @@
                                     <p class="text-gray-600">Already Paid:</p>
                                     <p class="font-bold text-lg text-green-600">${{ number_format($amountPaid, 2) }}</p>
                                 </div>
+                                <div class="col-span-2">
+                                    <p class="text-gray-600">Discount:</p>
+                                    <p class="font-bold text-lg text-blue-600">$<span id="discount-display">{{ number_format($discount, 2) }}</span></p>
+                                </div>
                                 <div class="col-span-2 border-t pt-2">
                                     <p class="text-gray-600">Balance Due:</p>
-                                    <p class="font-bold text-xl text-red-600">${{ number_format($balanceDue, 2) }}</p>
+                                    <p class="font-bold text-xl text-red-600">$<span id="balance-due-display">{{ number_format($balanceDue, 2) }}</span></p>
                                 </div>
                             </div>
+                        </div>
+
+                        <div>
+                            <label for="discount" class="block text-sm font-medium text-gray-700 mb-2">
+                                Discount ($)
+                            </label>
+                            <input type="number" 
+                                   name="discount" 
+                                   id="discount"
+                                   step="0.01" 
+                                   min="0" 
+                                   max="{{ $doctorFee }}"
+                                   value="{{ $discount }}"
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                                   oninput="calculatePaymentBalance(event)">
+                            <p class="text-xs text-gray-500 mt-1">Maximum discount: ${{ number_format($doctorFee, 2) }}</p>
+                            @error('discount')
+                                <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
+                            @enderror
                         </div>
 
                         <div>
@@ -1164,8 +1199,8 @@
                                    value="{{ $balanceDue }}"
                                    required
                                    class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-                                   oninput="calculatePaymentBalance()">
-                            <p class="text-xs text-gray-500 mt-1">Maximum: ${{ number_format($balanceDue, 2) }}</p>
+                                   oninput="calculatePaymentBalance(event)">
+                            <p class="text-xs text-gray-500 mt-1">Maximum: $<span id="max-amount-text">{{ number_format($balanceDue, 2) }}</span></p>
                             @error('amount_paid')
                                 <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
                             @enderror
@@ -1184,7 +1219,7 @@
                                 <option value="{{ $account->id }}" 
                                         data-balance="{{ $account->current_balance }}"
                                         @selected(old('financial_account_id') == $account->id)>
-                                    {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
+                                    {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
                                 </option>
                                 @endforeach
                             </select>
@@ -1305,17 +1340,65 @@ function hidePaymentForm() {
     document.getElementById('collect-payment-button-section').style.display = 'block';
 }
 
-function calculatePaymentBalance() {
+function calculatePaymentBalance(event) {
+    const doctorFee = {{ $doctorFee ?? 0 }};
     const amountPaidInput = document.getElementById('amount_paid');
-    const balanceDue = {{ $balanceDue ?? 0 }};
-    const amountPaid = parseFloat(amountPaidInput.value) || 0;
+    const currentAmountPaid = parseFloat(amountPaidInput?.value || 0);
+    const discountInput = document.getElementById('discount');
+    const discount = parseFloat(discountInput?.value || 0);
+    const alreadyPaid = {{ $amountPaid ?? 0 }};
     
-    if (amountPaid > balanceDue) {
-        amountPaidInput.setCustomValidity('Amount cannot exceed balance due of $' + balanceDue.toFixed(2));
-        amountPaidInput.classList.add('border-red-500');
-    } else {
-        amountPaidInput.setCustomValidity('');
-        amountPaidInput.classList.remove('border-red-500');
+    // Check if discount input triggered this calculation
+    const isDiscountChange = event && event.target && event.target.id === 'discount';
+    
+    // Calculate new balance due
+    const maxDiscount = doctorFee;
+    const actualDiscount = Math.min(Math.max(0, discount), maxDiscount);
+    const balanceDue = Math.max(0, doctorFee - actualDiscount - alreadyPaid);
+    const maxAmount = balanceDue;
+    
+    // Update display values
+    if (document.getElementById('discount-display')) {
+        document.getElementById('discount-display').textContent = actualDiscount.toFixed(2);
+    }
+    if (document.getElementById('balance-due-display')) {
+        document.getElementById('balance-due-display').textContent = balanceDue.toFixed(2);
+    }
+    if (document.getElementById('max-amount-text')) {
+        document.getElementById('max-amount-text').textContent = maxAmount.toFixed(2);
+    }
+    
+    // Update amount_paid max attribute and value
+    if (amountPaidInput) {
+        amountPaidInput.setAttribute('max', maxAmount);
+        
+        // If discount changed, automatically update amount to pay to new balance
+        if (isDiscountChange && balanceDue > 0) {
+            amountPaidInput.value = balanceDue.toFixed(2);
+        }
+        
+        const amountPaid = parseFloat(amountPaidInput.value || 0);
+        
+        // Validate amount paid
+        if (amountPaid > maxAmount) {
+            amountPaidInput.setCustomValidity('Amount cannot exceed balance due of $' + maxAmount.toFixed(2));
+            amountPaidInput.classList.add('border-red-500');
+        } else {
+            amountPaidInput.setCustomValidity('');
+            amountPaidInput.classList.remove('border-red-500');
+        }
+    }
+    
+    // Update discount input max
+    if (discountInput) {
+        discountInput.setAttribute('max', doctorFee);
+        if (discount > maxDiscount) {
+            discountInput.setCustomValidity('Discount cannot exceed doctor fee of $' + maxDiscount.toFixed(2));
+            discountInput.classList.add('border-red-500');
+        } else {
+            discountInput.setCustomValidity('');
+            discountInput.classList.remove('border-red-500');
+        }
     }
 }
 </script>

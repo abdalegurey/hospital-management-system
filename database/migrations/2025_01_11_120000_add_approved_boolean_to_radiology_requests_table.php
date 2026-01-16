@@ -12,16 +12,20 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('radiology_requests', function (Blueprint $table) {
-            if (!Schema::hasColumn('radiology_requests', 'approved')) {
-                $table->boolean('approved')->default(false)->after('approval_status');
-            }
-        });
+        if (Schema::hasTable('radiology_requests')) {
+            Schema::table('radiology_requests', function (Blueprint $table) {
+                if (!Schema::hasColumn('radiology_requests', 'approved')) {
+                    $table->boolean('approved')->default(false)->after('approval_status');
+                }
+            });
 
-        // Update existing records: if approval_status = 'Approved', set approved = true
-        DB::table('radiology_requests')
-            ->where('approval_status', 'Approved')
-            ->update(['approved' => true]);
+            // Update existing records: if approval_status = 'Approved', set approved = true
+            if (Schema::hasColumn('radiology_requests', 'approval_status')) {
+                DB::table('radiology_requests')
+                    ->where('approval_status', 'Approved')
+                    ->update(['approved' => true]);
+            }
+        }
     }
 
     /**
@@ -29,13 +33,18 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('radiology_requests', function (Blueprint $table) {
-            if (Schema::hasColumn('radiology_requests', 'approved')) {
-                $table->dropColumn('approved');
-            }
-        });
+        if (Schema::hasTable('radiology_requests')) {
+            Schema::table('radiology_requests', function (Blueprint $table) {
+                if (Schema::hasColumn('radiology_requests', 'approved')) {
+                    $table->dropColumn('approved');
+                }
+            });
+        }
     }
 };
+
+
+
 
 
 

@@ -72,16 +72,24 @@
         <!-- Quick Links -->
         <div class="bg-white rounded-lg shadow p-4 mb-6">
             <div class="flex gap-2">
-                <a href="{{ route('payable-invoices.index') }}" class="px-4 py-2 rounded {{ !request('payment_status') ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300' }}">
+                @php
+                    $currentStatus = request('payment_status');
+                    $isArray = is_array($currentStatus);
+                    $hasUnpaid = $isArray ? in_array('Unpaid', $currentStatus) : ($currentStatus == 'Unpaid');
+                    $hasPartial = $isArray ? in_array('Partial', $currentStatus) : ($currentStatus == 'Partial');
+                    $hasPaid = $isArray ? in_array('Paid', $currentStatus) : ($currentStatus == 'Paid');
+                    $hasAll = !$currentStatus || (empty($currentStatus) && !$hasUnpaid && !$hasPartial && !$hasPaid);
+                @endphp
+                <a href="{{ route('payable-invoices.index') }}" class="px-4 py-2 rounded {{ $hasAll ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300' }}">
                     All
                 </a>
-                <a href="{{ route('payable-invoices.unpaid') }}" class="px-4 py-2 rounded {{ request('payment_status') == 'Unpaid' ? 'bg-red-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300' }}">
+                <a href="{{ route('payable-invoices.index', ['payment_status' => 'Unpaid']) }}" class="px-4 py-2 rounded {{ $hasUnpaid ? 'bg-red-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300' }}">
                     Unpaid
                 </a>
-                <a href="{{ route('payable-invoices.partial') }}" class="px-4 py-2 rounded {{ request('payment_status') == 'Partial' ? 'bg-yellow-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300' }}">
+                <a href="{{ route('payable-invoices.index', ['payment_status' => 'Partial']) }}" class="px-4 py-2 rounded {{ $hasPartial ? 'bg-yellow-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300' }}">
                     Partial
                 </a>
-                <a href="{{ route('payable-invoices.paid') }}" class="px-4 py-2 rounded {{ request('payment_status') == 'Paid' ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300' }}">
+                <a href="{{ route('payable-invoices.index', ['payment_status' => 'Paid']) }}" class="px-4 py-2 rounded {{ $hasPaid ? 'bg-green-600 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300' }}">
                     Paid
                 </a>
             </div>

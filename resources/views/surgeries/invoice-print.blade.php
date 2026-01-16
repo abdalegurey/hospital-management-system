@@ -280,7 +280,7 @@
         <div class="invoice-info-left">
             <h3>Invoice Information</h3>
             <p>
-                <strong>Invoice #:</strong> SURG-{{ str_pad($surgery->id, 6, '0', STR_PAD_LEFT) }}<br>
+                <strong>Invoice #:</strong><br>
                 <strong>Surgery ID:</strong> #{{ $surgery->id }}<br>
                 <strong>Date:</strong> {{ $surgery->created_at->format('M d, Y H:i') }}<br>
                 @if($surgery->surgery_date)
@@ -406,6 +406,13 @@
 
     <!-- Payment Summary -->
     @php
+        $userRole = auth()->user()->role ?? null;
+        $allowedRoles = ['Receptionist', 'Accountant', 'Admin', 'admin'];
+        $showPaymentSummary = in_array($userRole, $allowedRoles);
+    @endphp
+    
+    @if($showPaymentSummary)
+    @php
         $finalAmount = $surgery->final_amount ?? (($surgery->surgery_cost ?? $surgery->price ?? 0) - ($surgery->discount ?? 0));
         $amountPaid = $surgery->amount_paid ?? 0;
         $remainingBalance = max(0, $finalAmount - $amountPaid);
@@ -442,6 +449,7 @@
         </div>
         @endif
     </div>
+    @endif
 
     @if($surgery->notes)
     <div class="payment-info">
@@ -451,6 +459,7 @@
     @endif
 
     <!-- Payment Status Note -->
+    @if($showPaymentSummary)
     @php
         $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
     @endphp
@@ -469,6 +478,7 @@
         <h3 style="color: #991b1b;">❌ Payment Pending</h3>
         <p style="color: #991b1b;">Payment has not been received. Please collect payment of ₹{{ number_format($finalAmount, 2) }} before confirming surgery.</p>
     </div>
+    @endif
     @endif
 
     <div class="footer">

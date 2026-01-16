@@ -75,26 +75,6 @@
                     @error('appointment_date') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
 
-                <div class="md:col-span-2">
-                    <label for="reason" class="block text-sm font-medium text-gray-700 mb-1">Reason</label>
-                    <input type="text" name="reason" id="reason" value="{{ old('reason') }}" 
-                           class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                </div>
-
-                <div class="md:col-span-2">
-                    <label for="notes" class="block text-sm font-medium text-gray-700 mb-1">Notes</label>
-                    <textarea name="notes" id="notes" rows="3" 
-                              class="w-full px-3 py-2 border border-gray-300 rounded-md">{{ old('notes') }}</textarea>
-                </div>
-
-                <div>
-                    <label class="flex items-center">
-                        <input type="checkbox" name="is_emergency" id="is_emergency" value="1" 
-                               class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
-                        <span class="ml-2 text-sm">Emergency Appointment</span>
-                    </label>
-                </div>
-
                 <div>
                     <label for="payment_status" class="block text-sm font-medium text-gray-700 mb-1">Payment Status <span class="text-red-500">*</span></label>
                     <select name="payment_status" id="payment_status" class="w-full px-3 py-2 border border-gray-300 rounded-md" required>
@@ -105,6 +85,29 @@
                     </select>
                     <p class="text-xs text-gray-500 mt-1">Select the payment status for this appointment.</p>
                     @error('payment_status') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+
+                <div id="payment_method_section" style="display: none;">
+                    <label for="payment_method" class="block text-sm font-medium text-gray-700 mb-1">
+                        Payment Method <span class="text-red-500">*</span>
+                    </label>
+                    <select name="payment_method" 
+                            id="payment_method"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-md @error('payment_method') border-red-500 @enderror">
+                        <option value="">-- Select Payment Method --</option>
+                        <option value="Cash" @selected(old('payment_method') === 'Cash')>Cash</option>
+                        <option value="Card" @selected(old('payment_method') === 'Card')>Card</option>
+                        <option value="Mobile Money" @selected(old('payment_method') === 'Mobile Money')>Mobile Money</option>
+                        <option value="Bank Transfer" @selected(old('payment_method') === 'Bank Transfer')>Bank Transfer</option>
+                        <option value="Insurance" @selected(old('payment_method') === 'Insurance')>Insurance</option>
+                        <option value="Check" @selected(old('payment_method') === 'Check')>Check</option>
+                        <option value="Online" @selected(old('payment_method') === 'Online')>Online</option>
+                        <option value="Other" @selected(old('payment_method') === 'Other')>Other</option>
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1">Select how the patient is paying.</p>
+                    @error('payment_method')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
                 </div>
 
                 <div id="amount_paid_section" style="display: none;">
@@ -127,7 +130,7 @@
                         @foreach(\App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get() as $account)
                             <option value="{{ $account->id }}" 
                                     @selected(old('financial_account_id') == $account->id)>
-                                {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
+                                {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif ({{ $account->account_type }})
                             </option>
                         @endforeach
                     </select>
@@ -318,6 +321,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const paymentStatusSelect = document.getElementById('payment_status');
     const amountPaidSection = document.getElementById('amount_paid_section');
     const amountPaidInput = document.getElementById('amount_paid');
+    const paymentMethodSection = document.getElementById('payment_method_section');
+    const paymentMethodSelect = document.getElementById('payment_method');
 
     const financialAccountSection = document.getElementById('financial_account_section');
     const financialAccountSelect = document.getElementById('financial_account_id');
@@ -329,6 +334,8 @@ document.addEventListener('DOMContentLoaded', () => {
             updateFeeValue(0, true);
             amountPaidSection.style.display = 'none';
             amountPaidInput.value = 0;
+            paymentMethodSection.style.display = 'none';
+            if (paymentMethodSelect) paymentMethodSelect.removeAttribute('required');
             financialAccountSection.style.display = 'none';
             if (financialAccountSelect) financialAccountSelect.removeAttribute('required');
         } else if (paymentStatus === 'Unpaid') {
@@ -337,6 +344,8 @@ document.addEventListener('DOMContentLoaded', () => {
             updateFeeValue(doctorFee, false);
             amountPaidSection.style.display = 'none';
             amountPaidInput.value = 0;
+            paymentMethodSection.style.display = 'none';
+            if (paymentMethodSelect) paymentMethodSelect.removeAttribute('required');
             financialAccountSection.style.display = 'none';
             if (financialAccountSelect) financialAccountSelect.removeAttribute('required');
         } else if (paymentStatus === 'Partial') {
@@ -344,6 +353,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : 0;
             updateFeeValue(doctorFee, false);
             amountPaidSection.style.display = 'block';
+            paymentMethodSection.style.display = 'block';
+            if (paymentMethodSelect) paymentMethodSelect.setAttribute('required', 'required');
             financialAccountSection.style.display = 'block';
             if (financialAccountSelect) financialAccountSelect.setAttribute('required', 'required');
             if (!amountPaidInput.value || amountPaidInput.value == 0) {
@@ -354,6 +365,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const doctorFee = selectedOption ? parseFloat(selectedOption.dataset.fee) : 0;
             updateFeeValue(doctorFee, false);
             amountPaidSection.style.display = 'none';
+            paymentMethodSection.style.display = 'block';
+            if (paymentMethodSelect) paymentMethodSelect.setAttribute('required', 'required');
             financialAccountSection.style.display = 'block';
             if (financialAccountSelect) financialAccountSelect.setAttribute('required', 'required');
             amountPaidInput.value = doctorFee.toFixed(2);
@@ -362,6 +375,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (paymentStatusSelect) {
         paymentStatusSelect.addEventListener('change', handlePaymentStatusChange);
+        // Call on page load to set initial state
+        handlePaymentStatusChange();
     }
 
     departmentSelect.addEventListener('change', (event) => {

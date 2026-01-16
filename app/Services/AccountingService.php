@@ -116,8 +116,15 @@ class AccountingService
         // Payable invoices
         $payableInvoices = \App\Models\PayableInvoice::whereDate('created_at', $date)->get();
         
-        // Hospital services - Include items from the date ONLY (matching statistics)
-        $appointments = \App\Models\Appointment::whereDate('appointment_date', $date)
+        // Hospital services - Include appointments from the date OR unpaid appointments created on the date
+        $appointments = \App\Models\Appointment::where(function($q) use ($date) {
+                $q->whereDate('appointment_date', $date)
+                  ->orWhere(function($subQ) use ($date) {
+                      // Include unpaid appointments created on this date
+                      $subQ->whereDate('created_at', $date)
+                           ->whereIn('payment_status', ['Unpaid', 'Partial']);
+                  });
+            })
             ->with('patient', 'doctor', 'financialAccount')
             ->get();
         
@@ -188,6 +195,28 @@ class AccountingService
         
         // Add appointments
         foreach ($appointments as $appointment) {
+            // Calculate total amount to check if appointment should be included
+            $storedFee = $appointment->consultation_fee ?? 0;
+            $paymentStatus = $appointment->payment_status ?? 'Unpaid';
+            
+            // If unpaid/partial and stored fee is 0, use doctor's consultation fee
+            if (in_array($paymentStatus, ['Unpaid', 'Partial']) && $storedFee == 0) {
+                if (!$appointment->relationLoaded('doctor')) {
+                    $appointment->load('doctor');
+                }
+                $consultationFee = $appointment->doctor->consultation_fee ?? 0;
+            } else {
+                $consultationFee = $storedFee;
+            }
+            
+            $discount = $appointment->discount ?? 0;
+            $totalAmount = max(0, $consultationFee - $discount);
+            
+            // Skip appointments with $0.00 total amount - they shouldn't be counted in statistics
+            if ($totalAmount <= 0) {
+                continue;
+            }
+            
             $status = 'Unpaid';
             if ($appointment->payment_status === 'Paid') {
                 $status = 'Paid';
@@ -288,12 +317,12 @@ class AccountingService
         $outstandingBalance = Invoice::where('status', '!=', 'Paid')->sum('remaining_balance');
         $outstandingBalance += \App\Models\PharmacyInvoice::whereIn('payment_status', ['unpaid', 'partially_paid'])->sum('balance');
         $outstandingBalance += \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])->sum('remaining_balance');
-        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('consultation_fee - amount_paid'));
-        $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - paid_amount'));
-        $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
-        $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('surgery_cost - amount_paid'));
-        $outstandingBalance += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
-        $outstandingBalance += \App\Models\EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
+        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
+        $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - paid_amount)'));
+        $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
+        $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('GREATEST(0, surgery_cost - amount_paid)'));
+        $outstandingBalance += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
+        $outstandingBalance += \App\Models\EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
 
         // Collect detailed invoice information for display
         $invoiceDetails = collect();
@@ -348,20 +377,30 @@ class AccountingService
         
         // Add appointments with details (only unpaid or partially paid)
         foreach ($appointments as $appointment) {
-            $totalAmount = $appointment->consultation_fee ?? 0;
+            // For unpaid appointments, consultation_fee is stored as 0, so use doctor's fee instead
+            $storedFee = $appointment->consultation_fee ?? 0;
+            $paymentStatus = $appointment->payment_status ?? 'Unpaid';
+            
+            // If unpaid/partial and stored fee is 0, use doctor's consultation fee
+            if (in_array($paymentStatus, ['Unpaid', 'Partial']) && $storedFee == 0) {
+                // Ensure doctor relationship is loaded
+                if (!$appointment->relationLoaded('doctor')) {
+                    $appointment->load('doctor');
+                }
+                $consultationFee = $appointment->doctor->consultation_fee ?? 0;
+            } else {
+                // Use stored fee if it exists and > 0
+                $consultationFee = $storedFee;
+            }
+            
+            $discount = $appointment->discount ?? 0;
+            $totalAmount = max(0, $consultationFee - $discount); // Net amount after discount
             $amountPaid = $appointment->amount_paid ?? 0;
             $remainingBalance = max(0, $totalAmount - $amountPaid);
             
-            // Check payment status first
-            $paymentStatus = $appointment->payment_status ?? 'Unpaid';
-            
-            // Skip if total amount is 0 or less AND payment status is Paid (free/paid appointments)
-            if ($totalAmount <= 0 && $paymentStatus === 'Paid') {
-                continue;
-            }
-            
-            // Include items with Unpaid or Partial status even if amount is 0
-            if ($totalAmount <= 0 && !in_array($paymentStatus, ['Unpaid', 'Partial'])) {
+            // Skip appointments with $0.00 total amount - they have no outstanding balance
+            // These are typically free appointments or follow-ups that shouldn't appear in unpaid lists
+            if ($totalAmount <= 0) {
                 continue;
             }
             
@@ -1085,6 +1124,28 @@ class AccountingService
         
         // Add appointments for stats
         foreach ($appointmentsForStats as $appointment) {
+            // Calculate total amount to check if appointment should be included
+            $storedFee = $appointment->consultation_fee ?? 0;
+            $paymentStatus = $appointment->payment_status ?? 'Unpaid';
+            
+            // If unpaid/partial and stored fee is 0, use doctor's consultation fee
+            if (in_array($paymentStatus, ['Unpaid', 'Partial']) && $storedFee == 0) {
+                if (!$appointment->relationLoaded('doctor')) {
+                    $appointment->load('doctor');
+                }
+                $consultationFee = $appointment->doctor->consultation_fee ?? 0;
+            } else {
+                $consultationFee = $storedFee;
+            }
+            
+            $discount = $appointment->discount ?? 0;
+            $totalAmount = max(0, $consultationFee - $discount);
+            
+            // Skip appointments with $0.00 total amount - they shouldn't be counted in statistics
+            if ($totalAmount <= 0) {
+                continue;
+            }
+            
             $status = 'Unpaid';
             if ($appointment->payment_status === 'Paid') {
                 $status = 'Paid';
@@ -1189,12 +1250,12 @@ class AccountingService
         $outstandingBalance = Invoice::where('status', '!=', 'Paid')->sum('remaining_balance');
         $outstandingBalance += \App\Models\PharmacyInvoice::whereIn('payment_status', ['unpaid', 'partially_paid'])->sum('balance');
         $outstandingBalance += \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])->sum('remaining_balance');
-        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('consultation_fee - amount_paid'));
-        $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - paid_amount'));
-        $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
-        $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('surgery_cost - amount_paid'));
-        $outstandingBalance += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
-        $outstandingBalance += \App\Models\EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('total_amount - amount_paid'));
+        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
+        $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - paid_amount)'));
+        $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
+        $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('GREATEST(0, surgery_cost - amount_paid)'));
+        $outstandingBalance += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
+        $outstandingBalance += \App\Models\EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
 
         $breakdown = [
             'by_day' => $incomeTransactions->groupBy(function ($transaction) {
@@ -1262,20 +1323,30 @@ class AccountingService
         
         // Add appointments with details (only unpaid or partially paid)
         foreach ($appointments as $appointment) {
-            $totalAmount = $appointment->consultation_fee ?? 0;
+            // For unpaid appointments, consultation_fee is stored as 0, so use doctor's fee instead
+            $storedFee = $appointment->consultation_fee ?? 0;
+            $paymentStatus = $appointment->payment_status ?? 'Unpaid';
+            
+            // If unpaid/partial and stored fee is 0, use doctor's consultation fee
+            if (in_array($paymentStatus, ['Unpaid', 'Partial']) && $storedFee == 0) {
+                // Ensure doctor relationship is loaded
+                if (!$appointment->relationLoaded('doctor')) {
+                    $appointment->load('doctor');
+                }
+                $consultationFee = $appointment->doctor->consultation_fee ?? 0;
+            } else {
+                // Use stored fee if it exists and > 0
+                $consultationFee = $storedFee;
+            }
+            
+            $discount = $appointment->discount ?? 0;
+            $totalAmount = max(0, $consultationFee - $discount); // Net amount after discount
             $amountPaid = $appointment->amount_paid ?? 0;
             $remainingBalance = max(0, $totalAmount - $amountPaid);
             
-            // Check payment status first
-            $paymentStatus = $appointment->payment_status ?? 'Unpaid';
-            
-            // Skip if total amount is 0 or less AND payment status is Paid (free/paid appointments)
-            if ($totalAmount <= 0 && $paymentStatus === 'Paid') {
-                continue;
-            }
-            
-            // Include items with Unpaid or Partial status even if amount is 0
-            if ($totalAmount <= 0 && !in_array($paymentStatus, ['Unpaid', 'Partial'])) {
+            // Skip appointments with $0.00 total amount - they have no outstanding balance
+            // These are typically free appointments or follow-ups that shouldn't appear in unpaid lists
+            if ($totalAmount <= 0) {
                 continue;
             }
             

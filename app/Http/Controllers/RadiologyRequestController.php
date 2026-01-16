@@ -10,6 +10,7 @@ use App\Models\Appointment;
 use App\Models\RadiologyEquipment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PDF; // barryvdh/laravel-dompdf
 
@@ -26,7 +27,7 @@ class RadiologyRequestController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
-        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'appointment', 'cancelledBy']);
+        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'radiologyTests.department', 'appointment', 'cancelledBy']);
 
         // Filter by role
         if ($user->role === 'Doctor') {
@@ -47,9 +48,14 @@ class RadiologyRequestController extends Controller
             });
         }
 
-        // Filter by payment status
+        // Filter by payment status (supports single value or array for multiple statuses)
         if ($request->has('payment_status')) {
-            $query->where('payment_status', $request->payment_status);
+            $paymentStatus = $request->payment_status;
+            if (is_array($paymentStatus)) {
+                $query->whereIn('payment_status', $paymentStatus);
+            } else {
+                $query->where('payment_status', $paymentStatus);
+            }
         }
 
         // Filter by request status
@@ -158,6 +164,7 @@ class RadiologyRequestController extends Controller
                 'doctor',
                 'receptionist',
                 'radiologyTest.department',
+                'radiologyTests.department', // Load multi-test relationship
                 'equipment',
                 'appointment'
             ])
@@ -182,6 +189,10 @@ class RadiologyRequestController extends Controller
                   })
                   // Search by radiology test name
                   ->orWhereHas('radiologyTest', function($q) use ($searchTerm) {
+                      $q->where('test_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('name', 'like', "%{$searchTerm}%");
+                  })
+                  ->orWhereHas('radiologyTests', function($q) use ($searchTerm) {
                       $q->where('test_name', 'like', "%{$searchTerm}%")
                         ->orWhere('name', 'like', "%{$searchTerm}%");
                   });
@@ -270,6 +281,20 @@ class RadiologyRequestController extends Controller
      */
     public function store(Request $request)
     {
+        // Prevent duplicate submissions by checking for recent identical requests
+        $user = Auth::user();
+        $recentRequest = \App\Models\RadiologyRequest::where('patient_id', $request->patient_id)
+            ->where('doctor_id', $user->role === 'Doctor' ? ($user->doctor->id ?? null) : null)
+            ->where('receptionist_id', $user->role === 'Receptionist' ? $user->id : null)
+            ->where('appointment_id', $request->appointment_id)
+            ->where('created_at', '>=', now()->subSeconds(5)) // Check last 5 seconds
+            ->first();
+        
+        if ($recentRequest) {
+            return redirect()->route('radiology.requests.show', $recentRequest)
+                ->with('info', 'Request already created. Redirecting to existing request.');
+        }
+
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
             'appointment_id' => 'nullable|exists:appointments,id',
@@ -288,8 +313,6 @@ class RadiologyRequestController extends Controller
             'follow_up_instructions' => 'nullable|string|max:1000',
             'discount' => 'nullable|numeric|min:0',
         ]);
-
-        $user = Auth::user();
         
         // Get selected test IDs (support both single and multi-test)
         $selectedTestIds = !empty($validated['radiology_test_ids']) 
@@ -344,84 +367,118 @@ class RadiologyRequestController extends Controller
             $validated['returned_radiology_result_id'] = $request->get('returned_radiology_result_id');
         }
 
-        // Create radiology request
-        // For Receptionist: appointment_id and doctor_id are FORCED to null
-        $appointmentId = ($user->role === 'Receptionist') ? null : ($validated['appointment_id'] ?? null);
-        $doctorId = ($user->role === 'Receptionist') ? null : ($validated['doctor_id'] ?? null);
-        $receptionistId = ($user->role === 'Receptionist') ? $user->id : ($validated['receptionist_id'] ?? null);
-        
-        $radiologyRequest = RadiologyRequest::create([
-            'patient_id' => $validated['patient_id'],
-            'appointment_id' => $appointmentId,
-            'doctor_id' => $doctorId,
-            'receptionist_id' => $receptionistId,
-            'radiology_test_id' => $firstTest->id, // For backward compatibility
-            'radiology_equipment_id' => $validated['radiology_equipment_id'] ?? null,
-            'clinical_history' => $validated['clinical_history'] ?? null,
-            'indication' => $validated['indication'] ?? null,
-            'notes' => $validated['notes'] ?? null,
-            'requested_at' => now(),
-            'test_price' => $testPrice,
-            'discount' => $discount,
-            'total_amount' => $totalAmount,
-            'payment_status' => $validated['payment_status'] ?? 'Unpaid',
-            'status' => $validated['status'] ?? RadiologyRequest::STATUS_REQUESTED, // Default status is Requested
-            'priority' => $validated['priority'],
-            'is_stat' => $validated['is_stat'] ?? false,
-        ]);
-
-        // Attach all selected tests to the request (multi-test support)
-        // First, detach any existing tests to prevent duplicates
-        $radiologyRequest->radiologyTests()->detach();
-        
-        // Then attach only the selected tests
-        foreach ($selectedTests as $test) {
-            $testPrice = $test->price ?? $test->standard_price ?? 0;
-            $radiologyRequest->radiologyTests()->attach($test->id, [
-                'test_price' => $testPrice,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
-
-        // Send notification to Receptionist when doctor creates request
-        if ($user->role === 'Doctor') {
-            $receptionists = \App\Models\User::where('role', 'Receptionist')->get();
-            foreach ($receptionists as $receptionist) {
-                \App\Models\Notification::createNotification(
-                    $receptionist->id,
-                    \App\Models\Notification::TYPE_RADIOLOGY_REQUEST_CREATED,
-                    'New Radiology Request',
-                    "Dr. {$user->doctor->first_name} {$user->doctor->last_name} created a radiology request for patient #{$radiologyRequest->patient_id}",
-                    [
-                        'radiology_request_id' => $radiologyRequest->id,
-                        'patient_id' => $radiologyRequest->patient_id,
-                        'doctor_id' => $radiologyRequest->doctor_id,
-                        'total_amount' => $totalAmount,
-                    ],
-                    null,
-                    route('radiology.payments.index'),
-                    'high'
-                );
+        // Use database transaction to ensure atomicity - prevent duplicate creation
+        DB::beginTransaction();
+        try {
+            // Double-check for duplicate within transaction
+            $duplicateCheck = \App\Models\RadiologyRequest::where('patient_id', $validated['patient_id'])
+                ->where(function($q) use ($user, $validated) {
+                    if ($user->role === 'Doctor') {
+                        $q->where('doctor_id', $user->doctor->id ?? $validated['doctor_id'] ?? null);
+                    } elseif ($user->role === 'Receptionist') {
+                        $q->where('receptionist_id', $user->id);
+                    }
+                })
+                ->where('appointment_id', ($user->role === 'Receptionist') ? null : ($validated['appointment_id'] ?? null))
+                ->where('created_at', '>=', now()->subSeconds(3)) // Check last 3 seconds
+                ->lockForUpdate() // Lock to prevent concurrent creation
+                ->first();
+            
+            if ($duplicateCheck) {
+                DB::rollBack();
+                return redirect()->route('radiology.requests.show', $duplicateCheck)
+                    ->with('info', 'Request already created. Redirecting to existing request.');
             }
-        }
 
-        // ✅ Create follow-up if doctor set follow_up_days (OPTIONAL)
-        if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
-            $followUpService = app(\App\Services\FollowUpService::class);
-            $followUpService->createFollowUp(
-                action: $radiologyRequest,
-                patientId: $radiologyRequest->patient_id,
-                doctorId: $radiologyRequest->doctor_id,
-                followUpDays: $validated['follow_up_days'],
-                instructions: $validated['follow_up_instructions'] ?? null,
-                actionDate: $radiologyRequest->requested_at
-            );
-            $followUpMessage = " Follow-up to review results set for " . now()->addDays($validated['follow_up_days'])->format('M d, Y') . ".";
-        }
+            // Create radiology request
+            // For Receptionist: appointment_id and doctor_id are FORCED to null
+            $appointmentId = ($user->role === 'Receptionist') ? null : ($validated['appointment_id'] ?? null);
+            $doctorId = ($user->role === 'Receptionist') ? null : ($validated['doctor_id'] ?? null);
+            $receptionistId = ($user->role === 'Receptionist') ? $user->id : ($validated['receptionist_id'] ?? null);
+            
+            $radiologyRequest = RadiologyRequest::create([
+                'patient_id' => $validated['patient_id'],
+                'appointment_id' => $appointmentId,
+                'doctor_id' => $doctorId,
+                'receptionist_id' => $receptionistId,
+                'radiology_test_id' => $firstTest->id, // For backward compatibility
+                'radiology_equipment_id' => $validated['radiology_equipment_id'] ?? null,
+                'clinical_history' => $validated['clinical_history'] ?? null,
+                'indication' => $validated['indication'] ?? null,
+                'notes' => $validated['notes'] ?? null,
+                'requested_at' => now(),
+                'test_price' => $testPrice,
+                'discount' => $discount,
+                'total_amount' => $totalAmount,
+                'payment_status' => $validated['payment_status'] ?? 'Unpaid',
+                'status' => $validated['status'] ?? RadiologyRequest::STATUS_REQUESTED, // Default status is Requested
+                'priority' => $validated['priority'],
+                'is_stat' => $validated['is_stat'] ?? false,
+            ]);
 
-        return redirect()->route('radiology.requests.show', $radiologyRequest)
-            ->with('success', '✅ Radiology request created successfully with ' . count($selectedTestIds) . ' test(s)' . ($followUpMessage ?? '') . '!');
+            // Attach all selected tests to the request (multi-test support)
+            // Use sync instead of attach to ensure no duplicates
+            $testPivotData = [];
+            foreach ($selectedTests as $test) {
+                $testPrice = $test->price ?? $test->standard_price ?? 0;
+                $testPivotData[$test->id] = [
+                    'test_price' => $testPrice,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ];
+            }
+            $radiologyRequest->radiologyTests()->sync($testPivotData);
+
+            // Send notification to Receptionist when doctor creates request
+            if ($user->role === 'Doctor') {
+                $receptionists = \App\Models\User::where('role', 'Receptionist')->get();
+                foreach ($receptionists as $receptionist) {
+                    \App\Models\Notification::createNotification(
+                        $receptionist->id,
+                        \App\Models\Notification::TYPE_RADIOLOGY_REQUEST_CREATED,
+                        'New Radiology Request',
+                        "Dr. {$user->doctor->first_name} {$user->doctor->last_name} created a radiology request for patient #{$radiologyRequest->patient_id}",
+                        [
+                            'radiology_request_id' => $radiologyRequest->id,
+                            'patient_id' => $radiologyRequest->patient_id,
+                            'doctor_id' => $radiologyRequest->doctor_id,
+                            'total_amount' => $totalAmount,
+                        ],
+                        null,
+                        route('radiology.payments.index'),
+                        'high'
+                    );
+                }
+            }
+
+            // ✅ Create follow-up if doctor set follow_up_days (OPTIONAL)
+            $followUpMessage = null;
+            if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
+                $followUpService = app(\App\Services\FollowUpService::class);
+                $followUpService->createFollowUp(
+                    action: $radiologyRequest,
+                    patientId: $radiologyRequest->patient_id,
+                    doctorId: $radiologyRequest->doctor_id,
+                    followUpDays: $validated['follow_up_days'],
+                    instructions: $validated['follow_up_instructions'] ?? null,
+                    actionDate: $radiologyRequest->requested_at
+                );
+                $followUpMessage = " Follow-up to review results set for " . now()->addDays($validated['follow_up_days'])->format('M d, Y') . ".";
+            }
+
+            DB::commit();
+
+            return redirect()->route('radiology.requests.show', $radiologyRequest)
+                ->with('success', '✅ Radiology request created successfully with ' . count($selectedTestIds) . ' test(s)' . ($followUpMessage ?? '') . '!');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Failed to create radiology request: ' . $e->getMessage(), [
+                'exception' => $e,
+                'user_id' => $user->id,
+                'patient_id' => $validated['patient_id'] ?? null,
+            ]);
+            return back()->with('error', 'Failed to create radiology request: ' . $e->getMessage())->withInput();
+        }
     }
 
     /**
@@ -447,7 +504,9 @@ class RadiologyRequestController extends Controller
             'result.radiologist',
             'result.equipment',
             'result.technician',
-            'cancelledBy'
+            'cancelledBy',
+            'financialTransactions.account', // Load payment history
+            'financialAccount'
         ]);
 
         return view('radiology.requests.show', [
@@ -738,79 +797,117 @@ class RadiologyRequestController extends Controller
         $radiologyRequests = $query->orderByRaw("FIELD(payment_status, 'Unpaid', 'Pending Payment', 'Partial')")
             ->orderBy('requested_at', 'desc')
             ->paginate(20)->withQueryString();
+        
+        // CRITICAL: Auto-fix records where balance is 0 but status is not "Paid"
+        foreach ($radiologyRequests as $request) {
+            $totalAmount = (float)($request->total_amount ?? 0);
+            $discount = (float)($request->discount ?? 0);
+            $amountPaid = (float)($request->amount_paid ?? 0);
+            $amountAfterDiscount = max(0, $totalAmount - $discount);
+            $balance = max(0, $amountAfterDiscount - $amountPaid);
+            
+            // If balance is 0 or very close to 0, but status is not "Paid", fix it
+            if ($balance <= 0.01 && $amountPaid > 0 && $request->payment_status !== 'Paid') {
+                $request->update([
+                    'payment_status' => 'Paid',
+                    'amount_paid' => $amountAfterDiscount, // Ensure exact amount
+                ]);
+            }
+        }
 
         // Calculate statistics
         $today = \Carbon\Carbon::today();
         $thisMonth = \Carbon\Carbon::now()->startOfMonth();
         $thisYear = \Carbon\Carbon::now()->startOfYear();
 
-        // Today's revenue
-        $todayRevenue = RadiologyRequest::where('payment_status', 'Paid')
-            ->whereDate('payment_date', $today)
+        // Today's revenue - Include both Paid and Partial payments
+        $todayRevenue = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+            ->where(function($q) use ($today) {
+                $q->whereDate('payment_date', $today)
+                  ->orWhere(function($subQ) use ($today) {
+                      $subQ->whereNull('payment_date')
+                           ->whereIn('payment_status', ['Paid', 'Partial'])
+                           ->whereDate('requested_at', $today);
+                  });
+            })
             ->sum('amount_paid');
 
-        $todayCount = RadiologyRequest::where('payment_status', 'Paid')
-            ->whereDate('payment_date', $today)
+        $todayCount = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
+            ->where(function($q) use ($today) {
+                $q->whereDate('payment_date', $today)
+                  ->orWhere(function($subQ) use ($today) {
+                      $subQ->whereNull('payment_date')
+                           ->whereIn('payment_status', ['Paid', 'Partial'])
+                           ->whereDate('requested_at', $today);
+                  });
+            })
             ->count();
 
-        // Monthly revenue
-        $monthRevenue = RadiologyRequest::where('payment_status', 'Paid')
+        // Monthly revenue - Include both Paid and Partial payments
+        $monthRevenue = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
             ->where(function($q) use ($thisMonth) {
                 $q->where('payment_date', '>=', $thisMonth)
                   ->orWhere(function($subQ) use ($thisMonth) {
-                      // If payment_date is null, use requested_at for paid requests
+                      // If payment_date is null, use requested_at for paid/partial requests
                       $subQ->whereNull('payment_date')
-                           ->where('payment_status', 'Paid')
+                           ->whereIn('payment_status', ['Paid', 'Partial'])
                            ->where('requested_at', '>=', $thisMonth);
                   });
             })
             ->sum('amount_paid');
 
-        $monthCount = RadiologyRequest::where('payment_status', 'Paid')
+        $monthCount = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
             ->where(function($q) use ($thisMonth) {
                 $q->where('payment_date', '>=', $thisMonth)
                   ->orWhere(function($subQ) use ($thisMonth) {
                       $subQ->whereNull('payment_date')
-                           ->where('payment_status', 'Paid')
+                           ->whereIn('payment_status', ['Paid', 'Partial'])
                            ->where('requested_at', '>=', $thisMonth);
                   });
             })
             ->count();
 
-        // Yearly revenue
-        $yearRevenue = RadiologyRequest::where('payment_status', 'Paid')
+        // Yearly revenue - Include both Paid and Partial payments
+        $yearRevenue = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
             ->where(function($q) use ($thisYear) {
                 $q->where('payment_date', '>=', $thisYear)
                   ->orWhere(function($subQ) use ($thisYear) {
                       $subQ->whereNull('payment_date')
-                           ->where('payment_status', 'Paid')
+                           ->whereIn('payment_status', ['Paid', 'Partial'])
                            ->where('requested_at', '>=', $thisYear);
                   });
             })
             ->sum('amount_paid');
 
-        $yearCount = RadiologyRequest::where('payment_status', 'Paid')
+        $yearCount = RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
             ->where(function($q) use ($thisYear) {
                 $q->where('payment_date', '>=', $thisYear)
                   ->orWhere(function($subQ) use ($thisYear) {
                       $subQ->whereNull('payment_date')
-                           ->where('payment_status', 'Paid')
+                           ->whereIn('payment_status', ['Paid', 'Partial'])
                            ->where('requested_at', '>=', $thisYear);
                   });
             })
             ->count();
 
-        // Filtered revenue
+        // Filtered revenue - Include both Paid and Partial payments
         $filteredRevenue = $radiologyRequests->sum(function($request) {
-            return $request->payment_status === 'Paid' ? ($request->amount_paid ?? 0) : 0;
+            return in_array($request->payment_status, ['Paid', 'Partial']) ? ($request->amount_paid ?? 0) : 0;
         });
 
-        $filteredCount = $radiologyRequests->where('payment_status', 'Paid')->count();
+        $filteredCount = $radiologyRequests->whereIn('payment_status', ['Paid', 'Partial'])->count();
 
-        // Pending payments
-        $pendingCount = RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment'])->count();
-        $pendingAmount = RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment'])
-            ->sum('total_amount');
+        // Pending payments - Calculate based on balance after discount
+        $pendingCount = RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment', 'Partial'])->count();
+        $pendingAmount = RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Pending Payment', 'Partial'])
+            ->get()
+            ->sum(function($request) {
+                $totalAmount = (float)($request->total_amount ?? 0);
+                $discount = (float)($request->discount ?? 0);
+                $amountPaid = (float)($request->amount_paid ?? 0);
+                $amountAfterDiscount = max(0, $totalAmount - $discount);
+                return max(0, $amountAfterDiscount - $amountPaid); // Return balance
+            });
 
         // Status options for filter dropdown
         $statusOptions = [
@@ -891,29 +988,52 @@ class RadiologyRequestController extends Controller
             'financial_account_id' => $isUnpaidInvoiceApproval ? 'nullable|exists:financial_accounts,id' : 'required|exists:financial_accounts,id',
         ]);
 
-        // Calculate payment status
-        $totalAmount = $radiologyRequest->total_amount ?? 0;
-        $discount = $validated['discount'] ?? 0;
+        // CRITICAL: Calculate payment amounts - MATCHING LAB REQUEST LOGIC
+        // Total amount MUST remain the original sum of all selected tests
+        $totalAmount = (float)($radiologyRequest->total_amount ?? 0);
+        $discount = (float)($validated['discount'] ?? 0);
         $amountAfterDiscount = max(0, $totalAmount - $discount);
-        $amountPaid = (float)$validated['amount_paid'];
         
-        // CRITICAL: Auto-determine payment status based on amount_paid and amountAfterDiscount
-        // This ensures status is correct even if form selection doesn't match actual amount
-        if ($validated['payment_status'] === 'Paid' || $amountPaid >= $amountAfterDiscount - 0.01) {
-            // Fully paid - set to exact amount after discount
-            $amountPaid = $amountAfterDiscount;
+        // CRITICAL: Form sends NEW payment amount (incremental), NOT total
+        // This is the amount being paid in THIS transaction
+        $newPaymentAmount = (float)$validated['amount_paid'];
+        $existingAmountPaid = (float)($radiologyRequest->amount_paid ?? 0);
+        
+        // CRITICAL: Calculate remaining balance BEFORE adding new payment
+        $remainingBeforePayment = max(0, $amountAfterDiscount - $existingAmountPaid);
+        
+        // Validate: New payment cannot exceed remaining balance
+        if ($newPaymentAmount > $remainingBeforePayment + 0.01) {
+            return back()->withErrors([
+                'amount_paid' => 'Payment amount ($' . number_format($newPaymentAmount, 2) . ') cannot exceed the remaining balance after discount ($' . number_format($remainingBeforePayment, 2) . ').'
+            ])->withInput();
+        }
+        
+        // CRITICAL: Payments MUST be cumulative - add new payment to existing
+        $newTotalPaid = $existingAmountPaid + $newPaymentAmount;
+        
+        // Calculate remaining balance AFTER adding new payment
+        $remainingBalance = max(0, $amountAfterDiscount - $newTotalPaid);
+        
+        // CRITICAL: Determine payment status based on remaining balance
+        if ($remainingBalance <= 0.01 && $newTotalPaid > 0) {
+            // Fully paid (with small tolerance for rounding)
             $paymentStatus = 'Paid';
-        } elseif ($validated['payment_status'] === 'Partial' || ($amountPaid > 0 && $amountPaid < $amountAfterDiscount)) {
+            $newTotalPaid = $amountAfterDiscount; // Set to exact amount after discount
+            $remainingBalance = 0;
+        } elseif ($newTotalPaid > 0 && $newTotalPaid < $amountAfterDiscount - 0.01) {
             // Partially paid
             $paymentStatus = 'Partial';
         } else {
             // Unpaid
             $paymentStatus = 'Unpaid';
-            $amountPaid = 0;
+            $newTotalPaid = 0;
+            $remainingBalance = $amountAfterDiscount;
         }
         
-        // Update total_amount to reflect discount
-        $newTotalAmount = $amountAfterDiscount;
+        // CRITICAL: Keep original total_amount - NEVER change it
+        // The total_amount remains the original sum of all tests ($35)
+        // Discount is stored separately and reduces the effective total
 
         // Get financial account - only required if payment is being made (not for unpaid invoice approval)
         $account = null;
@@ -921,47 +1041,20 @@ class RadiologyRequestController extends Controller
             $account = \App\Models\FinancialAccount::where('id', $validated['financial_account_id'])
                 ->where('status', 'active')
                 ->firstOrFail();
-        } elseif ($amountPaid > 0 && !$isUnpaidInvoiceApproval) {
+        } elseif ($newPaymentAmount > 0 && !$isUnpaidInvoiceApproval) {
             // If payment is being made but no account selected, this is an error (unless it's unpaid invoice approval)
             return back()->withErrors(['financial_account_id' => 'Account selection is required when processing payment.'])->withInput();
         }
         
-        // Update radiology request - Use DB transaction to ensure atomicity
-        \DB::transaction(function() use ($radiologyRequest, $paymentStatus, $amountPaid, $discount, $newTotalAmount, $user, $account, $validated, $approveAfterPayment, $isUnpaidInvoiceApproval, $totalAmount) {
-            // Check if there's an existing transaction for this request
-            $existingTransaction = \App\Models\FinancialTransaction::with('account')
-                ->where('source_type', 'App\\Models\\RadiologyRequest')
-                ->where('source_id', $radiologyRequest->id)
-                ->where('transaction_type', 'income')
-                ->orderBy('created_at', 'desc')
-                ->first();
+        // CRITICAL: Use DB transaction to ensure atomicity
+        \DB::transaction(function() use ($radiologyRequest, $paymentStatus, $newTotalPaid, $newPaymentAmount, $discount, $totalAmount, $user, $account, $validated, $approveAfterPayment, $isUnpaidInvoiceApproval, $amountAfterDiscount, $remainingBalance, $remainingBeforePayment) {
             
-            // Store old values for reversal
-            $oldAmountPaid = (float)($radiologyRequest->amount_paid ?? 0);
-            
-            // If updating payment and there's an existing transaction, reverse it first
-            if ($existingTransaction && $oldAmountPaid > 0) {
-                // Get the account from the existing transaction (might be different from current)
-                $transactionAccount = $existingTransaction->account;
-                if ($transactionAccount) {
-                    // Reverse the old transaction from the account it was originally recorded in
-                    $transactionAccount->refresh();
-                    $transactionAccount->debit($oldAmountPaid);
-                    $transactionAccount->save();
-                }
-                
-                // Mark the old transaction as reversed
-                $existingTransaction->update([
-                    'notes' => ($existingTransaction->notes ?? '') . ' | Reversed: Payment updated on ' . now()->format('Y-m-d H:i:s'),
-                ]);
-            }
-            
-            // Prepare update data
+            // Prepare update data for Radiology Request
             $updateData = [
                 'payment_status' => $paymentStatus,
-                'amount_paid' => $amountPaid,
-                'discount' => $discount,
-                'total_amount' => $newTotalAmount, // Update total amount after discount
+                'amount_paid' => $newTotalPaid, // CRITICAL: Cumulative total paid (existing + new)
+                'discount' => $discount, // Discount amount stored separately
+                'total_amount' => $totalAmount, // CRITICAL: Keep original total amount (NEVER change)
                 'payment_date' => in_array($paymentStatus, ['Paid', 'Partial']) ? now() : null,
                 'payment_received_by' => in_array($paymentStatus, ['Paid', 'Partial']) ? $user->id : null,
             ];
@@ -988,7 +1081,7 @@ class RadiologyRequestController extends Controller
                     $invoiceTotalAmount = (float)($totalAmount ?? $radiologyRequest->total_amount ?? 0);
                     $invoiceDiscount = (float)($discount ?? 0);
                     $invoiceFinalAmount = max(0, $invoiceTotalAmount - $invoiceDiscount);
-                    $invoiceAmountPaid = (float)($amountPaid ?? 0);
+                    $invoiceAmountPaid = (float)($newTotalPaid ?? 0);
                     $invoiceRemainingBalance = max(0, $invoiceFinalAmount - $invoiceAmountPaid);
                     
                     $invoiceStatus = 'Pending';
@@ -1035,39 +1128,47 @@ class RadiologyRequestController extends Controller
                 $updateData['status'] = RadiologyRequest::STATUS_PENDING_PAYMENT;
             }
 
-            // Update the request in a single operation
+            // Update the Radiology Request record
             $radiologyRequest->update($updateData);
             
-            // Record new financial transaction if payment was made (and account is selected)
-            // CRITICAL: This MUST succeed or the entire transaction will rollback
-            if ($amountPaid > 0 && $account) {
-                // Refresh account to get latest balance (in case we reversed from a different account)
-                $account->refresh();
-                
+            // CRITICAL: Create NEW financial transaction for THIS payment
+            // NEVER reverse old transactions - each payment creates a new transaction record
+            // This matches Lab Request payment logic exactly
+            if ($newPaymentAmount > 0 && $account) {
                 // Ensure account is valid and active
                 if (!$account || $account->status !== 'active') {
                     throw new \Exception('Selected financial account is not active or does not exist.');
                 }
                 
-                $transactionService = app(\App\Services\FinancialTransactionService::class);
-                try {
-                    $transactionService->recordIncome(
-                        account: $account,
-                        amount: $amountPaid,
-                        sourceType: 'App\\Models\\RadiologyRequest',
-                        sourceId: $radiologyRequest->id,
-                        patientId: $radiologyRequest->patient_id,
-                        doctorId: $radiologyRequest->doctor_id,
-                        paymentMethod: $validated['payment_method'] ?? null,
-                        description: "Radiology Request #{$radiologyRequest->id} Payment",
-                        notes: trim(($validated['payment_notes'] ?? '') . ($existingTransaction ? ' (Updated)' : ''))
-                    );
-                } catch (\Exception $e) {
-                    // If account update fails, rollback entire transaction
-                    throw new \Exception('Failed to update financial account: ' . $e->getMessage());
+                // CRITICAL: Transaction amount is the NEW payment amount (incremental)
+                // NOT the cumulative total - each payment creates its own transaction
+                // We've already validated that $newPaymentAmount doesn't exceed remaining balance
+                // So we can use it directly, but cap it to remaining balance for safety
+                $transactionAmount = min($newPaymentAmount, $remainingBeforePayment);
+                
+                // Only create transaction if amount is greater than 0
+                if ($transactionAmount > 0) {
+                    $transactionService = app(\App\Services\FinancialTransactionService::class);
+                    try {
+                        $transactionService->recordIncome(
+                            account: $account,
+                            amount: $transactionAmount, // NEW payment amount (incremental)
+                            sourceType: 'App\\Models\\RadiologyRequest',
+                            sourceId: $radiologyRequest->id,
+                            patientId: $radiologyRequest->patient_id,
+                            doctorId: $radiologyRequest->doctor_id,
+                            paymentMethod: $validated['payment_method'] ?? null,
+                            description: "Radiology Request #{$radiologyRequest->id} Payment" . 
+                                ($discount > 0 ? " (Total: $" . number_format($totalAmount, 2) . ", Discount: -$" . number_format($discount, 2) . ", This Payment: $" . number_format($transactionAmount, 2) . ", Total Paid: $" . number_format($newTotalPaid, 2) . ")" : 
+                                " (This Payment: $" . number_format($transactionAmount, 2) . ", Total Paid: $" . number_format($newTotalPaid, 2) . ")"),
+                            notes: trim($validated['payment_notes'] ?? '')
+                        );
+                    } catch (\Exception $e) {
+                        // If account update fails, rollback entire transaction
+                        throw new \Exception('Failed to update financial account: ' . $e->getMessage());
+                    }
                 }
             }
-            // If payment was removed (changed to Unpaid), we already reversed the old transaction above
             
             // Refresh the model to ensure latest data
             $radiologyRequest->refresh();
@@ -1110,7 +1211,7 @@ class RadiologyRequestController extends Controller
         // Default to Paid payments only
         $defaultPaymentStatus = $request->input('payment_status', 'Paid');
         
-        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'receptionist', 'appointment', 'result'])
+        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'radiologyTests.department', 'receptionist', 'appointment', 'result'])
             ->where('payment_status', $defaultPaymentStatus);
 
         // Filters
@@ -1132,6 +1233,10 @@ class RadiologyRequestController extends Controller
                         ->orWhere('phone', 'like', "%{$searchTerm}%");
                   })
                   ->orWhereHas('radiologyTest', function($q) use ($searchTerm) {
+                      $q->where('test_name', 'like', "%{$searchTerm}%")
+                        ->orWhere('name', 'like', "%{$searchTerm}%");
+                  })
+                  ->orWhereHas('radiologyTests', function($q) use ($searchTerm) {
                       $q->where('test_name', 'like', "%{$searchTerm}%")
                         ->orWhere('name', 'like', "%{$searchTerm}%");
                   });

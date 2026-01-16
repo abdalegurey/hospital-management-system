@@ -283,10 +283,7 @@
             <div class="detail-label">Patient Name:</div>
             <div class="detail-value">{{ $surgery->patient->first_name }} {{ $surgery->patient->last_name }}</div>
         </div>
-        <div class="detail-row">
-            <div class="detail-label">Patient ID:</div>
-            <div class="detail-value">#{{ $surgery->patient_id }}</div>
-        </div>
+       
         @php
             $appointment = $surgery->appointment;
             $globalCode = $surgery->global_appointment_code;
@@ -356,6 +353,13 @@
 
     <!-- Payment Summary -->
     @php
+        $userRole = auth()->user()->role ?? null;
+        $allowedRoles = ['Receptionist', 'Accountant', 'Admin', 'admin'];
+        $showPaymentSummary = in_array($userRole, $allowedRoles);
+    @endphp
+    
+    @if($showPaymentSummary)
+    @php
         $finalAmount = $surgery->final_amount ?? (($surgery->surgery_cost ?? $surgery->price ?? 0) - ($surgery->discount ?? 0));
         $amountPaid = $surgery->amount_paid ?? 0;
         $remainingBalance = max(0, $finalAmount - $amountPaid);
@@ -392,6 +396,7 @@
         </div>
         @endif
     </div>
+    @endif
 
     @if($surgery->notes)
     <div class="payment-info">
@@ -401,6 +406,7 @@
     @endif
 
     <!-- Payment Status Note -->
+    @if($showPaymentSummary)
     @php
         $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
     @endphp
@@ -419,6 +425,7 @@
         <h3 style="color: #991b1b;">❌ Payment Pending</h3>
         <p style="color: #991b1b;">Payment has not been received. Please collect payment of ${{ number_format($finalAmount, 2) }} before confirming surgery.</p>
     </div>
+    @endif
     @endif
 
     <div class="footer">

@@ -335,9 +335,9 @@
                                                 <option value="{{ $account->id }}">
                                                     {{ $account->account_name }} 
                                                     @if($account->account_number)
-                                                        ({{ $account->account_number }})
+                                                        (#{{ $account->account_number }})
                                                     @endif
-                                                    - Balance: ₹{{ number_format($account->current_balance, 2) }}
+                                                    ({{ $account->account_type }})
                                                 </option>
                                             @endforeach
                                         </select>

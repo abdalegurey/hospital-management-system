@@ -13,7 +13,9 @@ return new class extends Migration
     public function up(): void
     {
         // Add 'Approved' to the status ENUM in radiology_requests table
-        DB::statement("ALTER TABLE radiology_requests MODIFY COLUMN status ENUM('Requested', 'Scheduled', 'In Progress', 'Completed', 'Cancelled', 'Report Ready', 'Pending Payment', 'Approved') DEFAULT 'Requested'");
+        if (Schema::hasTable('radiology_requests') && Schema::hasColumn('radiology_requests', 'status')) {
+            DB::statement("ALTER TABLE radiology_requests MODIFY COLUMN status ENUM('Requested', 'Scheduled', 'In Progress', 'Completed', 'Cancelled', 'Report Ready', 'Pending Payment', 'Approved') DEFAULT 'Requested'");
+        }
     }
 
     /**
@@ -22,9 +24,14 @@ return new class extends Migration
     public function down(): void
     {
         // Remove 'Approved' from the status ENUM (revert to original)
-        DB::statement("ALTER TABLE radiology_requests MODIFY COLUMN status ENUM('Requested', 'Scheduled', 'In Progress', 'Completed', 'Cancelled', 'Report Ready', 'Pending Payment') DEFAULT 'Requested'");
+        if (Schema::hasTable('radiology_requests') && Schema::hasColumn('radiology_requests', 'status')) {
+            DB::statement("ALTER TABLE radiology_requests MODIFY COLUMN status ENUM('Requested', 'Scheduled', 'In Progress', 'Completed', 'Cancelled', 'Report Ready', 'Pending Payment') DEFAULT 'Requested'");
+        }
     }
 };
+
+
+
 
 
 

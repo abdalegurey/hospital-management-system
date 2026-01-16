@@ -45,7 +45,19 @@ class ReceptionistReportController extends Controller
         // Daily Statistics
         $todayStart = now()->startOfDay();
         $todayEnd = now()->endOfDay();
-        $dailyPatientRevenue = Appointment::whereBetween('appointment_date', [$todayStart, $todayEnd])->sum('consultation_fee');
+        // Daily Revenue - Count actual amount paid for appointments paid today
+        // Use payment_date if available, otherwise fallback to updated_at for appointments with amount_paid > 0
+        $dailyPatientRevenue = Appointment::where('amount_paid', '>', 0)
+            ->where(function($q) use ($todayStart, $todayEnd) {
+                $q->whereBetween('payment_date', [$todayStart, $todayEnd])
+                  ->orWhere(function($subQ) use ($todayStart, $todayEnd) {
+                      // Fallback: if payment_date is null, use updated_at for paid appointments
+                      $subQ->whereNull('payment_date')
+                           ->whereIn('payment_status', ['Paid', 'Partial'])
+                           ->whereBetween('updated_at', [$todayStart, $todayEnd]);
+                  });
+            })
+            ->sum('amount_paid');
         $dailyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$todayStart, $todayEnd])->sum('paid_amount');
         $dailySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
         $dailyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');

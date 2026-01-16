@@ -382,10 +382,18 @@
                     <p class="font-bold text-lg text-green-600">${{ number_format($request->amount_paid, 2) }}</p>
                 </div>
                 @endif
-                @if(($request->amount_paid ?? 0) > 0 && ($request->amount_paid ?? 0) < ($request->total_amount ?? 0))
+                @php
+                    $totalAfterDiscount = ($request->total_amount ?? 0) - ($request->discount ?? 0);
+                    $hasBalance = ($request->amount_paid ?? 0) > 0 && ($request->amount_paid ?? 0) < $totalAfterDiscount;
+                @endphp
+                @if($hasBalance)
                 <div>
                     <p class="text-sm text-gray-500">Remaining Amount</p>
-                    <p class="font-bold text-lg text-red-600">${{ number_format(max(0, ($request->total_amount ?? 0) - ($request->amount_paid ?? 0)), 2) }}</p>
+                    @php
+                        $totalAfterDiscount = ($request->total_amount ?? 0) - ($request->discount ?? 0);
+                        $balance = max(0, $totalAfterDiscount - ($request->amount_paid ?? 0));
+                    @endphp
+                    <p class="font-bold text-lg text-red-600">${{ number_format($balance, 2) }}</p>
                 </div>
                 @endif
                 @if($request->payment_date)
@@ -410,6 +418,62 @@
                    class="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 font-medium shadow-lg inline-block">
                     <i class="fas fa-credit-card mr-2"></i>Process Payment
                 </a>
+            </div>
+            @endif
+
+            <!-- Payment History -->
+            @if($request->financialTransactions && $request->financialTransactions->count() > 0)
+            <div class="mt-6 bg-white rounded-lg shadow-lg p-6">
+                <h3 class="font-bold text-xl mb-4 text-green-600 flex items-center">
+                    <i class="fas fa-history mr-2"></i>Payment History
+                </h3>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Date</th>
+                                <th class="px-4 py-3 text-right text-xs font-semibold text-gray-700">Amount</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Account</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Method</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Description</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200">
+                            @foreach($request->financialTransactions->sortByDesc('created_at') as $transaction)
+                            <tr>
+                                <td class="px-4 py-3 whitespace-nowrap text-sm text-gray-600">
+                                    {{ $transaction->created_at->format('M d, Y') }}
+                                    <div class="text-xs text-gray-400">{{ $transaction->created_at->format('h:i A') }}</div>
+                                </td>
+                                <td class="px-4 py-3 whitespace-nowrap text-sm font-semibold text-green-600 text-right">
+                                    ${{ number_format($transaction->amount ?? 0, 2) }}
+                                </td>
+                                <td class="px-4 py-3 whitespace-nowrap text-sm text-gray-600">
+                                    {{ $transaction->account->account_name ?? 'N/A' }}
+                                </td>
+                                <td class="px-4 py-3 whitespace-nowrap text-sm text-gray-600">
+                                    {{ $transaction->payment_method ?? 'N/A' }}
+                                </td>
+                                <td class="px-4 py-3 text-sm text-gray-600">
+                                    {{ $transaction->description ?? 'N/A' }}
+                                </td>
+                                <td class="px-4 py-3 text-sm text-gray-500">
+                                    {{ Str::limit($transaction->notes ?? '', 50) }}
+                                </td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                        <tfoot class="bg-gray-50">
+                            <tr>
+                                <td colspan="5" class="px-4 py-3 text-right text-sm font-semibold text-gray-700">Total Paid:</td>
+                                <td class="px-4 py-3 text-right text-sm font-bold text-green-600">
+                                    ${{ number_format($request->financialTransactions->sum('amount'), 2) }}
+                                </td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
             </div>
             @endif
 

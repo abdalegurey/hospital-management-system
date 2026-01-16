@@ -374,6 +374,7 @@ class DoctorController extends Controller
                 'patient',
                 'doctor',
                 'radiologyTest.department',
+                'radiologyTests.department', // Load multi-test relationship
                 'result.radiologist',
                 'appointment'
             ])
@@ -390,6 +391,10 @@ class DoctorController extends Controller
                       ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$searchTerm}%"]);
                 })
                 ->orWhereHas('radiologyTest', function ($q) use ($searchTerm) {
+                    $q->where('test_name', 'like', "%{$searchTerm}%")
+                      ->orWhere('name', 'like', "%{$searchTerm}%");
+                })
+                ->orWhereHas('radiologyTests', function ($q) use ($searchTerm) {
                     $q->where('test_name', 'like', "%{$searchTerm}%")
                       ->orWhere('name', 'like', "%{$searchTerm}%");
                 })

@@ -405,33 +405,34 @@ class SupplierController extends Controller
                 }
             }
 
-            // Deduct from financial account (using current_balance field)
-            if (!$account->debit($paymentAmount)) {
-                DB::rollBack();
-                return back()->with('error', 'Insufficient balance in selected account.');
-            }
-
-            // Create financial transaction
+            // Use FinancialTransactionService to properly handle balance updates
+            // This will check balance, debit account, and create transaction with proper previous_balance/new_balance
             $transactionDescription = 'Payment to supplier: ' . $supplier->name . ($validated['medicine_id'] ? ' (Item: ' . $medicine->name . ')' : ' (Total Balance)');
             if ($discountAmount > 0) {
                 $transactionDescription .= ' | Original: $' . number_format($originalAmount, 2) . ' | Discount: -$' . number_format($discountAmount, 2) . ' | Final: $' . number_format($paymentAmount, 2);
             }
             
-            FinancialTransaction::create([
-                'financial_account_id' => $account->id,
-                'transaction_type' => 'expense',
-                'amount' => $paymentAmount, // Deduct final amount after discount
-                'source_type' => SupplierPayment::class,
-                'source_id' => (string) $payment->id,
-                'description' => $transactionDescription,
-                'reference_number' => 'SUP-PAY-' . $payment->id,
-                'performed_by' => auth()->id(),
-                'transaction_date' => $validated['payment_date'] ?? now(),
-            ]);
+            try {
+                $transactionService = app(\App\Services\FinancialTransactionService::class);
+                $transactionService->recordExpense(
+                    account: $account,
+                    amount: $paymentAmount,
+                    sourceType: SupplierPayment::class,
+                    sourceId: $payment->id,
+                    description: $transactionDescription,
+                    notes: $payment->notes ?? null
+                );
+            } catch (\Exception $e) {
+                DB::rollBack();
+                return back()->with('error', $e->getMessage())->withInput();
+            }
 
             // Recalculate supplier balance IMMEDIATELY
             $newBalance = $supplier->balance; // Uses accessor which calculates from medicines
-            $paymentDateTime = $validated['payment_date'] ?? now();
+            // Ensure paymentDateTime is a Carbon instance
+            $paymentDateTime = $validated['payment_date'] 
+                ? \Carbon\Carbon::parse($validated['payment_date']) 
+                : now();
             $supplier->update([
                 'total_balance' => $newBalance,
                 'last_payment_date' => $paymentDateTime,

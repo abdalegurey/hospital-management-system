@@ -11,11 +11,13 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('radiology_requests', function (Blueprint $table) {
-            if (!Schema::hasColumn('radiology_requests', 'invoice_id')) {
-                $table->foreignId('invoice_id')->nullable()->constrained('invoices')->onDelete('set null')->after('financial_account_id');
-            }
-        });
+        if (Schema::hasTable('radiology_requests')) {
+            Schema::table('radiology_requests', function (Blueprint $table) {
+                if (!Schema::hasColumn('radiology_requests', 'invoice_id')) {
+                    $table->foreignId('invoice_id')->nullable()->constrained('invoices')->onDelete('set null')->after('financial_account_id');
+                }
+            });
+        }
     }
 
     /**
@@ -23,14 +25,19 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('radiology_requests', function (Blueprint $table) {
-            if (Schema::hasColumn('radiology_requests', 'invoice_id')) {
-                $table->dropForeign(['invoice_id']);
-                $table->dropColumn('invoice_id');
-            }
-        });
+        if (Schema::hasTable('radiology_requests')) {
+            Schema::table('radiology_requests', function (Blueprint $table) {
+                if (Schema::hasColumn('radiology_requests', 'invoice_id')) {
+                    $table->dropForeign(['invoice_id']);
+                    $table->dropColumn('invoice_id');
+                }
+            });
+        }
     }
 };
+
+
+
 
 
 

@@ -20,9 +20,13 @@
                         <i class="fas fa-times-circle mr-2"></i>Cancel Request
                     </button>
                 @endif
-                <a href="{{ route('lab-requests.complete-pdf', $labRequest) }}" target="_blank"
+                <a href="{{ route('lab-requests.request-pdf', $labRequest) }}" target="_blank"
+                   class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 shadow">
+                    <i class="fas fa-eye mr-2"></i>View PDF
+                </a>
+                <a href="{{ route('lab-requests.request-pdf', ['labRequest' => $labRequest, 'download' => 1]) }}" 
                    class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
-                    <i class="fas fa-file-pdf mr-2"></i>Download PDF
+                    <i class="fas fa-download mr-2"></i>Download PDF
                 </a>
             </div>
         </div>

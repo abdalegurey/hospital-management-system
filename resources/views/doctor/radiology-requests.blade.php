@@ -103,27 +103,43 @@
                                 </div>
                             </td>
                             <td class="px-6 py-4">
-                                <div class="text-sm font-medium text-gray-900">
-                                    @if($radiologyRequest->radiologyTest)
-                                        {{ $radiologyRequest->radiologyTest->test_name ?? $radiologyRequest->radiologyTest->name ?? 'N/A' }}
-                                    @else
-                                        N/A
+                                @php
+                                    // Get all tests - prefer multi-test relationship, fallback to single test
+                                    $tests = $radiologyRequest->radiologyTests->count() > 0 
+                                        ? $radiologyRequest->radiologyTests 
+                                        : ($radiologyRequest->radiologyTest ? collect([$radiologyRequest->radiologyTest]) : collect());
+                                @endphp
+                                
+                                @if($tests->count() > 0)
+                                    @foreach($tests as $index => $test)
+                                        <div class="text-sm font-medium text-gray-900 {{ $index > 0 ? 'mt-2' : '' }}">
+                                            {{ $test->test_name ?? $test->name ?? 'N/A' }}
+                                        </div>
+                                        @if($test->department)
+                                            <div class="text-xs text-gray-500 mt-1">
+                                                <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded">
+                                                    {{ $test->department->name }}
+                                                </span>
+                                            </div>
+                                        @endif
+                                        @if($test->code)
+                                            <div class="text-xs text-gray-400 mt-1">
+                                                Code: {{ $test->code }}
+                                            </div>
+                                        @endif
+                                    @endforeach
+                                    
+                                    @if($tests->count() > 1)
+                                        <div class="text-xs text-gray-500 mt-2 font-semibold">
+                                            <i class="fas fa-list mr-1"></i>{{ $tests->count() }} tests selected
+                                        </div>
                                     @endif
-                                </div>
-                                @if($radiologyRequest->radiologyTest && $radiologyRequest->radiologyTest->department)
-                                    <div class="text-xs text-gray-500 mt-1">
-                                        <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded">
-                                            {{ $radiologyRequest->radiologyTest->department->name }}
-                                        </span>
-                                    </div>
+                                @else
+                                    <div class="text-sm font-medium text-gray-900">N/A</div>
                                 @endif
-                                @if($radiologyRequest->radiologyTest && $radiologyRequest->radiologyTest->code)
-                                    <div class="text-xs text-gray-400 mt-1">
-                                        Code: {{ $radiologyRequest->radiologyTest->code }}
-                                    </div>
-                                @endif
+                                
                                 @if($radiologyRequest->priority)
-                                    <div class="text-xs mt-1">
+                                    <div class="text-xs mt-2">
                                         <span class="px-2 py-0.5 rounded 
                                             {{ $radiologyRequest->priority === 'Emergency' ? 'bg-red-100 text-red-800' : '' }}
                                             {{ $radiologyRequest->priority === 'Urgent' ? 'bg-orange-100 text-orange-800' : '' }}

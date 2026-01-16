@@ -104,9 +104,14 @@ class AppointmentController extends Controller
             $query->where('status', $filters['status']);
         }
 
-        // Filter by payment status
+        // Filter by payment status (supports single value or array for multiple statuses)
         if ($filters['payment_status'] ?? null) {
-            $query->where('payment_status', $filters['payment_status']);
+            $paymentStatus = $filters['payment_status'];
+            if (is_array($paymentStatus)) {
+                $query->whereIn('payment_status', $paymentStatus);
+            } else {
+                $query->where('payment_status', $paymentStatus);
+            }
         }
 
         // Date range filtering
@@ -254,12 +259,14 @@ class AppointmentController extends Controller
             'override_follow_up' => 'nullable|boolean', // Allow manual override
         ]);
 
-        // Validate financial_account_id is required when payment is Paid or Partial
+        // Validate financial_account_id and payment_method are required when payment is Paid or Partial
         if (in_array($validated['payment_status'], ['Paid', 'Partial'])) {
             $request->validate([
                 'financial_account_id' => 'required|exists:financial_accounts,id',
+                'payment_method' => 'required|in:Cash,Card,Mobile Money,Bank Transfer,Insurance,Check,Online,Other',
             ]);
             $validated['financial_account_id'] = $request->input('financial_account_id');
+            $validated['payment_method'] = $request->input('payment_method');
         }
 
         // Handle checkbox values
@@ -357,7 +364,7 @@ class AppointmentController extends Controller
                     sourceId: $appointment->id,
                     patientId: $appointment->patient_id,
                     doctorId: $appointment->doctor_id,
-                    paymentMethod: 'cash', // Default, can be enhanced later
+                    paymentMethod: strtolower($validated['payment_method'] ?? 'cash'),
                     description: "Appointment #{$appointment->id} Payment",
                     notes: "Appointment payment on creation"
                 );
@@ -660,11 +667,13 @@ class AppointmentController extends Controller
 
         $validated = $request->validate([
             'amount_paid' => 'required|numeric|min:0.01',
+            'discount' => 'nullable|numeric|min:0',
             'financial_account_id' => 'required|exists:financial_accounts,id',
             'payment_method' => 'required|in:Cash,Card,Insurance,Check,Online',
         ]);
 
         $amountPaid = (float) $validated['amount_paid'];
+        $discount = (float) ($validated['discount'] ?? 0);
         $currentPaid = (float) ($appointment->amount_paid ?? 0);
         
         // Get the actual doctor fee (if consultation_fee is 0, get from doctor relationship)
@@ -684,18 +693,24 @@ class AppointmentController extends Controller
             $appointment->consultation_fee = $actualDoctorFee;
         }
         
+        // Validate discount doesn't exceed doctor fee
+        if ($discount > $actualDoctorFee) {
+            return back()->with('error', 'Discount cannot exceed the doctor fee of $' . number_format($actualDoctorFee, 2));
+        }
+        
         $totalFee = (float) $appointment->consultation_fee;
+        $balanceAfterDiscount = max(0, $totalFee - $discount);
         $newTotalPaid = $currentPaid + $amountPaid;
 
-        // Check if amount exceeds total fee
-        if ($newTotalPaid > $totalFee) {
-            return back()->with('error', 'Payment amount cannot exceed the total consultation fee of $' . number_format($totalFee, 2));
+        // Check if amount exceeds balance after discount
+        if ($newTotalPaid > $balanceAfterDiscount) {
+            return back()->with('error', 'Payment amount cannot exceed the balance due of $' . number_format($balanceAfterDiscount, 2) . ' (after discount)');
         }
 
-        // Update payment status
-        if ($newTotalPaid >= $totalFee) {
+        // Update payment status (considering discount)
+        if ($newTotalPaid >= $balanceAfterDiscount) {
             $appointment->payment_status = 'Paid';
-            $appointment->amount_paid = $totalFee;
+            $appointment->amount_paid = $balanceAfterDiscount;
         } elseif ($newTotalPaid > 0) {
             $appointment->payment_status = 'Partial';
             $appointment->amount_paid = $newTotalPaid;
@@ -715,6 +730,7 @@ class AppointmentController extends Controller
             $appointment->payment_received_by = $user->id;
             $appointment->financial_account_id = $account->id;
             $appointment->payment_method = $validated['payment_method'];
+            $appointment->discount = $discount;
             $appointment->save();
 
             // Record financial transaction
@@ -734,10 +750,13 @@ class AppointmentController extends Controller
             DB::commit();
 
             $message = 'Payment of $' . number_format($amountPaid, 2) . ' processed successfully.';
+            if ($discount > 0) {
+                $message .= ' Discount applied: $' . number_format($discount, 2) . '.';
+            }
             if ($appointment->payment_status === 'Paid') {
                 $message .= ' Appointment is now fully paid.';
             } elseif ($appointment->payment_status === 'Partial') {
-                $remaining = $totalFee - $newTotalPaid;
+                $remaining = $balanceAfterDiscount - $newTotalPaid;
                 $message .= ' Remaining balance: $' . number_format($remaining, 2);
             }
 

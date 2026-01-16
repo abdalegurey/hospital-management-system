@@ -100,21 +100,32 @@
                 <p class="text-xs text-gray-500 mt-1">Enter discount amount if applicable</p>
             </div>
 
-            <!-- Amount Paid -->
+            <!-- Amount to Pay (Incremental) -->
             <div class="mb-6">
                 <label class="block text-sm font-bold text-gray-700 mb-2">
-                    Amount Paid ($) <span class="text-red-500">*</span>
+                    Amount to Pay ($) <span class="text-red-500">*</span>
                 </label>
+                @php
+                    $existingPaid = (float)($radiologyRequest->amount_paid ?? 0);
+                    $currentDiscount = (float)($radiologyRequest->discount ?? 0);
+                    $currentTotal = (float)($radiologyRequest->total_amount ?? 0);
+                    $currentAfterDiscount = max(0, $currentTotal - $currentDiscount);
+                    $currentBalance = max(0, $currentAfterDiscount - $existingPaid);
+                @endphp
                 <input type="number" 
                        name="amount_paid" 
                        id="amount_paid"
                        step="0.01"
                        min="0"
-                       value="{{ old('amount_paid', $radiologyRequest->amount_paid ?? 0) }}"
+                       max="{{ $currentBalance }}"
+                       value="{{ old('amount_paid', 0) }}"
                        required
                        class="w-full px-4 py-3 border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500" />
                 <p class="text-xs text-gray-500 mt-1">
-                    Total Amount: <strong>$<span id="total_amount_text">{{ number_format($radiologyRequest->total_amount ?? 0, 2) }}</span></strong>
+                    @if($existingPaid > 0)
+                        <span class="text-green-600">Already Paid: ${{ number_format($existingPaid, 2) }}</span> | 
+                    @endif
+                    Total Amount: <strong>$<span id="total_amount_text">{{ number_format($currentTotal, 2) }}</span></strong>
                     <span id="balance_display" class="ml-2"></span>
                 </p>
             </div>
@@ -133,7 +144,7 @@
                     <option value="{{ $account->id }}" 
                             data-balance="{{ $account->current_balance }}"
                             @selected(old('financial_account_id') == $account->id)>
-                        {{ $account->account_name }} ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
+                        {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif ({{ $account->account_type }})
                     </option>
                     @endforeach
                 </select>
@@ -177,23 +188,33 @@
                     </div>
                     <div>
                         <p class="text-sm text-gray-600">Discount:</p>
-                        <p class="font-bold text-lg text-orange-600">$<span id="discount_display">0.00</span></p>
+                        <p class="font-bold text-lg text-orange-600">$<span id="discount_display">{{ number_format($currentDiscount, 2) }}</span></p>
                     </div>
                     <div>
                         <p class="text-sm text-gray-600">Amount After Discount:</p>
-                        <p class="font-bold text-lg text-blue-600">$<span id="after_discount_display">{{ number_format($radiologyRequest->total_amount ?? 0, 2) }}</span></p>
+                        <p class="font-bold text-lg text-blue-600">$<span id="after_discount_display">{{ number_format($currentAfterDiscount, 2) }}</span></p>
+                    </div>
+                    @if($existingPaid > 0)
+                    <div>
+                        <p class="text-sm text-gray-600">Already Paid:</p>
+                        <p class="font-bold text-lg text-green-600">${{ number_format($existingPaid, 2) }}</p>
+                    </div>
+                    @endif
+                    <div>
+                        <p class="text-sm text-gray-600">This Payment:</p>
+                        <p class="font-bold text-lg text-purple-600">$<span id="this_payment_display">0.00</span></p>
                     </div>
                     <div>
-                        <p class="text-sm text-gray-600">Amount Paid:</p>
-                        <p class="font-bold text-lg text-green-600">$<span id="paid_amount_display">0.00</span></p>
+                        <p class="text-sm text-gray-600">Total Paid:</p>
+                        <p class="font-bold text-lg text-green-600">$<span id="paid_amount_display">{{ number_format($existingPaid, 2) }}</span></p>
                     </div>
                     <div>
-                        <p class="text-sm text-gray-600">Balance:</p>
-                        <p class="font-bold text-lg text-red-600">$<span id="balance_amount_display">{{ number_format($radiologyRequest->total_amount ?? 0, 2) }}</span></p>
+                        <p class="text-sm text-gray-600">Remaining Balance:</p>
+                        <p class="font-bold text-lg text-red-600">$<span id="balance_amount_display">{{ number_format($currentBalance, 2) }}</span></p>
                     </div>
                     <div>
                         <p class="text-sm text-gray-600">Status:</p>
-                        <p class="font-bold text-lg"><span id="status_display">Unpaid</span></p>
+                        <p class="font-bold text-lg"><span id="status_display">{{ $radiologyRequest->payment_status ?? 'Unpaid' }}</span></p>
                     </div>
                 </div>
             </div>
@@ -297,61 +318,75 @@ document.addEventListener('DOMContentLoaded', function() {
     const amountPaid = document.getElementById('amount_paid');
     const discount = document.getElementById('discount');
     const totalAmount = {{ $radiologyRequest->total_amount ?? 0 }};
+    const existingPaid = {{ $existingPaid }};
+    const currentDiscount = {{ $currentDiscount }};
     
     function updatePaymentDisplay() {
         const status = paymentStatus.value;
         const discountValue = parseFloat(discount.value) || 0;
-        const paid = parseFloat(amountPaid.value) || 0;
+        const newPayment = parseFloat(amountPaid.value) || 0; // NEW payment amount (incremental)
         
         // Calculate: Total - Discount = Amount After Discount
         const afterDiscount = Math.max(0, totalAmount - discountValue);
         
-        // Calculate: Amount After Discount - Amount Paid = Balance
-        const balance = Math.max(0, afterDiscount - paid);
+        // CRITICAL: Calculate cumulative total paid (existing + new payment)
+        const totalPaid = existingPaid + newPayment;
+        
+        // Calculate: Amount After Discount - Total Paid = Remaining Balance
+        const remainingBalance = Math.max(0, afterDiscount - totalPaid);
         
         // Update display
         document.getElementById('total_amount_display').textContent = totalAmount.toFixed(2);
         document.getElementById('total_amount_text').textContent = totalAmount.toFixed(2);
         document.getElementById('discount_display').textContent = discountValue.toFixed(2);
         document.getElementById('after_discount_display').textContent = afterDiscount.toFixed(2);
-        document.getElementById('paid_amount_display').textContent = paid.toFixed(2);
-        document.getElementById('balance_amount_display').textContent = balance.toFixed(2);
-        document.getElementById('status_display').textContent = status;
+        document.getElementById('this_payment_display').textContent = newPayment.toFixed(2); // This payment amount
+        document.getElementById('paid_amount_display').textContent = totalPaid.toFixed(2); // Show cumulative total
+        document.getElementById('balance_amount_display').textContent = remainingBalance.toFixed(2);
+        
+        // Update status based on cumulative total
+        let calculatedStatus = 'Unpaid';
+        if (totalPaid >= afterDiscount - 0.01 && totalPaid > 0) {
+            calculatedStatus = 'Paid';
+        } else if (totalPaid > 0 && totalPaid < afterDiscount - 0.01) {
+            calculatedStatus = 'Partial';
+        }
+        document.getElementById('status_display').textContent = calculatedStatus;
         
         // Update balance display
         const balanceDisplay = document.getElementById('balance_display');
-        if (balance > 0) {
-            balanceDisplay.textContent = `(Balance: $${balance.toFixed(2)})`;
+        if (remainingBalance > 0.01) {
+            balanceDisplay.textContent = `(Remaining Balance: $${remainingBalance.toFixed(2)})`;
             balanceDisplay.className = 'text-red-600 font-semibold';
         } else {
             balanceDisplay.textContent = '(Fully Paid)';
             balanceDisplay.className = 'text-green-600 font-semibold';
         }
         
-        // Auto-fill amount for Paid status (use amount after discount)
+        // Auto-fill amount for Paid status (use remaining balance)
         if (status === 'Paid') {
-            amountPaid.value = afterDiscount.toFixed(2);
+            amountPaid.value = Math.min(remainingBalance, afterDiscount - existingPaid).toFixed(2);
             amountPaid.readOnly = true;
         } else {
             amountPaid.readOnly = false;
         }
         
-        // Auto-update payment_status dropdown based on amount_paid
-        // CRITICAL: This ensures status matches the actual amount
-        if (paid >= afterDiscount - 0.01 && paid > 0) {
+        // Auto-update payment_status dropdown based on new payment + existing paid
+        // CRITICAL: This ensures status matches the cumulative total
+        if (totalPaid >= afterDiscount - 0.01 && totalPaid > 0) {
             paymentStatus.value = 'Paid';
-            amountPaid.value = afterDiscount.toFixed(2);
+            amountPaid.value = Math.min(remainingBalance + newPayment, afterDiscount - existingPaid).toFixed(2);
             amountPaid.readOnly = true;
-        } else if (paid > 0 && paid < afterDiscount) {
+        } else if (totalPaid > 0 && totalPaid < afterDiscount - 0.01) {
             paymentStatus.value = 'Partial';
             amountPaid.readOnly = false;
-        } else if (paid === 0 || paid < 0.01) {
+        } else if (totalPaid === 0 || totalPaid < 0.01) {
             paymentStatus.value = 'Unpaid';
             amountPaid.readOnly = false;
         }
         
-        // Update max attribute for amount_paid
-        amountPaid.setAttribute('max', afterDiscount);
+        // Update max attribute for amount_paid (cannot exceed remaining balance)
+        amountPaid.setAttribute('max', Math.max(0, afterDiscount - existingPaid));
         
         // Approval checkbox is always enabled (approval works for unpaid invoices too)
         const approvalCheckboxSection = document.getElementById('approval_checkbox_section');
@@ -415,21 +450,21 @@ document.addEventListener('DOMContentLoaded', function() {
     
     paymentStatus.addEventListener('change', updatePaymentDisplay);
     amountPaid.addEventListener('input', function() {
-        updatePaymentDisplay();
         // Force recalculation when amount_paid changes
-        const paid = parseFloat(amountPaid.value) || 0;
+        const newPayment = parseFloat(amountPaid.value) || 0;
         const discountValue = parseFloat(discount.value) || 0;
         const afterDiscount = Math.max(0, totalAmount - discountValue);
+        const totalPaid = existingPaid + newPayment;
         
-        // Auto-update payment_status based on amount
-        if (paid >= afterDiscount - 0.01 && paid > 0) {
+        // Auto-update payment_status based on cumulative total
+        if (totalPaid >= afterDiscount - 0.01 && totalPaid > 0) {
             paymentStatus.value = 'Paid';
-            amountPaid.value = afterDiscount.toFixed(2);
-            amountPaid.readOnly = true;
-        } else if (paid > 0 && paid < afterDiscount) {
+            // Don't auto-fill - let user enter the amount they want
+            amountPaid.readOnly = false;
+        } else if (totalPaid > 0 && totalPaid < afterDiscount - 0.01) {
             paymentStatus.value = 'Partial';
             amountPaid.readOnly = false;
-        } else if (paid === 0 || paid < 0.01) {
+        } else if (totalPaid === 0 || totalPaid < 0.01) {
             paymentStatus.value = 'Unpaid';
             amountPaid.readOnly = false;
         }

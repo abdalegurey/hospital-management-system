@@ -84,8 +84,12 @@
                         <h2 class="text-lg font-semibold text-gray-800 mb-4">Recent Activity</h2>
                         <div class="space-y-3 text-sm text-gray-600">
                             <p><strong>Appointments:</strong> {{ $patient->appointments->count() }}</p>
-                            <p><strong>Lab Requests:</strong> {{ $patient->labTests->count() }}</p>
+                            <p><strong>Prescriptions:</strong> {{ $patient->prescriptions->count() }}</p>
+                            <p><strong>Lab Requests:</strong> {{ $patient->labRequests->count() }}</p>
+                            <p><strong>Radiology Requests:</strong> {{ $patient->radiologyRequests->count() }}</p>
                             <p><strong>Surgeries:</strong> {{ $patient->surgeries->count() }}</p>
+                            <p><strong>Admissions:</strong> {{ $patient->admissions->count() }}</p>
+                            <p><strong>Emergency Billings:</strong> {{ $patient->emergencyBillings->count() }}</p>
                         </div>
                     </div>
                 </div>
@@ -177,20 +181,157 @@
 
             <div class="bg-white shadow rounded-xl p-5">
                 <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-                    <i class="fas fa-vial text-purple-500"></i>
-                    Recent Lab & Surgery Activity
+                    <i class="fas fa-history text-purple-500"></i>
+                    Recent Activity
                 </h2>
                 <div class="space-y-4">
-                    @forelse($patient->labTests->take(5) as $lab)
-                        <div class="border border-gray-100 rounded-lg p-4">
-                            <p class="font-semibold text-gray-800">{{ $lab->test_name ?? 'Lab Request' }}</p>
-                            <p class="text-sm text-gray-500">
-                                Requested {{ optional($lab->created_at)->diffForHumans() }}
-                            </p>
-                            <p class="text-sm text-gray-500">Status: {{ ucfirst($lab->status ?? 'pending') }}</p>
-                        </div>
+                    @php
+                        $recentLabRequests = $patient->labRequests->take(5);
+                        $recentRadiologyRequests = $patient->radiologyRequests->take(5);
+                        $recentSurgeries = $patient->surgeries->take(5);
+                        $recentAdmissions = $patient->admissions->take(5);
+                        $allActivities = collect();
+                        
+                        // Add lab requests
+                        foreach ($recentLabRequests as $labRequest) {
+                            $allActivities->push([
+                                'type' => 'lab',
+                                'item' => $labRequest,
+                                'date' => $labRequest->created_at,
+                            ]);
+                        }
+                        
+                        // Add radiology requests
+                        foreach ($recentRadiologyRequests as $radiologyRequest) {
+                            $allActivities->push([
+                                'type' => 'radiology',
+                                'item' => $radiologyRequest,
+                                'date' => $radiologyRequest->created_at ?? $radiologyRequest->requested_at,
+                            ]);
+                        }
+                        
+                        // Add surgeries
+                        foreach ($recentSurgeries as $surgery) {
+                            $allActivities->push([
+                                'type' => 'surgery',
+                                'item' => $surgery,
+                                'date' => $surgery->created_at ?? $surgery->surgery_date,
+                            ]);
+                        }
+                        
+                        // Add admissions
+                        foreach ($recentAdmissions as $admission) {
+                            $allActivities->push([
+                                'type' => 'admission',
+                                'item' => $admission,
+                                'date' => $admission->created_at ?? $admission->admission_date,
+                            ]);
+                        }
+                        
+                        // Sort by date (most recent first) and take top 5
+                        $allActivities = $allActivities->sortByDesc('date')->take(5);
+                    @endphp
+                    
+                    @forelse($allActivities as $activity)
+                        @if($activity['type'] === 'lab')
+                            @php $labRequest = $activity['item']; @endphp
+                            <a href="{{ route('lab-requests.show', $labRequest) }}" 
+                               class="block border border-gray-100 rounded-lg p-4 hover:border-purple-500 hover:bg-purple-50 transition cursor-pointer">
+                                <div class="flex items-start justify-between">
+                                    <div class="flex-1">
+                                        <p class="font-semibold text-gray-800 flex items-center gap-2">
+                                            <i class="fas fa-flask text-purple-500"></i>
+                                            @if($labRequest->selected_tests && is_array($labRequest->selected_tests))
+                                                {{ count($labRequest->selected_tests) }} Test(s)
+                                            @else
+                                                Lab Request #{{ $labRequest->id }}
+                                            @endif
+                                        </p>
+                                        <p class="text-sm text-gray-500 mt-1">
+                                            Requested {{ optional($labRequest->created_at)->diffForHumans() }}
+                                        </p>
+                                        <p class="text-sm text-gray-500">
+                                            Status: <span class="font-medium">{{ ucfirst($labRequest->lab_status ?? $labRequest->status ?? 'pending') }}</span>
+                                        </p>
+                                    </div>
+                                    <i class="fas fa-chevron-right text-gray-400 mt-1"></i>
+                                </div>
+                            </a>
+                        @elseif($activity['type'] === 'radiology')
+                            @php $radiologyRequest = $activity['item']; @endphp
+                            <a href="{{ route('radiology.requests.show', $radiologyRequest) }}" 
+                               class="block border border-gray-100 rounded-lg p-4 hover:border-blue-500 hover:bg-blue-50 transition cursor-pointer">
+                                <div class="flex items-start justify-between">
+                                    <div class="flex-1">
+                                        <p class="font-semibold text-gray-800 flex items-center gap-2">
+                                            <i class="fas fa-x-ray text-blue-500"></i>
+                                            @if($radiologyRequest->radiologyTests && $radiologyRequest->radiologyTests->count() > 0)
+                                                {{ $radiologyRequest->radiologyTests->count() }} Radiology Test(s)
+                                            @else
+                                                Radiology Request #{{ $radiologyRequest->id }}
+                                            @endif
+                                        </p>
+                                        <p class="text-sm text-gray-500 mt-1">
+                                            Requested {{ optional($radiologyRequest->created_at ?? $radiologyRequest->requested_at)->diffForHumans() }}
+                                        </p>
+                                        <p class="text-sm text-gray-500">
+                                            Status: <span class="font-medium">{{ ucfirst($radiologyRequest->status ?? 'pending') }}</span>
+                                        </p>
+                                    </div>
+                                    <i class="fas fa-chevron-right text-gray-400 mt-1"></i>
+                                </div>
+                            </a>
+                        @elseif($activity['type'] === 'surgery')
+                            @php $surgery = $activity['item']; @endphp
+                            <a href="{{ route('surgeries.show', $surgery) }}" 
+                               class="block border border-gray-100 rounded-lg p-4 hover:border-green-500 hover:bg-green-50 transition cursor-pointer">
+                                <div class="flex items-start justify-between">
+                                    <div class="flex-1">
+                                        <p class="font-semibold text-gray-800 flex items-center gap-2">
+                                            <i class="fas fa-procedures text-green-500"></i>
+                                            Surgery: {{ $surgery->surgery_type ?? 'Surgery #' . $surgery->id }}
+                                        </p>
+                                        <p class="text-sm text-gray-500 mt-1">
+                                            @if($surgery->surgery_date)
+                                                Scheduled {{ optional($surgery->surgery_date)->diffForHumans() }}
+                                            @else
+                                                Created {{ optional($surgery->created_at)->diffForHumans() }}
+                                            @endif
+                                        </p>
+                                        <p class="text-sm text-gray-500">
+                                            Status: <span class="font-medium">{{ ucfirst($surgery->status ?? 'pending') }}</span>
+                                        </p>
+                                    </div>
+                                    <i class="fas fa-chevron-right text-gray-400 mt-1"></i>
+                                </div>
+                            </a>
+                        @elseif($activity['type'] === 'admission')
+                            @php $admission = $activity['item']; @endphp
+                            <a href="{{ route('admissions.show', $admission) }}" 
+                               class="block border border-gray-100 rounded-lg p-4 hover:border-orange-500 hover:bg-orange-50 transition cursor-pointer">
+                                <div class="flex items-start justify-between">
+                                    <div class="flex-1">
+                                        <p class="font-semibold text-gray-800 flex items-center gap-2">
+                                            <i class="fas fa-hospital-user text-orange-500"></i>
+                                            Admission: {{ $admission->ward->name ?? 'Ward #' . ($admission->ward_id ?? 'N/A') }}
+                                        </p>
+                                        <p class="text-sm text-gray-500 mt-1">
+                                            @if($admission->admission_date)
+                                                Admitted {{ optional($admission->admission_date)->diffForHumans() }}
+                                            @else
+                                                Created {{ optional($admission->created_at)->diffForHumans() }}
+                                            @endif
+                                        </p>
+                                        <p class="text-sm text-gray-500">
+                                            Status: <span class="font-medium">{{ ucfirst($admission->status ?? 'active') }}</span>
+                                        </p>
+                                    </div>
+                                    <i class="fas fa-chevron-right text-gray-400 mt-1"></i>
+                                </div>
+                            </a>
+                        @endif
                     @empty
-                        <p class="text-sm text-gray-500">No lab history yet.</p>
+                        <p class="text-sm text-gray-500">No activity history yet.</p>
                     @endforelse
                 </div>
             </div>

@@ -46,13 +46,33 @@
                         <span class="text-yellow-700">Total Cost:</span>
                         <span class="font-bold text-lg text-yellow-800">${{ number_format($totalAmount, 2) }}</span>
                     </div>
+                    @if($discount > 0)
                     <div>
-                        <span class="text-yellow-700">Previously Paid:</span>
-                        <span class="font-bold text-lg text-yellow-800">${{ number_format($radiologyRequest->amount_paid ?? 0, 2) }}</span>
+                        <span class="text-yellow-700">Discount:</span>
+                        <span class="font-bold text-lg text-orange-600">-${{ number_format($discount, 2) }}</span>
+                    </div>
+                    @endif
+                    <div>
+                        <span class="text-yellow-700">Amount After Discount:</span>
+                        <span class="font-bold text-lg text-blue-600">${{ number_format($amountAfterDiscount, 2) }}</span>
                     </div>
                     <div>
-                        <span class="text-yellow-700">Remaining Amount:</span>
-                        <span class="font-bold text-lg text-red-800">${{ number_format(max(0, $totalAmount - ($radiologyRequest->amount_paid ?? 0)), 2) }}</span>
+                        <span class="text-yellow-700">Total Paid:</span>
+                        <span class="font-bold text-lg text-green-600">${{ number_format($radiologyRequest->amount_paid ?? 0, 2) }}</span>
+                    </div>
+                    @if($transaction)
+                    <div>
+                        <span class="text-yellow-700">This Transaction:</span>
+                        <span class="font-bold text-lg text-purple-600">${{ number_format($transaction->amount ?? 0, 2) }}</span>
+                    </div>
+                    @endif
+                    <div>
+                        <span class="text-yellow-700">Other Payments:</span>
+                        <span class="font-bold text-lg text-gray-600">${{ number_format($otherTransactionsTotal ?? 0, 2) }}</span>
+                    </div>
+                    <div>
+                        <span class="text-yellow-700">Remaining Balance:</span>
+                        <span class="font-bold text-lg text-red-800">${{ number_format(max(0, $amountAfterDiscount - ($radiologyRequest->amount_paid ?? 0)), 2) }}</span>
                     </div>
                     <div>
                         <span class="text-yellow-700">Status:</span>
@@ -68,24 +88,40 @@
 
                 <div>
                     <label for="amount_paid" class="block text-sm font-medium text-gray-700 mb-2">
-                        New Amount Paid <span class="text-red-500">*</span>
+                        Edit This Transaction Amount <span class="text-red-500">*</span>
                     </label>
                     <input type="number" 
                            step="0.01" 
                            min="0" 
-                           max="{{ $totalAmount }}" 
+                           max="{{ max(0, $amountAfterDiscount - $otherTransactionsTotal) }}" 
                            id="amount_paid" 
                            name="amount_paid" 
-                           value="{{ old('amount_paid', $radiologyRequest->amount_paid ?? 0) }}"
+                           value="{{ old('amount_paid', $transaction->amount ?? 0) }}"
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                            required>
                     <p class="text-xs text-gray-500 mt-1">
-                        Maximum: ${{ number_format($totalAmount, 2) }} (Total Amount)
+                        Maximum: ${{ number_format(max(0, $amountAfterDiscount - $otherTransactionsTotal), 2) }} (Remaining after other payments)
+                        <br>
+                        <span class="text-blue-600">Total after edit: $<span id="total_after_edit">{{ number_format($otherTransactionsTotal + ($transaction->amount ?? 0), 2) }}</span></span>
                     </p>
                     @error('amount_paid')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
                 </div>
+                
+                <script>
+                document.addEventListener('DOMContentLoaded', function() {
+                    const amountInput = document.getElementById('amount_paid');
+                    const totalAfterEdit = document.getElementById('total_after_edit');
+                    const otherTotal = {{ $otherTransactionsTotal }};
+                    
+                    amountInput.addEventListener('input', function() {
+                        const newAmount = parseFloat(this.value) || 0;
+                        const newTotal = otherTotal + newAmount;
+                        totalAfterEdit.textContent = newTotal.toFixed(2);
+                    });
+                });
+                </script>
 
                 <div>
                     <label for="payment_method" class="block text-sm font-medium text-gray-700 mb-2">
@@ -111,7 +147,7 @@
                         @foreach($accounts as $account)
                             <option value="{{ $account->id }}" 
                                     {{ old('financial_account_id', $radiologyRequest->financial_account_id) == $account->id ? 'selected' : '' }}>
-                                {{ $account->account_name }} (Balance: ${{ number_format($account->current_balance, 2) }})
+                                {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif (Balance: ${{ number_format($account->current_balance, 2) }})
                             </option>
                         @endforeach
                     </select>

@@ -95,7 +95,8 @@ class AuthServiceProvider extends ServiceProvider
             $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
             $isDoctor = in_array($role, ['Doctor', 'doctor'], true) || ($hasSpatie && $user->hasRole('Doctor'));
             $isNurse = in_array($role, ['Nurse', 'nurse'], true) || ($hasSpatie && $user->hasRole('Nurse'));
-            return $isReceptionist || $isAdmin || $isDoctor || $isNurse;
+            $isAccountant = in_array($role, ['Accountant', 'accountant'], true) || ($hasSpatie && $user->hasRole('Accountant'));
+            return $isReceptionist || $isAdmin || $isDoctor || $isNurse || $isAccountant;
         });
         Gate::define('appointment.create', function($user) {
             $role = $user->role ?? '';

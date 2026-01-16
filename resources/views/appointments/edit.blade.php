@@ -142,7 +142,7 @@
                                 <option value="{{ $account->id }}" 
                                         {{ old('financial_account_id', $appointment->financial_account_id) == $account->id ? 'selected' : '' }}
                                         data-balance="{{ $account->current_balance }}">
-                                    {{ $account->account_name }} (Balance: ${{ number_format($account->current_balance, 2) }})
+                                    {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif ({{ $account->account_type }})
                                 </option>
                             @endforeach
                         @else

@@ -115,19 +115,34 @@
                                 </div>
                             </td>
                             <td class="px-6 py-4">
-                                <div class="text-sm font-medium text-gray-900">
-                                    @if($radiologyRequest->radiologyTest)
-                                        {{ $radiologyRequest->radiologyTest->test_name ?? $radiologyRequest->radiologyTest->name ?? 'N/A' }}
-                                    @else
-                                        N/A
+                                @php
+                                    // Get all tests - prefer multi-test relationship, fallback to single test
+                                    $tests = $radiologyRequest->radiologyTests->count() > 0 
+                                        ? $radiologyRequest->radiologyTests 
+                                        : ($radiologyRequest->radiologyTest ? collect([$radiologyRequest->radiologyTest]) : collect());
+                                @endphp
+                                
+                                @if($tests->count() > 0)
+                                    @foreach($tests as $index => $test)
+                                        <div class="text-sm font-medium text-gray-900 {{ $index > 0 ? 'mt-2' : '' }}">
+                                            {{ $test->test_name ?? $test->name ?? 'N/A' }}
+                                        </div>
+                                        @if($test->department)
+                                            <div class="text-xs text-gray-500 mt-1">
+                                                <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded">
+                                                    {{ $test->department->name }}
+                                                </span>
+                                            </div>
+                                        @endif
+                                    @endforeach
+                                    
+                                    @if($tests->count() > 1)
+                                        <div class="text-xs text-gray-500 mt-2 font-semibold">
+                                            <i class="fas fa-list mr-1"></i>{{ $tests->count() }} tests
+                                        </div>
                                     @endif
-                                </div>
-                                @if($radiologyRequest->radiologyTest && $radiologyRequest->radiologyTest->department)
-                                    <div class="text-xs text-gray-500 mt-1">
-                                        <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded">
-                                            {{ $radiologyRequest->radiologyTest->department->name }}
-                                        </span>
-                                    </div>
+                                @else
+                                    <div class="text-sm font-medium text-gray-900">N/A</div>
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
@@ -148,7 +163,11 @@
                                 @endif
                                 @if(in_array($radiologyRequest->payment_status, ['Partial', 'Unpaid', 'Pending Payment']))
                                     <div class="text-xs text-red-600">
-                                        Balance: ${{ number_format(($radiologyRequest->total_amount ?? 0) - ($radiologyRequest->amount_paid ?? 0), 2) }}
+                                        @php
+                                            $totalAfterDiscount = ($radiologyRequest->total_amount ?? 0) - ($radiologyRequest->discount ?? 0);
+                                            $balance = max(0, $totalAfterDiscount - ($radiologyRequest->amount_paid ?? 0));
+                                        @endphp
+                                        Balance: ${{ number_format($balance, 2) }}
                                     </div>
                                 @endif
                             </td>

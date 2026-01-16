@@ -35,8 +35,18 @@ class PayableInvoiceController extends Controller
         $query = PayableInvoice::with(['creator', 'updater'])->latest();
 
         // Filters
-        if ($request->filled('payment_status')) {
-            $query->where('payment_status', $request->payment_status);
+        if ($request->has('payment_status')) {
+            $paymentStatus = $request->input('payment_status');
+            // Handle both array and single value
+            if (is_array($paymentStatus)) {
+                // Filter out empty values
+                $paymentStatus = array_filter($paymentStatus);
+                if (!empty($paymentStatus)) {
+                    $query->whereIn('payment_status', $paymentStatus);
+                }
+            } elseif (!empty($paymentStatus)) {
+                $query->where('payment_status', $paymentStatus);
+            }
         }
 
         if ($request->filled('company_supplier')) {
@@ -62,14 +72,36 @@ class PayableInvoiceController extends Controller
 
         $invoices = $query->paginate(20);
 
-        // Summary statistics
+        // Summary statistics - calculate from all invoices, not filtered
+        // Ensure remaining_balance is calculated correctly
+        $allInvoices = PayableInvoice::all();
+        $unpaidInvoices = PayableInvoice::unpaid()->get();
+        $partialInvoices = PayableInvoice::partial()->get();
+        $paidInvoices = PayableInvoice::paid()->get();
+        
+        // Calculate totals with proper balance calculation
+        $unpaidTotal = $unpaidInvoices->sum(function($inv) {
+            $balance = (float)($inv->remaining_balance ?? 0);
+            if ($balance <= 0) {
+                $balance = max(0, (float)($inv->total_amount ?? 0) - (float)($inv->amount_paid ?? 0));
+            }
+            return $balance;
+        });
+        
+        $partialTotal = $partialInvoices->sum(function($inv) {
+            $balance = (float)($inv->remaining_balance ?? 0);
+            if ($balance <= 0) {
+                $balance = max(0, (float)($inv->total_amount ?? 0) - (float)($inv->amount_paid ?? 0));
+            }
+            return $balance;
+        });
+        
         $summary = [
-            'total_invoices' => PayableInvoice::count(),
-            'unpaid_total' => PayableInvoice::unpaid()->sum('remaining_balance'),
-            'partial_total' => PayableInvoice::partial()->sum('remaining_balance'),
-            'paid_total' => PayableInvoice::paid()->count(),
-            'total_liabilities' => PayableInvoice::unpaid()->sum('remaining_balance') + 
-                                   PayableInvoice::partial()->sum('remaining_balance'),
+            'total_invoices' => $allInvoices->count(),
+            'unpaid_total' => $unpaidTotal,
+            'partial_total' => $partialTotal,
+            'paid_total' => $paidInvoices->count(),
+            'total_liabilities' => $unpaidTotal + $partialTotal,
         ];
 
         return view('accounting.payable-invoices.index', compact('invoices', 'summary'));

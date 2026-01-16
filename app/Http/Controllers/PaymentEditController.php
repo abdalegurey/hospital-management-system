@@ -147,15 +147,34 @@ class PaymentEditController extends Controller
                 ->with('error', 'Cannot edit payment: This radiology request has been approved and is locked from further payment edits.');
         }
 
-        $radiologyRequest->load(['patient', 'doctor', 'paymentReceivedBy', 'financialAccount']);
+        $radiologyRequest->load(['patient', 'doctor', 'paymentReceivedBy', 'financialAccount', 'financialTransactions.account']);
         $totalAmount = (float)($radiologyRequest->total_amount ?? 0);
+        $discount = (float)($radiologyRequest->discount ?? 0);
+        $amountAfterDiscount = max(0, $totalAmount - $discount);
+        
+        // Get the latest transaction being edited
+        $transaction = \App\Models\FinancialTransaction::where('source_type', \App\Models\RadiologyRequest::class)
+            ->where('source_id', $radiologyRequest->id)
+            ->where('transaction_type', 'income')
+            ->orderBy('created_at', 'desc')
+            ->first();
+        
+        if (!$transaction) {
+            return redirect()->route('radiology.requests.show', $radiologyRequest)
+                ->with('error', 'No payment transaction found to edit.');
+        }
+        
+        // Calculate other transactions total (excluding the one being edited)
+        $otherTransactionsTotal = $radiologyRequest->financialTransactions
+            ->where('id', '!=', $transaction->id)
+            ->sum('amount');
         
         // Get all active accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
             ->orderBy('account_name')
             ->get();
 
-        return view('payments.edit-radiology-request', compact('radiologyRequest', 'totalAmount', 'accounts'));
+        return view('payments.edit-radiology-request', compact('radiologyRequest', 'totalAmount', 'amountAfterDiscount', 'discount', 'transaction', 'otherTransactionsTotal', 'accounts'));
     }
 
     /**

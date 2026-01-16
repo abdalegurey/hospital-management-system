@@ -47,16 +47,26 @@ class AdmissionController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $admissions = Admission::with([
+        $query = Admission::with([
                 'patient',
                 'doctor',
                 'ward',
                 'equipmentUsages.equipment',
-            ])
-            ->orderBy('created_at', 'desc')
-            ->paginate(10);
+            ]);
+        
+        // Filter by payment status (supports single value or array for multiple statuses)
+        if ($request->filled('payment_status')) {
+            $paymentStatus = $request->payment_status;
+            if (is_array($paymentStatus)) {
+                $query->whereIn('payment_status', $paymentStatus);
+            } else {
+                $query->where('payment_status', $paymentStatus);
+            }
+        }
+        
+        $admissions = $query->orderBy('created_at', 'desc')->paginate(10);
 
         return view('admissions.index', compact('admissions'));
     }

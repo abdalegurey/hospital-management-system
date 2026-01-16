@@ -136,6 +136,7 @@
                             <option value="all" {{ $serviceTypeFilter === 'all' ? 'selected' : '' }}>All Services</option>
                             <option value="emergency" {{ $serviceTypeFilter === 'emergency' ? 'selected' : '' }}>Emergency</option>
                             <option value="pharmacy" {{ $serviceTypeFilter === 'pharmacy' ? 'selected' : '' }}>Pharmacy</option>
+                            <option value="prescription" {{ $serviceTypeFilter === 'prescription' ? 'selected' : '' }}>Prescription</option>
                             <option value="lab" {{ $serviceTypeFilter === 'lab' ? 'selected' : '' }}>Lab Tests</option>
                             <option value="radiology" {{ $serviceTypeFilter === 'radiology' ? 'selected' : '' }}>Radiology</option>
                             <option value="surgery" {{ $serviceTypeFilter === 'surgery' ? 'selected' : '' }}>Surgery</option>
@@ -202,6 +203,7 @@
                                 <span class="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full
                                     @if($service['type'] === 'Emergency') bg-red-100 text-red-800
                                     @elseif($service['type'] === 'Pharmacy') bg-green-100 text-green-800
+                                    @elseif($service['type'] === 'Prescription') bg-yellow-100 text-yellow-800
                                     @elseif($service['type'] === 'Lab') bg-blue-100 text-blue-800
                                     @elseif($service['type'] === 'Radiology') bg-purple-100 text-purple-800
                                     @elseif($service['type'] === 'Surgery') bg-orange-100 text-orange-800

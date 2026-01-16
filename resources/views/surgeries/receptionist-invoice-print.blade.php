@@ -259,8 +259,7 @@
             {{ $surgery->patient->first_name ?? '' }}
             {{ $surgery->patient->last_name ?? '' }}
         </td>
-        <td class="label">Patient ID</td>
-        <td class="value">#{{ $surgery->patient_id }}</td>
+        
     </tr>
 
     <tr>
@@ -311,6 +310,13 @@
 </table>
 
 {{-- ================= PAYMENT ================= --}}
+@php
+    $userRole = auth()->user()->role ?? null;
+    $allowedRoles = ['Receptionist', 'Accountant', 'Admin', 'admin'];
+    $showPaymentSummary = in_array($userRole, $allowedRoles);
+@endphp
+
+@if($showPaymentSummary)
 <div class="section-title">Payment Summary</div>
 
 @php
@@ -392,6 +398,7 @@
     </tr>
     @endif
 </table>
+@endif
 
 <div class="footer">
     Hospital Management System<br>

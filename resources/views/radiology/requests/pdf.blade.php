@@ -166,8 +166,7 @@ table.tests th {
                 {{ $radiologyRequest->patient->last_name }}
             </td>
 
-            <td class="info-label">Patient ID</td>
-            <td class="info-value">#{{ $radiologyRequest->patient_id }}</td>
+           
         </tr>
         <tr>
             <td class="info-label">Global Code</td>
@@ -275,7 +274,11 @@ table.tests th {
 
                 <td class="info-label">Balance</td>
                 <td class="info-value" style="color:#dc2626;">
-                    ${{ number_format($radiologyRequest->total_amount - $radiologyRequest->amount_paid,2) }}
+                    @php
+                        $totalAfterDiscount = ($radiologyRequest->total_amount ?? 0) - ($radiologyRequest->discount ?? 0);
+                        $balance = max(0, $totalAfterDiscount - ($radiologyRequest->amount_paid ?? 0));
+                    @endphp
+                    ${{ number_format($balance, 2) }}
                 </td>
             </tr>
         </table>

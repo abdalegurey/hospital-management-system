@@ -201,24 +201,27 @@ class FinancialTransactionService
         ?string $sourceType = null
     ) {
         $query = $account->transactions()
-            ->with(['source', 'patient', 'doctor', 'creator'])
-            ->orderBy('transaction_date', 'desc');
+            ->with(['source', 'patient', 'doctor', 'creator']);
 
-        if ($startDate) {
+        // Only apply filters if they have non-empty values
+        if (!empty($startDate)) {
             $query->whereDate('transaction_date', '>=', $startDate);
         }
 
-        if ($endDate) {
+        if (!empty($endDate)) {
             $query->whereDate('transaction_date', '<=', $endDate);
         }
 
-        if ($transactionType) {
+        if (!empty($transactionType)) {
             $query->where('transaction_type', $transactionType);
         }
 
-        if ($sourceType) {
+        if (!empty($sourceType)) {
             $query->where('source_type', $sourceType);
         }
+
+        // Order by date descending (newest first) for display
+        $query->orderBy('transaction_date', 'desc');
 
         return $query->get();
     }

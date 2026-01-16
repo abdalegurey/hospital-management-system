@@ -55,7 +55,7 @@
         <div class="bg-white shadow rounded-lg p-6">
             <h1 class="text-2xl font-bold mb-6">Create Radiology Request</h1>
 
-            <form action="{{ route('radiology.requests.store') }}" method="POST">
+            <form action="{{ route('radiology.requests.store') }}" method="POST" id="radiology-request-form" onsubmit="return preventDoubleSubmit(this)">
                 @csrf
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -383,6 +383,20 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initial update
     updateSummary();
 });
+
+// Prevent double form submission
+function preventDoubleSubmit(form) {
+    const submitButton = form.querySelector('button[type="submit"]');
+    if (form.dataset.submitting === 'true') {
+        return false; // Prevent double submission
+    }
+    
+    form.dataset.submitting = 'true';
+    submitButton.disabled = true;
+    submitButton.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Creating...';
+    
+    return true; // Allow form submission
+}
 </script>
 @endsection
 

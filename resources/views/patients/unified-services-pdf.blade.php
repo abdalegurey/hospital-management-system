@@ -107,6 +107,7 @@
     
     .type-emergency { background: #fee2e2; color: #991b1b; }
     .type-pharmacy { background: #d1fae5; color: #065f46; }
+    .type-prescription { background: #fef3c7; color: #92400e; }
     .type-lab { background: #dbeafe; color: #1e40af; }
     .type-radiology { background: #f3e8ff; color: #6b21a8; }
     .type-surgery { background: #fed7aa; color: #9a3412; }

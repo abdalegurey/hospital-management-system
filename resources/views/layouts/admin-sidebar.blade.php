@@ -13,13 +13,15 @@
   
   <nav class="flex-1 overflow-y-auto max-h-screen">
     <ul class="mt-6">
-      <!-- Dashboard -->
+      <!-- Dashboard (for all roles except Doctor - Doctor has it in Clinical section) -->
+      @if(auth()->user()->role !== 'Doctor')
       <li class="relative" data-menu-text="Dashboard">
         <a href="{{ route('dashboard') }}" class="relative flex items-center rounded-xl bg-gray-900 py-3 pl-4 text-sm text-white hover:bg-gray-700 transition">
           <i class="fas fa-tachometer-alt text-xl mr-4"></i>
           <span>Dashboard</span>
         </a>
       </li>
+      @endif
 
       <!-- Role-based separators and items -->
       @if(auth()->user()->role === 'Admin')
@@ -169,6 +171,30 @@
           </a>
         </li>
 
+        <!-- Assets Management -->
+        <li class="relative">
+          <a href="{{ route('accounting.assets.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-building text-xl mr-4"></i>
+            <span>Assets Management</span>
+          </a>
+        </li>
+
+        <!-- Income Statement -->
+        <li class="relative">
+          <a href="{{ route('accounting.income-statement') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-invoice-dollar text-xl mr-4"></i>
+            <span>Income Statement</span>
+          </a>
+        </li>
+
+        <!-- Cash Flow Statement -->
+        <li class="relative">
+          <a href="{{ route('accounting.cash-flow') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-water text-xl mr-4"></i>
+            <span>Cash Flow Statement</span>
+          </a>
+        </li>
+
         <!-- Invoices -->
         <li class="relative">
           <a href="{{ route('accounting.invoices.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -266,7 +292,7 @@
         </li>
       @endif
 
-      @if(in_array(auth()->user()->role, ['Admin', 'Receptionist']))
+      @if(in_array(auth()->user()->role, ['Admin', 'Receptionist', 'Accountant']))
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Reception</li>
         
         <!-- Patients -->
@@ -344,6 +370,14 @@
 
       @if(auth()->user()->role === 'Doctor')
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Clinical</li>
+        
+        <!-- Dashboard -->
+        <li class="relative" data-menu-text="Dashboard">
+          <a href="{{ route('dashboard') }}" class="relative flex items-center rounded-xl bg-gray-900 py-3 pl-4 text-sm text-white hover:bg-gray-700 transition">
+            <i class="fas fa-tachometer-alt text-xl mr-4"></i>
+            <span>Dashboard</span>
+          </a>
+        </li>
         
         <!-- My Appointments -->
         <li class="relative">

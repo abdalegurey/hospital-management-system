@@ -71,8 +71,11 @@ class PatientController extends Controller
         $patient->load([
             'appointments.doctor',
             'prescriptions.doctor',
-            'labTests.doctor',
+            'labRequests.doctor',
+            'radiologyRequests.doctor',
             'surgeries.doctor',
+            'admissions.doctor',
+            'emergencyBillings',
         ]);
 
         return view('patients.show', [
@@ -396,6 +399,83 @@ class PatientController extends Controller
             ]);
         }
 
+        // 8. Prescriptions
+        $prescriptions = \App\Models\Prescription::with(['doctor', 'pharmacyInvoice', 'medicines'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $prescriptions->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $prescriptions->whereDate('created_at', '<=', $dateTo);
+        }
+        $prescriptions = $prescriptions->get();
+        
+        foreach ($prescriptions as $prescription) {
+            // Get medicines from prescription
+            $medicinesData = $prescription->medicines_data ?? [];
+            $pharmacyInvoice = $prescription->pharmacyInvoice;
+            
+            // Calculate total amount from pharmacy invoice if exists, otherwise from medicines
+            $totalAmount = 0;
+            if ($pharmacyInvoice) {
+                $totalAmount = $pharmacyInvoice->grand_total ?? $pharmacyInvoice->total_amount ?? 0;
+            } else {
+                // Calculate from medicines_data if available
+                foreach ($medicinesData as $medicine) {
+                    $medicineModel = \App\Models\Medicine::where('name', $medicine['name'] ?? '')->first();
+                    $price = $medicineModel->unit_price ?? 0;
+                    $quantity = $medicine['quantity'] ?? 1;
+                    $totalAmount += $price * $quantity;
+                }
+            }
+            
+            // If prescription has medicines, show each medicine as a separate entry
+            if (!empty($medicinesData)) {
+                foreach ($medicinesData as $medicine) {
+                    $medicineModel = \App\Models\Medicine::where('name', $medicine['name'] ?? '')->first();
+                    $unitPrice = $medicineModel->unit_price ?? 0;
+                    $quantity = $medicine['quantity'] ?? 1;
+                    $itemTotal = $unitPrice * $quantity;
+                    
+                    // Calculate proportional discount and paid amount per item
+                    $proportionalDiscount = 0;
+                    $proportionalPaid = 0;
+                    if ($pharmacyInvoice && $totalAmount > 0) {
+                        $proportionalDiscount = ($itemTotal / $totalAmount) * ($pharmacyInvoice->discount ?? 0);
+                        $proportionalPaid = ($itemTotal / $totalAmount) * ($pharmacyInvoice->amount_paid ?? 0);
+                    }
+                    
+                    $allServices->push([
+                        'type' => 'Prescription',
+                        'service_name' => ($medicine['name'] ?? 'Medicine') . ' (' . ($medicine['dosage'] ?? 'N/A') . ')',
+                        'date' => $prescription->created_at,
+                        'amount' => $unitPrice,
+                        'quantity' => $quantity,
+                        'total_amount' => $itemTotal - $proportionalDiscount,
+                        'discount' => $proportionalDiscount,
+                        'paid_amount' => $proportionalPaid,
+                        'payment_status' => $pharmacyInvoice ? ($pharmacyInvoice->payment_status ?? 'unpaid') : 'Pending',
+                        'reference_id' => 'PRES-' . $prescription->id,
+                        'reference' => $prescription,
+                    ]);
+                }
+            } else {
+                // If no medicines data, show prescription as a single entry
+                $allServices->push([
+                    'type' => 'Prescription',
+                    'service_name' => 'Prescription' . ($prescription->diagnosis ? ' - ' . substr($prescription->diagnosis, 0, 30) : ''),
+                    'date' => $prescription->created_at,
+                    'amount' => $totalAmount,
+                    'total_amount' => $totalAmount - ($pharmacyInvoice ? ($pharmacyInvoice->discount ?? 0) : 0),
+                    'discount' => $pharmacyInvoice ? ($pharmacyInvoice->discount ?? 0) : 0,
+                    'paid_amount' => $pharmacyInvoice ? ($pharmacyInvoice->amount_paid ?? 0) : 0,
+                    'payment_status' => $pharmacyInvoice ? ($pharmacyInvoice->payment_status ?? 'unpaid') : 'Pending',
+                    'reference_id' => 'PRES-' . $prescription->id,
+                    'reference' => $prescription,
+                ]);
+            }
+        }
+
         // Apply service type filter
         if ($serviceTypeFilter !== 'all') {
             $allServices = $allServices->filter(function ($service) use ($serviceTypeFilter) {
@@ -716,6 +796,83 @@ class PatientController extends Controller
                 'reference_id' => $appointment->global_appointment_code ?? 'APT-' . $appointment->id,
                 'reference' => $appointment,
             ]);
+        }
+
+        // 8. Prescriptions
+        $prescriptions = \App\Models\Prescription::with(['doctor', 'pharmacyInvoice', 'medicines'])
+            ->where('patient_id', $patient->id);
+        if ($dateFrom) {
+            $prescriptions->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $prescriptions->whereDate('created_at', '<=', $dateTo);
+        }
+        $prescriptions = $prescriptions->get();
+        
+        foreach ($prescriptions as $prescription) {
+            // Get medicines from prescription
+            $medicinesData = $prescription->medicines_data ?? [];
+            $pharmacyInvoice = $prescription->pharmacyInvoice;
+            
+            // Calculate total amount from pharmacy invoice if exists, otherwise from medicines
+            $totalAmount = 0;
+            if ($pharmacyInvoice) {
+                $totalAmount = $pharmacyInvoice->grand_total ?? $pharmacyInvoice->total_amount ?? 0;
+            } else {
+                // Calculate from medicines_data if available
+                foreach ($medicinesData as $medicine) {
+                    $medicineModel = \App\Models\Medicine::where('name', $medicine['name'] ?? '')->first();
+                    $price = $medicineModel->unit_price ?? 0;
+                    $quantity = $medicine['quantity'] ?? 1;
+                    $totalAmount += $price * $quantity;
+                }
+            }
+            
+            // If prescription has medicines, show each medicine as a separate entry
+            if (!empty($medicinesData)) {
+                foreach ($medicinesData as $medicine) {
+                    $medicineModel = \App\Models\Medicine::where('name', $medicine['name'] ?? '')->first();
+                    $unitPrice = $medicineModel->unit_price ?? 0;
+                    $quantity = $medicine['quantity'] ?? 1;
+                    $itemTotal = $unitPrice * $quantity;
+                    
+                    // Calculate proportional discount and paid amount per item
+                    $proportionalDiscount = 0;
+                    $proportionalPaid = 0;
+                    if ($pharmacyInvoice && $totalAmount > 0) {
+                        $proportionalDiscount = ($itemTotal / $totalAmount) * ($pharmacyInvoice->discount ?? 0);
+                        $proportionalPaid = ($itemTotal / $totalAmount) * ($pharmacyInvoice->amount_paid ?? 0);
+                    }
+                    
+                    $allServices->push([
+                        'type' => 'Prescription',
+                        'service_name' => ($medicine['name'] ?? 'Medicine') . ' (' . ($medicine['dosage'] ?? 'N/A') . ')',
+                        'date' => $prescription->created_at,
+                        'amount' => $unitPrice,
+                        'quantity' => $quantity,
+                        'total_amount' => $itemTotal - $proportionalDiscount,
+                        'discount' => $proportionalDiscount,
+                        'paid_amount' => $proportionalPaid,
+                        'payment_status' => $pharmacyInvoice ? ($pharmacyInvoice->payment_status ?? 'unpaid') : 'Pending',
+                        'reference_id' => 'PRES-' . $prescription->id,
+                        'reference' => $prescription,
+                    ]);
+                }
+            } else {
+                // If no medicines data, show prescription as a single entry
+                $allServices->push([
+                    'type' => 'Prescription',
+                    'service_name' => 'Prescription' . ($prescription->diagnosis ? ' - ' . substr($prescription->diagnosis, 0, 30) : ''),
+                    'date' => $prescription->created_at,
+                    'amount' => $totalAmount,
+                    'total_amount' => $totalAmount - ($pharmacyInvoice ? ($pharmacyInvoice->discount ?? 0) : 0),
+                    'discount' => $pharmacyInvoice ? ($pharmacyInvoice->discount ?? 0) : 0,
+                    'paid_amount' => $pharmacyInvoice ? ($pharmacyInvoice->amount_paid ?? 0) : 0,
+                    'payment_status' => $pharmacyInvoice ? ($pharmacyInvoice->payment_status ?? 'unpaid') : 'Pending',
+                    'reference_id' => 'PRES-' . $prescription->id,
+                    'reference' => $prescription,
+                ]);
+            }
         }
 
         // Apply service type filter
