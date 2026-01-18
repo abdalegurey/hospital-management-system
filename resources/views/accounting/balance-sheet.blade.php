@@ -15,16 +15,23 @@
                 @endif
             </div>
             <div class="flex gap-3">
-                @if(isset($balanceSheet) && $balanceSheet && isset($balanceSheet['is_balanced']) && $balanceSheet['is_balanced'])
+                @if(isset($balanceSheet) && $balanceSheet)
+                <a href="{{ route('accounting.balance-sheet.excel', ['as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
+                   class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700"
+                   title="Export to Excel">
+                    <i class="fas fa-file-excel mr-2"></i>Export Excel
+                </a>
+                @if(isset($balanceSheet['is_balanced']) && $balanceSheet['is_balanced'])
                 <a href="{{ route('accounting.balance-sheet.pdf', ['as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                    class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
                    target="_blank">
                     <i class="fas fa-file-pdf mr-2"></i>Export PDF
                 </a>
                 @else
-                <button disabled class="px-4 py-2 bg-gray-400 text-white rounded cursor-not-allowed" title="Cannot export: Balance Sheet error or not balanced">
+                <button disabled class="px-4 py-2 bg-gray-400 text-white rounded cursor-not-allowed" title="Cannot export PDF: Balance Sheet not balanced">
                     <i class="fas fa-file-pdf mr-2"></i>Export PDF (Disabled)
                 </button>
+                @endif
                 @endif
                 <a href="{{ route('accounting.dashboard') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
                     <i class="fas fa-arrow-left mr-2"></i>Back
@@ -122,7 +129,7 @@
                                 @foreach($balanceSheet['assets']['current_assets']['cash']['cash_accounts'] as $account)
                                 <div class="flex justify-between text-sm text-gray-600 ml-2 mb-1">
                                     <span>
-                                        <a href="{{ route('financial-accounts.show', $account->id) }}" 
+                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'account', 'id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                            class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                             {{ $account->account_name }}
                                         </a>
@@ -144,7 +151,7 @@
                                 @foreach($balanceSheet['assets']['current_assets']['cash']['bank_accounts'] as $account)
                                 <div class="flex justify-between text-sm text-gray-600 ml-2 mb-1">
                                     <span>
-                                        <a href="{{ route('financial-accounts.show', $account->id) }}" 
+                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'account', 'id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                            class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                             {{ $account->account_name }}
                                         </a>
@@ -166,7 +173,7 @@
                                 @foreach($balanceSheet['assets']['current_assets']['cash']['mobile_accounts'] as $account)
                                 <div class="flex justify-between text-sm text-gray-600 ml-2 mb-1">
                                     <span>
-                                        <a href="{{ route('financial-accounts.show', $account->id) }}" 
+                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'account', 'id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                            class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                             {{ $account->account_name }}
                                         </a>
@@ -188,7 +195,7 @@
                                 @foreach($balanceSheet['assets']['current_assets']['cash']['other_accounts'] as $account)
                                 <div class="flex justify-between text-sm text-gray-600 ml-2 mb-1">
                                     <span>
-                                        <a href="{{ route('financial-accounts.show', $account->id) }}" 
+                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'account', 'id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                            class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                             {{ $account->account_name }}
                                         </a>
@@ -217,7 +224,7 @@
                                 @if(isset($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']))
                                     <div class="flex justify-between text-sm text-gray-600">
                                         <span>
-                                            <a href="{{ route('appointments.index') }}?payment_status[]=Unpaid&payment_status[]=Partial" 
+                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_appointments', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                                class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                                 Appointments
                                             </a>
@@ -226,7 +233,7 @@
                                     </div>
                                     <div class="flex justify-between text-sm text-gray-600">
                                         <span>
-                                            <a href="{{ route('lab-requests.index') }}?payment_status[]=Unpaid&payment_status[]=Partial&payment_status[]=Pending Payment" 
+                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_lab', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                                class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                                 Lab Requests
                                             </a>
@@ -235,7 +242,7 @@
                                     </div>
                                     <div class="flex justify-between text-sm text-gray-600">
                                         <span>
-                                            <a href="{{ route('radiology.requests.index') }}?payment_status[]=Unpaid&payment_status[]=Partial&payment_status[]=Pending Payment" 
+                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_radiology', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                                class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                                 Radiology Requests
                                             </a>
@@ -244,7 +251,7 @@
                                     </div>
                                     <div class="flex justify-between text-sm text-gray-600">
                                         <span>
-                                            <a href="{{ route('surgery-payments.index') }}?payment_status[]=pending&payment_status[]=partially_paid&payment_status[]=Partial" 
+                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_surgery', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                                class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                                 Surgeries
                                             </a>
@@ -253,7 +260,7 @@
                                     </div>
                                     <div class="flex justify-between text-sm text-gray-600">
                                         <span>
-                                            <a href="{{ route('admissions.index') }}?payment_status[]=Unpaid&payment_status[]=Partial&payment_status[]=Pending Payment" 
+                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_admissions', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                                class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                                 Admissions
                                             </a>
@@ -263,7 +270,7 @@
                                     @if($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['pharmacy'] > 0)
                                     <div class="flex justify-between text-sm text-gray-600">
                                         <span>
-                                            <a href="{{ route('pharmacist.invoices') }}?payment_status[]=unpaid&payment_status[]=partially_paid" 
+                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_pharmacy', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                                class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                                 Pharmacy
                                             </a>
@@ -274,7 +281,7 @@
                                     @if($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['emergency'] > 0)
                                     <div class="flex justify-between text-sm text-gray-600">
                                         <span>
-                                            <a href="{{ route('emergency-billings.index') }}?payment_status[]=Unpaid&payment_status[]=Partial" 
+                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_emergency', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                                class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                                 Emergency Services
                                             </a>
@@ -295,7 +302,7 @@
                         <div class="mb-4">
                             <div class="flex justify-between text-gray-700">
                                 <span class="font-semibold">
-                                        <a href="{{ route('pharmacist.inventory') }}" 
+                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'inventory', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                        class="text-blue-600 hover:text-blue-800 hover:underline">
                                         Inventory Assets
                                     </a>
@@ -315,7 +322,7 @@
                     <!-- Fixed Assets -->
                     <div class="px-6 pb-6">
                         <h3 class="text-lg font-bold text-blue-600 mb-4 border-b-2 border-blue-200 pb-2">
-                            <a href="{{ route('accounting.assets.index') }}" 
+                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'fixed_assets', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                class="text-blue-600 hover:text-blue-800 hover:underline">
                                 Non-Current Assets (Fixed Assets)
                             </a>
@@ -364,7 +371,12 @@
                         <!-- Accounts Payable -->
                         <div class="mb-4">
                             <div class="flex justify-between items-center mb-2">
-                                <span class="font-semibold text-gray-700">Accounts Payable</span>
+                                <span class="font-semibold text-gray-700">
+                                    <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ap_supplier', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
+                                       class="text-blue-600 hover:text-blue-800 hover:underline">
+                                        Accounts Payable
+                                    </a>
+                                </span>
                             </div>
                             @if(isset($balanceSheet['liabilities']['current_liabilities']['accounts_payable']['breakdown']) && count($balanceSheet['liabilities']['current_liabilities']['accounts_payable']['breakdown']) > 0)
                             <div class="ml-4 space-y-1 mb-2">
@@ -377,7 +389,7 @@
                                     @foreach($supplierBreakdown as $supplier)
                                     <div class="flex justify-between text-sm text-gray-600">
                                         <span>
-                                            <a href="{{ route('inventory.suppliers.index') }}" 
+                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ap_supplier', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                                class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                                 {{ $supplier['supplier'] }}
                                             </a>
@@ -391,7 +403,7 @@
                                     @foreach($payableInvoicesBreakdown as $invoice)
                                     <div class="flex justify-between text-sm text-gray-600">
                                         <span>
-                                            <a href="{{ route('payable-invoices.index', ['payment_status' => ['Unpaid', 'Partial']]) }}" 
+                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ap_supplier', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                                class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
                                                 {{ $invoice['supplier'] }} ({{ $invoice['invoice_number'] ?? 'Invoice' }})
                                             </a>
@@ -404,7 +416,7 @@
                             @endif
                             <div class="flex justify-between font-semibold text-gray-800 ml-4 pt-2 border-t">
                                 <span>
-                                    <a href="{{ route('payable-invoices.index', ['payment_status' => ['Unpaid', 'Partial']]) }}" 
+                                    <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ap_supplier', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                        class="text-blue-600 hover:text-blue-800 hover:underline">
                                         Total Accounts Payable
                                     </a>
@@ -448,7 +460,12 @@
                     </div>
                     
                     <div class="p-6">
-                        <h3 class="text-lg font-bold text-green-600 mb-4 border-b-2 border-green-200 pb-2">Owner's Equity</h3>
+                        <h3 class="text-lg font-bold text-green-600 mb-4 border-b-2 border-green-200 pb-2">
+                            <a href="{{ route('accounting.income-statement', ['as_of_date' => $balanceSheet['as_of_date']]) }}" 
+                               class="text-green-600 hover:text-green-800 hover:underline">
+                                Owner's Equity
+                            </a>
+                        </h3>
                         
                         <div class="space-y-3">
                             @if($balanceSheet['equity']['owner_capital'] > 0)
@@ -458,21 +475,16 @@
                             </div>
                             @endif
                             
-                            <div class="flex justify-between text-gray-700">
-                                <span class="font-semibold">Total Revenue (All Time)</span>
-                                <span class="font-mono text-green-600">${{ number_format($balanceSheet['equity']['retained_earnings']['total_revenue'], 2) }}</span>
-                            </div>
-                            
-                            <div class="flex justify-between text-gray-700">
-                                <span class="font-semibold">Total Expenses (All Time)</span>
-                                <span class="font-mono text-red-600">-${{ number_format($balanceSheet['equity']['retained_earnings']['total_expenses'], 2) }}</span>
-                            </div>
-                            
                             <div class="flex justify-between font-bold text-green-700 pt-3 border-t-2">
-                                <span>Retained Earnings</span>
-                                <span class="font-mono">${{ number_format($balanceSheet['equity']['retained_earnings']['net_earnings'], 2) }}</span>
+                                <span>
+                                    <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'retained_earnings', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
+                                       class="text-green-700 hover:text-green-900 hover:underline">
+                                        Retained Earnings
+                                    </a>
+                                </span>
+                                <span class="font-mono">${{ number_format($balanceSheet['equity']['retained_earnings']['net_profit'] ?? $balanceSheet['equity']['retained_earnings']['net_earnings'] ?? 0, 2) }}</span>
                             </div>
-                            <p class="text-xs text-gray-500 mt-1">Retained Earnings = Revenue - Expenses</p>
+                            <p class="text-xs text-gray-500 mt-1">Retained Earnings = Revenue - Expenses (as of {{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('M d, Y') }})</p>
                         </div>
                     </div>
                     

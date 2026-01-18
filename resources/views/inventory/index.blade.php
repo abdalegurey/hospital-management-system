@@ -237,9 +237,16 @@
                             $totalSold = $medicine->quantity_sold ?? 0;
                             $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
                             $sellingPrice = $medicine->selling_price ?? $medicine->unit_price ?? 0;
+                            
+                            // Total Cost = Cost of items SOLD (Cost of Sales for this item)
+                            // This represents the actual cost of goods sold, not total purchase cost
+                            $totalCost = $purchasePrice * $totalSold;
+                            
+                            // Total Purchase Cost = Cost of all items purchased (for reference)
                             $totalPurchaseCost = $purchasePrice * $totalPurchased;
+                            
                             $totalSellingValue = $sellingPrice * $totalSold;
-                            $totalProfit = $totalSellingValue - ($purchasePrice * $totalSold);
+                            $totalProfit = $totalSellingValue - $totalCost;
                             $profitPerItem = $sellingPrice - $purchasePrice;
                             
                             // Get category (Pharmacy or Supermarket)
@@ -265,7 +272,7 @@
                             @can('inventory.view_profit')
                             <td class="px-4 py-4 text-right text-gray-700">${{ number_format($medicine->average_purchase_price ?? $medicine->cost ?? 0, 2) }}</td>
                             <td class="px-4 py-4 text-right text-gray-700">${{ number_format($medicine->selling_price ?? $medicine->unit_price ?? 0, 2) }}</td>
-                            <td class="px-4 py-4 text-right text-gray-700">${{ number_format($totalPurchaseCost, 2) }}</td>
+                            <td class="px-4 py-4 text-right text-gray-700 font-semibold">${{ number_format($totalCost, 2) }}</td>
                             <td class="px-4 py-4 text-right font-semibold text-green-600">${{ number_format($totalSellingValue, 2) }}</td>
                             <td class="px-4 py-4 text-right font-semibold text-purple-600">${{ number_format($totalProfit, 2) }}</td>
                             <td class="px-4 py-4 text-right font-semibold text-purple-600">${{ number_format($profitPerItem, 2) }}</td>

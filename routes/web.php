@@ -533,6 +533,8 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/dashboard', [App\Http\Controllers\AccountingController::class, 'dashboard'])->name('dashboard');
         Route::get('/balance-sheet', [App\Http\Controllers\AccountingController::class, 'balanceSheet'])->name('balance-sheet');
         Route::get('/balance-sheet/pdf', [App\Http\Controllers\AccountingController::class, 'balanceSheetPdf'])->name('balance-sheet.pdf');
+        Route::get('/balance-sheet/excel', [App\Http\Controllers\AccountingController::class, 'balanceSheetExcel'])->name('balance-sheet.excel');
+        Route::get('/balance-sheet/transactions', [App\Http\Controllers\AccountingController::class, 'balanceSheetTransactions'])->name('balance-sheet.transactions');
         // Assets Management
         Route::resource('assets', App\Http\Controllers\AssetController::class)->names([
             'index' => 'assets.index',

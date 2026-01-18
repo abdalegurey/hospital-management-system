@@ -216,27 +216,53 @@ tr:nth-child(even) {
 
 <!-- PAYMENT SUMMARY -->
 @if($canSeeFinancials ?? false)
+@php
+    // Ensure we have billing data - recalculate if needed
+    if (!isset($wardSubtotal) || !isset($equipmentTotal) || !isset($totalAmount)) {
+        $billingService = app(\App\Services\AdmissionBillingService::class);
+        $billing = $billingService->calculateBill($admission);
+        $wardSubtotal = $billing['ward_subtotal'] ?? 0;
+        $equipmentTotal = $billing['equipment_total'] ?? 0;
+        $discount = $billing['discount'] ?? 0;
+        $totalAmount = $billing['total_amount'] ?? 0;
+        $amountPaid = $billing['amount_paid'] ?? 0;
+        $balance = $billing['balance'] ?? 0;
+    } else {
+        $discount = $discount ?? 0;
+    }
+    $subtotal = $wardSubtotal + $equipmentTotal;
+@endphp
 <div class="section">
     <div class="section-title">Payment Summary</div>
     <table>
         <tr>
             <td>Ward Charges</td>
-            <td class="text-right">${{ number_format($wardSubtotal ?? 0,2) }}</td>
+            <td class="text-right">${{ number_format($wardSubtotal, 2) }}</td>
             <td>Equipment</td>
-            <td class="text-right">${{ number_format($equipmentTotal ?? 0,2) }}</td>
+            <td class="text-right">${{ number_format($equipmentTotal, 2) }}</td>
         </tr>
+        @if($discount > 0)
+        <tr>
+            <td><strong>Subtotal</strong></td>
+            <td class="text-right"><strong>${{ number_format($subtotal, 2) }}</strong></td>
+            <td>Discount</td>
+            <td class="text-right" style="color:#059669;">
+                -${{ number_format($discount, 2) }}
+            </td>
+        </tr>
+        @endif
         <tr>
             <td><strong>Total</strong></td>
-            <td class="text-right"><strong>${{ number_format($totalAmount,2) }}</strong></td>
+            <td class="text-right"><strong>${{ number_format($totalAmount, 2) }}</strong></td>
             <td>Paid</td>
             <td class="text-right" style="color:#059669;">
-                ${{ number_format($amountPaid,2) }}
+                ${{ number_format($amountPaid, 2) }}
             </td>
         </tr>
         <tr>
             <td colspan="3"><strong>Balance</strong></td>
             <td class="text-right" style="color:#dc2626;">
-                ${{ number_format($balance,2) }}
+                ${{ number_format($balance, 2) }}
             </td>
         </tr>
     </table>

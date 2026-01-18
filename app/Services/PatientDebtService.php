@@ -263,8 +263,17 @@ class PatientDebtService
      */
     protected function getAdmissionDebts(array $filters = []): Collection
     {
-        $query = Admission::with(['patient', 'doctor', 'paymentReceivedBy', 'ward'])
-            ->whereIn('payment_status', ['Unpaid', 'Partial']);
+        // Include all admissions and filter by calculated balance (more accurate than payment_status alone)
+        $query = Admission::with(['patient', 'doctor', 'paymentReceivedBy', 'ward', 'equipmentUsages.equipment'])
+            ->where(function($q) {
+                // Include unpaid/partial by status OR by balance calculation
+                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment'])
+                  ->orWhere(function($q2) {
+                      // Also include if balance > 0 (using stored values as fallback)
+                      $q2->whereColumn('amount_paid', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
+                         ->orWhere('amount_paid', 0);
+                  });
+            });
 
         // Apply filters
         if (isset($filters['patient_id'])) {
@@ -273,7 +282,7 @@ class PatientDebtService
 
         if (isset($filters['payment_status'])) {
             $statusMap = [
-                'unpaid' => ['Unpaid'],
+                'unpaid' => ['Unpaid', 'Pending Payment'],
                 'partial' => ['Partial'],
             ];
             if (isset($statusMap[$filters['payment_status']])) {
@@ -290,20 +299,31 @@ class PatientDebtService
         }
 
         return $query->get()->map(function ($admission) {
-            // For admissions, total_amount should already account for discount
-            // But let's use the billing service to ensure accuracy
+            // For admissions, always use the billing service to ensure accurate calculation
+            // This recalculates days, ward charges, equipment costs, and applies discounts
             try {
                 $billingService = app(\App\Services\AdmissionBillingService::class);
                 $billing = $billingService->calculateBill($admission);
-                $totalAmount = (float)($billing['total_amount'] ?? $admission->total_amount ?? 0);
-                $paidAmount = (float)($billing['amount_paid'] ?? $admission->amount_paid ?? 0);
+                $totalAmount = (float)($billing['total_amount'] ?? 0);
+                $paidAmount = (float)($billing['amount_paid'] ?? 0);
                 $balance = (float)($billing['balance'] ?? max(0, $totalAmount - $paidAmount));
             } catch (\Exception $e) {
                 // Fallback to direct calculation if billing service fails
                 $totalAmount = (float)($admission->total_amount ?? 0);
+                $discount = (float)($admission->discount ?? 0);
                 $paidAmount = (float)($admission->amount_paid ?? 0);
-                $balance = max(0, $totalAmount - $paidAmount);
+                // Apply discount if not already accounted for in total_amount
+                $amountAfterDiscount = max(0, $totalAmount - $discount);
+                $balance = max(0, $amountAfterDiscount - $paidAmount);
             }
+
+            // Skip if balance is 0 or less (fully paid)
+            if ($balance <= 0.01) {
+                return null;
+            }
+
+            // Determine payment status based on actual balance calculation
+            $actualPaymentStatus = ($balance <= 0.01) ? 'Paid' : (($paidAmount > 0) ? 'Partial' : 'Unpaid');
 
             return [
                 'id' => $admission->id,
@@ -315,11 +335,11 @@ class PatientDebtService
                 'total_amount' => $totalAmount,
                 'paid_amount' => $paidAmount,
                 'balance' => max(0, $balance),
-                'payment_status' => $this->normalizePaymentStatus($admission->payment_status),
+                'payment_status' => $this->normalizePaymentStatus($actualPaymentStatus),
                 'date' => $admission->created_at ?? now(),
                 'model' => $admission,
             ];
-        });
+        })->filter(); // Remove null values (fully paid admissions)
     }
 
     /**

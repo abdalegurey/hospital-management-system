@@ -13,7 +13,9 @@ class Asset extends Model
     protected $fillable = [
         'name',
         'category',
+        'asset_type',
         'purchase_date',
+        'acquisition_date',
         'purchase_cost',
         'useful_life_years',
         'depreciation_method',
@@ -27,12 +29,32 @@ class Asset extends Model
 
     protected $casts = [
         'purchase_date' => 'date',
+        'acquisition_date' => 'date',
         'purchase_cost' => 'decimal:2',
         'salvage_value' => 'decimal:2',
     ];
 
     public const STATUS_ACTIVE = 'active';
     public const STATUS_DISPOSED = 'disposed';
+    
+    public const ASSET_TYPE_OPENING = 'opening_asset';
+    public const ASSET_TYPE_PURCHASED = 'purchased_asset';
+    
+    /**
+     * Check if this is an opening asset (pre-system)
+     */
+    public function isOpeningAsset(): bool
+    {
+        return $this->asset_type === self::ASSET_TYPE_OPENING;
+    }
+    
+    /**
+     * Check if this is a purchased asset (post-system)
+     */
+    public function isPurchasedAsset(): bool
+    {
+        return $this->asset_type === self::ASSET_TYPE_PURCHASED;
+    }
 
     /*
      * Relationships

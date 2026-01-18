@@ -28,12 +28,13 @@ class AdmissionBillingService
         // If patient is discharged and total_amount is set, recalculate components correctly
         if (in_array($admission->status, ['Discharged', 'Early Discharge']) && $admission->discharge_date && $admission->total_amount > 0) {
             // For discharged patients, recalculate components based on actual discharge date
-            // Count calendar days: Dec 22 to Dec 23 = 2 days
+            // Count actual days stayed: Jan 13 to Jan 15 = 2 days (Jan 13-14, Jan 14-15)
             $admissionDate = $admission->admission_date;
             $dischargeDate = $admission->discharge_date;
             $start = $admissionDate->copy()->startOfDay();
             $end = $dischargeDate->copy()->startOfDay();
-            $nights = max(1, $start->diffInDays($end) + 1); // Add 1 to count both start and end days
+            // diffInDays already gives correct count: Jan 13 to Jan 15 = 2 days
+            $nights = max(1, $start->diffInDays($end));
             
             // Recalculate ward subtotal: nights × nightly_rate
             $wardSubtotal = $nights * $nightlyRate;
@@ -70,10 +71,31 @@ class AdmissionBillingService
             // Use recalculated components directly - they match what was calculated during discharge
         } else {
             // Calculate dynamically for non-discharged patients
+            // Recalculate everything based on current dates to ensure accuracy
             $wardSubtotal = $nights * $nightlyRate;
-            $equipmentTotal = $admission->equipmentUsages->sum(function($usage) {
-                return (float)($usage->total_cost ?? 0);
-            });
+            
+            // Recalculate equipment costs based on current duration (not stored total_cost)
+            $equipmentTotal = 0;
+            foreach ($admission->equipmentUsages as $usage) {
+                $equipment = $usage->equipment;
+                if (!$equipment) {
+                    continue;
+                }
+                
+                // Calculate usage duration based on admission → now or expected discharge
+                if ($usage->usage_type === 'per_day') {
+                    // Equipment used per day: multiply price by total days
+                    $usageDuration = $nights;
+                } else {
+                    // Equipment used per hour: multiply price by total hours
+                    $usageDuration = $nights * 24; // Convert days to hours
+                }
+                
+                // Compute: equipment_cost = equipment_price × usage_duration
+                $equipmentCost = $equipment->rental_price * $usageDuration;
+                $equipmentTotal += $equipmentCost;
+            }
+            
             $subtotal = $wardSubtotal + $equipmentTotal;
             $totalAmount = max(0, $subtotal - ((float)$admission->discount ?? 0));
         }

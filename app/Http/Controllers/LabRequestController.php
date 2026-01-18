@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use PDF;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class LabRequestController extends Controller
 {
@@ -482,7 +482,7 @@ class LabRequestController extends Controller
 
         // ✅ Automatically mark the parent lab result as "served" if this is an additional lab request
         if ($labRequest->returned_lab_result_id) {
-            $parentLabResult = \App\Models\LabRequest::find($labRequest->returned_lab_result_id);
+            $parentLabResult = LabRequest::find($labRequest->returned_lab_result_id);
             if ($parentLabResult && $parentLabResult->isProcessed()) {
                 // The status is automatically "served" now since an additional lab request exists
                 // This ensures the parent lab result will show as "served" in the UI
@@ -773,7 +773,7 @@ class LabRequestController extends Controller
                 patientId: $labRequest->patient_id,
                 doctorId: $labRequest->doctor_id,
                 paymentMethod: $validated['payment_method'] ?? null,
-                description: "Lab Request #{$labRequest->id} Payment" . ($discount > 0 ? " (Original: ₹" . number_format($labRequest->total_amount, 2) . ", Discount: -₹" . number_format($discount, 2) . ", Final: ₹" . number_format($transactionAmount, 2) . ")" : ""),
+                description: "Lab Request #{$labRequest->id} Payment" . ($discount > 0 ? " (Original: ₹" . number_format($labRequest->total_amount ?? 0, 2) . ", Discount: -₹" . number_format($discount ?? 0, 2) . ", Final: ₹" . number_format($transactionAmount ?? 0, 2) . ")" : ""),
                 notes: ($validated['payment_notes'] ?? '') . ($existingTransactions->count() > 0 ? ' (Updated - ' . $existingTransactions->count() . ' previous transaction(s) reversed)' : '')
             );
         }
@@ -977,7 +977,7 @@ class LabRequestController extends Controller
         // Load all necessary relationships for lab request data
         $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'appointment.doctor']);
         
-        $pdf = PDF::loadView('lab-requests.pdf', compact('labRequest'))
+        $pdf = Pdf::loadView('lab-requests.pdf', compact('labRequest'))
             ->setPaper('a5', 'portrait');
         
         $fileName = 'Lab_Request_' . $labRequest->id . '.pdf';
@@ -1028,7 +1028,7 @@ class LabRequestController extends Controller
             'additionalLabRequests.tests'
         ]);
         
-        $pdf = PDF::loadView('lab-requests.pdf-served-details', compact('labRequest'))
+        $pdf = Pdf::loadView('lab-requests.pdf-served-details', compact('labRequest'))
             ->setPaper('a5', 'landscape')
             ->setOption('enable-local-file-access', true)
             ->setOption('isRemoteEnabled', false);
@@ -1044,7 +1044,7 @@ class LabRequestController extends Controller
         $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
         
         $pdf = PDF::loadView('lab-requests.invoice-pdf', compact('labRequest'))
-            ->setPaper('a5', 'landscape');
+            ->setPaper('a5', 'portrait');
         
         return $pdf->stream('Lab_Invoice_' . $labRequest->id . '.pdf');
     }
@@ -1071,7 +1071,7 @@ class LabRequestController extends Controller
         $labRequest->load(['patient', 'doctor', 'labResults.labTest', 'labResults.technician']);
         
         $pdf = PDF::loadView('lab-results.pdf', compact('labRequest'))
-            ->setPaper('a5', 'landscape');
+            ->setPaper('a5', 'portrait');
         
         return $pdf->stream('Lab_Results_' . $labRequest->id . '.pdf');
     }

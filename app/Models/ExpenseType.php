@@ -11,6 +11,7 @@ class ExpenseType extends Model
 
     protected $fillable = [
         'expense_name',
+        'category', // operational, salary, professional_fees, supplier
         'status',
         'created_by',
     ];

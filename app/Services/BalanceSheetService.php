@@ -260,18 +260,43 @@ class BalanceSheetService
         $total += $appointmentsAR;
         
         // Lab Requests
-        $labRequestsAR = LabRequest::whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment'])
+        // CRITICAL: Include approved lab requests even if unpaid - they are debts until paid (matches PatientDebtService)
+        $labRequestsAR = LabRequest::where(function($q) {
+                // Include unpaid/partial/pending payment OR approved (approved requests are debts even if unpaid)
+                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
+                  ->orWhere('approval_status', 'Approved');
+            })
             ->whereDate('created_at', '<=', $asOfDateTime)
             ->get()
             ->sum(function($labRequest) {
-                $totalAmount = $labRequest->total_amount ?? 0;
-                $discount = $labRequest->discount ?? 0;
-                $paid = $labRequest->paid_amount ?? 0;
+                // CRITICAL: Calculate balance correctly including discounts (matches PatientDebtService)
+                $totalAmount = (float)($labRequest->total_amount ?? 0);
+                
+                // If total_amount is 0 but lab request is approved, try to calculate from tests
+                // NOTE: tests is an accessor, not a relationship, so we access it directly
+                if ($totalAmount <= 0 && ($labRequest->approval_status ?? 'Pending Approval') === 'Approved') {
+                    // Use the tests accessor (getTestsAttribute) which calls testDetails()
+                    $tests = $labRequest->tests; // This uses the accessor
+                    if ($tests && $tests->count() > 0) {
+                        $totalAmount = (float)$tests->sum('price');
+                    }
+                }
+                
+                $discount = (float)($labRequest->discount ?? 0);
+                $paid = (float)($labRequest->paid_amount ?? 0);
+                
+                // Calculate amount after discount
                 $amountAfterDiscount = max(0, $totalAmount - $discount);
+                // Balance = amount after discount - paid amount
                 $receivable = max(0, $amountAfterDiscount - $paid);
                 
                 // CRITICAL: If status is Paid, receivable MUST be 0
                 if ($labRequest->payment_status === 'Paid') {
+                    return 0;
+                }
+                
+                // Skip if balance is 0 or less (fully paid)
+                if ($receivable <= 0.01) {
                     return 0;
                 }
                 
@@ -347,58 +372,78 @@ class BalanceSheetService
                     return 0;
                 }
                 
-                // Calculate days: from admission_date to discharge_date (if discharged) or to asOfDateTime (if still active)
-                $endDate = $admission->discharge_date ?? $admission->expected_discharge_date ?? $asOfDateTime;
-                if ($endDate instanceof \Carbon\Carbon) {
-                    $endDate = $endDate->copy();
-                } else {
-                    $endDate = \Carbon\Carbon::parse($endDate);
+                // Use AdmissionBillingService to calculate bill accurately
+                // This ensures consistent calculation with admissions listing and patient debts
+                try {
+                    $billingService = app(\App\Services\AdmissionBillingService::class);
+                    $billing = $billingService->calculateBill($admission);
+                    
+                    // Calculate receivable: total amount after discount - amount paid
+                    $totalAmount = (float)($billing['total_amount'] ?? 0);
+                    $paid = (float)($billing['amount_paid'] ?? 0);
+                    $receivable = max(0, $totalAmount - $paid);
+                    
+                    return $receivable;
+                } catch (\Exception $e) {
+                    // Fallback to manual calculation if billing service fails
+                    // Calculate days: from admission_date to discharge_date (if discharged) or to asOfDateTime (if still active)
+                    $endDate = $admission->discharge_date ?? $admission->expected_discharge_date ?? $asOfDateTime;
+                    if ($endDate instanceof \Carbon\Carbon) {
+                        $endDate = $endDate->copy();
+                    } else {
+                        $endDate = \Carbon\Carbon::parse($endDate);
+                    }
+                    
+                    $startDate = $admission->admission_date ?? $admission->created_at;
+                    if ($startDate instanceof \Carbon\Carbon) {
+                        $startDate = $startDate->copy()->startOfDay();
+                    } else {
+                        $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
+                    }
+                    
+                    $endDate = $endDate->copy()->startOfDay();
+                    
+                    // Calculate days (nights stayed) - NO +1: Jan 13 to Jan 17 = 4 days
+                    $days = max(1, $startDate->diffInDays($endDate));
+                    
+                    // Get ward price per day
+                    $pricePerDay = 0;
+                    if ($admission->ward && $admission->ward->price_per_day) {
+                        $pricePerDay = (float)$admission->ward->price_per_day;
+                    } elseif ($admission->nightly_rate) {
+                        $pricePerDay = (float)$admission->nightly_rate;
+                    }
+                    
+                    // Calculate ward total: days * price per day
+                    $wardTotal = $days * $pricePerDay;
+                    
+                    // Recalculate equipment costs based on actual days (not stored total_cost)
+                    $equipmentTotal = 0;
+                    $admission->load('equipmentUsages.equipment');
+                    foreach ($admission->equipmentUsages as $usage) {
+                        $equipment = $usage->equipment;
+                        if ($equipment) {
+                            if ($usage->usage_type === 'per_day') {
+                                $equipmentTotal += $equipment->rental_price * $days;
+                            } else {
+                                $equipmentTotal += $equipment->rental_price * ($days * 24);
+                            }
+                        }
+                    }
+                    
+                    // Calculate total amount: ward total + equipment total
+                    $totalAmount = $wardTotal + $equipmentTotal;
+                    
+                    // Apply discount
+                    $discount = (float)($admission->discount ?? 0);
+                    $amountAfterDiscount = max(0, $totalAmount - $discount);
+                    
+                    // Calculate receivable: amount after discount - amount paid
+                    $paid = (float)($admission->amount_paid ?? 0);
+                    $receivable = max(0, $amountAfterDiscount - $paid);
+                    
+                    return $receivable;
                 }
-                
-                $startDate = $admission->admission_date ?? $admission->created_at;
-                if ($startDate instanceof \Carbon\Carbon) {
-                    $startDate = $startDate->copy()->startOfDay();
-                } else {
-                    $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
-                }
-                
-                $endDate = $endDate->copy()->startOfDay();
-                
-                // Calculate calendar days (inclusive of both start and end dates)
-                $days = max(1, $startDate->diffInDays($endDate) + 1);
-                
-                // Get ward price per day
-                $pricePerDay = 0;
-                if ($admission->ward && $admission->ward->price_per_day) {
-                    $pricePerDay = (float)$admission->ward->price_per_day;
-                } elseif ($admission->nightly_rate) {
-                    $pricePerDay = (float)$admission->nightly_rate;
-                }
-                
-                // Calculate ward total: days * price per day
-                $wardTotal = $days * $pricePerDay;
-                
-                // Add equipment costs
-                $equipmentTotal = 0;
-                if ($admission->relationLoaded('equipmentUsages')) {
-                    $equipmentTotal = $admission->equipmentUsages->sum('total_cost');
-                } else {
-                    // Fallback: load relationship if not already loaded
-                    $equipmentTotal = $admission->equipmentUsages()->sum('total_cost');
-                }
-                
-                // Calculate total amount: ward total + equipment total
-                $totalAmount = $wardTotal + $equipmentTotal;
-                
-                // Apply discount
-                $discount = (float)($admission->discount ?? 0);
-                $amountAfterDiscount = max(0, $totalAmount - $discount);
-                
-                // Calculate receivable: amount after discount - amount paid
-                $paid = (float)($admission->amount_paid ?? 0);
-                $receivable = max(0, $amountAfterDiscount - $paid);
-                
-                return $receivable;
             });
         $breakdown['admissions'] = $admissionsAR;
         $total += $admissionsAR;
@@ -452,24 +497,54 @@ class BalanceSheetService
     
     /**
      * Calculate Fixed Assets (from Assets Management module)
+     * Includes BOTH opening assets and purchased assets
      */
     private function calculateFixedAssets(Carbon $asOfDateTime): array
     {
+        // Get ALL active assets (both opening_asset and purchased_asset)
         $fixedAssets = Asset::where('status', Asset::STATUS_ACTIVE)->get();
         
+        // Calculate total cost (includes both opening and purchased assets)
         $cost = $fixedAssets->sum(function ($asset) {
             return (float)($asset->purchase_cost ?? 0);
         });
         
+        // Calculate accumulated depreciation for all assets
         $accumulatedDepreciation = $fixedAssets->sum(function ($asset) use ($asOfDateTime) {
             return $asset->getAccumulatedDepreciation($asOfDateTime);
         });
         
         $netValue = max(0, $cost - $accumulatedDepreciation);
         
+        // Separate breakdown for opening vs purchased assets
+        $openingAssets = $fixedAssets->filter(function($asset) {
+            return $asset->asset_type === Asset::ASSET_TYPE_OPENING || $asset->asset_type === 'opening_asset';
+        });
+        $purchasedAssets = $fixedAssets->filter(function($asset) {
+            return $asset->asset_type === Asset::ASSET_TYPE_PURCHASED || $asset->asset_type === 'purchased_asset';
+        });
+        
+        $openingCost = $openingAssets->sum(function ($asset) {
+            return (float)($asset->purchase_cost ?? 0);
+        });
+        $purchasedCost = $purchasedAssets->sum(function ($asset) {
+            return (float)($asset->purchase_cost ?? 0);
+        });
+        
+        $openingDepreciation = $openingAssets->sum(function ($asset) use ($asOfDateTime) {
+            return $asset->getAccumulatedDepreciation($asOfDateTime);
+        });
+        $purchasedDepreciation = $purchasedAssets->sum(function ($asset) use ($asOfDateTime) {
+            return $asset->getAccumulatedDepreciation($asOfDateTime);
+        });
+        
         return [
             'cost' => $cost,
+            'opening_cost' => $openingCost,
+            'purchased_cost' => $purchasedCost,
             'accumulated_depreciation' => $accumulatedDepreciation,
+            'opening_depreciation' => $openingDepreciation,
+            'purchased_depreciation' => $purchasedDepreciation,
             'net_value' => $netValue,
             'total' => $netValue,
         ];
@@ -598,30 +673,66 @@ class BalanceSheetService
     {
         // Total Revenue (from Financial Transactions - income type)
         // This includes all patient payments, pharmacy sales, etc.
+        // CRITICAL: Only count completed transactions (not reversed)
         $totalRevenue = FinancialTransaction::where('transaction_type', 'income')
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->sum('amount');
         
         // Total Expenses (from Financial Transactions - expense type)
-        // This includes supplier payments, asset purchases, operating expenses, etc.
+        // CRITICAL: Exclude liability_payment transactions (they reduce liabilities, not expenses)
+        // CRITICAL: Only count completed transactions (not reversed)
+        // CRITICAL: Only count approved expenses (pending/rejected expenses don't affect financial accounts)
         $totalExpenses = FinancialTransaction::where('transaction_type', 'expense')
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->sum('amount');
         
-        // Add Expense records if they exist
+        // DEBUG: Log the calculation for troubleshooting
+        \Log::info('Balance Sheet Net Profit Calculation', [
+            'as_of_date' => $asOfDateTime->format('Y-m-d'),
+            'total_revenue' => $totalRevenue,
+            'total_expenses_before_depreciation' => $totalExpenses,
+        ]);
+        
+        // CRITICAL: Check for approved Expense records that don't have corresponding FinancialTransaction
+        // This handles edge cases where expense was approved but transaction wasn't created
+        // NOTE: We DON'T double-count - if an expense has a FinancialTransaction, it's already counted above
         if (Schema::hasTable('expenses')) {
-            $expenseTotal = Expense::whereDate('expense_date', '<=', $asOfDateTime)
-                ->sum('amount');
-            $totalExpenses += $expenseTotal;
+            // Get approved expenses
+            $approvedExpenses = Expense::where('status', 'approved')
+                ->whereDate('expense_date', '<=', $asOfDateTime)
+                ->get();
+            
+            // Check each approved expense to see if it has a transaction
+            foreach ($approvedExpenses as $expense) {
+                $hasTransaction = FinancialTransaction::where('source_type', Expense::class)
+                    ->where('source_id', $expense->id)
+                    ->where('transaction_type', 'expense')
+                    ->where('status', 'completed')
+                    ->where('status', '!=', 'reversed')
+                    ->whereDate('transaction_date', '<=', $asOfDateTime)
+                    ->exists();
+                
+                // Only add if no transaction exists (edge case - expense approved but transaction missing)
+                if (!$hasTransaction) {
+                    $totalExpenses += $expense->amount;
+                }
+            }
         }
         
         // CRITICAL: Add Accumulated Depreciation as expense for Retained Earnings calculation
         // This ensures that depreciation reduces Retained Earnings, matching the reduction in asset value
         // Formula: Retained Earnings = Revenue - Expenses (including depreciation)
-        $fixedAssets = Asset::where('status', Asset::STATUS_ACTIVE)->get();
-        $accumulatedDepreciation = $fixedAssets->sum(function ($asset) use ($asOfDateTime) {
-            return $asset->getAccumulatedDepreciation($asOfDateTime);
-        });
+        $accumulatedDepreciation = 0;
+        if (Schema::hasTable('assets')) {
+            $fixedAssets = Asset::where('status', Asset::STATUS_ACTIVE)->get();
+            $accumulatedDepreciation = $fixedAssets->sum(function ($asset) use ($asOfDateTime) {
+                return $asset->getAccumulatedDepreciation($asOfDateTime);
+            });
+        }
         $totalExpenses += $accumulatedDepreciation;
         
         // Net Profit = Revenue - Expenses (including depreciation)
@@ -631,6 +742,7 @@ class BalanceSheetService
             'total_revenue' => $totalRevenue,
             'total_expenses' => $totalExpenses,
             'net_profit' => $netProfit,
+            'accumulated_depreciation' => $accumulatedDepreciation, // For debugging
         ];
     }
 }

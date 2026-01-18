@@ -112,14 +112,18 @@
 
                 <!-- Cost of Sales -->
                 <div class="flex justify-between text-sm text-gray-700 py-2 border-b border-gray-200">
-                    <span>Cost of Sales</span>
-                    <span class="font-mono">0.00</span>
+                    <a href="{{ route('accounting.income-statement.journals', array_merge(request()->all(), ['expense_category' => 'cost_of_sales', 'transaction_type' => 'expense'])) }}" 
+                       class="flex items-center text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
+                        <span>Cost of Sales</span>
+                        <i class="fas fa-external-link-alt ml-2 text-xs"></i>
+                    </a>
+                    <span class="font-mono">${{ number_format($incomeStatement['cost_of_sales'] ?? 0, 2) }}</span>
                 </div>
 
                 <!-- Gross Profit -->
                 <div class="flex justify-between font-semibold text-gray-800 py-2 bg-gray-100 border-b border-gray-200">
                     <span>Gross Profit</span>
-                    <span class="font-mono">${{ number_format($incomeStatement['revenue']['total'], 2) }}</span>
+                    <span class="font-mono">${{ number_format($incomeStatement['gross_profit'] ?? $incomeStatement['revenue']['total'], 2) }}</span>
                 </div>
 
                 <!-- Expense Section -->
@@ -131,42 +135,81 @@
                     <div id="expense-content" class="ml-6 mt-2 space-y-1">
                         @php
                             $expenseCategories = [
-                                'inventory_purchases' => 'Inventory Purchases',
-                                'supplier_costs' => 'Supplier Costs',
                                 'asset_depreciation' => 'Asset Depreciation',
                                 'salaries' => 'Salaries',
                                 'operating_expenses' => 'Miscellaneous Expenses',
                             ];
                             $expenseLinks = [
-                                'inventory_purchases' => route('accounting.income-statement.journals', array_merge(request()->all(), ['expense_category' => 'inventory', 'transaction_type' => 'expense'])),
-                                'supplier_costs' => route('accounting.income-statement.journals', array_merge(request()->all(), ['source_type' => 'App\\Models\\SupplierPayment', 'transaction_type' => 'expense'])),
                                 'asset_depreciation' => route('accounting.assets.index'),
                                 'salaries' => route('accounting.income-statement.journals', array_merge(request()->all(), ['expense_category' => 'salary', 'transaction_type' => 'expense'])),
                                 'operating_expenses' => route('accounting.income-statement.journals', array_merge(request()->all(), ['expense_category' => 'operating', 'transaction_type' => 'expense'])),
                             ];
                         @endphp
                         @foreach($incomeStatement['expenses']['breakdown'] as $key => $amount)
-                            <div class="flex justify-between text-sm text-gray-700 py-1 hover:bg-gray-50 rounded px-2">
+                            @if(in_array($key, ['asset_depreciation', 'salaries', 'operating_expenses']))
+                            <div class="flex justify-between items-center text-sm text-gray-700 py-2 hover:bg-gray-50 rounded px-3">
                                 <a href="{{ $expenseLinks[$key] ?? '#' }}" 
                                    class="ml-4 flex items-center text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
-                                    {{ $expenseCategories[$key] ?? ucwords(str_replace('_', ' ', $key)) }}
+                                    <span>{{ $expenseCategories[$key] ?? ucwords(str_replace('_', ' ', $key)) }}</span>
                                     <i class="fas fa-external-link-alt ml-2 text-xs"></i>
                                 </a>
-                                <span class="font-mono">{{ number_format($amount ?? 0, 2) }}</span>
+                                <span class="font-mono font-semibold text-gray-800">{{ number_format($amount ?? 0, 2) }}</span>
                             </div>
+                            @endif
                         @endforeach
+                        
+                        <!-- Individual Expense Types (like Rent: 20) -->
+                        <!-- Exclude expense types that are already shown in breakdown (Salaries, Asset Depreciation, etc.) -->
+                        @if(isset($incomeStatement['expenses']['list']) && $incomeStatement['expenses']['list']->count() > 0)
+                            @php
+                                // Exclude expense types that match breakdown categories to avoid duplicates
+                                $excludedTypes = ['Salaries', 'Salary', 'Payroll', 'Wage', 'Asset Depreciation', 'Depreciation'];
+                                $groupedExpenses = $incomeStatement['expenses']['list']
+                                    ->filter(function($expense) use ($excludedTypes) {
+                                        $expenseType = $expense['expense_type'] ?? '';
+                                        // Check if expense type matches any excluded type (case-insensitive)
+                                        foreach ($excludedTypes as $excluded) {
+                                            if (stripos($expenseType, $excluded) !== false) {
+                                                return false; // Exclude this expense
+                                            }
+                                        }
+                                        return true; // Include this expense
+                                    })
+                                    ->groupBy('expense_type');
+                            @endphp
+                            @foreach($groupedExpenses as $expenseType => $expenses)
+                            <div class="flex justify-between items-center text-sm text-gray-700 py-2 hover:bg-gray-50 rounded px-3">
+                                <a href="{{ route('accounting.income-statement.journals', array_merge(request()->all(), ['expense_type' => $expenseType, 'transaction_type' => 'expense'])) }}" 
+                                   class="ml-4 flex items-center text-blue-600 hover:text-blue-800 hover:underline cursor-pointer font-medium">
+                                    <span>{{ $expenseType }}</span>
+                                    <i class="fas fa-external-link-alt ml-2 text-xs"></i>
+                                </a>
+                                <span class="font-mono font-semibold text-gray-800">{{ number_format($expenses->sum('amount'), 2) }}</span>
+                            </div>
+                            @endforeach
+                        @endif
+                        
                     </div>
                 </div>
 
                 <!-- Total Expense -->
+                <!-- CRITICAL: Only show approved expenses in Income Statement (accounting rule) -->
                 <div class="flex justify-between font-semibold text-gray-800 py-2 bg-gray-100 border-b border-gray-200">
                     <span>Total Expense</span>
                     <span class="font-mono">${{ number_format($incomeStatement['expenses']['total'], 2) }}</span>
                 </div>
+                @if(isset($incomeStatement['expenses']['total_all']) && $incomeStatement['expenses']['total_all'] != $incomeStatement['expenses']['total'])
+                <div class="flex justify-between text-xs text-gray-500 py-1 px-4 bg-gray-50 border-b border-gray-200">
+                    <span><i class="fas fa-info-circle mr-1"></i>Total Expenses (All Status): ${{ number_format($incomeStatement['expenses']['total_all'], 2) }} | Only approved expenses affect Income Statement</span>
+                </div>
+                @endif
 
                 <!-- Net Operating Income -->
                 @php
-                    $netOperatingIncome = $incomeStatement['revenue']['total'] - $incomeStatement['expenses']['total'];
+                    // CRITICAL: Net Operating Income = Gross Profit - Total Expenses (approved expenses only for accounting)
+                    // Gross Profit = Total Revenue - Cost of Sales
+                    $grossProfit = $incomeStatement['gross_profit'] ?? ($incomeStatement['revenue']['total'] - ($incomeStatement['cost_of_sales'] ?? 0));
+                    $netOperatingIncome = $grossProfit - $incomeStatement['expenses']['total']; // Use approved expenses only
                 @endphp
                 <div class="flex justify-between font-semibold py-2 bg-gray-100 border-b border-gray-200">
                     <span>Net Operating Income</span>
@@ -192,10 +235,15 @@
                 </div>
 
                 <!-- Net Income -->
+                @php
+                    // CRITICAL: Net Income = Gross Profit - Total Expenses (approved expenses for accounting)
+                    // This matches the controller calculation: netProfit = grossProfit - totalExpenses
+                    $netIncome = ($incomeStatement['gross_profit'] ?? ($incomeStatement['revenue']['total'] - ($incomeStatement['cost_of_sales'] ?? 0))) - $incomeStatement['expenses']['total'];
+                @endphp
                 <div class="flex justify-between font-bold text-lg py-3 bg-gray-100 mt-4">
                     <span>Net Income</span>
-                    <span class="font-mono {{ $incomeStatement['net_profit'] < 0 ? 'text-red-600' : 'text-green-600' }}">
-                        ${{ number_format($incomeStatement['net_profit'], 2) }}
+                    <span class="font-mono {{ $netIncome < 0 ? 'text-red-600' : 'text-green-600' }}">
+                        ${{ number_format($netIncome, 2) }}
                     </span>
                 </div>
             </div>

@@ -156,7 +156,7 @@ class AccountingService
             ->get();
         
         $admissions = \App\Models\Admission::whereDate('admission_date', $date)
-            ->with('patient', 'doctor', 'ward', 'financialAccount')
+            ->with('patient', 'doctor', 'ward', 'financialAccount', 'equipmentUsages.equipment')
             ->get();
         
         $emergencyBillings = \App\Models\EmergencyBilling::whereDate('payment_date', $date)
@@ -435,9 +435,26 @@ class AccountingService
         
         // Add lab requests with details (unpaid, partially paid, or approved)
         foreach ($labRequests as $labRequest) {
-            $totalAmount = $labRequest->total_amount ?? 0;
-            $amountPaid = $labRequest->paid_amount ?? 0;
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            // CRITICAL: Calculate balance correctly including discounts (matches PatientDebtService)
+            $totalAmount = (float)($labRequest->total_amount ?? 0);
+            
+            // If total_amount is 0 but lab request is approved, try to calculate from tests
+            // NOTE: tests is an accessor, not a relationship, so we access it directly
+            if ($totalAmount <= 0 && ($labRequest->approval_status ?? 'Pending Approval') === 'Approved') {
+                // Use the tests accessor (getTestsAttribute) which calls testDetails()
+                $tests = $labRequest->tests; // This uses the accessor
+                if ($tests && $tests->count() > 0) {
+                    $totalAmount = (float)$tests->sum('price');
+                }
+            }
+            
+            $discount = (float)($labRequest->discount ?? 0);
+            $paidAmount = (float)($labRequest->paid_amount ?? 0);
+            
+            // Calculate amount after discount
+            $amountAfterDiscount = max(0, $totalAmount - $discount);
+            // Balance = amount after discount - paid amount
+            $remainingBalance = max(0, $amountAfterDiscount - $paidAmount);
             
             // Check payment status first
             $paymentStatus = $labRequest->payment_status ?? 'Unpaid';
@@ -447,24 +464,33 @@ class AccountingService
                 $status = 'Paid';
             } elseif ($paymentStatus === 'Partial') {
                 $status = 'Partially Paid';
-            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+            } elseif ($remainingBalance <= 0.01 && $paidAmount > 0) {
                 $status = 'Paid';
-            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+            } elseif ($remainingBalance > 0.01 && $paidAmount > 0) {
                 $status = 'Partially Paid';
             } else {
                 $status = 'Unpaid';
             }
             
             // Include if unpaid, partially paid, or approved (regardless of payment status)
+            // CRITICAL: Approved lab requests should be included even if unpaid - they are debts until paid
             $isApproved = ($labRequest->approval_status ?? 'Pending Approval') === 'Approved';
-            if (in_array($status, ['Unpaid', 'Partially Paid']) || $isApproved) {
+            
+            // If approved but unpaid, ensure it's included and status shows as Unpaid
+            if ($isApproved && $remainingBalance > 0.01 && $status === 'Paid') {
+                // Override status to show as Unpaid if there's actually a balance
+                $status = 'Unpaid';
+            }
+            
+            // Include if unpaid, partially paid, or approved with balance
+            if (in_array($status, ['Unpaid', 'Partially Paid']) || ($isApproved && $remainingBalance > 0.01)) {
                 $invoiceDetails->push([
                     'type' => 'Lab Request',
                     'invoice_number' => 'LAB-' . $labRequest->id,
                     'invoice_date' => $labRequest->created_at->format('Y-m-d'),
                     'customer' => $labRequest->patient ? ($labRequest->patient->first_name . ' ' . $labRequest->patient->last_name) : 'N/A',
-                    'total_amount' => $totalAmount,
-                    'amount_paid' => $amountPaid,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
+                    'amount_paid' => $paidAmount,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
                     'approval_status' => $labRequest->approval_status ?? 'Pending Approval',
@@ -564,15 +590,23 @@ class AccountingService
         
         // Add admissions with details (only unpaid or partially paid)
         foreach ($admissions as $admission) {
-            // Calculate total amount if not set or is 0 - use the model's calculation method
-            $totalAmount = $admission->total_amount ?? 0;
-            if ($totalAmount <= 0) {
-                // Calculate admission cost based on days and nightly rate
-                $totalAmount = $admission->calculateAdmissionCost();
+            // CRITICAL: Use AdmissionBillingService to calculate real balance (matches PatientDebtService)
+            // This ensures accurate calculation including ward charges, equipment costs, and discounts
+            try {
+                $billingService = app(\App\Services\AdmissionBillingService::class);
+                $billing = $billingService->calculateBill($admission);
+                $totalAmount = (float)($billing['total_amount'] ?? 0);
+                $amountPaid = (float)($billing['amount_paid'] ?? 0);
+                $remainingBalance = (float)($billing['balance'] ?? max(0, $totalAmount - $amountPaid));
+            } catch (\Exception $e) {
+                // Fallback to direct calculation if billing service fails
+                $totalAmount = (float)($admission->total_amount ?? 0);
+                $discount = (float)($admission->discount ?? 0);
+                $amountPaid = (float)($admission->amount_paid ?? 0);
+                // Apply discount if not already accounted for in total_amount
+                $amountAfterDiscount = max(0, $totalAmount - $discount);
+                $remainingBalance = max(0, $amountAfterDiscount - $amountPaid);
             }
-            
-            $amountPaid = $admission->amount_paid ?? 0;
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
             
             // Check payment status first
             $paymentStatus = $admission->payment_status ?? 'Unpaid';
@@ -602,16 +636,42 @@ class AccountingService
             
             // Only add if unpaid or partially paid
             if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                // Get admission details - ensure relationships are loaded
+                if (!$admission->relationLoaded('patient')) {
+                    $admission->load('patient');
+                }
+                if (!$admission->relationLoaded('ward')) {
+                    $admission->load('ward');
+                }
+                if (!$admission->relationLoaded('doctor')) {
+                    $admission->load('doctor');
+                }
+                
+                // Build admission number - use admission_number if available, otherwise generate
+                $admissionNumber = $admission->admission_number ?? 
+                    ($admission->global_appointment_code ?? 
+                    ('APT-' . date('Y', strtotime($admission->admission_date ?? $admission->created_at)) . '-' . str_pad($admission->id, 6, '0', STR_PAD_LEFT)));
+                
+                // Build customer name with more details
+                $customerName = $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A';
+                $wardInfo = $admission->ward ? (' - Ward: ' . $admission->ward->ward_name) : '';
+                $doctorInfo = $admission->doctor ? (' - Dr. ' . ($admission->doctor->first_name . ' ' . $admission->doctor->last_name)) : '';
+                
                 $invoiceDetails->push([
                     'type' => 'Admission',
-                    'invoice_number' => $admission->global_appointment_code ?? ('ADM-' . $admission->id),
-                    'invoice_date' => $admission->admission_date->format('Y-m-d'),
-                    'customer' => $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A',
+                    'invoice_number' => $admissionNumber,
+                    'invoice_date' => $admission->admission_date ? $admission->admission_date->format('Y-m-d') : ($admission->created_at->format('Y-m-d')),
+                    'customer' => $customerName . $wardInfo . $doctorInfo, // Include ward and doctor in customer field
                     'total_amount' => $totalAmount,
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
                     'id' => $admission->id,
+                    // Additional admission-specific fields
+                    'admission_number' => $admissionNumber,
+                    'ward_name' => $admission->ward ? $admission->ward->ward_name : 'N/A',
+                    'doctor_name' => $admission->doctor ? ($admission->doctor->first_name . ' ' . $admission->doctor->last_name) : 'N/A',
+                    'admission_date' => $admission->admission_date ? $admission->admission_date->format('M d, Y') : 'N/A',
                 ]);
             }
         }
@@ -1048,8 +1108,14 @@ class AccountingService
         
         // Include ALL lab requests with total_amount > 0 (for financial reporting)
         // This ensures unpaid/partially paid requests are included regardless of approval status
+        // Include ALL lab requests (for financial reporting)
+        // CRITICAL: Include approved lab requests even if total_amount is 0 or not set - they are debts until paid
         $labRequests = \App\Models\LabRequest::whereBetween('created_at', [$startDate, $endDate])
-            ->where('total_amount', '>', 0)
+            ->where(function($q) {
+                // Include if total_amount > 0 OR if approved (approved requests are debts even if amount not set)
+                $q->where('total_amount', '>', 0)
+                  ->orWhere('approval_status', 'Approved');
+            })
             ->with('patient', 'doctor', 'approvedBy', 'financialAccount')
             ->get();
         
@@ -1076,7 +1142,7 @@ class AccountingService
             ->get();
         
         $admissions = \App\Models\Admission::whereBetween('admission_date', [$startDate, $endDate])
-            ->with('patient', 'doctor', 'ward', 'financialAccount')
+            ->with('patient', 'doctor', 'ward', 'financialAccount', 'equipmentUsages.equipment')
             ->get();
         
         $emergencyBillings = \App\Models\EmergencyBilling::whereBetween('payment_date', [$startDate, $endDate])
@@ -1381,9 +1447,26 @@ class AccountingService
         
         // Add lab requests with details (unpaid, partially paid, or approved)
         foreach ($labRequests as $labRequest) {
-            $totalAmount = $labRequest->total_amount ?? 0;
-            $amountPaid = $labRequest->paid_amount ?? 0;
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            // CRITICAL: Calculate balance correctly including discounts (matches PatientDebtService)
+            $totalAmount = (float)($labRequest->total_amount ?? 0);
+            
+            // If total_amount is 0 but lab request is approved, try to calculate from tests
+            // NOTE: tests is an accessor, not a relationship, so we access it directly
+            if ($totalAmount <= 0 && ($labRequest->approval_status ?? 'Pending Approval') === 'Approved') {
+                // Use the tests accessor (getTestsAttribute) which calls testDetails()
+                $tests = $labRequest->tests; // This uses the accessor
+                if ($tests && $tests->count() > 0) {
+                    $totalAmount = (float)$tests->sum('price');
+                }
+            }
+            
+            $discount = (float)($labRequest->discount ?? 0);
+            $paidAmount = (float)($labRequest->paid_amount ?? 0);
+            
+            // Calculate amount after discount
+            $amountAfterDiscount = max(0, $totalAmount - $discount);
+            // Balance = amount after discount - paid amount
+            $remainingBalance = max(0, $amountAfterDiscount - $paidAmount);
             
             // Check payment status first
             $paymentStatus = $labRequest->payment_status ?? 'Unpaid';
@@ -1393,24 +1476,33 @@ class AccountingService
                 $status = 'Paid';
             } elseif ($paymentStatus === 'Partial') {
                 $status = 'Partially Paid';
-            } elseif ($remainingBalance <= 0.01 && $amountPaid > 0) {
+            } elseif ($remainingBalance <= 0.01 && $paidAmount > 0) {
                 $status = 'Paid';
-            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+            } elseif ($remainingBalance > 0.01 && $paidAmount > 0) {
                 $status = 'Partially Paid';
             } else {
                 $status = 'Unpaid';
             }
             
             // Include if unpaid, partially paid, or approved (regardless of payment status)
+            // CRITICAL: Approved lab requests should be included even if unpaid - they are debts until paid
             $isApproved = ($labRequest->approval_status ?? 'Pending Approval') === 'Approved';
-            if (in_array($status, ['Unpaid', 'Partially Paid']) || $isApproved) {
+            
+            // If approved but unpaid, ensure it's included and status shows as Unpaid
+            if ($isApproved && $remainingBalance > 0.01 && $status === 'Paid') {
+                // Override status to show as Unpaid if there's actually a balance
+                $status = 'Unpaid';
+            }
+            
+            // Include if unpaid, partially paid, or approved with balance
+            if (in_array($status, ['Unpaid', 'Partially Paid']) || ($isApproved && $remainingBalance > 0.01)) {
                 $invoiceDetails->push([
                     'type' => 'Lab Request',
                     'invoice_number' => 'LAB-' . $labRequest->id,
                     'invoice_date' => $labRequest->created_at->format('Y-m-d'),
                     'customer' => $labRequest->patient ? ($labRequest->patient->first_name . ' ' . $labRequest->patient->last_name) : 'N/A',
-                    'total_amount' => $totalAmount,
-                    'amount_paid' => $amountPaid,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
+                    'amount_paid' => $paidAmount,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
                     'approval_status' => $labRequest->approval_status ?? 'Pending Approval',
@@ -1510,15 +1602,23 @@ class AccountingService
         
         // Add admissions with details (only unpaid or partially paid)
         foreach ($admissions as $admission) {
-            // Calculate total amount if not set or is 0 - use the model's calculation method
-            $totalAmount = $admission->total_amount ?? 0;
-            if ($totalAmount <= 0) {
-                // Calculate admission cost based on days and nightly rate
-                $totalAmount = $admission->calculateAdmissionCost();
+            // CRITICAL: Use AdmissionBillingService to calculate real balance (matches PatientDebtService)
+            // This ensures accurate calculation including ward charges, equipment costs, and discounts
+            try {
+                $billingService = app(\App\Services\AdmissionBillingService::class);
+                $billing = $billingService->calculateBill($admission);
+                $totalAmount = (float)($billing['total_amount'] ?? 0);
+                $amountPaid = (float)($billing['amount_paid'] ?? 0);
+                $remainingBalance = (float)($billing['balance'] ?? max(0, $totalAmount - $amountPaid));
+            } catch (\Exception $e) {
+                // Fallback to direct calculation if billing service fails
+                $totalAmount = (float)($admission->total_amount ?? 0);
+                $discount = (float)($admission->discount ?? 0);
+                $amountPaid = (float)($admission->amount_paid ?? 0);
+                // Apply discount if not already accounted for in total_amount
+                $amountAfterDiscount = max(0, $totalAmount - $discount);
+                $remainingBalance = max(0, $amountAfterDiscount - $amountPaid);
             }
-            
-            $amountPaid = $admission->amount_paid ?? 0;
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
             
             // Check payment status first
             $paymentStatus = $admission->payment_status ?? 'Unpaid';
@@ -1548,16 +1648,42 @@ class AccountingService
             
             // Only add if unpaid or partially paid
             if (in_array($status, ['Unpaid', 'Partially Paid'])) {
+                // Get admission details - ensure relationships are loaded
+                if (!$admission->relationLoaded('patient')) {
+                    $admission->load('patient');
+                }
+                if (!$admission->relationLoaded('ward')) {
+                    $admission->load('ward');
+                }
+                if (!$admission->relationLoaded('doctor')) {
+                    $admission->load('doctor');
+                }
+                
+                // Build admission number - use admission_number if available, otherwise generate
+                $admissionNumber = $admission->admission_number ?? 
+                    ($admission->global_appointment_code ?? 
+                    ('APT-' . date('Y', strtotime($admission->admission_date ?? $admission->created_at)) . '-' . str_pad($admission->id, 6, '0', STR_PAD_LEFT)));
+                
+                // Build customer name with more details
+                $customerName = $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A';
+                $wardInfo = $admission->ward ? (' - Ward: ' . $admission->ward->ward_name) : '';
+                $doctorInfo = $admission->doctor ? (' - Dr. ' . ($admission->doctor->first_name . ' ' . $admission->doctor->last_name)) : '';
+                
                 $invoiceDetails->push([
                     'type' => 'Admission',
-                    'invoice_number' => $admission->global_appointment_code ?? ('ADM-' . $admission->id),
-                    'invoice_date' => $admission->admission_date->format('Y-m-d'),
-                    'customer' => $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A',
+                    'invoice_number' => $admissionNumber,
+                    'invoice_date' => $admission->admission_date ? $admission->admission_date->format('Y-m-d') : ($admission->created_at->format('Y-m-d')),
+                    'customer' => $customerName . $wardInfo . $doctorInfo, // Include ward and doctor in customer field
                     'total_amount' => $totalAmount,
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
                     'id' => $admission->id,
+                    // Additional admission-specific fields
+                    'admission_number' => $admissionNumber,
+                    'ward_name' => $admission->ward ? $admission->ward->ward_name : 'N/A',
+                    'doctor_name' => $admission->doctor ? ($admission->doctor->first_name . ' ' . $admission->doctor->last_name) : 'N/A',
+                    'admission_date' => $admission->admission_date ? $admission->admission_date->format('M d, Y') : 'N/A',
                 ]);
             }
         }

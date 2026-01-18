@@ -544,10 +544,11 @@ class AdmissionController extends Controller
             $dischargeDate = \Carbon\Carbon::parse($validated['discharge_date']);
 
             // Calculate total days: discharge_date - admission_date
-            // Count calendar days: if admission is Dec 22 and discharge is Dec 23, that's 2 days
+            // Count actual days stayed: Jan 13 to Jan 15 = 2 days (Jan 13-14, Jan 14-15)
             $start = $admissionDate->copy()->startOfDay();
             $end = $dischargeDate->copy()->startOfDay();
-            $totalDays = max(1, $start->diffInDays($end) + 1); // Add 1 to count both start and end days
+            // diffInDays already gives correct count: Jan 13 to Jan 15 = 2 days
+            $totalDays = max(1, $start->diffInDays($end));
 
             // Get ward price per day
             $ward = $admission->ward;

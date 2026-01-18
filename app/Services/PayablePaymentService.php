@@ -71,15 +71,17 @@ class PayablePaymentService
             $invoice->updatePaymentStatus();
             $invoice->save();
 
-            // Create financial transaction record
+            // CRITICAL ACCOUNTING FIX: Paying a payable is NOT an expense
+            // It is a LIABILITY REDUCTION: Debit Accounts Payable, Credit Cash/Bank
+            // Transaction type: 'liability_payment' (not 'expense')
             FinancialTransaction::create([
                 'financial_account_id' => $accountId,
-                'transaction_type' => 'expense',
+                'transaction_type' => 'liability_payment', // Changed from 'expense' - this is liability reduction
                 'amount' => $paymentAmount,
                 'previous_balance' => $balanceBefore,
                 'new_balance' => $balanceAfter,
-                'description' => 'Payment for payable invoice: ' . $invoice->invoice_number . ' - ' . $invoice->company_supplier_name,
-                'notes' => ($notes ?? 'Payable invoice payment') . ' | Ref: PAY-INV-' . $invoice->invoice_number,
+                'description' => 'Payable Payment: ' . $invoice->invoice_number . ' - ' . $invoice->company_supplier_name . ' (Liability Reduction)',
+                'notes' => ($notes ?? 'Payable invoice payment - Liability reduction') . ' | Ref: PAY-INV-' . $invoice->invoice_number,
                 'source_type' => PayablePayment::class,
                 'source_id' => (string) $payment->id,
                 'created_by' => auth()->id(),

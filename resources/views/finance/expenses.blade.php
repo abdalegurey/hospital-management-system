@@ -39,14 +39,28 @@
 
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Expense Type <span class="text-red-500">*</span></label>
-                        <select name="expense_type_id" required
+                        <select name="expense_type_id" id="expense_type_id" required
                                 class="w-full px-4 py-2 border border-gray-300 rounded-md @error('expense_type_id') border-red-500 @enderror">
                             <option value="">-- Select Expense Type --</option>
-                            @foreach(\App\Models\ExpenseType::active()->orderBy('expense_name')->get() as $type)
-                                <option value="{{ $type->id }}" {{ old('expense_type_id') == $type->id ? 'selected' : '' }}>
-                                    {{ $type->expense_name }}
-                                </option>
-                            @endforeach
+                            @if(isset($expenseTypes))
+                                @foreach($expenseTypes as $category => $types)
+                                    <optgroup label="{{ ucfirst(str_replace('_', ' ', $category)) }}">
+                                        @foreach($types as $type)
+                                            <option value="{{ $type->id }}" 
+                                                    data-category="{{ $type->category ?? 'operational' }}"
+                                                    {{ old('expense_type_id') == $type->id ? 'selected' : '' }}>
+                                                {{ $type->expense_name }}
+                                            </option>
+                                        @endforeach
+                                    </optgroup>
+                                @endforeach
+                            @else
+                                @foreach(\App\Models\ExpenseType::active()->orderBy('expense_name')->get() as $type)
+                                    <option value="{{ $type->id }}" {{ old('expense_type_id') == $type->id ? 'selected' : '' }}>
+                                        {{ $type->expense_name }}
+                                    </option>
+                                @endforeach
+                            @endif
                         </select>
                         @error('expense_type_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
@@ -71,6 +85,64 @@
                         @enderror
                     </div>
                 </div>
+                
+                <!-- Dynamic Fields Based on Expense Type -->
+                <div id="salary_fields" style="display: none;" class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 border-t pt-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Select Employee <span class="text-red-500">*</span>
+                        </label>
+                        <select name="employee_id" id="employee_id" required class="w-full px-4 py-2 border border-gray-300 rounded-md @error('employee_id') border-red-500 @enderror">
+                            <option value="">-- Select Employee --</option>
+                            @if(isset($employees) && $employees->count() > 0)
+                                @foreach($employees as $employee)
+                                    <option value="{{ $employee['id'] }}" {{ old('employee_id') == $employee['id'] ? 'selected' : '' }}>
+                                        {{ $employee['name'] }} - {{ $employee['role'] }}
+                                    </option>
+                                @endforeach
+                            @else
+                                <option value="" disabled>No active employees found</option>
+                            @endif
+                        </select>
+                        @error('employee_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Salary Month (Optional)
+                        </label>
+                        <input type="month" name="salary_month" id="salary_month" value="{{ old('salary_month', date('Y-m')) }}" 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md @error('salary_month') border-red-500 @enderror">
+                        <p class="text-xs text-gray-500 mt-1">Format: YYYY-MM (e.g., 2026-01)</p>
+                        @error('salary_month')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                </div>
+                
+                <div id="professional_fields" style="display: none;" class="mt-4 grid grid-cols-1 md:grid-cols-1 gap-4 border-t pt-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Select Professional (Optional)
+                        </label>
+                        <select name="professional_id" id="professional_id" class="w-full px-4 py-2 border border-gray-300 rounded-md @error('professional_id') border-red-500 @enderror">
+                            <option value="">-- Select Professional --</option>
+                            @if(isset($users))
+                                @foreach($users as $user)
+                                    <option value="{{ $user->id }}" {{ old('professional_id') == $user->id ? 'selected' : '' }}>
+                                        {{ $user->name }} ({{ $user->role }})
+                                    </option>
+                                @endforeach
+                            @endif
+                        </select>
+                        <p class="text-xs text-gray-500 mt-1">External doctor, consultant, or specialist</p>
+                        @error('professional_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                </div>
+                
                 <div class="mt-4">
                     <button type="submit" class="px-6 py-2 bg-green-600 text-white rounded hover:bg-green-700">
                         <i class="fas fa-plus mr-2"></i>Create Expense
@@ -78,6 +150,39 @@
                 </div>
             </form>
         </div>
+        
+        <script>
+            document.addEventListener('DOMContentLoaded', function() {
+                const expenseTypeSelect = document.getElementById('expense_type_id');
+                const salaryFields = document.getElementById('salary_fields');
+                const professionalFields = document.getElementById('professional_fields');
+                const employeeSelect = document.getElementById('employee_id');
+                const salaryMonthInput = document.getElementById('salary_month');
+                
+                function toggleDynamicFields() {
+                    const selectedOption = expenseTypeSelect.options[expenseTypeSelect.selectedIndex];
+                    const category = selectedOption ? selectedOption.getAttribute('data-category') : null;
+                    
+                    // Hide all dynamic fields first
+                    salaryFields.style.display = 'none';
+                    professionalFields.style.display = 'none';
+                    employeeSelect.removeAttribute('required');
+                    
+                    // Show fields based on category
+                    if (category === 'salary') {
+                        salaryFields.style.display = 'block';
+                        employeeSelect.setAttribute('required', 'required');
+                    } else if (category === 'professional_fees') {
+                        professionalFields.style.display = 'block';
+                    }
+                }
+                
+                expenseTypeSelect.addEventListener('change', toggleDynamicFields);
+                
+                // Initialize on page load
+                toggleDynamicFields();
+            });
+        </script>
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
@@ -126,10 +231,12 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Description</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Account</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Employee</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Created By</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Approved By</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -146,22 +253,82 @@
                                     <span class="text-gray-400">N/A</span>
                                 @endif
                             </td>
-                            <td class="px-6 py-4">{{ $expense->expense_type_label }}</td>
+                            <td class="px-6 py-4">
+                                @if($expense->expenseType)
+                                    <span class="font-semibold">{{ $expense->expenseType->expense_name }}</span>
+                                    @if($expense->expenseType->category)
+                                        <br><span class="text-xs text-gray-500">({{ ucfirst(str_replace('_', ' ', $expense->expenseType->category)) }})</span>
+                                    @endif
+                                @else
+                                    <span class="text-gray-500">{{ $expense->expense_type_label ?? 'Others' }}</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4">
+                                @if($expense->employee_id && $expense->employee)
+                                    @php
+                                        // Check if expense type is Salary
+                                        $isSalary = $expense->expenseType && $expense->expenseType->category === 'salary';
+                                        $employeeName = $expense->employee->name ?? 'N/A';
+                                        $employeeRole = $expense->employee->role ?? 'N/A';
+                                    @endphp
+                                    @if($isSalary)
+                                        {{-- Display "Name - Role" format for Salary expenses --}}
+                                        <span class="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs font-semibold">
+                                            {{ $employeeName }} - {{ $employeeRole }}
+                                        </span>
+                                    @else
+                                        @php
+                                            $hrStaff = \App\Models\HRStaff::where('user_id', $expense->employee_id)->first();
+                                        @endphp
+                                        @if($hrStaff)
+                                            <span class="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs font-semibold">
+                                                {{ $hrStaff->full_name }}
+                                            </span>
+                                            <br><span class="text-xs text-gray-500">ID: {{ $hrStaff->employee_id }}</span>
+                                        @else
+                                            <span class="text-gray-400">{{ $employeeName }}</span>
+                                        @endif
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 text-right font-bold text-red-600">-${{ number_format($expense->amount, 2) }}</td>
-                            <td class="px-6 py-4">{{ $expense->expense_date->format('M d, Y') }}</td>
                             <td class="px-6 py-4">
                                 @php
                                     $statusMap = [
-                                        'pending' => 'bg-yellow-100 text-yellow-800',
-                                        'approved' => 'bg-green-100 text-green-800',
-                                        'rejected' => 'bg-red-100 text-red-800'
+                                        'pending' => ['class' => 'bg-yellow-100 text-yellow-800', 'label' => 'Pending'],
+                                        'approved' => ['class' => 'bg-green-100 text-green-800', 'label' => 'Approved'],
+                                        'rejected' => ['class' => 'bg-red-100 text-red-800', 'label' => 'Rejected'],
                                     ];
+                                    $status = $statusMap[$expense->status] ?? ['class' => 'bg-gray-100 text-gray-800', 'label' => ucfirst($expense->status)];
                                 @endphp
-                                <span class="px-2 py-1 rounded text-xs font-bold {{ $statusMap[$expense->status] ?? 'bg-gray-100' }}">
-                                    {{ ucfirst($expense->status) }}
+                                <span class="px-2 py-1 rounded text-xs font-bold {{ $status['class'] }}">
+                                    {{ $status['label'] }}
                                 </span>
                             </td>
-                            <td class="px-6 py-4">{{ $expense->createdBy->name }}</td>
+                            <td class="px-6 py-4">{{ $expense->expense_date->format('M d, Y') }}</td>
+                            <td class="px-6 py-4">{{ $expense->createdBy->name ?? 'N/A' }}</td>
+                            <td class="px-6 py-4">
+                                @if($expense->approvedBy)
+                                    <span class="text-sm">{{ $expense->approvedBy->name }}</span>
+                                    @if($expense->approved_at)
+                                        <br><span class="text-xs text-gray-500">{{ $expense->approved_at->format('M d, Y') }}</span>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4">
+                                @if($expense->approvedBy)
+                                    {{ $expense->approvedBy->name }}
+                                    @if($expense->approved_at)
+                                        <br><span class="text-xs text-gray-500">{{ $expense->approved_at->format('M d, Y') }}</span>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">-</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 text-center">
                                 <div class="flex items-center justify-center gap-2">
                                     <!-- View Action (All Statuses) -->
@@ -179,45 +346,52 @@
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
 
+                                    <!-- Edit Action (Pending Only) -->
                                     @if($expense->status === 'pending')
-                                        <!-- Edit Action (Pending Only) -->
-                                        <a href="{{ route('finance.expenses.edit', $expense) }}" 
-                                           class="text-yellow-600 hover:text-yellow-800" 
-                                           title="Edit">
-                                            <i class="fas fa-edit"></i>
-                                        </a>
+                                    <a href="{{ route('finance.expenses.edit', $expense) }}" 
+                                       class="text-yellow-600 hover:text-yellow-800" 
+                                       title="Edit">
+                                        <i class="fas fa-edit"></i>
+                                    </a>
+                                    @endif
 
-                                        <!-- Approve Action (Pending Only) -->
-                                        <form method="POST" action="{{ route('finance.expenses.approve', $expense) }}" class="inline">
-                                            @csrf
-                                            <button type="submit" class="text-green-600 hover:text-green-800" title="Approve">
-                                                <i class="fas fa-check"></i>
-                                            </button>
-                                        </form>
+                                    <!-- Approve Action (Pending Only, Admin/Accountant Only) -->
+                                    @if($expense->status === 'pending' && in_array(strtolower(auth()->user()->role ?? ''), ['admin', 'accountant']))
+                                    <form method="POST" action="{{ route('finance.expenses.approve', $expense) }}" class="inline" 
+                                          onsubmit="return confirm('Approve this expense? Amount will be deducted from the account.');">
+                                        @csrf
+                                        <button type="submit" class="text-green-600 hover:text-green-800" title="Approve">
+                                            <i class="fas fa-check-circle"></i>
+                                        </button>
+                                    </form>
+                                    @endif
 
-                                        <!-- Reject Action (Pending Only) -->
-                                        <form method="POST" action="{{ route('finance.expenses.reject', $expense) }}" class="inline">
-                                            @csrf
-                                            <button type="submit" class="text-orange-600 hover:text-orange-800" title="Reject">
-                                                <i class="fas fa-times"></i>
-                                            </button>
-                                        </form>
+                                    <!-- Reject Action (Pending Only, Admin/Accountant Only) -->
+                                    @if($expense->status === 'pending' && in_array(strtolower(auth()->user()->role ?? ''), ['admin', 'accountant']))
+                                    <button type="button" 
+                                            onclick="showRejectModal('{{ $expense->id }}', '{{ addslashes($expense->description) }}')"
+                                            class="text-red-600 hover:text-red-800" 
+                                            title="Reject">
+                                        <i class="fas fa-times-circle"></i>
+                                    </button>
+                                    @endif
 
-                                        <!-- Delete Action (Pending Only) -->
-                                        <form method="POST" action="{{ route('finance.expenses.delete', $expense) }}" class="inline" 
-                                              onsubmit="return confirm('Are you sure you want to delete this expense? The amount will be refunded to the account.');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="text-red-600 hover:text-red-800" title="Delete">
-                                                <i class="fas fa-trash"></i>
-                                            </button>
-                                        </form>
+                                    <!-- Delete Action (Pending Only) -->
+                                    @if($expense->status === 'pending')
+                                    <form method="POST" action="{{ route('finance.expenses.delete', $expense) }}" class="inline" 
+                                          onsubmit="return confirm('Are you sure you want to delete this pending expense?');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="text-red-600 hover:text-red-800" title="Delete">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
                                     @endif
                                 </div>
                             </td>
                         </tr>
                         @empty
-                        <tr><td colspan="8" class="px-6 py-12 text-center text-gray-500">No expenses found</td></tr>
+                        <tr><td colspan="9" class="px-6 py-12 text-center text-gray-500">No expenses found</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -228,6 +402,57 @@
         </div>
     </div>
 </div>
+
+<!-- Reject Expense Modal -->
+<div id="rejectModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 hidden z-50">
+    <div class="flex items-center justify-center min-h-screen">
+        <div class="bg-white rounded-lg shadow-xl p-6 max-w-md w-full mx-4">
+            <h3 class="text-lg font-bold text-gray-800 mb-4">Reject Expense</h3>
+            <p class="text-sm text-gray-600 mb-4">Expense: <strong id="rejectExpenseDescription"></strong></p>
+            
+            <form id="rejectForm" method="POST">
+                @csrf
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Rejection Reason (Optional)</label>
+                    <textarea name="rejection_reason" rows="3" 
+                              class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                              placeholder="Enter reason for rejection..."></textarea>
+                </div>
+                
+                <div class="flex justify-end gap-3">
+                    <button type="button" onclick="closeRejectModal()" 
+                            class="px-4 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400">
+                        Cancel
+                    </button>
+                    <button type="submit" 
+                            class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
+                        Reject Expense
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function showRejectModal(expenseId, description) {
+    document.getElementById('rejectExpenseDescription').textContent = description;
+    document.getElementById('rejectForm').action = '{{ route("finance.expenses.reject", ":id") }}'.replace(':id', expenseId);
+    document.getElementById('rejectModal').classList.remove('hidden');
+}
+
+function closeRejectModal() {
+    document.getElementById('rejectModal').classList.add('hidden');
+    document.getElementById('rejectForm').reset();
+}
+
+// Close modal when clicking outside
+document.getElementById('rejectModal').addEventListener('click', function(e) {
+    if (e.target === this) {
+        closeRejectModal();
+    }
+});
+</script>
 @endsection
 
 

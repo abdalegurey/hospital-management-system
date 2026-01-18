@@ -286,9 +286,9 @@ class PayableInvoiceController extends Controller
                         return back()->withInput()->with('error', 'Failed to deduct from account.');
                     }
 
-                    $transactionType = 'expense';
-                    $transactionDescription = 'Payment for payable invoice: ' . $payableInvoice->invoice_number . ' - ' . $payableInvoice->company_supplier_name;
-                    $paymentNotes = 'Amount increased via edit form';
+                    $transactionType = 'liability_payment'; // Changed from 'expense' - this is liability reduction
+                    $transactionDescription = 'Payable Payment: ' . $payableInvoice->invoice_number . ' - ' . $payableInvoice->company_supplier_name . ' (Liability Reduction)';
+                    $paymentNotes = 'Amount increased via edit form - Liability reduction';
                 } else {
                     // Amount paid decreased - credit back to account
                     $creditAmount = abs($amountDifference);

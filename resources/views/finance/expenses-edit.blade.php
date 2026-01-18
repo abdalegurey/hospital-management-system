@@ -63,15 +63,29 @@
                     <!-- Expense Type -->
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Expense Type <span class="text-red-500">*</span></label>
-                        <select name="expense_type_id" required
+                        <select name="expense_type_id" id="expense_type_id" required
                                 class="w-full px-4 py-2 border border-gray-300 rounded-md @error('expense_type_id') border-red-500 @enderror">
                             <option value="">-- Select Expense Type --</option>
-                            @foreach(\App\Models\ExpenseType::active()->orderBy('expense_name')->get() as $type)
-                                <option value="{{ $type->id }}" 
-                                        {{ old('expense_type_id', $expense->expense_type_id) == $type->id ? 'selected' : '' }}>
-                                    {{ $type->expense_name }}
-                                </option>
-                            @endforeach
+                            @if(isset($expenseTypes))
+                                @foreach($expenseTypes as $category => $types)
+                                    <optgroup label="{{ ucfirst(str_replace('_', ' ', $category)) }}">
+                                        @foreach($types as $type)
+                                            <option value="{{ $type->id }}" 
+                                                    data-category="{{ $type->category ?? 'operational' }}"
+                                                    {{ old('expense_type_id', $expense->expense_type_id) == $type->id ? 'selected' : '' }}>
+                                                {{ $type->expense_name }}
+                                            </option>
+                                        @endforeach
+                                    </optgroup>
+                                @endforeach
+                            @else
+                                @foreach(\App\Models\ExpenseType::active()->orderBy('expense_name')->get() as $type)
+                                    <option value="{{ $type->id }}" 
+                                            {{ old('expense_type_id', $expense->expense_type_id) == $type->id ? 'selected' : '' }}>
+                                        {{ $type->expense_name }}
+                                    </option>
+                                @endforeach
+                            @endif
                         </select>
                         @error('expense_type_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
@@ -109,6 +123,63 @@
                                class="w-full px-4 py-2 border border-gray-300 rounded-md" 
                                placeholder="Expense description">
                         @error('description')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                </div>
+
+                <!-- Dynamic Fields Based on Expense Type -->
+                <div id="salary_fields" style="display: {{ old('expense_type_id', $expense->expense_type_id) && $expense->expenseType && $expense->expenseType->category === 'salary' ? 'block' : 'none' }};" class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 border-t pt-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Select Employee <span class="text-red-500">*</span>
+                        </label>
+                        <select name="employee_id" id="employee_id" required class="w-full px-4 py-2 border border-gray-300 rounded-md @error('employee_id') border-red-500 @enderror">
+                            <option value="">-- Select Employee --</option>
+                            @if(isset($employees) && $employees->count() > 0)
+                                @foreach($employees as $employee)
+                                    <option value="{{ $employee['id'] }}" {{ old('employee_id', $expense->employee_id) == $employee['id'] ? 'selected' : '' }}>
+                                        {{ $employee['name'] }} - {{ $employee['role'] }}
+                                    </option>
+                                @endforeach
+                            @else
+                                <option value="" disabled>No active employees found</option>
+                            @endif
+                        </select>
+                        @error('employee_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Salary Month (Optional)
+                        </label>
+                        <input type="month" name="salary_month" id="salary_month" value="{{ old('salary_month', $expense->salary_month ?? date('Y-m')) }}" 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md @error('salary_month') border-red-500 @enderror">
+                        <p class="text-xs text-gray-500 mt-1">Format: YYYY-MM (e.g., 2026-01)</p>
+                        @error('salary_month')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+                </div>
+                
+                <div id="professional_fields" style="display: none;" class="mt-4 grid grid-cols-1 md:grid-cols-1 gap-4 border-t pt-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Select Professional (Optional)
+                        </label>
+                        <select name="professional_id" id="professional_id" class="w-full px-4 py-2 border border-gray-300 rounded-md @error('professional_id') border-red-500 @enderror">
+                            <option value="">-- Select Professional --</option>
+                            @if(isset($users))
+                                @foreach($users as $user)
+                                    <option value="{{ $user->id }}" {{ old('professional_id', $expense->professional_id) == $user->id ? 'selected' : '' }}>
+                                        {{ $user->name }} ({{ $user->role }})
+                                    </option>
+                                @endforeach
+                            @endif
+                        </select>
+                        <p class="text-xs text-gray-500 mt-1">External doctor, consultant, or specialist</p>
+                        @error('professional_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
                     </div>

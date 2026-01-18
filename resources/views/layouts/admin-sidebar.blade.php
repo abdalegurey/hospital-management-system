@@ -134,6 +134,16 @@
             <span>Expenses</span>
           </a>
         </li>
+
+        @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
+        <!-- Expense Types (Master Data) -->
+        <li class="relative">
+          <a href="{{ route('expense-types.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-tags text-xl mr-4"></i>
+            <span>Expense Types</span>
+          </a>
+        </li>
+        @endif
       @endif
 
       @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
@@ -292,7 +302,7 @@
         </li>
       @endif
 
-      @if(in_array(auth()->user()->role, ['Admin', 'Receptionist', 'Accountant']))
+      @if(in_array(auth()->user()->role, ['Admin', 'Receptionist']))
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Reception</li>
         
         <!-- Patients -->
@@ -963,14 +973,6 @@
           <a href="{{ route('finance.expenses') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-receipt text-xl mr-4"></i>
             <span>Expenses</span>
-          </a>
-        </li>
-
-        <!-- Expense Types (Master Data) -->
-        <li class="relative">
-          <a href="{{ route('expense-types.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
-            <i class="fas fa-tags text-xl mr-4"></i>
-            <span>Expense Types</span>
           </a>
         </li>
 

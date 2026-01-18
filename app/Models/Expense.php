@@ -32,7 +32,13 @@ class Expense extends Model
         'payment_reference',
         'expense_date',
         'receipt_file',
+        'employee_id', // For salary expenses
+        'salary_month', // Format: YYYY-MM
+        'professional_id', // For professional fees
         'approved_by',
+        'approved_at',
+        'rejected_at',
+        'rejection_reason',
         'status',
         'created_by',
     ];
@@ -42,6 +48,8 @@ class Expense extends Model
         'tax_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'expense_date' => 'date',
+        'approved_at' => 'datetime',
+        'rejected_at' => 'datetime',
     ];
 
     protected static function boot()
@@ -143,6 +151,18 @@ class Expense extends Model
     public function approvedBy()
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    // Employee relationship (for salary expenses)
+    public function employee()
+    {
+        return $this->belongsTo(User::class, 'employee_id');
+    }
+
+    // Professional relationship (for professional fees)
+    public function professional()
+    {
+        return $this->belongsTo(User::class, 'professional_id');
     }
 
     // Scopes

@@ -6,7 +6,16 @@ use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\AccountingReport;
 use App\Models\FinancialTransaction;
+use App\Models\FinancialAccount;
 use App\Models\Asset;
+use App\Models\Appointment;
+use App\Models\LabRequest;
+use App\Models\RadiologyRequest;
+use App\Models\Surgery;
+use App\Models\Admission;
+use App\Models\PharmacyInvoice;
+use App\Models\EmergencyBilling;
+use App\Models\PayableInvoice;
 use App\Services\AccountingService;
 use App\Services\BalanceSheetService;
 use Illuminate\Http\Request;
@@ -107,10 +116,6 @@ class AccountingController extends Controller
 
     /**
      * Export balance sheet as PDF
-     * STRICT ACCESS: Admin and Accountant only
-     */
-    /**
-     * Export balance sheet as PDF
      * CRITICAL: Blocks PDF export if balance sheet doesn't balance
      */
     public function balanceSheetPdf(Request $request)
@@ -145,6 +150,217 @@ class AccountingController extends Controller
             // CRITICAL: Block PDF export if balance sheet doesn't balance
             return back()->withErrors([
                 'balance_error' => 'Cannot export PDF: ' . $e->getMessage()
+            ])->withInput();
+        }
+    }
+
+    /**
+     * Export Balance Sheet to Excel
+     */
+    public function balanceSheetExcel(Request $request)
+    {
+        // STRICT: Double-check access (backend enforcement)
+        $user = auth()->user();
+        if (!in_array(strtolower($user->role ?? ''), ['admin', 'accountant'])) {
+            abort(403, 'Access denied. Only Admin and Accountant can export the Balance Sheet.');
+        }
+        
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        
+        try {
+            // Use BalanceSheetService for proper accounting calculations
+            $balanceSheetService = new BalanceSheetService();
+            $balanceSheetData = $balanceSheetService->generateBalanceSheet(Carbon::parse($asOfDate));
+            
+            // Add metadata
+            $balanceSheet = array_merge($balanceSheetData, [
+                'prepared_by' => $user->name ?? 'System',
+                'prepared_at' => now(),
+            ]);
+            
+            // Generate Excel file
+            $filename = 'Balance-Sheet-' . $asOfDate . '.csv';
+            $headers = [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            ];
+            
+            $callback = function() use ($balanceSheet, $asOfDate) {
+                // Disable output buffering for streaming
+                if (ob_get_level()) {
+                    ob_end_clean();
+                }
+                
+                $file = fopen('php://output', 'w');
+                
+                // Add BOM for UTF-8 Excel compatibility
+                fprintf($file, chr(0xEF).chr(0xBB).chr(0xBF));
+                
+                // Header
+                fputcsv($file, ['BALANCE SHEET']);
+                fputcsv($file, ['Financial Position as of ' . Carbon::parse($asOfDate)->format('F d, Y')]);
+                fputcsv($file, ['Prepared by: ' . $balanceSheet['prepared_by']]);
+                fputcsv($file, ['Prepared at: ' . $balanceSheet['prepared_at']->format('M d, Y h:i A')]);
+                fputcsv($file, []); // Empty row
+                
+                // ASSETS Section
+                fputcsv($file, ['ASSETS']);
+                fputcsv($file, ['Current Assets']);
+                
+                // Cash and Cash Equivalents
+                fputcsv($file, ['', 'Cash and Cash Equivalents']);
+                $cashAccounts = array_merge(
+                    $balanceSheet['assets']['current_assets']['cash']['cash_accounts'] ?? [],
+                    $balanceSheet['assets']['current_assets']['cash']['bank_accounts'] ?? [],
+                    $balanceSheet['assets']['current_assets']['cash']['mobile_accounts'] ?? [],
+                    $balanceSheet['assets']['current_assets']['cash']['other_accounts'] ?? []
+                );
+                foreach ($cashAccounts as $account) {
+                    $accountName = is_object($account) ? ($account->account_name ?? 'N/A') : ($account['account_name'] ?? 'N/A');
+                    $accountNumber = is_object($account) ? ($account->account_number ?? null) : ($account['account_number'] ?? null);
+                    $balance = is_object($account) ? ($account->current_balance ?? 0) : ($account['current_balance'] ?? 0);
+                    fputcsv($file, ['', '', $accountName . ($accountNumber ? ' (#' . $accountNumber . ')' : ''), '$' . number_format($balance, 2)]);
+                }
+                fputcsv($file, ['', '', 'Total Cash & Cash Equivalents', '$' . number_format($balanceSheet['assets']['current_assets']['cash']['total'], 2)]);
+                fputcsv($file, []); // Empty row
+                
+                // Accounts Receivable
+                fputcsv($file, ['', 'Accounts Receivable']);
+                $arBreakdown = $balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown'] ?? [];
+                if (isset($arBreakdown['appointments'])) {
+                    fputcsv($file, ['', '', 'Appointments', '$' . number_format($arBreakdown['appointments'], 2)]);
+                }
+                if (isset($arBreakdown['lab_requests'])) {
+                    fputcsv($file, ['', '', 'Lab Requests', '$' . number_format($arBreakdown['lab_requests'], 2)]);
+                }
+                if (isset($arBreakdown['radiology_requests'])) {
+                    fputcsv($file, ['', '', 'Radiology Requests', '$' . number_format($arBreakdown['radiology_requests'], 2)]);
+                }
+                if (isset($arBreakdown['surgeries'])) {
+                    fputcsv($file, ['', '', 'Surgeries', '$' . number_format($arBreakdown['surgeries'], 2)]);
+                }
+                if (isset($arBreakdown['admissions'])) {
+                    fputcsv($file, ['', '', 'Admissions', '$' . number_format($arBreakdown['admissions'], 2)]);
+                }
+                if (isset($arBreakdown['pharmacy'])) {
+                    fputcsv($file, ['', '', 'Pharmacy', '$' . number_format($arBreakdown['pharmacy'], 2)]);
+                }
+                if (isset($arBreakdown['emergency'])) {
+                    fputcsv($file, ['', '', 'Emergency Services', '$' . number_format($arBreakdown['emergency'], 2)]);
+                }
+                fputcsv($file, ['', '', 'Total Accounts Receivable', '$' . number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['total'], 2)]);
+                fputcsv($file, []); // Empty row
+                
+                // Inventory Assets
+                fputcsv($file, ['', 'Inventory Assets', '$' . number_format($balanceSheet['assets']['current_assets']['inventory']['value'], 2)]);
+                fputcsv($file, []); // Empty row
+                
+                // Total Current Assets
+                fputcsv($file, ['', 'TOTAL CURRENT ASSETS', '$' . number_format($balanceSheet['assets']['current_assets']['total'], 2)]);
+                fputcsv($file, []); // Empty row
+                
+                // Fixed Assets
+                fputcsv($file, ['', 'Fixed Assets']);
+                fputcsv($file, ['', '', 'Asset Cost', '$' . number_format($balanceSheet['assets']['non_current_assets']['fixed_assets']['asset_cost'], 2)]);
+                fputcsv($file, ['', '', 'Accumulated Depreciation', '$' . number_format($balanceSheet['assets']['non_current_assets']['fixed_assets']['accumulated_depreciation'], 2)]);
+                fputcsv($file, ['', '', 'Net Asset Value', '$' . number_format($balanceSheet['assets']['non_current_assets']['fixed_assets']['net_value'], 2)]);
+                fputcsv($file, []); // Empty row
+                
+                // TOTAL ASSETS
+                fputcsv($file, ['TOTAL ASSETS', '', '', '$' . number_format($balanceSheet['assets']['total'], 2)]);
+                fputcsv($file, []); // Empty row
+                fputcsv($file, []); // Empty row
+                
+                // LIABILITIES Section
+                fputcsv($file, ['LIABILITIES']);
+                fputcsv($file, ['Current Liabilities']);
+                
+                // Accounts Payable
+                fputcsv($file, ['', 'Accounts Payable']);
+                $apBreakdown = $balanceSheet['liabilities']['current_liabilities']['accounts_payable']['supplier_breakdown'] ?? [];
+                foreach ($apBreakdown as $supplier) {
+                    fputcsv($file, ['', '', $supplier['supplier'], '$' . number_format($supplier['amount'], 2)]);
+                }
+                $payableInvoices = $balanceSheet['liabilities']['current_liabilities']['accounts_payable']['payable_invoices_breakdown'] ?? [];
+                foreach ($payableInvoices as $invoice) {
+                    fputcsv($file, ['', '', $invoice['supplier'] . ' (' . ($invoice['invoice_number'] ?? 'Invoice') . ')', '$' . number_format($invoice['amount'], 2)]);
+                }
+                fputcsv($file, ['', '', 'Total Accounts Payable', '$' . number_format($balanceSheet['liabilities']['current_liabilities']['accounts_payable']['total'], 2)]);
+                fputcsv($file, []); // Empty row
+                
+                // Total Current Liabilities
+                fputcsv($file, ['', 'TOTAL CURRENT LIABILITIES', '$' . number_format($balanceSheet['liabilities']['current_liabilities']['total'], 2)]);
+                fputcsv($file, []); // Empty row
+                
+                // Long-Term Liabilities
+                if ($balanceSheet['liabilities']['long_term_liabilities']['total'] > 0) {
+                    fputcsv($file, ['', 'Long-Term Liabilities', '$' . number_format($balanceSheet['liabilities']['long_term_liabilities']['total'], 2)]);
+                    fputcsv($file, []); // Empty row
+                }
+                
+                // TOTAL LIABILITIES
+                fputcsv($file, ['TOTAL LIABILITIES', '', '', '$' . number_format($balanceSheet['liabilities']['total'], 2)]);
+                fputcsv($file, []); // Empty row
+                fputcsv($file, []); // Empty row
+                
+                // EQUITY Section
+                fputcsv($file, ['EQUITY']);
+                fputcsv($file, ['Owner\'s Equity']);
+                if ($balanceSheet['equity']['owner_capital'] > 0) {
+                    fputcsv($file, ['', 'Owner Capital', '$' . number_format($balanceSheet['equity']['owner_capital'], 2)]);
+                }
+                fputcsv($file, ['', 'Retained Earnings', '$' . number_format($balanceSheet['equity']['retained_earnings']['net_profit'] ?? $balanceSheet['equity']['retained_earnings']['net_earnings'] ?? 0, 2)]);
+                fputcsv($file, []); // Empty row
+                
+                // TOTAL EQUITY
+                fputcsv($file, ['TOTAL EQUITY', '', '', '$' . number_format($balanceSheet['equity']['total'], 2)]);
+                fputcsv($file, []); // Empty row
+                fputcsv($file, []); // Empty row
+                
+                // Accounting Equation
+                fputcsv($file, ['ACCOUNTING EQUATION']);
+                fputcsv($file, ['Assets = Liabilities + Equity']);
+                fputcsv($file, [
+                    '$' . number_format($balanceSheet['equation']['assets'], 2),
+                    '=',
+                    '$' . number_format($balanceSheet['equation']['liabilities'], 2),
+                    '+',
+                    '$' . number_format($balanceSheet['equation']['equity'], 2),
+                    '=',
+                    '$' . number_format($balanceSheet['equation']['liabilities_plus_equity'], 2)
+                ]);
+                
+                if (!$balanceSheet['is_balanced']) {
+                    fputcsv($file, []); // Empty row
+                    fputcsv($file, ['⚠️ WARNING: Balance Sheet is NOT balanced!']);
+                    fputcsv($file, ['Difference: $' . number_format(abs($balanceSheet['balance_check']), 2)]);
+                }
+                
+                fclose($file);
+            };
+            
+            // Disable output buffering before streaming
+            while (ob_get_level()) {
+                ob_end_clean();
+            }
+            
+            return response()->stream($callback, 200, $headers);
+            
+        } catch (\Exception $e) {
+            \Log::error('Balance Sheet Excel Export Error: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+                'as_of_date' => $asOfDate,
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+            
+            // Return error response instead of redirect for streaming requests
+            if ($request->expectsJson() || $request->wantsJson()) {
+                return response()->json(['error' => 'Cannot export Excel: ' . $e->getMessage()], 500);
+            }
+            
+            return back()->withErrors([
+                'balance_error' => 'Cannot export Excel: ' . $e->getMessage()
             ])->withInput();
         }
     }
@@ -216,6 +432,828 @@ class AccountingController extends Controller
         });
 
         return back()->with('success', 'Invoice status updated successfully.');
+    }
+
+    /**
+     * Show debit/credit transactions for Balance Sheet items
+     */
+    public function balanceSheetTransactions(Request $request)
+    {
+        $type = $request->input('type'); // account, ar_appointments, ar_lab, ar_radiology, ar_surgery, ar_admissions, ar_pharmacy, ar_emergency, ap_supplier, inventory, fixed_assets, retained_earnings
+        $id = $request->input('id');
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+
+        $transactions = collect();
+        $title = '';
+        $subtitle = '';
+
+        switch ($type) {
+            case 'retained_earnings':
+                $title = 'Retained Earnings';
+                $subtitle = 'Revenue and Expense transactions affecting retained earnings';
+                $transactions = $this->getRetainedEarningsTransactions($asOfDateTime);
+                break;
+            case 'account':
+                // Financial Account transactions
+                $account = FinancialAccount::with('creator')->findOrFail($id);
+                $title = $account->account_name;
+                $subtitle = "Account Number: " . ($account->account_number ?? 'N/A');
+                
+                // Get ALL transactions for this account up to the as_of_date
+                // CRITICAL: Don't filter by status - include all transactions (completed, pending, etc.)
+                // Also try to get patient from source if not directly linked
+                // Eager load source relationship - but don't eagerly load patient/doctor as not all sources have these
+                $transactions = FinancialTransaction::where('financial_account_id', $account->id)
+                    ->where('transaction_date', '<=', $asOfDateTime)
+                    ->with([
+                        'creator', 
+                        'source', // Load source polymorphically - will load Appointment, PayablePayment, Expense, etc.
+                        'account', 
+                        'patient' // Load patient directly from FinancialTransaction if it has patient_id
+                    ])
+                    ->orderBy('transaction_date', 'asc') // Order by date ascending for proper balance calculation
+                    ->orderBy('id', 'asc') // Then by ID for consistency
+                    ->get()
+                    ->map(function($t) {
+                        // Get patient information - try from transaction first, then from source
+                        $patient = $t->patient;
+                        if (!$patient && $t->source) {
+                            // Try to get patient from source (e.g., Appointment, LabRequest, etc.)
+                            if (method_exists($t->source, 'patient')) {
+                                $patient = $t->source->patient;
+                            } elseif (isset($t->source->patient_id)) {
+                                $patient = \App\Models\Patient::find($t->source->patient_id);
+                            }
+                        }
+                        
+                        $patientName = 'N/A';
+                        $patientPhone = 'N/A';
+                        $patientEmail = 'N/A';
+                        $patientAddress = 'N/A';
+                        
+                        if ($patient) {
+                            $patientName = $patient->name ?? ($patient->first_name . ' ' . $patient->last_name) ?? 'N/A';
+                            $patientPhone = $patient->phone ?? 'N/A';
+                            $patientEmail = $patient->email ?? 'N/A';
+                            $patientAddress = $patient->address ?? 'N/A';
+                        }
+                        
+                        // Build better description from source if available
+                        $description = $t->description ?? 'N/A';
+                        if ($t->source) {
+                            if ($t->source_type === 'App\\Models\\Appointment') {
+                                $appointment = $t->source;
+                                // Get patient name from appointment if not already set
+                                $appointmentPatientName = '';
+                                if ($appointment->patient) {
+                                    $appointmentPatientName = $appointment->patient->first_name . ' ' . $appointment->patient->last_name;
+                                    // Update patientName if it was 'N/A'
+                                    if ($patientName === 'N/A' || empty($patientName)) {
+                                        $patientName = $appointmentPatientName;
+                                        $patientPhone = $appointment->patient->phone ?? 'N/A';
+                                        $patientEmail = $appointment->patient->email ?? 'N/A';
+                                        $patientAddress = $appointment->patient->address ?? 'N/A';
+                                    }
+                                }
+                                
+                                // Build description with appointment details
+                                $doctorName = $appointment->doctor ? ($appointment->doctor->first_name . ' ' . $appointment->doctor->last_name) : '';
+                                $description = "Appointment #{$t->source_id} Payment" . 
+                                    ($appointmentPatientName ? " - {$appointmentPatientName}" : '') . 
+                                    ($doctorName ? " (Dr. {$doctorName})" : '');
+                            } elseif ($t->source_type === 'App\\Models\\LabRequest') {
+                                $labRequest = $t->source;
+                                $patientName = '';
+                                if ($labRequest->patient) {
+                                    $patientName = $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name;
+                                }
+                                $description = "Lab Request #{$t->source_id} Payment" . ($patientName ? " - {$patientName}" : '');
+                            } elseif ($t->source_type === 'App\\Models\\RadiologyRequest') {
+                                $radiologyRequest = $t->source;
+                                $patientName = '';
+                                if ($radiologyRequest->patient) {
+                                    $patientName = $radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name;
+                                }
+                                $description = "Radiology Request #{$t->source_id} Payment" . ($patientName ? " - {$patientName}" : '');
+                            }
+                        }
+                        
+                        // Accounting Rule: Cash/Account is an ASSET
+                        // ASSETS: DEBIT increases, CREDIT decreases
+                        // When money comes IN (income/revenue): DEBIT Cash (asset increases)
+                        // When money goes OUT (expense): CREDIT Cash (asset decreases)
+                        $debit = 0;
+                        $credit = 0;
+                        if (in_array($t->transaction_type, ['income', 'transfer_in'])) {
+                            // DEBIT: Money coming into cash account (asset increases)
+                            $debit = $t->amount ?? 0;
+                        } elseif (in_array($t->transaction_type, ['expense', 'transfer_out', 'liability_payment'])) {
+                            // CREDIT: Money going out of cash account (asset decreases)
+                            $credit = $t->amount ?? 0;
+                        }
+                        
+                        return [
+                            'date' => $t->transaction_date,
+                            'description' => $description,
+                            'debit' => $debit,
+                            'credit' => $credit,
+                            'balance' => $t->new_balance ?? 0,
+                            'type' => $t->transaction_type,
+                            'source' => $t->source_type ? class_basename($t->source_type) : ($t->source_name ?? 'N/A'),
+                            'created_by' => $t->creator->name ?? 'System',
+                            'patient_name' => $patientName,
+                            'patient_phone' => $patientPhone,
+                            'patient_email' => $patientEmail,
+                            'patient_address' => $patientAddress,
+                        ];
+                    });
+                
+                // If no transactions found, check if this is truly an opening balance
+                // Only show "Opening Balance" if:
+                // 1. No transactions exist AND
+                // 2. The balance matches opening_balance (not from other sources like appointments)
+                $currentBalance = (float)($account->current_balance ?? 0);
+                $openingBalance = (float)($account->opening_balance ?? 0);
+                
+                if ($transactions->isEmpty() && $currentBalance > 0) {
+                    // First, try to find ANY FinancialTransaction records for this account (ignore date filter)
+                    $allTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $account->id)
+                        ->with(['creator', 'source', 'account', 'patient'])
+                        ->orderBy('transaction_date', 'asc')
+                        ->orderBy('id', 'asc')
+                        ->get();
+                    
+                    if ($allTransactions->isNotEmpty()) {
+                        // Filter by date and map transactions
+                        $transactions = $allTransactions->filter(function($t) use ($asOfDateTime) {
+                            return $t->transaction_date <= $asOfDateTime;
+                        })->map(function($t) {
+                            // Get patient information
+                            $patient = $t->patient;
+                            if (!$patient && $t->source) {
+                                if (method_exists($t->source, 'patient')) {
+                                    $patient = $t->source->patient;
+                                } elseif (isset($t->source->patient_id)) {
+                                    $patient = \App\Models\Patient::find($t->source->patient_id);
+                                }
+                            }
+                            
+                            $patientName = 'N/A';
+                            $patientPhone = 'N/A';
+                            $patientEmail = 'N/A';
+                            $patientAddress = 'N/A';
+                            
+                            if ($patient) {
+                                $patientName = $patient->name ?? ($patient->first_name . ' ' . $patient->last_name) ?? 'N/A';
+                                $patientPhone = $patient->phone ?? 'N/A';
+                                $patientEmail = $patient->email ?? 'N/A';
+                                $patientAddress = $patient->address ?? 'N/A';
+                            }
+                            
+                            $description = $t->description ?? 'N/A';
+                            if ($t->source) {
+                                if ($t->source_type === 'App\\Models\\Appointment') {
+                                    $sourcePatient = $t->source->patient ?? null;
+                                    $descPatientName = $sourcePatient ? ($sourcePatient->first_name . ' ' . $sourcePatient->last_name) : '';
+                                    $description = "Appointment #{$t->source_id} Payment" . ($descPatientName ? " - " . $descPatientName : '');
+                                } elseif ($t->source_type === 'App\\Models\\LabRequest') {
+                                    $sourcePatient = $t->source->patient ?? null;
+                                    $descPatientName = $sourcePatient ? ($sourcePatient->first_name . ' ' . $sourcePatient->last_name) : '';
+                                    $description = "Lab Request #{$t->source_id} Payment" . ($descPatientName ? " - " . $descPatientName : '');
+                                } elseif ($t->source_type === 'App\\Models\\RadiologyRequest') {
+                                    $sourcePatient = $t->source->patient ?? null;
+                                    $descPatientName = $sourcePatient ? ($sourcePatient->first_name . ' ' . $sourcePatient->last_name) : '';
+                                    $description = "Radiology Request #{$t->source_id} Payment" . ($descPatientName ? " - " . $descPatientName : '');
+                                }
+                            }
+                            
+                            // Accounting Rule: Cash/Account is an ASSET
+                            // ASSETS: DEBIT increases (income received), CREDIT decreases (expense paid)
+                            return [
+                                'date' => $t->transaction_date,
+                                'description' => $description,
+                                'debit' => in_array($t->transaction_type, ['income', 'transfer_in']) ? $t->amount : 0,
+                                'credit' => in_array($t->transaction_type, ['expense', 'transfer_out', 'liability_payment']) ? $t->amount : 0,
+                                'balance' => $t->new_balance ?? 0,
+                                'type' => $t->transaction_type,
+                                'source' => $t->source_type ? class_basename($t->source_type) : ($t->source_name ?? 'N/A'),
+                                'created_by' => $t->creator->name ?? 'System',
+                                'patient_name' => $patientName,
+                                'patient_phone' => $patientPhone,
+                                'patient_email' => $patientEmail,
+                                'patient_address' => $patientAddress,
+                            ];
+                        })->values();
+                    }
+                    
+                    // If still no transactions, check appointment payments
+                    if ($transactions->isEmpty()) {
+                        // FIRST: Try to find appointments through FinancialTransaction records (most reliable)
+                        $appointmentTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $account->id)
+                            ->where('source_type', 'App\\Models\\Appointment')
+                            ->with(['source.patient', 'source.paymentReceiver', 'patient'])
+                            ->orderBy('transaction_date', 'asc')
+                            ->orderBy('id', 'asc')
+                            ->get();
+                        
+                        if ($appointmentTransactions->isNotEmpty()) {
+                            // Use these transactions even if they're outside the date range
+                            $transactions = $appointmentTransactions->map(function($t) {
+                                $patient = $t->patient;
+                                if (!$patient && $t->source && $t->source->patient) {
+                                    $patient = $t->source->patient;
+                                }
+                                
+                                $patientName = 'N/A';
+                                $patientPhone = 'N/A';
+                                $patientEmail = 'N/A';
+                                $patientAddress = 'N/A';
+                                
+                                if ($patient) {
+                                    $patientName = $patient->name ?? ($patient->first_name . ' ' . $patient->last_name) ?? 'N/A';
+                                    $patientPhone = $patient->phone ?? 'N/A';
+                                    $patientEmail = $patient->email ?? 'N/A';
+                                    $patientAddress = $patient->address ?? 'N/A';
+                                }
+                                
+                                $description = $t->description ?? 'N/A';
+                                if ($t->source && $t->source->patient) {
+                                    $sourcePatient = $t->source->patient;
+                                    $patientName = $sourcePatient->first_name . ' ' . $sourcePatient->last_name;
+                                    $patientPhone = $sourcePatient->phone ?? 'N/A';
+                                    $patientEmail = $sourcePatient->email ?? 'N/A';
+                                    $patientAddress = $sourcePatient->address ?? 'N/A';
+                                    $description = "Appointment #{$t->source_id} Payment - " . $patientName;
+                                }
+                                
+                                // Accounting Rule: Cash/Account is an ASSET
+                                // ASSETS: DEBIT increases (income received), CREDIT decreases (expense paid)
+                                return [
+                                    'date' => $t->transaction_date,
+                                    'description' => $description,
+                                    'debit' => in_array($t->transaction_type, ['income', 'transfer_in']) ? $t->amount : 0,
+                                    'credit' => in_array($t->transaction_type, ['expense', 'transfer_out', 'liability_payment']) ? $t->amount : 0,
+                                    'balance' => $t->new_balance ?? 0,
+                                    'type' => $t->transaction_type,
+                                    'source' => 'Appointment',
+                                    'created_by' => $t->creator->name ?? 'System',
+                                    'patient_name' => $patientName,
+                                    'patient_phone' => $patientPhone,
+                                    'patient_email' => $patientEmail,
+                                    'patient_address' => $patientAddress,
+                                ];
+                            })->values();
+                        } else {
+                            // SECOND: If no FinancialTransaction records, check Appointment table directly
+                            $appointmentPayments = \App\Models\Appointment::with(['patient', 'paymentReceiver'])
+                                ->where('financial_account_id', $account->id)
+                                ->whereIn('payment_status', ['Paid', 'Partial'])
+                                ->where('amount_paid', '>', 0)
+                                ->orderBy('created_at', 'asc')
+                                ->orderBy('id', 'asc')
+                                ->get();
+                        
+                            if ($appointmentPayments->isNotEmpty()) {
+                                // Create transaction entries from appointment payments
+                                $transactionsArray = [];
+                                // Start balance from opening_balance, then add each payment
+                                $runningBalance = (float)($openingBalance ?? 0);
+                            
+                                foreach ($appointmentPayments as $appointment) {
+                                    // Add credit (payment received increases balance)
+                                    $runningBalance += (float)($appointment->amount_paid ?? 0);
+                                $patient = $appointment->patient;
+                                $patientName = 'N/A';
+                                $patientPhone = 'N/A';
+                                $patientEmail = 'N/A';
+                                $patientAddress = 'N/A';
+                                
+                                if ($patient) {
+                                    $patientName = $patient->name ?? ($patient->first_name . ' ' . $patient->last_name) ?? 'N/A';
+                                    $patientPhone = $patient->phone ?? 'N/A';
+                                    $patientEmail = $patient->email ?? 'N/A';
+                                    $patientAddress = $patient->address ?? 'N/A';
+                                }
+                                
+                                $transactionsArray[] = [
+                                    'date' => $appointment->payment_date ?? $appointment->created_at ?? now(),
+                                    'description' => "Appointment #{$appointment->id} Payment" . ($patient ? " - " . $patientName : ''),
+                                    'debit' => 0,
+                                    'credit' => $appointment->amount_paid,
+                                    'balance' => $runningBalance,
+                                    'type' => 'income',
+                                    'source' => 'Appointment',
+                                    'created_by' => $appointment->paymentReceiver->name ?? 'System',
+                                    'patient_name' => $patientName,
+                                    'patient_phone' => $patientPhone,
+                                    'patient_email' => $patientEmail,
+                                    'patient_address' => $patientAddress,
+                                ];
+                            }
+                            
+                                $transactions = collect($transactionsArray);
+                            }
+                        }
+                        
+                        // If still no transactions found and balance > 0, show opening balance or account balance
+                        if ($transactions->isEmpty() && $currentBalance > 0) {
+                            $transactionsArray = [];
+                            // Use opening_balance if available and matches, otherwise use current_balance
+                            $displayBalance = ($openingBalance > 0 && abs($openingBalance - $currentBalance) < 0.01) 
+                                ? $openingBalance 
+                                : $currentBalance;
+                            
+                            // Accounting Rule: For asset accounts (Cash, Bank, etc.), opening balance is a DEBIT
+                            // Assets have debit normal balances, so opening balance increases the asset (debit)
+                            $transactionsArray[] = [
+                                'date' => $account->created_at ?? now(),
+                                'description' => $openingBalance > 0 ? 'Opening Balance' : 'Account Balance',
+                                'debit' => $displayBalance, // DEBIT: Assets increase with debits
+                                'credit' => 0, // CREDIT: No credit for opening balance
+                                'balance' => $displayBalance,
+                                'type' => 'opening_balance',
+                                'source' => $openingBalance > 0 ? 'Opening Balance' : 'Account',
+                                'created_by' => $account->creator->name ?? 'System',
+                                'patient_name' => 'N/A',
+                                'patient_phone' => 'N/A',
+                                'patient_email' => 'N/A',
+                                'patient_address' => 'N/A',
+                            ];
+                            $transactions = collect($transactionsArray);
+                        }
+                    }
+                }
+                break;
+
+            case 'ar_appointments':
+                $title = 'Appointments - Accounts Receivable';
+                $subtitle = 'Outstanding appointment payments';
+                $transactions = $this->getAccountsReceivableTransactions('App\\Models\\Appointment', $asOfDateTime);
+                break;
+
+            case 'ar_lab':
+                $title = 'Lab Requests - Accounts Receivable';
+                $subtitle = 'Outstanding lab request payments';
+                $transactions = $this->getAccountsReceivableTransactions('App\\Models\\LabRequest', $asOfDateTime);
+                break;
+
+            case 'ar_radiology':
+                $title = 'Radiology Requests - Accounts Receivable';
+                $subtitle = 'Outstanding radiology request payments';
+                $transactions = $this->getAccountsReceivableTransactions('App\\Models\\RadiologyRequest', $asOfDateTime);
+                break;
+
+            case 'ar_surgery':
+                $title = 'Surgeries - Accounts Receivable';
+                $subtitle = 'Outstanding surgery payments';
+                $transactions = $this->getAccountsReceivableTransactions('App\\Models\\Surgery', $asOfDateTime);
+                break;
+
+            case 'ar_admissions':
+                $title = 'Admissions - Accounts Receivable';
+                $subtitle = 'Outstanding admission payments';
+                $transactions = $this->getAccountsReceivableTransactions('App\\Models\\Admission', $asOfDateTime);
+                break;
+
+            case 'ar_pharmacy':
+                $title = 'Pharmacy - Accounts Receivable';
+                $subtitle = 'Outstanding pharmacy invoice payments';
+                $transactions = $this->getAccountsReceivableTransactions('App\\Models\\PharmacyInvoice', $asOfDateTime);
+                break;
+
+            case 'ar_emergency':
+                $title = 'Emergency Services - Accounts Receivable';
+                $subtitle = 'Outstanding emergency billing payments';
+                $transactions = $this->getAccountsReceivableTransactions('App\\Models\\EmergencyBilling', $asOfDateTime);
+                break;
+
+            case 'ap_supplier':
+                $title = 'Accounts Payable - Suppliers';
+                $subtitle = 'Outstanding supplier payments';
+                $transactions = $this->getAccountsPayableTransactions($asOfDateTime);
+                break;
+
+            case 'inventory':
+                $title = 'Inventory Assets';
+                $subtitle = 'Inventory valuation transactions';
+                $transactions = $this->getInventoryTransactions($asOfDateTime);
+                break;
+
+            case 'fixed_assets':
+                $title = 'Fixed Assets';
+                $subtitle = 'Asset purchase and depreciation transactions';
+                $transactions = $this->getFixedAssetsTransactions($asOfDateTime);
+                break;
+
+            default:
+                abort(404, 'Invalid transaction type');
+        }
+
+        // For account type, also pass the account object for balance display
+        $account = null;
+        if ($type === 'account') {
+            $account = FinancialAccount::find($id);
+        }
+        
+        return view('accounting.balance-sheet-transactions', compact('transactions', 'title', 'subtitle', 'type', 'asOfDate', 'account'));
+    }
+
+    /**
+     * Get Accounts Receivable transactions
+     */
+    private function getAccountsReceivableTransactions(string $sourceType, Carbon $asOfDateTime)
+    {
+        // CRITICAL: Accounts Receivable shows ONLY outstanding/unpaid balances
+        // DO NOT include paid transactions - those are already received and not receivables
+        
+        // Get unpaid/partial records directly from source models (with patient relationships)
+        $sourceRecords = collect();
+        if ($sourceType === 'App\\Models\\Appointment') {
+            // Match BalanceSheetService: use created_at, not appointment_date
+            // Use where() not whereDate() because $asOfDateTime is already a datetime (end of day)
+            $sourceRecords = Appointment::with(['patient', 'doctor'])
+                ->whereIn('payment_status', ['Unpaid', 'Partial'])
+                ->where('created_at', '<=', $asOfDateTime)
+                ->get();
+        } elseif ($sourceType === 'App\\Models\\LabRequest') {
+            // CRITICAL: Include approved lab requests even if unpaid - they are debts until paid (matches BalanceSheetService)
+            $sourceRecords = LabRequest::with('patient')
+                ->where(function($q) {
+                    // Include unpaid/partial/pending payment OR approved (approved requests are debts even if unpaid)
+                    $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
+                      ->orWhere('approval_status', 'Approved');
+                })
+                ->where(function($query) use ($asOfDateTime) {
+                    $query->whereDate('requested_at', '<=', $asOfDateTime)
+                          ->orWhereDate('created_at', '<=', $asOfDateTime);
+                })
+                ->get();
+        } elseif ($sourceType === 'App\\Models\\RadiologyRequest') {
+            $sourceRecords = RadiologyRequest::with('patient')
+                ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment'])
+                ->where(function($query) use ($asOfDateTime) {
+                    $query->whereDate('requested_at', '<=', $asOfDateTime)
+                          ->orWhereDate('created_at', '<=', $asOfDateTime);
+                })
+                ->get();
+        } elseif ($sourceType === 'App\\Models\\Surgery') {
+            // Match BalanceSheetService: use created_at, not surgery_date
+            $sourceRecords = Surgery::with('patient')
+                ->whereIn('payment_status', ['pending', 'partial', 'Unpaid', 'Partial'])
+                ->where('created_at', '<=', $asOfDateTime)
+                ->get();
+        } elseif ($sourceType === 'App\\Models\\Admission') {
+            // Match BalanceSheetService: use created_at and include active admissions with outstanding balances
+            // CRITICAL: Load all admissions that might have outstanding balances
+            $sourceRecords = Admission::with(['patient', 'ward', 'equipmentUsages', 'doctor'])
+                ->where(function($query) {
+                    $query->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment'])
+                          // Also include active admissions (not discharged) that might have outstanding balances
+                          ->orWhere(function($q) {
+                              $q->whereNotIn('status', ['Discharged', 'Early Discharge', 'Cancelled'])
+                                ->where(function($subQ) {
+                                    // Include if amount_paid is null, 0, or less than total_amount
+                                    $subQ->whereNull('amount_paid')
+                                         ->orWhere('amount_paid', 0)
+                                         ->orWhereRaw('COALESCE(amount_paid, 0) < COALESCE(total_amount, 0)');
+                                });
+                          });
+                })
+                ->where(function($query) use ($asOfDateTime) {
+                    // Use admission_date if available, otherwise created_at
+                    $query->where(function($q) use ($asOfDateTime) {
+                        $q->whereDate('admission_date', '<=', $asOfDateTime)
+                          ->orWhereDate('created_at', '<=', $asOfDateTime);
+                    });
+                })
+                ->get();
+        } elseif ($sourceType === 'App\\Models\\PharmacyInvoice') {
+            $sourceRecords = PharmacyInvoice::with('patient')
+                ->whereIn('payment_status', ['unpaid', 'partially_paid'])
+                ->where(function($query) use ($asOfDateTime) {
+                    $query->whereDate('invoice_date', '<=', $asOfDateTime)
+                          ->orWhereDate('created_at', '<=', $asOfDateTime);
+                })
+                ->where(function($query) {
+                    // Only include records with actual outstanding balance
+                    $query->where('balance', '>', 0)
+                          ->orWhere(function($q) {
+                              // Fallback: calculate balance if balance field is 0 but should have balance
+                              $q->whereColumn('grand_total', '>', \DB::raw('COALESCE(amount_paid, 0) + COALESCE(discount, 0)'));
+                          });
+                })
+                ->get();
+        } elseif ($sourceType === 'App\\Models\\EmergencyBilling') {
+            $sourceRecords = EmergencyBilling::with('patient')
+                ->whereIn('payment_status', ['Unpaid', 'Partial'])
+                ->where(function($query) use ($asOfDateTime) {
+                    $query->whereDate('payment_date', '<=', $asOfDateTime)
+                          ->orWhereDate('created_at', '<=', $asOfDateTime);
+                })
+                ->get();
+        }
+
+        // CRITICAL: Accounts Receivable shows ONLY outstanding/unpaid balances
+        // DO NOT include paid transactions - those are already received
+        // Only show unpaid/partial records as debit entries
+        $result = collect();
+
+        // Add outstanding balances as debit entries with patient details
+        foreach ($sourceRecords as $record) {
+            // Calculate outstanding balance - handle different field names for different models
+            // For Appointment: Match BalanceSheetService calculation exactly
+            if ($sourceType === 'App\\Models\\Appointment') {
+                $fee = $record->consultation_fee ?? 0;
+                // If consultation_fee is 0, use doctor's fee
+                if ($fee == 0 && $record->doctor) {
+                    $fee = $record->doctor->consultation_fee ?? 0;
+                }
+                $amountPaid = $record->amount_paid ?? 0;
+                $discount = $record->discount ?? 0;
+                $amountAfterDiscount = max(0, $fee - $discount);
+                $outstanding = max(0, $amountAfterDiscount - $amountPaid);
+                $totalAmount = $fee;
+            } elseif ($sourceType === 'App\\Models\\Surgery') {
+                // Match BalanceSheetService calculation exactly
+                $cost = $record->surgery_cost ?? $record->price ?? 0;
+                $discount = $record->discount ?? 0;
+                $paid = $record->amount_paid ?? 0;
+                $amountAfterDiscount = max(0, $cost - $discount);
+                $outstanding = max(0, $amountAfterDiscount - $paid);
+                // CRITICAL: If status is Paid, receivable MUST be 0
+                if (in_array($record->payment_status, ['paid', 'Paid'])) {
+                    $outstanding = 0;
+                }
+                $totalAmount = $cost;
+                $amountPaid = $paid;
+            } elseif ($sourceType === 'App\\Models\\Admission') {
+                // Match BalanceSheetService: Use AdmissionBillingService to calculate bill accurately
+                // CRITICAL: If status is Paid, receivable MUST be 0
+                if ($record->payment_status === 'Paid') {
+                    $outstanding = 0;
+                } else {
+                    try {
+                        $billingService = app(\App\Services\AdmissionBillingService::class);
+                        $billing = $billingService->calculateBill($record);
+                        
+                        // Calculate receivable: total amount after discount - amount paid
+                        $totalAmount = (float)($billing['total_amount'] ?? 0);
+                        $paid = (float)($billing['amount_paid'] ?? 0);
+                        $outstanding = max(0, $totalAmount - $paid);
+                        $amountPaid = $paid;
+                        $discount = (float)($billing['discount'] ?? 0);
+                    } catch (\Exception $e) {
+                        // Fallback calculation
+                        $totalAmount = $record->total_amount ?? 0;
+                        $amountPaid = $record->amount_paid ?? 0;
+                        $discount = $record->discount ?? 0;
+                        $outstanding = max(0, ($totalAmount - $discount) - $amountPaid);
+                    }
+                }
+            } elseif ($sourceType === 'App\\Models\\LabRequest') {
+                // CRITICAL: Calculate balance correctly including discounts (matches BalanceSheetService)
+                $totalAmount = (float)($record->total_amount ?? 0);
+                
+                // If total_amount is 0 but lab request is approved, try to calculate from tests
+                // NOTE: tests is an accessor, not a relationship, so we access it directly
+                if ($totalAmount <= 0 && ($record->approval_status ?? 'Pending Approval') === 'Approved') {
+                    // Use the tests accessor (getTestsAttribute) which calls testDetails()
+                    $tests = $record->tests; // This uses the accessor
+                    if ($tests && $tests->count() > 0) {
+                        $totalAmount = (float)$tests->sum('price');
+                    }
+                }
+                
+                $discount = (float)($record->discount ?? 0);
+                $paid = (float)($record->paid_amount ?? 0);
+                
+                // Calculate amount after discount
+                $amountAfterDiscount = max(0, $totalAmount - $discount);
+                // Balance = amount after discount - paid amount
+                $outstanding = max(0, $amountAfterDiscount - $paid);
+                
+                // CRITICAL: If status is Paid, receivable MUST be 0
+                if ($record->payment_status === 'Paid') {
+                    $outstanding = 0;
+                }
+                
+                $totalAmount = $amountAfterDiscount; // Use amount after discount as total for display
+                $amountPaid = $paid;
+            } elseif ($sourceType === 'App\\Models\\PharmacyInvoice' && isset($record->balance)) {
+                // For PharmacyInvoice, balance is already calculated
+                $outstanding = $record->balance;
+                $totalAmount = $record->grand_total ?? 0;
+                $amountPaid = $record->amount_paid ?? 0;
+                $discount = $record->discount ?? 0;
+            } else {
+                // For other models: total_amount or grand_total
+                $totalAmount = $record->total_amount ?? $record->grand_total ?? 0;
+                $amountPaid = $record->amount_paid ?? $record->paid_amount ?? 0;
+                $discount = $record->discount ?? 0;
+                $outstanding = $totalAmount - $amountPaid - $discount;
+            }
+            if ($outstanding > 0) {
+                // Get the appropriate date field for each model type
+                $recordDate = $record->appointment_date 
+                    ?? $record->requested_at 
+                    ?? $record->created_at 
+                    ?? $record->surgery_date 
+                    ?? $record->admission_date 
+                    ?? $record->invoice_date 
+                    ?? $record->payment_date 
+                    ?? now();
+                
+                // Get the appropriate reference number
+                $referenceNumber = $record->appointment_number 
+                    ?? $record->request_number 
+                    ?? ($sourceType === 'App\\Models\\LabRequest' ? ($record->global_appointment_code ?? ('LAB-' . $record->id)) : null)
+                    ?? $record->surgery_number 
+                    ?? $record->admission_number 
+                    ?? $record->invoice_number 
+                    ?? ('EMB-' . $record->id) // Emergency Billing ID
+                    ?? 'N/A';
+                
+                // Get patient information
+                $patient = $record->patient ?? null;
+                $patientName = $patient ? ($patient->first_name . ' ' . $patient->last_name) : 'N/A';
+                $patientPhone = $patient ? ($patient->phone ?? $patient->mobile ?? 'N/A') : 'N/A';
+                $patientEmail = $patient ? ($patient->email ?? 'N/A') : 'N/A';
+                $patientAddress = $patient ? ($patient->address ?? 'N/A') : 'N/A';
+                
+                // Build better description based on source type
+                $description = 'Outstanding balance: ' . $referenceNumber;
+                if ($sourceType === 'App\\Models\\Admission') {
+                    // For admissions, show more details: Admission #X - Patient Name
+                    $admissionNumber = $record->admission_number ?? ('ADM-' . $record->id);
+                    $description = "Admission #{$admissionNumber}" . ($patientName !== 'N/A' ? " - {$patientName}" : '');
+                    if ($record->ward) {
+                        $description .= " (Ward: {$record->ward->ward_name})";
+                    }
+                } elseif ($sourceType === 'App\\Models\\Appointment') {
+                    $description = "Appointment #{$referenceNumber}" . ($patientName !== 'N/A' ? " - {$patientName}" : '');
+                } elseif ($sourceType === 'App\\Models\\LabRequest') {
+                    $description = "Lab Request #{$referenceNumber}" . ($patientName !== 'N/A' ? " - {$patientName} #{$record->patient_id}" : '');
+                    // Add total amount and status for clarity
+                    $paymentStatus = $record->payment_status ?? 'N/A';
+                    $approvalStatus = $record->approval_status ?? 'N/A';
+                    $statusDisplay = ($approvalStatus === 'Approved' && $paymentStatus !== 'Paid') ? 'Approved - Unpaid' : $paymentStatus;
+                    $description .= " | Total: $" . number_format($totalAmount, 2) . " | Status: {$statusDisplay}";
+                } elseif ($sourceType === 'App\\Models\\RadiologyRequest') {
+                    $description = "Radiology Request #{$referenceNumber}" . ($patientName !== 'N/A' ? " - {$patientName}" : '');
+                } elseif ($sourceType === 'App\\Models\\Surgery') {
+                    $description = "Surgery #{$referenceNumber}" . ($patientName !== 'N/A' ? " - {$patientName}" : '');
+                }
+                
+                $result->push([
+                    'date' => $recordDate,
+                    'description' => $description,
+                    'debit' => $outstanding,
+                    'credit' => 0,
+                    'balance' => 0,
+                    'type' => 'receivable',
+                    'source' => class_basename($sourceType),
+                    'created_by' => 'System',
+                    'reference' => $record->id,
+                    'patient_name' => $patientName,
+                    'patient_phone' => $patientPhone,
+                    'patient_email' => $patientEmail,
+                    'patient_address' => $patientAddress,
+                    'total_amount' => $totalAmount,
+                    'paid_amount' => $amountPaid,
+                    'discount' => $discount,
+                    'payment_status' => $record->payment_status ?? 'N/A',
+                ]);
+            }
+        }
+
+        return $result->sortByDesc('date')->values();
+    }
+
+    /**
+     * Get Accounts Payable transactions
+     */
+    private function getAccountsPayableTransactions(Carbon $asOfDateTime)
+    {
+        $transactions = collect();
+
+        // Get payable invoices
+        if (Schema::hasTable('payable_invoices')) {
+            $payables = PayableInvoice::where('status', 'unpaid')
+                ->whereDate('invoice_date', '<=', $asOfDateTime)
+                ->with('supplier')
+                ->get();
+
+            foreach ($payables as $payable) {
+                $transactions->push([
+                    'date' => $payable->invoice_date,
+                    'description' => 'Payable Invoice: ' . $payable->invoice_number,
+                    'debit' => 0,
+                    'credit' => $payable->total_amount,
+                    'balance' => 0,
+                    'type' => 'payable',
+                    'source' => $payable->supplier->name ?? 'N/A',
+                    'created_by' => 'System',
+                    'reference' => $payable->id,
+                ]);
+            }
+        }
+
+        // Get supplier payments (reduces payable)
+        $payments = FinancialTransaction::where('transaction_type', 'liability_payment')
+            ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
+            ->with(['creator', 'source'])
+            ->get();
+
+        foreach ($payments as $payment) {
+            $transactions->push([
+                'date' => $payment->transaction_date,
+                'description' => $payment->description ?? 'Supplier payment',
+                'debit' => $payment->amount,
+                'credit' => 0,
+                'balance' => 0,
+                'type' => 'payment',
+                'source' => $payment->source_name ?? 'N/A',
+                'created_by' => $payment->creator->name ?? 'System',
+                'reference' => $payment->source_id ?? null,
+            ]);
+        }
+
+        return $transactions->sortByDesc('date')->values();
+    }
+
+    /**
+     * Get Inventory transactions
+     */
+    private function getInventoryTransactions(Carbon $asOfDateTime)
+    {
+        // Inventory transactions would come from purchase and sale records
+        // This is a simplified version - you may need to expand based on your inventory system
+        $transactions = collect();
+
+        // Add placeholder for inventory transactions
+        $transactions->push([
+            'date' => $asOfDateTime,
+            'description' => 'Inventory Valuation',
+            'debit' => 0,
+            'credit' => 0,
+            'balance' => 0,
+            'type' => 'inventory',
+            'source' => 'Inventory System',
+            'created_by' => 'System',
+            'reference' => null,
+        ]);
+
+        return $transactions;
+    }
+
+    /**
+     * Get Fixed Assets transactions
+     */
+    private function getFixedAssetsTransactions(Carbon $asOfDateTime)
+    {
+        $transactions = collect();
+
+        if (Schema::hasTable('assets')) {
+            $assets = Asset::where('status', Asset::STATUS_ACTIVE)
+                ->whereDate('purchase_date', '<=', $asOfDateTime)
+                ->get();
+
+            foreach ($assets as $asset) {
+                // Asset purchase
+                $transactions->push([
+                    'date' => $asset->purchase_date,
+                    'description' => 'Asset Purchase: ' . $asset->name,
+                    'debit' => $asset->purchase_cost,
+                    'credit' => 0,
+                    'balance' => 0,
+                    'type' => 'asset_purchase',
+                    'source' => 'Asset Management',
+                    'created_by' => 'System',
+                    'reference' => $asset->id,
+                ]);
+
+                // Depreciation
+                $depreciation = $asset->getAccumulatedDepreciation($asOfDateTime);
+                if ($depreciation > 0) {
+                    $transactions->push([
+                        'date' => $asOfDateTime,
+                        'description' => 'Depreciation: ' . $asset->name,
+                        'debit' => 0,
+                        'credit' => $depreciation,
+                        'balance' => 0,
+                        'type' => 'depreciation',
+                        'source' => 'Asset Management',
+                        'created_by' => 'System',
+                        'reference' => $asset->id,
+                    ]);
+                }
+            }
+        }
+
+        return $transactions->sortByDesc('date')->values();
     }
 
     public function addPayment(Request $request, Invoice $invoice)
@@ -489,10 +1527,13 @@ class AccountingController extends Controller
         $endDateTime = Carbon::parse($endDate)->endOfDay();
 
         // REVENUE
+        // CRITICAL: Only count completed, non-reversed transactions for accurate revenue
         $revenueBreakdown = [];
         
         // Appointments
         $appointmentsRevenue = FinancialTransaction::where('transaction_type', 'income')
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
             ->where('source_type', 'App\\Models\\Appointment')
             ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->sum('amount');
@@ -500,6 +1541,8 @@ class AccountingController extends Controller
 
         // Lab Requests
         $labRevenue = FinancialTransaction::where('transaction_type', 'income')
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
             ->where('source_type', 'App\\Models\\LabRequest')
             ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->sum('amount');
@@ -507,6 +1550,8 @@ class AccountingController extends Controller
 
         // Radiology
         $radiologyRevenue = FinancialTransaction::where('transaction_type', 'income')
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
             ->where('source_type', 'App\\Models\\RadiologyRequest')
             ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->sum('amount');
@@ -514,6 +1559,8 @@ class AccountingController extends Controller
 
         // Surgery
         $surgeryRevenue = FinancialTransaction::where('transaction_type', 'income')
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
             ->where('source_type', 'App\\Models\\Surgery')
             ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->sum('amount');
@@ -521,6 +1568,8 @@ class AccountingController extends Controller
 
         // Admissions
         $admissionsRevenue = FinancialTransaction::where('transaction_type', 'income')
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
             ->where('source_type', 'App\\Models\\Admission')
             ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->sum('amount');
@@ -528,6 +1577,8 @@ class AccountingController extends Controller
 
         // Pharmacy Sales
         $pharmacyRevenue = FinancialTransaction::where('transaction_type', 'income')
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
             ->whereIn('source_type', ['App\\Models\\PharmacySale', 'App\\Models\\PharmacyInvoice'])
             ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->sum('amount');
@@ -535,6 +1586,8 @@ class AccountingController extends Controller
 
         // Emergency Services
         $emergencyRevenue = FinancialTransaction::where('transaction_type', 'income')
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
             ->where('source_type', 'App\\Models\\EmergencyBilling')
             ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->sum('amount');
@@ -542,23 +1595,121 @@ class AccountingController extends Controller
 
         $totalRevenue = array_sum($revenueBreakdown);
 
+        // COST OF SALES (Cost of Goods Sold)
+        // Calculate from PharmacySale total_cost (cost of inventory items sold during the period)
+        // CRITICAL: Use actual total_cost if available, otherwise calculate from quantity * purchase_price
+        // Also subtract cost of returned items to get accurate Cost of Sales
+        $costOfSales = 0;
+        if (\Schema::hasTable('pharmacy_sales')) {
+            // Get all sales in the period
+            $sales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
+                ->get();
+            
+            // Calculate cost for each sale (use total_cost if available, otherwise calculate)
+            // CRITICAL: If purchase_price is 0 or null, fall back to medicine's average_purchase_price or cost
+            foreach ($sales as $sale) {
+                $saleCost = 0;
+                
+                if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                    $saleCost = (float)$sale->total_cost;
+                } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
+                    // Use sale's purchase_price if available and > 0
+                    $saleCost = (float)($sale->purchase_price * $sale->quantity);
+                } elseif ($sale->quantity > 0) {
+                    // Fall back to medicine's purchase price if sale's purchase_price is 0 or null
+                    $medicine = $sale->medicine;
+                    if ($medicine) {
+                        $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+                        if ($purchasePrice > 0) {
+                            $saleCost = (float)($purchasePrice * $sale->quantity);
+                        }
+                    }
+                }
+                
+                $costOfSales += $saleCost;
+            }
+            
+            // Subtract cost of returned items (returns reduce Cost of Sales)
+            // Returns processed in this period should be subtracted, regardless of when the original sale was made
+            // This ensures accurate Cost of Sales for the current period
+            if (\Schema::hasTable('pharmacy_returns')) {
+                // Get all returns processed in this period
+                $returns = \App\Models\PharmacyReturn::with('sale')
+                    ->whereBetween('returned_at', [$startDateTime, $endDateTime])
+                    ->get();
+                
+                foreach ($returns as $return) {
+                    $returnCost = 0;
+                    
+                    // Use total_cost if available
+                    if ($return->total_cost !== null && $return->total_cost > 0) {
+                        $returnCost = (float)$return->total_cost;
+                    } elseif ($return->purchase_price !== null && $return->purchase_price > 0 && $return->quantity > 0) {
+                        // Use return's purchase_price if available and > 0
+                        $returnCost = (float)($return->purchase_price * $return->quantity);
+                    } elseif ($return->sale && $return->sale->purchase_price !== null && $return->sale->purchase_price > 0 && $return->quantity > 0) {
+                        // Use sale's purchase price if return doesn't have it
+                        $returnCost = (float)($return->sale->purchase_price * $return->quantity);
+                    } elseif ($return->quantity > 0) {
+                        // Fall back to medicine's purchase price
+                        $medicine = $return->medicine;
+                        if ($medicine) {
+                            $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+                            if ($purchasePrice > 0) {
+                                $returnCost = (float)($purchasePrice * $return->quantity);
+                            }
+                        }
+                    }
+                    
+                    $costOfSales -= $returnCost;
+                }
+            }
+            
+            // Ensure Cost of Sales is never negative
+            $costOfSales = max(0, $costOfSales);
+        }
+
+        // GROSS PROFIT (Revenue - Cost of Sales)
+        $grossProfit = $totalRevenue - $costOfSales;
+
         // EXPENSES
         $expenseBreakdown = [];
-
-        // Inventory Purchases
-        $inventoryExpenses = FinancialTransaction::where('transaction_type', 'expense')
-            ->whereIn('source_type', ['App\\Models\\MedicinePurchase', 'App\\Models\\Expense'])
-            ->where('description', 'like', '%inventory%')
-            ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
-            ->sum('amount');
-        $expenseBreakdown['inventory_purchases'] = $inventoryExpenses;
-
-        // Supplier Costs
-        $supplierExpenses = FinancialTransaction::where('transaction_type', 'expense')
-            ->where('source_type', 'App\\Models\\SupplierPayment')
-            ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
-            ->sum('amount');
-        $expenseBreakdown['supplier_costs'] = $supplierExpenses;
+        
+        // Get all expenses for table display (all expenses regardless of status)
+        // CRITICAL: Use expenseType->expense_name for grouping, not the old expense_type enum field
+        $expensesList = [];
+        if (\Schema::hasTable('expenses')) {
+            $expensesList = \App\Models\Expense::with(['expenseType', 'financialAccount', 'createdBy'])
+                ->whereBetween('expense_date', [$startDateTime, $endDateTime])
+                ->orderBy('expense_date', 'desc')
+                ->get()
+                ->map(function($expense) {
+                    // Use expenseType relationship first, then fallback to expense_type field
+                    $expenseTypeName = $expense->expenseType ? $expense->expenseType->expense_name : null;
+                    if (!$expenseTypeName) {
+                        // Fallback: try to parse the old expense_type enum field
+                        $oldType = $expense->expense_type;
+                        if ($oldType && strpos($oldType, ' ') !== false) {
+                            // If it's like "4 others", extract "others" or use description
+                            $expenseTypeName = ucwords(str_replace('_', ' ', $oldType));
+                        } else {
+                            $expenseTypeName = ucwords(str_replace('_', ' ', $oldType ?? 'Others'));
+                        }
+                    }
+                    
+                    return [
+                        'id' => $expense->id,
+                        'description' => $expense->description,
+                        'amount' => $expense->amount,
+                        'expense_date' => $expense->expense_date,
+                        'expense_type' => $expenseTypeName ?? 'Others',
+                        'expense_type_id' => $expense->expense_type_id,
+                        'account_name' => $expense->financialAccount->account_name ?? 'N/A',
+                        'status' => $expense->status,
+                        'created_by' => $expense->createdBy->name ?? 'N/A',
+                    ];
+                });
+        }
 
         // Asset Depreciation
         $depreciationExpense = 0;
@@ -570,34 +1721,173 @@ class AccountingController extends Controller
         }
         $expenseBreakdown['asset_depreciation'] = $depreciationExpense;
 
-        // Salaries (if Expense table has salary entries)
+        // Salaries - Show ALL salary expenses (approved, pending, rejected) for display
+        // CRITICAL: Check expenseType->expense_name AND expense_type_id
         $salariesExpense = 0;
-        if (\Schema::hasTable('expenses')) {
-            $salariesExpense = \App\Models\Expense::where('expense_type', 'like', '%salary%')
-                ->whereBetween('expense_date', [$startDateTime, $endDateTime])
-                ->sum('amount');
+        if (\Schema::hasTable('expenses') && \Schema::hasTable('expense_types')) {
+            // First, get the Salary expense type ID(s) - Use category='salary' for accuracy
+            $salaryExpenseTypeIds = \App\Models\ExpenseType::where('status', 'active')
+                ->where(function($q) {
+                    $q->where('category', 'salary') // PRIMARY: Use category field
+                      ->orWhere('expense_name', 'like', '%salary%')
+                      ->orWhere('expense_name', 'like', '%payroll%')
+                      ->orWhere('expense_name', 'like', '%wage%')
+                      ->orWhere('expense_name', '=', 'Salaries'); // Exact match for "Salaries"
+                })
+                ->pluck('id')
+                ->toArray();
+            
+            // Get APPROVED salary expenses from Expense model (only approved affect Income Statement)
+            // Match by expense_type_id first (most reliable)
+            if (!empty($salaryExpenseTypeIds)) {
+                $salariesExpense = \App\Models\Expense::whereIn('expense_type_id', $salaryExpenseTypeIds)
+                    ->where('status', 'approved') // CRITICAL: Only approved expenses affect Income Statement
+                    ->whereBetween('expense_date', [$startDateTime, $endDateTime])
+                    ->sum('amount');
+            }
+            
+            // If no results from expense_type_id, try by expenseType relationship name
+            if ($salariesExpense == 0) {
+                $salariesExpense = \App\Models\Expense::whereHas('expenseType', function($query) {
+                        $query->where(function($q) {
+                            $q->where('category', 'salary') // PRIMARY: Use category field
+                              ->orWhere('expense_name', 'like', '%salary%')
+                              ->orWhere('expense_name', 'like', '%payroll%')
+                              ->orWhere('expense_name', 'like', '%wage%')
+                              ->orWhere('expense_name', '=', 'Salaries');
+                        });
+                    })
+                    ->whereBetween('expense_date', [$startDateTime, $endDateTime])
+                    ->where('status', 'approved') // CRITICAL: Only approved salary expenses affect Income Statement
+                    ->sum('amount');
+            }
+            
+            // Fallback to expense_type field (legacy) if still no results
+            if ($salariesExpense == 0) {
+                $salariesExpense = \App\Models\Expense::where(function($q) {
+                        $q->where('expense_type', 'like', '%salary%')
+                          ->orWhere('expense_type', 'like', '%payroll%')
+                          ->orWhere('expense_type', 'like', '%wage%');
+                    })
+                    ->where('status', 'approved') // CRITICAL: Only approved salary expenses affect Income Statement
+                    ->whereBetween('expense_date', [$startDateTime, $endDateTime])
+                    ->sum('amount');
+            }
         }
+        
         $expenseBreakdown['salaries'] = $salariesExpense;
 
-        // Operating Expenses (other expenses)
-        $operatingExpenses = FinancialTransaction::where('transaction_type', 'expense')
-            ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
-            ->whereNotIn('source_type', ['App\\Models\\SupplierPayment'])
-            ->where('description', 'not like', '%inventory%')
-            ->sum('amount');
-        
-        if (\Schema::hasTable('expenses')) {
-            $otherExpenses = \App\Models\Expense::where('expense_type', 'not like', '%salary%')
-                ->whereBetween('expense_date', [$startDateTime, $endDateTime])
-                ->sum('amount');
-            $operatingExpenses += $otherExpenses;
+        // Operating Expenses - All other expenses from Expense model and FinancialTransaction
+        // CRITICAL: Get expenses from FinancialTransaction where source_type is Expense model
+        // This ensures we capture all expenses that were properly recorded via FinancialTransactionService
+        // IMPORTANT: Only include APPROVED expenses. Rejected expenses are reversed and should not be counted
+        // CRITICAL: EXCLUDE liability_payment transactions (payable payments are NOT expenses)
+        // CRITICAL: EXCLUDE expenses that have specific expense types (they'll be shown individually)
+        // Get list of all expense type names that should be shown individually (not in operating_expenses)
+        $specificExpenseTypeNames = [];
+        if (\Schema::hasTable('expense_types')) {
+            $specificExpenseTypeNames = \App\Models\ExpenseType::where('status', 'active')
+                ->pluck('expense_name')
+                ->map(function($name) {
+                    return strtolower($name);
+                })
+                ->toArray();
         }
+        
+        $operatingExpenses = 0;
+        
+        // Get all expenses from Expense model via FinancialTransaction (excluding salaries, inventory, and specific expense types)
+        if (\Schema::hasTable('expenses')) {
+            $expenseModelTransactions = FinancialTransaction::where('transaction_type', 'expense')
+                ->where('source_type', 'App\\Models\\Expense')
+                ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                ->where('status', 'completed') // Only include completed transactions (excludes 'reversed')
+                ->get()
+                ->filter(function($transaction) use ($specificExpenseTypeNames) {
+                    // Exclude salaries - check the related expense if available
+                    $expense = \App\Models\Expense::with('expenseType')->find($transaction->source_id);
+                    if ($expense) {
+                        // CRITICAL: Only include APPROVED expenses
+                        if ($expense->status !== 'approved') {
+                            return false; // Skip rejected or pending expenses
+                        }
+                        
+                        // Check expense type name from ExpenseType relationship
+                        if ($expense->expenseType) {
+                            $expenseTypeName = strtolower($expense->expenseType->expense_name ?? '');
+                            // Exclude if it's a specific expense type (will be shown individually)
+                            if (in_array($expenseTypeName, $specificExpenseTypeNames)) {
+                                return false; // Exclude - will be shown in individual expense types
+                            }
+                            // Exclude salaries
+                            if (str_contains($expenseTypeName, 'salary') || 
+                                str_contains($expenseTypeName, 'payroll') || 
+                                str_contains($expenseTypeName, 'wage')) {
+                                return false;
+                            }
+                        }
+                        
+                        $expenseType = strtolower($expense->expense_type ?? '');
+                        // Exclude salaries
+                        if (str_contains($expenseType, 'salary') || 
+                            str_contains($expenseType, 'payroll') || 
+                            str_contains($expenseType, 'wage')) {
+                            return false;
+                        }
+                        // Exclude inventory-related expenses
+                        if (str_contains($expenseType, 'inventory') || 
+                            str_contains(strtolower($expense->description ?? ''), 'inventory') ||
+                            str_contains(strtolower($expense->description ?? ''), 'stock')) {
+                            return false;
+                        }
+                    }
+                    return true;
+                })
+                ->sum('amount');
+            $operatingExpenses += $expenseModelTransactions;
+        }
+        
+        // Get all other expense transactions (excluding supplier payments, inventory, salaries, Expense model, and liability payments)
+        // CRITICAL: EXCLUDE liability_payment - payable payments are NOT expenses
+        $otherExpenseTransactions = FinancialTransaction::where('transaction_type', 'expense')
+            ->where('status', 'completed') // Only include completed transactions (excludes 'reversed')
+            ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            ->where('source_type', '!=', 'App\\Models\\SupplierPayment')
+            ->where('source_type', '!=', 'App\\Models\\Expense') // Already counted above
+            ->where('source_type', '!=', 'App\\Models\\PayablePayment') // Payable payments are NOT expenses
+            ->where(function($query) {
+                $query->where('source_type', '!=', 'App\\Models\\MedicinePurchase')
+                      ->where('source_type', '!=', 'App\\Models\\Inventory')
+                      ->where(function($q) {
+                          $q->where('description', 'not like', '%inventory%')
+                            ->where('description', 'not like', '%medicine purchase%')
+                            ->where('description', 'not like', '%stock%')
+                            ->where('description', 'not like', '%salary%')
+                            ->where('description', 'not like', '%payroll%')
+                            ->where('description', 'not like', '%wage%');
+                      });
+            })
+            ->sum('amount');
+        $operatingExpenses += $otherExpenseTransactions;
+        
         $expenseBreakdown['operating_expenses'] = $operatingExpenses;
 
+        // Calculate total expenses (approved only - for accounting)
         $totalExpenses = array_sum($expenseBreakdown);
+        
+        // CRITICAL: Also calculate total of ALL expenses (approved + pending + rejected) for display
+        // This shows the real total from the expenses table
+        $totalAllExpenses = 0;
+        if (\Schema::hasTable('expenses')) {
+            $totalAllExpenses = \App\Models\Expense::whereBetween('expense_date', [$startDateTime, $endDateTime])
+                ->sum('amount');
+        }
 
         // NET PROFIT / LOSS
-        $netProfit = $totalRevenue - $totalExpenses;
+        // CRITICAL: Net Profit = Gross Profit - Total Expenses (not Total Revenue - Total Expenses)
+        // Gross Profit = Total Revenue - Cost of Sales
+        // Net Profit = Gross Profit - Total Expenses
+        $netProfit = $grossProfit - $totalExpenses;
 
         $incomeStatement = [
             'period' => $period,
@@ -609,9 +1899,13 @@ class AccountingController extends Controller
                 'breakdown' => $revenueBreakdown,
                 'total' => $totalRevenue,
             ],
+            'cost_of_sales' => $costOfSales,
+            'gross_profit' => $grossProfit,
             'expenses' => [
                 'breakdown' => $expenseBreakdown,
-                'total' => $totalExpenses,
+                'total' => $totalExpenses, // Approved expenses only (for accounting)
+                'total_all' => $totalAllExpenses, // All expenses (approved + pending + rejected) for display
+                'list' => collect($expensesList), // Add expenses list for table display
             ],
             'net_profit' => $netProfit,
         ];
@@ -871,26 +2165,162 @@ class AccountingController extends Controller
             }
         }
 
+        // Filter by expense type (e.g., "Rent", "Others")
+        // CRITICAL: When filtering by expense_type, show ALL expenses (approved, pending, rejected)
+        // not just FinancialTransaction records (which only exist for approved expenses)
+        $expenseTypeData = null;
+        
+        // Initialize expenseTypeData as empty collection for salary category filter
+        $salaryExpenseData = collect();
+        if ($request->has('expense_type') && !empty($request->input('expense_type'))) {
+            $expenseTypeName = $request->input('expense_type');
+            
+            if (\Schema::hasTable('expenses')) {
+                // Get ALL expenses for this type (regardless of status)
+                // CRITICAL: Match by expenseType->expense_name OR by expense_type_id if expenseType exists
+                $expenseTypeData = \App\Models\Expense::with(['expenseType', 'financialAccount', 'createdBy', 'approvedBy'])
+                    ->where(function($q) use ($expenseTypeName) {
+                        // Match by ExpenseType relationship (preferred)
+                        $q->whereHas('expenseType', function($query) use ($expenseTypeName) {
+                            $query->where('expense_name', $expenseTypeName);
+                        })
+                        // Also match by old expense_type field as fallback
+                        ->orWhere('expense_type', 'like', '%' . $expenseTypeName . '%');
+                    })
+                    ->whereBetween('expense_date', [$startDateTime, $endDateTime])
+                    ->orderBy('expense_date', 'desc')
+                    ->get()
+                    ->map(function($expense) {
+                        // Use expenseType relationship first
+                        $expenseTypeName = $expense->expenseType ? $expense->expenseType->expense_name : null;
+                        if (!$expenseTypeName) {
+                            // Fallback to expense_type field
+                            $oldType = $expense->expense_type;
+                            if ($oldType && strpos($oldType, ' ') !== false) {
+                                $expenseTypeName = ucwords(str_replace('_', ' ', $oldType));
+                            } else {
+                                $expenseTypeName = ucwords(str_replace('_', ' ', $oldType ?? 'Others'));
+                            }
+                        }
+                        
+                        return [
+                            'id' => $expense->id,
+                            'expense_number' => $expense->expense_number,
+                            'date' => $expense->expense_date,
+                            'type' => 'Expense',
+                            'description' => $expense->description ?? $expenseTypeName ?? 'N/A',
+                            'amount' => -$expense->amount, // Negative for expenses
+                            'account' => $expense->financialAccount->account_name ?? 'N/A',
+                            'expense_type' => $expenseTypeName ?? 'Others',
+                            'status' => $expense->status,
+                            'created_by' => $expense->createdBy->name ?? 'N/A',
+                            'approved_by' => $expense->approvedBy->name ?? null,
+                            'expense_id' => $expense->id,
+                        ];
+                    });
+                
+                // Also filter FinancialTransaction query for approved expenses
+                $expenseIds = \App\Models\Expense::where(function($q) use ($expenseTypeName) {
+                        $q->where('expense_type', $expenseTypeName)
+                          ->orWhereHas('expenseType', function($query) use ($expenseTypeName) {
+                              $query->where('expense_name', $expenseTypeName);
+                          });
+                    })
+                    ->whereBetween('expense_date', [$startDateTime, $endDateTime])
+                    ->pluck('id');
+                
+                $query->where(function($q) use ($expenseIds) {
+                    $q->where('source_type', 'App\\Models\\Expense')
+                      ->whereIn('source_id', $expenseIds);
+                });
+            }
+        }
+
         // Filter by expense category
         if ($request->has('expense_category')) {
             $category = $request->input('expense_category');
             
+            // Note: cost_of_sales is handled separately below (not via FinancialTransaction)
             if ($category === 'inventory') {
                 $query->where(function($q) {
                     $q->whereIn('source_type', ['App\\Models\\MedicinePurchase', 'App\\Models\\Expense'])
                       ->where('description', 'like', '%inventory%');
                 });
             } elseif ($category === 'salary') {
-                if (\Schema::hasTable('expenses')) {
-                    // Get expense IDs for salary expenses
-                    $salaryExpenseIds = \App\Models\Expense::where('expense_type', 'like', '%salary%')
-                        ->whereBetween('expense_date', [$startDateTime, $endDateTime])
-                        ->pluck('id');
+                if (\Schema::hasTable('expenses') && \Schema::hasTable('expense_types')) {
+                    // Get salary expense type IDs
+                    $salaryExpenseTypeIds = \App\Models\ExpenseType::where('status', 'active')
+                        ->where(function($q) {
+                            $q->where('expense_name', 'like', '%salary%')
+                              ->orWhere('expense_name', 'like', '%payroll%')
+                              ->orWhere('expense_name', 'like', '%wage%')
+                              ->orWhere('expense_name', '=', 'Salaries');
+                        })
+                        ->pluck('id')
+                        ->toArray();
                     
+                    // Get ALL salary expenses (approved, pending, rejected) for display
+                    // Match by expense_type_id first (most reliable)
+                    $salaryExpenseIds = \App\Models\Expense::where(function($q) use ($salaryExpenseTypeIds) {
+                            if (!empty($salaryExpenseTypeIds)) {
+                                $q->whereIn('expense_type_id', $salaryExpenseTypeIds);
+                            }
+                            $q->orWhereHas('expenseType', function($query) {
+                                $query->where(function($q) {
+                                    $q->where('expense_name', 'like', '%salary%')
+                                      ->orWhere('expense_name', 'like', '%payroll%')
+                                      ->orWhere('expense_name', 'like', '%wage%')
+                                      ->orWhere('expense_name', '=', 'Salaries');
+                                });
+                            })
+                            ->orWhere(function($subQ) {
+                                $subQ->where('expense_type', 'like', '%salary%')
+                                     ->orWhere('expense_type', 'like', '%payroll%')
+                                     ->orWhere('expense_type', 'like', '%wage%');
+                            });
+                        })
+                        ->whereBetween('expense_date', [$startDateTime, $endDateTime])
+                        ->pluck('id')
+                        ->toArray();
+                    
+                    // Filter FinancialTransaction query for approved salary expenses
                     $query->where(function($q) use ($salaryExpenseIds) {
                         $q->where('source_type', 'App\\Models\\Expense')
                           ->whereIn('source_id', $salaryExpenseIds);
                     });
+                    
+                    // Get salary expenses directly from Expense model for display (ALL statuses)
+                    $salaryExpenseData = \App\Models\Expense::with(['expenseType', 'financialAccount', 'createdBy', 'approvedBy'])
+                        ->whereIn('id', $salaryExpenseIds)
+                        ->orderBy('expense_date', 'desc')
+                        ->get()
+                        ->map(function($expense) {
+                            $expenseTypeName = $expense->expenseType ? $expense->expenseType->expense_name : null;
+                            if (!$expenseTypeName) {
+                                $oldType = $expense->expense_type;
+                                $expenseTypeName = ucwords(str_replace('_', ' ', $oldType ?? 'Others'));
+                            }
+                            
+                            return [
+                                'id' => $expense->id,
+                                'expense_number' => $expense->expense_number,
+                                'date' => $expense->expense_date,
+                                'type' => 'Expense',
+                                'description' => $expense->description ?? $expenseTypeName ?? 'N/A',
+                                'amount' => -$expense->amount,
+                                'account' => $expense->financialAccount->account_name ?? 'N/A',
+                                'expense_type' => $expenseTypeName ?? 'Others',
+                                'status' => $expense->status,
+                                'created_by' => $expense->createdBy->name ?? 'N/A',
+                                'approved_by' => $expense->approvedBy->name ?? null,
+                                'expense_id' => $expense->id,
+                            ];
+                        });
+                    
+                    // Store salary expense data for display
+                    // CRITICAL: Set expenseTypeData to show salary expenses in the table
+                    // This will display ALL salary expenses (approved, pending, rejected) directly from Expense model
+                    $expenseTypeData = $salaryExpenseData;
                 }
             } elseif ($category === 'operating') {
                 $query->where(function($q) {
@@ -921,6 +2351,102 @@ class AccountingController extends Controller
             }
         }
 
+        // Special handling for Cost of Sales - show PharmacySale records directly
+        $costOfSalesData = null;
+        if ($request->has('expense_category') && $request->input('expense_category') === 'cost_of_sales') {
+            // Get pharmacy sales for cost of sales
+            $pharmacySales = \App\Models\PharmacySale::with(['medicine', 'patient', 'pharmacist', 'invoice'])
+                ->whereBetween('sold_at', [$startDateTime, $endDateTime])
+                ->orderBy('sold_at', 'desc')
+                ->get()
+                ->map(function($sale) {
+                    // Calculate cost: use total_cost if available, otherwise calculate
+                    // If purchase_price is 0 or null, fall back to medicine's purchase price
+                    $cost = 0;
+                    $purchasePrice = 0;
+                    
+                    if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                        $cost = (float)$sale->total_cost;
+                        $purchasePrice = $sale->purchase_price ?? 0;
+                    } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
+                        $purchasePrice = (float)$sale->purchase_price;
+                        $cost = $purchasePrice * $sale->quantity;
+                    } elseif ($sale->quantity > 0) {
+                        // Fall back to medicine's purchase price
+                        $medicine = $sale->medicine;
+                        if ($medicine) {
+                            $purchasePrice = (float)($medicine->average_purchase_price ?? $medicine->cost ?? 0);
+                            if ($purchasePrice > 0) {
+                                $cost = $purchasePrice * $sale->quantity;
+                            }
+                        }
+                    }
+                    
+                    return [
+                        'id' => $sale->id,
+                        'date' => $sale->sold_at,
+                        'type' => 'Pharmacy Sale',
+                        'description' => "Sale: {$sale->medicine_name} (Qty: {$sale->quantity})",
+                        'amount' => $cost,
+                        'customer' => $sale->customer_name ?? ($sale->patient->name ?? 'N/A'),
+                        'medicine_name' => $sale->medicine_name,
+                        'quantity' => $sale->quantity,
+                        'purchase_price' => $purchasePrice,
+                        'total_cost' => $cost,
+                        'sale_id' => $sale->id,
+                    ];
+                });
+            
+            // Get returns that reduce cost of sales
+            $returns = \App\Models\PharmacyReturn::with(['sale', 'medicine', 'patient'])
+                ->whereBetween('returned_at', [$startDateTime, $endDateTime])
+                ->orderBy('returned_at', 'desc')
+                ->get()
+                ->map(function($return) {
+                    // Calculate cost: use total_cost if available, otherwise calculate
+                    // If purchase_price is 0 or null, fall back to medicine's or sale's purchase price
+                    $cost = 0;
+                    $purchasePrice = 0;
+                    
+                    if ($return->total_cost !== null && $return->total_cost > 0) {
+                        $cost = (float)$return->total_cost;
+                        $purchasePrice = $return->purchase_price ?? 0;
+                    } elseif ($return->purchase_price !== null && $return->purchase_price > 0 && $return->quantity > 0) {
+                        $purchasePrice = (float)$return->purchase_price;
+                        $cost = $purchasePrice * $return->quantity;
+                    } elseif ($return->sale && $return->sale->purchase_price !== null && $return->sale->purchase_price > 0 && $return->quantity > 0) {
+                        $purchasePrice = (float)$return->sale->purchase_price;
+                        $cost = $purchasePrice * $return->quantity;
+                    } elseif ($return->quantity > 0) {
+                        // Fall back to medicine's purchase price
+                        $medicine = $return->medicine;
+                        if ($medicine) {
+                            $purchasePrice = (float)($medicine->average_purchase_price ?? $medicine->cost ?? 0);
+                            if ($purchasePrice > 0) {
+                                $cost = $purchasePrice * $return->quantity;
+                            }
+                        }
+                    }
+                    
+                    return [
+                        'id' => $return->id,
+                        'date' => $return->returned_at,
+                        'type' => 'Return',
+                        'description' => "Return: {$return->medicine_name} (Qty: {$return->quantity})",
+                        'amount' => -$cost, // Negative for returns
+                        'customer' => $return->customer_name ?? ($return->patient->name ?? 'N/A'),
+                        'medicine_name' => $return->medicine_name,
+                        'quantity' => $return->quantity,
+                        'purchase_price' => $purchasePrice,
+                        'total_cost' => $cost,
+                        'return_id' => $return->id,
+                    ];
+                });
+            
+            // Combine sales and returns, sort by date
+            $costOfSalesData = $pharmacySales->concat($returns)->sortByDesc('date')->values();
+        }
+
         $journals = $query->orderBy('transaction_date', 'desc')
             ->orderBy('created_at', 'desc')
             ->paginate(50);
@@ -929,9 +2455,10 @@ class AccountingController extends Controller
             'source_type' => $request->input('source_type'),
             'transaction_type' => $request->input('transaction_type'),
             'expense_category' => $request->input('expense_category'),
+            'expense_type' => $request->input('expense_type'),
         ];
 
-        return view('accounting.income-statement-journals', compact('journals', 'period', 'startDate', 'endDate', 'filterInfo'));
+        return view('accounting.income-statement-journals', compact('journals', 'period', 'startDate', 'endDate', 'filterInfo', 'costOfSalesData', 'expenseTypeData'));
     }
 
     /**
@@ -1223,8 +2750,10 @@ class AccountingController extends Controller
         
         // Cash paid for operating activities (all expenses except advances)
         // This includes: supplier payments, inventory purchases, salaries, operating expenses
+        // CRITICAL: EXCLUDE liability_payment - payable payments are NOT operating expenses (they're liability reductions)
         $cashPaidForOperations = FinancialTransaction::where('transaction_type', 'expense')
             ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            ->where('source_type', '!=', 'App\\Models\\PayablePayment') // Exclude payable payments
             ->where(function($query) {
                 $query->where(function($q) {
                     $q->whereNull('description')
@@ -1237,7 +2766,15 @@ class AccountingController extends Controller
             })
             ->sum('amount');
         
-        $netCashFromOperations = ($advancePaymentsReceived + $cashReceivedFromOperations) - ($advancePaymentsToSuppliers + $cashPaidForOperations);
+        // Payable payments (liability reductions) - separate category
+        // CRITICAL: Payable payments reduce cash but are NOT operating expenses (they're liability reductions)
+        $payablePayments = FinancialTransaction::where('transaction_type', 'liability_payment')
+            ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            ->sum('amount');
+        
+        // Net cash from operating activities
+        // Payable payments reduce cash (cash out) but are NOT expenses
+        $netCashFromOperations = ($advancePaymentsReceived + $cashReceivedFromOperations) - ($advancePaymentsToSuppliers + $cashPaidForOperations + $payablePayments);
 
         // INVESTING & EXTRAORDINARY ACTIVITIES
         // Cash in from investing (asset disposals, investment returns)
@@ -1508,6 +3045,7 @@ class AccountingController extends Controller
         
         $cashPaidForOperations = FinancialTransaction::where('transaction_type', 'expense')
             ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            ->where('source_type', '!=', 'App\\Models\\PayablePayment') // Exclude payable payments
             ->where(function($query) {
                 $query->where(function($q) {
                     $q->whereNull('description')
@@ -1520,7 +3058,13 @@ class AccountingController extends Controller
             })
             ->sum('amount');
         
-        $netCashFromOperations = ($advancePaymentsReceived + $cashReceivedFromOperations) - ($advancePaymentsToSuppliers + $cashPaidForOperations);
+        // Payable payments (liability reductions) - separate category
+        $payablePayments = FinancialTransaction::where('transaction_type', 'liability_payment')
+            ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            ->sum('amount');
+        
+        // Net cash from operating activities (payable payments reduce cash but are NOT expenses)
+        $netCashFromOperations = ($advancePaymentsReceived + $cashReceivedFromOperations) - ($advancePaymentsToSuppliers + $cashPaidForOperations + $payablePayments);
 
         // INVESTING & EXTRAORDINARY ACTIVITIES
         $investingCashIn = 0;
@@ -1622,6 +3166,84 @@ class AccountingController extends Controller
             ->setOption('enable-local-file-access', true);
 
         return $pdf->stream('Cash-Flow-' . $startDate . '-to-' . $endDate . '.pdf');
+    }
+
+    /**
+     * Get Retained Earnings transactions (Revenue and Expenses)
+     */
+    private function getRetainedEarningsTransactions(Carbon $asOfDateTime)
+    {
+        $transactions = collect();
+
+        // Get all revenue transactions (income)
+        $revenueTransactions = FinancialTransaction::where('transaction_type', 'income')
+            ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
+            ->with(['creator', 'source', 'account'])
+            ->orderBy('transaction_date', 'desc')
+            ->get();
+
+        foreach ($revenueTransactions as $t) {
+            $transactions->push([
+                'date' => $t->transaction_date,
+                'description' => $t->description ?? 'Revenue',
+                'debit' => 0,
+                'credit' => $t->amount,
+                'balance' => 0,
+                'type' => 'revenue',
+                'source' => $t->source_name ?? ($t->account->account_name ?? 'N/A'),
+                'created_by' => $t->creator->name ?? 'System',
+                'reference' => $t->source_id ?? null,
+            ]);
+        }
+
+        // Get all expense transactions (excluding liability payments)
+        $expenseTransactions = FinancialTransaction::where('transaction_type', 'expense')
+            ->where('transaction_type', '!=', 'liability_payment')
+            ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->where('status', 'completed')
+            ->where('status', '!=', 'reversed')
+            ->with(['creator', 'source', 'account'])
+            ->orderBy('transaction_date', 'desc')
+            ->get();
+
+        foreach ($expenseTransactions as $t) {
+            $transactions->push([
+                'date' => $t->transaction_date,
+                'description' => $t->description ?? 'Expense',
+                'debit' => $t->amount,
+                'credit' => 0,
+                'balance' => 0,
+                'type' => 'expense',
+                'source' => $t->source_name ?? ($t->account->account_name ?? 'N/A'),
+                'created_by' => $t->creator->name ?? 'System',
+                'reference' => $t->source_id ?? null,
+            ]);
+        }
+
+        // Add depreciation if applicable
+        if (Schema::hasTable('assets')) {
+            $assets = Asset::where('status', Asset::STATUS_ACTIVE)->get();
+            foreach ($assets as $asset) {
+                $depreciation = $asset->getAccumulatedDepreciation($asOfDateTime);
+                if ($depreciation > 0) {
+                    $transactions->push([
+                        'date' => $asOfDateTime,
+                        'description' => 'Depreciation: ' . $asset->name,
+                        'debit' => $depreciation,
+                        'credit' => 0,
+                        'balance' => 0,
+                        'type' => 'depreciation',
+                        'source' => 'Asset Management',
+                        'created_by' => 'System',
+                        'reference' => $asset->id,
+                    ]);
+                }
+            }
+        }
+
+        return $transactions->sortByDesc('date')->values();
     }
 }
 

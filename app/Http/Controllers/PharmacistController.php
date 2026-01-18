@@ -22,7 +22,20 @@ class PharmacistController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('can:manage_pharmacy');
+        // Allow Accountant to view invoices (read-only)
+        // Other pharmacy actions require manage_pharmacy permission
+        $this->middleware('can:manage_pharmacy')->except(['invoices', 'viewInvoice']);
+        
+        // For invoices, allow Admin, Pharmacist, and Accountant
+        $this->middleware(function ($request, $next) {
+            $routeName = $request->route() ? $request->route()->getName() : null;
+            if (in_array($routeName, ['pharmacist.invoices', 'pharmacist.invoice', 'pharmacist.invoice-pdf', 'pharmacist.invoice.payment-history'])) {
+                if (!in_array(auth()->user()->role, ['Admin', 'Pharmacist', 'Accountant'])) {
+                    abort(403, 'THIS ACTION IS UNAUTHORIZED.');
+                }
+            }
+            return $next($request);
+        })->only(['invoices', 'viewInvoice', 'downloadInvoicePDF', 'viewPaymentHistory']);
     }
 
     /**

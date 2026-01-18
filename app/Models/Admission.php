@@ -259,14 +259,28 @@ class Admission extends Model
 			$this->discharge_date = $this->expected_discharge_date;
 			
 			// Recalculate billing based on actual discharge date
-			// Calculate days: discharge_date - admission_date
-			$days = max(1, $this->admission_date->diffInDays($this->discharge_date));
+			// Calculate days: discharge_date - admission_date (nights stayed)
+			$days = max(1, $this->admission_date->copy()->startOfDay()->diffInDays($this->discharge_date->copy()->startOfDay()));
 			$pricePerDay = $this->ward->price_per_day ?? $this->nightly_rate ?? 5.00;
 			$wardTotal = $days * $pricePerDay;
 			
-			// Add equipment costs
-			$equipmentTotal = $this->equipmentUsages()->sum('total_cost');
+			// Recalculate equipment costs based on actual days
+			$equipmentTotal = 0;
+			$this->load('equipmentUsages.equipment');
+			foreach ($this->equipmentUsages as $usage) {
+				$equipment = $usage->equipment;
+				if ($equipment) {
+					if ($usage->usage_type === 'per_day') {
+						$equipmentTotal += $equipment->rental_price * $days;
+					} else {
+						$equipmentTotal += $equipment->rental_price * ($days * 24);
+					}
+				}
+			}
 			$this->total_amount = $wardTotal + $equipmentTotal;
+			if ($this->discount) {
+				$this->total_amount = max(0, $this->total_amount - $this->discount);
+			}
 			
 			$this->save();
 
@@ -301,14 +315,28 @@ class Admission extends Model
 			}
 			
 			// Recalculate billing based on actual discharge date
-			// Calculate days: discharge_date - admission_date
-			$days = max(1, $this->admission_date->diffInDays($this->discharge_date));
+			// Calculate days: discharge_date - admission_date (nights stayed)
+			$days = max(1, $this->admission_date->copy()->startOfDay()->diffInDays($this->discharge_date->copy()->startOfDay()));
 			$pricePerDay = $this->ward->price_per_day ?? $this->nightly_rate ?? 5.00;
 			$wardTotal = $days * $pricePerDay;
 			
-			// Add equipment costs
-			$equipmentTotal = $this->equipmentUsages()->sum('total_cost');
+			// Recalculate equipment costs based on actual days
+			$equipmentTotal = 0;
+			$this->load('equipmentUsages.equipment');
+			foreach ($this->equipmentUsages as $usage) {
+				$equipment = $usage->equipment;
+				if ($equipment) {
+					if ($usage->usage_type === 'per_day') {
+						$equipmentTotal += $equipment->rental_price * $days;
+					} else {
+						$equipmentTotal += $equipment->rental_price * ($days * 24);
+					}
+				}
+			}
 			$this->total_amount = $wardTotal + $equipmentTotal;
+			if ($this->discount) {
+				$this->total_amount = max(0, $this->total_amount - $this->discount);
+			}
 			
 			$this->save();
 
@@ -391,17 +419,15 @@ class Admission extends Model
 		
 		$endDate = $this->discharge_date ?? $this->expected_discharge_date ?? now();
 		
-		// Count calendar days: if admission is Dec 22 and discharge is Dec 23, that's 2 days
-		// Use startOfDay() to normalize times and count each calendar day
+		// Count nights stayed: if admitted Jan 13 and discharged Jan 17, that's 4 nights
+		// Use startOfDay() to normalize times and count calendar days (nights)
+		// Example: Jan 13 to Jan 17 = 4 days (nights: 13-14, 14-15, 15-16, 16-17)
 		$start = $this->admission_date->copy()->startOfDay();
 		$end = $endDate->copy()->startOfDay();
 		
-		// Calculate difference in calendar days
+		// Calculate difference in calendar days (nights stayed)
+		// diffInDays already gives correct count: Jan 13 to Jan 17 = 4 days
 		$days = $start->diffInDays($end);
-		
-		// Always add 1 because we count both the admission day and discharge day
-		// Example: Dec 22 to Dec 23 = 2 calendar days (Dec 22 is day 1, Dec 23 is day 2)
-		$days = $days + 1;
 		
 		// Ensure minimum 1 day
 		return max(1, $days);

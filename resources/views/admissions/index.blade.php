@@ -65,17 +65,17 @@
                 <tbody class="bg-white divide-y divide-gray-200">
                     @forelse($admissions as $admission)
                     @php
-                        // Prefer stored total_amount (includes ward, equipment, and any discounts)
-                        $totalAmount = $admission->total_amount ?? 0;
-                        $amountPaid = $admission->amount_paid ?? 0;
-
-                        // Fallback: approximate from ward if total_amount not set
-                        if ($totalAmount <= 0 && $admission->ward) {
-                            $ward = $admission->ward;
-                            $pricePerDay = $ward->price_per_day ?? $admission->nightly_rate ?? 5.00;
-                            $endDate = $admission->discharge_date ?? $admission->expected_discharge_date ?? now();
-                            $daysAdmitted = max(1, $admission->admission_date->diffInDays($endDate));
-                            $totalAmount = $daysAdmitted * $pricePerDay;
+                        // Always use billing service to calculate real-time accurate totals
+                        // This ensures admissions listing matches patient debts and payment screens
+                        try {
+                            $billingService = app(\App\Services\AdmissionBillingService::class);
+                            $billing = $billingService->calculateBill($admission);
+                            $totalAmount = (float)($billing['total_amount'] ?? 0);
+                            $amountPaid = (float)($billing['amount_paid'] ?? 0);
+                        } catch (\Exception $e) {
+                            // Fallback to stored values if billing service fails
+                            $totalAmount = $admission->total_amount ?? 0;
+                            $amountPaid = $admission->amount_paid ?? 0;
                         }
                     @endphp
                     <tr>

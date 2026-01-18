@@ -198,6 +198,9 @@ class FinanceController extends Controller
             'description'          => 'required|string',
             'amount'               => 'required|numeric|min:0.01',
             'expense_date'         => 'required|date',
+            'employee_id'          => 'nullable|exists:users,id',
+            'salary_month'         => 'nullable|string|regex:/^\d{4}-\d{2}$/',
+            'professional_id'      => 'nullable|exists:users,id',
         ]);
 
         // Resolve ExpenseType and ensure it's active
@@ -211,18 +214,50 @@ class FinanceController extends Controller
                 ->withInput();
         }
 
+        // STRICT VALIDATION: Salary expenses MUST have employee_id
+        if ($expenseType->category === 'salary') {
+            if (empty($validated['employee_id'])) {
+                return back()
+                    ->withErrors(['employee_id' => 'Employee selection is REQUIRED for salary expenses. Cannot create salary expense without selecting an employee.'])
+                    ->withInput();
+            }
+            
+            // STRICT: Verify the employee exists in users table and is active
+            $employee = \App\Models\User::where('id', $validated['employee_id'])
+                ->where('status', 'active')
+                ->whereNotNull('role')
+                ->first();
+            
+            if (!$employee) {
+                return back()
+                    ->withErrors(['employee_id' => 'Selected employee is not active or does not exist in the users table.'])
+                    ->withInput();
+            }
+        } else {
+            // For non-salary expenses, employee_id must be null
+            $validated['employee_id'] = null;
+            $validated['salary_month'] = null;
+        }
+
         // Map master expense type name to legacy enum code (for existing reports)
         $name = strtolower($expenseType->expense_name);
         $mappedType = match ($name) {
-            'equipment'          => 'equipment',
+            'salary',
+            'staff salary',
+            'doctor salary',
+            'nurse salary',
+            'admin salary'       => 'salary',
+            'operational'        => 'operational',
+            'utility',
+            'utilities'          => 'utilities',
             'maintenance'        => 'maintenance',
+            'equipment'          => 'equipment',
             'medicine purchase',
             'medicine_purchase'  => 'medicine_purchase',
-            'utility',
-            'utilities'          => 'utility',
             'staff supplies',
             'staff_supplies'     => 'staff_supplies',
-            default              => 'others',
+            'other'              => 'other',
+            default              => 'other',
         };
 
         // Get the financial account
@@ -237,7 +272,8 @@ class FinanceController extends Controller
 
         DB::beginTransaction();
         try {
-            // Create expense
+            // Create expense with status 'pending'
+            // NOTE: Financial transaction will be created ONLY when expense is APPROVED
             $expense = Expense::create([
                 'financial_account_id' => $validated['financial_account_id'],
                 'expense_type_id'      => $expenseType->id,
@@ -245,25 +281,17 @@ class FinanceController extends Controller
                 'description'          => $validated['description'],
                 'amount'               => $validated['amount'],
                 'expense_date'         => $validated['expense_date'],
+                'employee_id'          => $validated['employee_id'] ?? null,
+                'salary_month'         => $validated['salary_month'] ?? null,
+                'professional_id'      => $validated['professional_id'] ?? null,
                 'status'               => 'pending',
                 'created_by'           => Auth::id(),
             ]);
 
-            // Record financial transaction (debit from account)
-            $transactionService = app(\App\Services\FinancialTransactionService::class);
-            $transactionService->recordExpense(
-                account: $account,
-                amount: $validated['amount'],
-                sourceType: 'App\\Models\\Expense',
-                sourceId: $expense->id,
-                description: "Expense: {$validated['description']}",
-                notes: "Expense Type: {$expenseType->expense_name}"
-            );
-
             DB::commit();
 
             return redirect()->route('finance.expenses')
-                ->with('success', '✅ Expense created successfully and deducted from ' . $account->account_name . '. New balance: $' . number_format($account->fresh()->current_balance, 2));
+                ->with('success', '✅ Expense created successfully (Pending approval). Account balance will be updated when approved.');
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Expense creation failed: ' . $e->getMessage());
@@ -273,33 +301,197 @@ class FinanceController extends Controller
 
     /**
      * Approve expense
+     * CRITICAL: This is when the financial account balance is updated (not on creation)
      */
     public function approveExpense(Expense $expense)
     {
-        $expense->update([
-            'status' => 'approved',
-            'approved_by' => Auth::id(),
-        ]);
-
-        // Update finance record status
-        if ($expense->finance_id) {
-            Finance::find($expense->finance_id)->update(['status' => 'approved']);
+        // STRICT AUTHORIZATION: Only Admin and Accountant can approve expenses
+        $user = Auth::user();
+        if (!in_array(strtolower($user->role ?? ''), ['admin', 'accountant'])) {
+            abort(403, 'Unauthorized. Only Admin and Accountant can approve expenses.');
         }
 
-        return back()->with('success', '✅ Expense approved successfully!');
+        DB::beginTransaction();
+        try {
+            // Check if expense is already approved
+            if ($expense->status === 'approved') {
+                DB::rollBack();
+                return back()->with('error', 'Expense is already approved.');
+            }
+
+            // CRITICAL: Only pending expenses can be approved
+            if ($expense->status !== 'pending') {
+                DB::rollBack();
+                return back()->with('error', 'Only pending expenses can be approved.');
+            }
+
+            // Get the financial account
+            $account = \App\Models\FinancialAccount::find($expense->financial_account_id);
+            if (!$account) {
+                DB::rollBack();
+                return back()->with('error', 'Financial account not found.');
+            }
+
+            // Check if account has sufficient balance
+            if ($account->current_balance < $expense->amount) {
+                DB::rollBack();
+                return back()->with('error', 'Insufficient balance in account. Current balance: $' . number_format($account->current_balance, 2) . ', Required: $' . number_format($expense->amount, 2));
+            }
+
+            // Check if financial transaction already exists (shouldn't exist for pending expenses)
+            $existingTransaction = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
+                ->where('source_id', $expense->id)
+                ->where('transaction_type', 'expense')
+                ->where('status', '!=', 'reversed') // Don't count reversed transactions
+                ->first();
+
+            // Create financial transaction ONLY when approving (not on creation)
+            if (!$existingTransaction) {
+                $transactionService = app(\App\Services\FinancialTransactionService::class);
+                $expenseType = $expense->expenseType;
+                
+                // Build description with employee info for salary expenses
+                $description = "Expense: {$expense->description}";
+                if ($expense->employee_id && $expense->employee) {
+                    $description .= " (Employee: {$expense->employee->name})";
+                }
+                
+                $notes = "Expense Type: " . ($expenseType->expense_name ?? $expense->expense_type ?? 'N/A');
+                if ($expense->employee_id) {
+                    $hrStaff = \App\Models\HRStaff::where('user_id', $expense->employee_id)->first();
+                    if ($hrStaff) {
+                        $notes .= " | Employee: {$hrStaff->full_name} (ID: {$hrStaff->employee_id})";
+                    }
+                }
+                
+                $transactionService->recordExpense(
+                    account: $account,
+                    amount: $expense->amount,
+                    sourceType: 'App\\Models\\Expense',
+                    sourceId: $expense->id,
+                    description: $description,
+                    notes: $notes
+                );
+            }
+
+            // Update expense status with timestamp
+            $expense->update([
+                'status' => 'approved',
+                'approved_by' => Auth::id(),
+                'approved_at' => now(),
+            ]);
+
+            // Update finance record status
+            if ($expense->finance_id) {
+                Finance::find($expense->finance_id)->update(['status' => 'approved']);
+            }
+
+            DB::commit();
+
+            $newBalance = $account->fresh()->current_balance;
+            return back()->with('success', '✅ Expense approved successfully! Amount deducted from ' . $account->account_name . '. New balance: $' . number_format($newBalance, 2));
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Expense approval failed: ' . $e->getMessage());
+            return back()->with('error', 'Failed to approve expense: ' . $e->getMessage());
+        }
     }
 
     /**
      * Reject expense
+     * NOTE: Only reverses transaction if expense was previously approved (has a financial transaction)
+     * If expense is pending, no transaction exists, so nothing to reverse
      */
-    public function rejectExpense(Expense $expense)
+    public function rejectExpense(Request $request, Expense $expense)
     {
-        $expense->update([
-            'status' => 'rejected',
-            'approved_by' => Auth::id(),
+        // STRICT AUTHORIZATION: Only Admin and Accountant can reject expenses
+        $user = Auth::user();
+        if (!in_array(strtolower($user->role ?? ''), ['admin', 'accountant'])) {
+            abort(403, 'Unauthorized. Only Admin and Accountant can reject expenses.');
+        }
+
+        // Validate rejection reason
+        $validated = $request->validate([
+            'rejection_reason' => 'nullable|string|max:500',
         ]);
 
-        return back()->with('success', '✅ Expense rejected successfully!');
+        DB::beginTransaction();
+        try {
+            // Check if expense is already rejected
+            if ($expense->status === 'rejected') {
+                DB::rollBack();
+                return back()->with('error', 'Expense is already rejected.');
+            }
+
+            // Find and reverse the existing financial transaction (only if expense was approved)
+            $existingTransaction = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
+                ->where('source_id', $expense->id)
+                ->where('transaction_type', 'expense')
+                ->where('status', '!=', 'reversed') // Don't count already reversed transactions
+                ->first();
+
+            if ($existingTransaction) {
+                // Expense was approved before, so we need to reverse the transaction
+                $account = \App\Models\FinancialAccount::find($existingTransaction->financial_account_id);
+                
+                if ($account) {
+                    // Reverse the transaction: credit back the amount
+                    $previousBalance = $account->current_balance;
+                    $reversalAmount = $existingTransaction->amount;
+                    $newBalance = $previousBalance + $reversalAmount;
+
+                    // Credit the account back
+                    $account->credit($reversalAmount);
+                    $account->save();
+
+                    // Mark the original transaction as reversed
+                    $existingTransaction->update([
+                        'status' => 'reversed',
+                    ]);
+
+                    // Create a reversing transaction (income to reverse the expense)
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $account->id,
+                        'transaction_type' => 'income', // Income to reverse expense
+                        'source_type' => 'App\\Models\\Expense',
+                        'source_id' => $expense->id,
+                        'amount' => $reversalAmount,
+                        'previous_balance' => $previousBalance,
+                        'new_balance' => $newBalance,
+                        'description' => "Reversal: Expense rejected - {$expense->description}",
+                        'notes' => "Original transaction: {$existingTransaction->transaction_number} (REJECTED)",
+                        'created_by' => Auth::id(),
+                        'status' => 'completed',
+                        'transaction_date' => now(),
+                    ]);
+                }
+            }
+
+            // Update expense status with rejection reason
+            $expense->update([
+                'status' => 'rejected',
+                'approved_by' => Auth::id(), // Using approved_by field to track who rejected
+                'rejected_at' => now(),
+                'rejection_reason' => $validated['rejection_reason'] ?? null,
+            ]);
+
+            // Update finance record status
+            if ($expense->finance_id) {
+                Finance::find($expense->finance_id)->update(['status' => 'rejected']);
+            }
+
+            DB::commit();
+
+            if ($existingTransaction) {
+                return back()->with('success', '✅ Expense rejected successfully! Transaction reversed and account balance restored.');
+            } else {
+                return back()->with('success', '✅ Expense rejected successfully! (No transaction to reverse - expense was pending)');
+            }
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Expense rejection failed: ' . $e->getMessage());
+            return back()->with('error', 'Failed to reject expense: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -328,21 +520,54 @@ class FinanceController extends Controller
 
     /**
      * Show edit form for expense
+     * CRITICAL: Only pending expenses can be edited
      */
     public function editExpense(Expense $expense)
     {
+        // STRICT RULE: Only pending expenses can be edited
+        if ($expense->status !== 'pending') {
+            return back()->with('error', 'Only pending expenses can be edited. This expense is ' . ucfirst($expense->status) . '.');
+        }
+
         $expense->load(['financialAccount', 'expenseType', 'createdBy']);
-        return view('finance.expenses-edit', compact('expense'));
+        $accounts = \App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
+        
+        // Get active expense types grouped by category
+        $expenseTypes = \App\Models\ExpenseType::where('status', 'active')
+            ->orderBy('category')
+            ->orderBy('expense_name')
+            ->get()
+            ->groupBy('category');
+        
+        // STRICT: Load employees ONLY from users table (active users)
+        // NO manual typing, NO text input - ONLY SELECT from users table
+        $employees = \App\Models\User::where('status', 'active')
+            ->whereNotNull('role') // Only users with a role
+            ->orderBy('name')
+            ->get()
+            ->map(function ($user) {
+                return [
+                    'id' => $user->id, // users.id for employee_id
+                    'name' => $user->name, // Full Name from users table (e.g. Ahmed Mohamed)
+                    'role' => $user->role ?? 'N/A', // Role from users table (e.g. Receptionist, Doctor, Nurse)
+                ];
+            });
+        
+        // Get all users (for professional selection - can be any user)
+        $users = \App\Models\User::orderBy('name')->get();
+        
+        return view('finance.expenses-edit', compact('expense', 'accounts', 'expenseTypes', 'users', 'employees'));
     }
 
     /**
      * Update expense
+     * CRITICAL: Only pending expenses can be edited
      */
     public function updateExpense(Request $request, Expense $expense)
     {
-        // Only allow editing pending expenses
+        // STRICT RULE: Only pending expenses can be edited
         if ($expense->status !== 'pending') {
-            return back()->with('error', 'Only pending expenses can be edited.');
+            return back()->with('error', 'Only pending expenses can be edited. This expense is ' . ucfirst($expense->status) . '.');
         }
 
         $validated = $request->validate([
@@ -351,6 +576,9 @@ class FinanceController extends Controller
             'description'          => 'required|string',
             'amount'               => 'required|numeric|min:0.01',
             'expense_date'         => 'required|date',
+            'employee_id'          => 'nullable|exists:users,id',
+            'salary_month'         => 'nullable|string|regex:/^\d{4}-\d{2}$/',
+            'professional_id'      => 'nullable|exists:users,id',
         ]);
 
         // Resolve ExpenseType and ensure it's active
@@ -364,60 +592,89 @@ class FinanceController extends Controller
                 ->withInput();
         }
 
-        // Map master expense type name to legacy enum code
+        // STRICT VALIDATION: Salary expenses MUST have employee_id
+        if ($expenseType->category === 'salary') {
+            if (empty($validated['employee_id'])) {
+                return back()
+                    ->withErrors(['employee_id' => 'Employee selection is REQUIRED for salary expenses. Cannot update salary expense without selecting an employee.'])
+                    ->withInput();
+            }
+            
+            // STRICT: Verify the employee exists in users table and is active
+            $employee = \App\Models\User::where('id', $validated['employee_id'])
+                ->where('status', 'active')
+                ->whereNotNull('role')
+                ->first();
+            
+            if (!$employee) {
+                return back()
+                    ->withErrors(['employee_id' => 'Selected employee is not active or does not exist in the users table.'])
+                    ->withInput();
+            }
+        } else {
+            // For non-salary expenses, employee_id must be null
+            $validated['employee_id'] = null;
+            $validated['salary_month'] = null;
+        }
+
+        // Map master expense type name to legacy enum code (for existing reports)
         $name = strtolower($expenseType->expense_name);
         $mappedType = match ($name) {
-            'equipment'          => 'equipment',
+            'salary',
+            'staff salary',
+            'doctor salary',
+            'nurse salary',
+            'admin salary'       => 'salary',
+            'operational'        => 'operational',
+            'utility',
+            'utilities'          => 'utilities',
             'maintenance'        => 'maintenance',
+            'equipment'          => 'equipment',
             'medicine purchase',
             'medicine_purchase'  => 'medicine_purchase',
-            'utility',
-            'utilities'          => 'utility',
             'staff supplies',
             'staff_supplies'     => 'staff_supplies',
-            default              => 'others',
+            'other'              => 'other',
+            default              => 'other',
+        };
+
+        // Map master expense type name to legacy enum code (for existing reports)
+        $name = strtolower($expenseType->expense_name);
+        $mappedType = match ($name) {
+            'salary',
+            'staff salary',
+            'doctor salary',
+            'nurse salary',
+            'admin salary'       => 'salary',
+            'operational'        => 'operational',
+            'utility',
+            'utilities'          => 'utilities',
+            'maintenance'        => 'maintenance',
+            'equipment'          => 'equipment',
+            'medicine purchase',
+            'medicine_purchase'  => 'medicine_purchase',
+            'staff supplies',
+            'staff_supplies'     => 'staff_supplies',
+            'other'              => 'other',
+            default              => 'other',
         };
 
         // Get the financial account
-        $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+        $newAccount = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+
+        // CRITICAL: Since only pending expenses can be edited, there should be NO existing transaction
+        // Pending expenses have NO financial impact until approved
+        
+        // Check if new account has sufficient balance (for future approval)
+        if ($newAccount->current_balance < $validated['amount']) {
+            return back()->withErrors([
+                'financial_account_id' => 'Insufficient balance in the selected account. Current balance: $' . number_format($newAccount->current_balance, 2) . ', Required: $' . number_format($validated['amount'], 2)
+            ])->withInput();
+        }
 
         DB::beginTransaction();
         try {
-            // If amount or account changed, we need to reverse old transaction and create new one
-            $oldAmount = $expense->amount;
-            $oldAccountId = $expense->financial_account_id;
-            $amountChanged = $oldAmount != $validated['amount'];
-            $accountChanged = $oldAccountId != $validated['financial_account_id'];
-
-            // Reverse old transaction if amount or account changed
-            if ($amountChanged || $accountChanged) {
-                $oldAccount = \App\Models\FinancialAccount::find($oldAccountId);
-                if ($oldAccount) {
-                    // Reverse: credit back the old amount
-                    $oldAccount->refresh();
-                    $oldAccount->credit($oldAmount);
-                    
-                    // Delete or reverse the old financial transaction
-                    \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
-                        ->where('source_id', $expense->id)
-                        ->where('financial_account_id', $oldAccountId)
-                        ->delete();
-                }
-            }
-
-            // Check if new account has sufficient balance (if amount increased or account changed)
-            if ($accountChanged || ($amountChanged && $validated['amount'] > $oldAmount)) {
-                $account->refresh(); // Refresh to get latest balance
-                $balanceNeeded = $accountChanged ? $validated['amount'] : ($validated['amount'] - $oldAmount);
-                if ($account->current_balance < $balanceNeeded) {
-                    DB::rollBack();
-                    return back()->withErrors([
-                        'financial_account_id' => 'Insufficient balance in the selected account. Current balance: $' . number_format($account->current_balance, 2) . ', Required: $' . number_format($balanceNeeded, 2)
-                    ])->withInput();
-                }
-            }
-
-            // Update expense
+            // Update expense (pending expenses have no transactions, so just update the record)
             $expense->update([
                 'financial_account_id' => $validated['financial_account_id'],
                 'expense_type_id'      => $expenseType->id,
@@ -425,25 +682,15 @@ class FinanceController extends Controller
                 'description'          => $validated['description'],
                 'amount'               => $validated['amount'],
                 'expense_date'         => $validated['expense_date'],
+                'employee_id'          => $validated['employee_id'] ?? null,
+                'salary_month'         => $validated['salary_month'] ?? null,
+                'professional_id'      => $validated['professional_id'] ?? null,
             ]);
-
-            // Create new transaction if amount or account changed
-            if ($amountChanged || $accountChanged) {
-                $transactionService = app(\App\Services\FinancialTransactionService::class);
-                $transactionService->recordExpense(
-                    account: $account,
-                    amount: $validated['amount'],
-                    sourceType: 'App\\Models\\Expense',
-                    sourceId: $expense->id,
-                    description: "Expense: {$validated['description']}",
-                    notes: "Expense Type: {$expenseType->expense_name} (Updated)"
-                );
-            }
 
             DB::commit();
 
             return redirect()->route('finance.expenses')
-                ->with('success', '✅ Expense updated successfully!');
+                ->with('success', '✅ Expense updated successfully. Status remains pending - approval required for financial impact.');
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Expense update failed: ' . $e->getMessage());
@@ -453,28 +700,51 @@ class FinanceController extends Controller
 
     /**
      * Delete expense
+     * CRITICAL: All expenses can be deleted. If approved, reverse the transaction.
      */
     public function deleteExpense(Expense $expense)
     {
-        // Only allow deleting pending expenses
-        if ($expense->status !== 'pending') {
-            return back()->with('error', 'Only pending expenses can be deleted.');
-        }
-
         DB::beginTransaction();
         try {
-            // Reverse the financial transaction
-            $account = $expense->financialAccount;
-            if ($account) {
-                // Credit back the amount
-                $account->refresh();
-                $account->credit($expense->amount);
-                
-                // Delete the financial transaction
-                \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
-                    ->where('source_id', $expense->id)
-                    ->where('financial_account_id', $expense->financial_account_id)
-                    ->delete();
+            // Find and reverse the financial transaction if expense was approved
+            $existingTransaction = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
+                ->where('source_id', $expense->id)
+                ->where('transaction_type', 'expense')
+                ->where('status', '!=', 'reversed')
+                ->first();
+
+            if ($existingTransaction) {
+                // Expense was approved, so reverse the transaction
+                $account = $expense->financialAccount;
+                if ($account) {
+                    // Reverse the transaction: credit back the amount
+                    $previousBalance = $account->current_balance;
+                    $reversalAmount = $existingTransaction->amount;
+                    $newBalance = $previousBalance + $reversalAmount;
+
+                    // Credit the account back
+                    $account->credit($reversalAmount);
+                    $account->save();
+
+                    // Mark the original transaction as reversed
+                    $existingTransaction->update(['status' => 'reversed']);
+
+                    // Create a reversing transaction
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $account->id,
+                        'transaction_type' => 'income',
+                        'source_type' => 'App\\Models\\Expense',
+                        'source_id' => $expense->id,
+                        'amount' => $reversalAmount,
+                        'previous_balance' => $previousBalance,
+                        'new_balance' => $newBalance,
+                        'description' => "Reversal: Expense deleted - {$expense->description}",
+                        'notes' => "Original transaction: {$existingTransaction->transaction_number} (DELETED)",
+                        'created_by' => Auth::id(),
+                        'status' => 'completed',
+                        'transaction_date' => now(),
+                    ]);
+                }
             }
 
             // Delete the expense
@@ -482,8 +752,13 @@ class FinanceController extends Controller
 
             DB::commit();
 
-            return redirect()->route('finance.expenses')
-                ->with('success', '✅ Expense deleted successfully and amount refunded to account!');
+            if ($existingTransaction) {
+                return redirect()->route('finance.expenses')
+                    ->with('success', '✅ Expense deleted successfully! Transaction reversed and account balance restored.');
+            } else {
+                return redirect()->route('finance.expenses')
+                    ->with('success', '✅ Expense deleted successfully!');
+            }
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Expense deletion failed: ' . $e->getMessage());
@@ -496,28 +771,59 @@ class FinanceController extends Controller
      */
     public function expenses(Request $request)
     {
-        $filters = $request->only(['status', 'expense_type', 'start_date', 'end_date', 'search']);
-
-        $expenses = Expense::with(['createdBy', 'approvedBy', 'financialAccount'])
-            ->when($filters['status'] ?? null, function ($query) use ($filters) {
-                $query->where('status', $filters['status']);
-            })
-            ->when($filters['expense_type'] ?? null, function ($query) use ($filters) {
-                $query->where('expense_type', $filters['expense_type']);
-            })
-            ->when($filters['start_date'] ?? null, function ($query) use ($filters) {
-                $query->whereDate('expense_date', '>=', $filters['start_date']);
-            })
-            ->when($filters['end_date'] ?? null, function ($query) use ($filters) {
-                $query->whereDate('expense_date', '<=', $filters['end_date']);
-            })
-            ->when($filters['search'] ?? null, function ($query) use ($filters) {
-                $query->where('description', 'like', "%{$filters['search']}%");
-            })
-            ->orderBy('created_at', 'desc')
-            ->paginate(15);
-
-        return view('finance.expenses', compact('expenses', 'filters'));
+        // Get active financial accounts
+        $accounts = \App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
+        
+        // Get active expense types grouped by category
+        $expenseTypes = \App\Models\ExpenseType::where('status', 'active')
+            ->orderBy('category')
+            ->orderBy('expense_name')
+            ->get()
+            ->groupBy('category');
+        
+        // STRICT: Load employees ONLY from users table (active users)
+        // NO manual typing, NO text input - ONLY SELECT from users table
+        $employees = \App\Models\User::where('status', 'active')
+            ->whereNotNull('role') // Only users with a role
+            ->orderBy('name')
+            ->get()
+            ->map(function ($user) {
+                return [
+                    'id' => $user->id, // users.id for employee_id
+                    'name' => $user->name, // Full Name from users table (e.g. Ahmed Mohamed)
+                    'role' => $user->role ?? 'N/A', // Role from users table (e.g. Receptionist, Doctor, Nurse)
+                ];
+            });
+        
+        // Get all users (for professional selection - can be any user)
+        $users = \App\Models\User::orderBy('name')->get();
+        
+        // Get expenses with filters
+        $query = Expense::with(['expenseType', 'financialAccount', 'createdBy', 'approvedBy', 'employee', 'professional']);
+        
+        // Apply filters
+        if ($request->filled('status') && $request->status !== 'all') {
+            $query->where('status', $request->status);
+        }
+        
+        if ($request->filled('expense_type_id')) {
+            $query->where('expense_type_id', $request->expense_type_id);
+        }
+        
+        if ($request->filled('start_date')) {
+            $query->where('expense_date', '>=', $request->start_date);
+        }
+        
+        if ($request->filled('end_date')) {
+            $query->where('expense_date', '<=', $request->end_date);
+        }
+        
+        $expenses = $query->orderBy('expense_date', 'desc')->paginate(20);
+        
+        // Get filters for view
+        $filters = $request->only(['status', 'expense_type_id', 'start_date', 'end_date']);
+        
+        return view('finance.expenses', compact('expenses', 'accounts', 'expenseTypes', 'users', 'employees', 'filters'));
     }
 
     /**

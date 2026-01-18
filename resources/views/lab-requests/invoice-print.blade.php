@@ -242,6 +242,9 @@
 
     <div class="content-wrapper">
         <div class="print-header no-print">
+            <a href="{{ route('lab-requests.invoice-pdf', $labRequest) }}" target="_blank" style="background: #2563eb; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; text-decoration: none; display: inline-block; margin-right: 10px; font-size: 14px;">
+                <i class="fas fa-file-pdf"></i> View PDF
+            </a>
             <button onclick="window.print()">
                 <i class="fas fa-print"></i> Print Invoice
             </button>

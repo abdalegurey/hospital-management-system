@@ -181,11 +181,18 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const dischargeDate = new Date(dischargeDateValue);
         
-        // Calculate total days
-        const diffTime = Math.abs(dischargeDate - admissionDate);
-        const diffDays = Math.max(1, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+        // Calculate total days based on nights stayed (habeen)
+        // Example: Admitted Jan 13 at 10:00 AM, Discharged Jan 17 at morning
+        // Nights stayed: Jan 13-14 (night 1), Jan 14-15 (night 2), Jan 15-16 (night 3), Jan 16-17 (night 4) = 4 nights
+        // Method: Calculate difference in calendar days (date only, not time)
+        const admissionDateOnly = new Date(admissionDate.getFullYear(), admissionDate.getMonth(), admissionDate.getDate());
+        const dischargeDateOnly = new Date(dischargeDate.getFullYear(), dischargeDate.getMonth(), dischargeDate.getDate());
         
-        // Calculate ward cost
+        // Calculate difference in calendar days: Jan 13 to Jan 17 = 4 days (4 nights)
+        const timeDiff = dischargeDateOnly.getTime() - admissionDateOnly.getTime();
+        const diffDays = Math.max(1, Math.ceil(timeDiff / (1000 * 60 * 60 * 24)));
+        
+        // Calculate ward cost: days * price per day
         const wardCost = diffDays * pricePerDay;
         
         // Calculate equipment costs

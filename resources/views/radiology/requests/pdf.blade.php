@@ -193,18 +193,39 @@ table.tests th {
 <div class="section">
     <div class="section-title">Requested By</div>
     <table class="info-table">
-        <tr>
-            <td class="info-label">Doctor</td>
-            <td class="info-value">
-                Dr. {{ optional($radiologyRequest->doctor)->first_name }}
-                {{ optional($radiologyRequest->doctor)->last_name }}
-            </td>
+        @if($radiologyRequest->doctor_id && $radiologyRequest->doctor)
+            <tr>
+                <td class="info-label">Doctor</td>
+                <td class="info-value">
+                    Dr. {{ $radiologyRequest->doctor->first_name }}
+                    {{ $radiologyRequest->doctor->last_name }}
+                </td>
 
-            <td class="info-label">Specialization</td>
-            <td class="info-value">
-                {{ optional($radiologyRequest->doctor)->specialization }}
-            </td>
-        </tr>
+                <td class="info-label">Specialization</td>
+                <td class="info-value">
+                    {{ $radiologyRequest->doctor->specialization ?? 'N/A' }}
+                </td>
+            </tr>
+        @elseif($radiologyRequest->receptionist_id && $radiologyRequest->receptionist)
+            <tr>
+                <td class="info-label">Created By (Receptionist)</td>
+                <td class="info-value">
+                    {{ $radiologyRequest->receptionist->name ?? 'Receptionist' }}
+                </td>
+
+                <td class="info-label">Role</td>
+                <td class="info-value">
+                    Receptionist
+                </td>
+            </tr>
+        @else
+            <tr>
+                <td class="info-label">Requested By</td>
+                <td class="info-value">N/A</td>
+                <td class="info-label"></td>
+                <td class="info-value"></td>
+            </tr>
+        @endif
     </table>
 </div>
 
