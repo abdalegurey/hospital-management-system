@@ -209,11 +209,19 @@ class AccountingController extends Controller
                 
                 // Cash and Cash Equivalents
                 fputcsv($file, ['', 'Cash and Cash Equivalents']);
+                // Convert Collections to arrays before merging (handle both Collections and arrays)
+                $toArray = function($value) {
+                    if (is_object($value) && method_exists($value, 'toArray')) {
+                        return $value->toArray();
+                    }
+                    return is_array($value) ? $value : [];
+                };
+                
                 $cashAccounts = array_merge(
-                    $balanceSheet['assets']['current_assets']['cash']['cash_accounts'] ?? [],
-                    $balanceSheet['assets']['current_assets']['cash']['bank_accounts'] ?? [],
-                    $balanceSheet['assets']['current_assets']['cash']['mobile_accounts'] ?? [],
-                    $balanceSheet['assets']['current_assets']['cash']['other_accounts'] ?? []
+                    $toArray($balanceSheet['assets']['current_assets']['cash']['cash_accounts'] ?? []),
+                    $toArray($balanceSheet['assets']['current_assets']['cash']['bank_accounts'] ?? []),
+                    $toArray($balanceSheet['assets']['current_assets']['cash']['mobile_accounts'] ?? []),
+                    $toArray($balanceSheet['assets']['current_assets']['cash']['other_accounts'] ?? [])
                 );
                 foreach ($cashAccounts as $account) {
                     $accountName = is_object($account) ? ($account->account_name ?? 'N/A') : ($account['account_name'] ?? 'N/A');
