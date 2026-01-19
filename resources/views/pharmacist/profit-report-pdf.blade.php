@@ -255,3 +255,4 @@
     <p>Hospital Management System | Generated on {{ now()->format('F d, Y h:i A') }} | Confidential Report</p>
 @endsection
 
+

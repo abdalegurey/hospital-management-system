@@ -4061,6 +4061,13 @@ class PharmacistController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
+        // Only Admin and Accountant can perform full returns
+        if ($validated['return_type'] === 'full' && !in_array($userRole, ['Admin', 'Accountant'])) {
+            return back()
+                ->withErrors(['return_type' => 'Only Admins and Accountants can perform full returns.'])
+                ->withInput();
+        }
+
         // If full return, set quantity to available amount
         if ($validated['return_type'] === 'full') {
             $returnService = app(\App\Services\PurchaseReturnService::class);

@@ -261,9 +261,9 @@ class AccountingController extends Controller
                 
                 // Fixed Assets
                 fputcsv($file, ['', 'Fixed Assets']);
-                fputcsv($file, ['', '', 'Asset Cost', '$' . number_format($balanceSheet['assets']['non_current_assets']['fixed_assets']['asset_cost'], 2)]);
-                fputcsv($file, ['', '', 'Accumulated Depreciation', '$' . number_format($balanceSheet['assets']['non_current_assets']['fixed_assets']['accumulated_depreciation'], 2)]);
-                fputcsv($file, ['', '', 'Net Asset Value', '$' . number_format($balanceSheet['assets']['non_current_assets']['fixed_assets']['net_value'], 2)]);
+                fputcsv($file, ['', '', 'Asset Cost', '$' . number_format($balanceSheet['assets']['fixed_assets']['asset_cost'] ?? $balanceSheet['assets']['fixed_assets']['cost'] ?? 0, 2)]);
+                fputcsv($file, ['', '', 'Accumulated Depreciation', '$' . number_format($balanceSheet['assets']['fixed_assets']['accumulated_depreciation'] ?? 0, 2)]);
+                fputcsv($file, ['', '', 'Net Asset Value', '$' . number_format($balanceSheet['assets']['fixed_assets']['net_value'] ?? $balanceSheet['assets']['fixed_assets']['total'] ?? 0, 2)]);
                 fputcsv($file, []); // Empty row
                 
                 // TOTAL ASSETS

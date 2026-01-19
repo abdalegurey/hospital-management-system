@@ -598,7 +598,7 @@
         </li>
       @endif
 
-      @if(in_array(auth()->user()->role, ['Admin', 'Pharmacist']))
+      @if(in_array(auth()->user()->role, ['Admin', 'Pharmacist', 'Accountant']))
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">💊 Pharmacy</li>
         
         <!-- Pharmacist Dashboard -->

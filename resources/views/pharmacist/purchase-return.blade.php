@@ -122,11 +122,11 @@
                                        class="text-blue-600 border-gray-300"
                                        {{ old('return_type') === 'full' ? 'checked' : '' }}
                                        onchange="updateReturnType()"
-                                       {{ auth()->user()->role !== 'Admin' ? 'disabled' : '' }}>
+                                       {{ !in_array(auth()->user()->role, ['Admin', 'Accountant']) ? 'disabled' : '' }}>
                                 <span class="text-sm text-gray-800">
                                     Full Return
-                                    @if(auth()->user()->role !== 'Admin')
-                                        <span class="text-xs text-red-500">(Admin only)</span>
+                                    @if(!in_array(auth()->user()->role, ['Admin', 'Accountant']))
+                                        <span class="text-xs text-red-500">(Admin & Accountant only)</span>
                                     @endif
                                 </span>
                             </label>
@@ -233,10 +233,12 @@ document.addEventListener('DOMContentLoaded', function() {
         if (fullRadio.checked) {
             // Full return: set quantity to maximum available
             quantityInput.value = maxQuantity;
-            quantityInput.disabled = true;
+            quantityInput.setAttribute('readonly', 'readonly');
+            quantityInput.classList.add('bg-gray-100', 'cursor-not-allowed');
         } else {
             // Partial return: enable quantity input
-            quantityInput.disabled = false;
+            quantityInput.removeAttribute('readonly');
+            quantityInput.classList.remove('bg-gray-100', 'cursor-not-allowed');
             if (parseInt(quantityInput.value) > maxQuantity) {
                 quantityInput.value = maxQuantity;
             }
