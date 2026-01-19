@@ -14,6 +14,7 @@ class MedicinePurchase extends Model
         'invoice_number',
         'medicine_id',
         'supplier_id',
+        'stock_type', // 'purchased' or 'opening'
         'category',
         'quantity',
         'returned_quantity',
@@ -206,7 +207,8 @@ class MedicinePurchase extends Model
      */
     public static function getTotalCost($startDate = null, $endDate = null)
     {
-        $query = self::query();
+        // CRITICAL: Exclude opening stock from purchase cost calculations
+        $query = self::where('stock_type', 'purchased'); // Only purchased stock, exclude opening stock
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);
         }
@@ -219,7 +221,10 @@ class MedicinePurchase extends Model
     public static function getDailyCost($date = null)
     {
         $date = $date ?? now();
-        return self::whereDate('purchase_date', $date)->sum('total_cost');
+        // CRITICAL: Exclude opening stock from purchase cost calculations
+        return self::whereDate('purchase_date', $date)
+            ->where('stock_type', 'purchased') // Only purchased stock, exclude opening stock
+            ->sum('total_cost');
     }
 
     /**
@@ -229,8 +234,10 @@ class MedicinePurchase extends Model
     {
         $year = $year ?? now()->year;
         $month = $month ?? now()->month;
+        // CRITICAL: Exclude opening stock from purchase cost calculations
         return self::whereYear('purchase_date', $year)
             ->whereMonth('purchase_date', $month)
+            ->where('stock_type', 'purchased') // Only purchased stock, exclude opening stock
             ->sum('total_cost');
     }
 
@@ -240,6 +247,9 @@ class MedicinePurchase extends Model
     public static function getYearlyCost($year = null)
     {
         $year = $year ?? now()->year;
-        return self::whereYear('purchase_date', $year)->sum('total_cost');
+        // CRITICAL: Exclude opening stock from purchase cost calculations
+        return self::whereYear('purchase_date', $year)
+            ->where('stock_type', 'purchased') // Only purchased stock, exclude opening stock
+            ->sum('total_cost');
     }
 }

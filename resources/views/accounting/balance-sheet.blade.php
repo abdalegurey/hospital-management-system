@@ -300,16 +300,30 @@
                         
                         <!-- Inventory -->
                         <div class="mb-4">
-                            <div class="flex justify-between text-gray-700">
+                            <div class="flex justify-between items-center text-gray-700">
                                 <span class="font-semibold">
                                         <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'inventory', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
                                        class="text-blue-600 hover:text-blue-800 hover:underline">
                                         Inventory Assets
                                     </a>
                                 </span>
-                                <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['inventory']['value'], 2) }}</span>
+                                <div class="flex items-center gap-2">
+                                    <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['inventory']['value'], 2) }}</span>
+                                    <a href="{{ route('accounting.inventory-valuation.index') }}" 
+                                       class="text-xs text-gray-500 hover:text-blue-600" 
+                                       title="Configure valuation method">
+                                        <i class="fas fa-cog"></i>
+                                    </a>
+                                </div>
                             </div>
-                            <p class="text-xs text-gray-500 ml-4 mt-1">Pharmacy stock value (purchase price × remaining quantity)</p>
+                            <p class="text-xs text-gray-500 ml-4 mt-1">
+                                Pharmacy stock value 
+                                @php
+                                    $valuationMethod = \App\Services\InventoryValuationService::getValuationMethod();
+                                    $methodNames = \App\Services\InventoryValuationService::getAvailableMethods();
+                                @endphp
+                                ({{ $methodNames[$valuationMethod] ?? 'Weighted Average Cost' }})
+                            </p>
                         </div>
                         
                         <!-- Total Current Assets -->

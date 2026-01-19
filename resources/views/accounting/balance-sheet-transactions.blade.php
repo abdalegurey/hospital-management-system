@@ -105,8 +105,10 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Description</th>
+                            @if($type !== 'inventory')
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Contact</th>
+                            @endif
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Source</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Debit</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Credit</th>
@@ -157,12 +159,14 @@
                             <td class="px-6 py-4 text-sm">
                                 <div class="font-semibold">Opening Balance</div>
                             </td>
+                            @if($type !== 'inventory')
                             <td class="px-6 py-4 text-sm">
                                 <span class="text-gray-400">-</span>
                             </td>
                             <td class="px-6 py-4 text-sm">
                                 <span class="text-gray-400">-</span>
                             </td>
+                            @endif
                             <td class="px-6 py-4 text-sm text-gray-600">
                                 Opening Balance
                             </td>
@@ -225,6 +229,7 @@
                                 </div>
                                 @endif
                             </td>
+                            @if($type !== 'inventory')
                             <td class="px-6 py-4 text-sm">
                                 @if(isset($transaction['patient_name']) && $transaction['patient_name'] !== 'N/A')
                                 <div class="font-semibold text-gray-800">{{ $transaction['patient_name'] }}</div>
@@ -252,6 +257,7 @@
                                 <span class="text-gray-400">-</span>
                                 @endif
                             </td>
+                            @endif
                             <td class="px-6 py-4 text-sm text-gray-600">
                                 {{ $transaction['source'] ?? 'N/A' }}
                             </td>
@@ -278,7 +284,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="{{ $type === 'inventory' ? 7 : 9 }}" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-2"></i>
                                 <p>No transactions found for this period.</p>
                             </td>
@@ -287,7 +293,7 @@
                     </tbody>
                     <tfoot class="bg-gray-50">
                         <tr>
-                            <td colspan="5" class="px-6 py-4 text-right font-bold text-gray-700">
+                            <td colspan="{{ $type === 'inventory' ? 3 : 5 }}" class="px-6 py-4 text-right font-bold text-gray-700">
                                 Totals:
                             </td>
                             <td class="px-6 py-4 text-right font-bold text-red-600">

@@ -124,52 +124,56 @@
                     @enderror
                 </div>
 
-                <!-- Medicine Selection Type -->
+                <!-- Stock Entry Type Selection -->
                 <div class="md:col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 mb-2">
-                        Item Selection <span class="text-red-500">*</span>
+                    <label class="block text-sm font-medium text-gray-700 mb-3">
+                        Stock Entry Type <span class="text-red-500">*</span>
                     </label>
-                    <div class="flex gap-4 mb-4">
-                        <label class="flex items-center">
-                            <input type="radio" name="medicine_type" value="existing" checked 
-                                   class="mr-2" onchange="toggleMedicineInput()">
-                            <span>Select Existing Item</span>
+                    <div class="grid grid-cols-2 gap-4">
+                        <label class="flex items-center p-4 border-2 border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 transition purchased-stock-option {{ old('stock_type', 'purchased') == 'purchased' ? 'border-blue-500 bg-blue-50' : '' }}">
+                            <input type="radio" name="stock_type" value="purchased" required 
+                                   class="mr-3" 
+                                   onchange="toggleStockType('purchased')"
+                                   {{ old('stock_type', 'purchased') == 'purchased' ? 'checked' : '' }}>
+                            <div class="flex-1">
+                                <div class="flex items-center">
+                                    <i class="fas fa-shopping-cart text-2xl text-blue-600 mr-3"></i>
+                                    <div>
+                                        <div class="font-bold text-lg text-gray-900">🛒 Purchased Stock</div>
+                                        <div class="text-sm text-gray-600">New purchase from supplier with invoice</div>
+                                    </div>
+                                </div>
+                            </div>
                         </label>
-                        <label class="flex items-center">
-                            <input type="radio" name="medicine_type" value="new" 
-                                   class="mr-2" onchange="toggleMedicineInput()">
-                            <span class="text-green-600 font-semibold">➕ Add New Item</span>
+                        <label class="flex items-center p-4 border-2 border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 transition opening-stock-option {{ old('stock_type') == 'opening' ? 'border-green-500 bg-green-50' : '' }}">
+                            <input type="radio" name="stock_type" value="opening" required 
+                                   class="mr-3" 
+                                   onchange="toggleStockType('opening')"
+                                   {{ old('stock_type') == 'opening' ? 'checked' : '' }}>
+                            <div class="flex-1">
+                                <div class="flex items-center">
+                                    <i class="fas fa-box-open text-2xl text-green-600 mr-3"></i>
+                                    <div>
+                                        <div class="font-bold text-lg text-gray-900">📦 Opening Stock</div>
+                                        <div class="text-sm text-gray-600">Initial inventory that existed before system</div>
+                                    </div>
+                                </div>
+                            </div>
                         </label>
+                    </div>
+                    @error('stock_type')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
+                    <div class="mt-2 bg-blue-50 border border-blue-200 rounded-lg p-3" id="opening_stock_info" style="display: none;">
+                        <p class="text-sm text-blue-800">
+                            <i class="fas fa-info-circle mr-1"></i>
+                            <strong>Opening Stock:</strong> This is initial inventory registration. No supplier, payment, or financial transaction will be created. Only Admin and Pharmacist can add opening stock.
+                        </p>
                     </div>
                 </div>
 
-                <!-- Existing Item Selection -->
-                <div class="md:col-span-2" id="existing_medicine_section">
-                    <label class="block text-sm font-medium text-gray-700 mb-2">
-                        <span id="select_item_label">Select Item</span> <span class="text-red-500">*</span>
-                    </label>
-                    <select name="medicine_id" id="medicine_id"
-                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('medicine_id') border-red-500 @enderror">
-                        <option value="">Select Item</option>
-                        @foreach($medicines as $medicine)
-                            @php
-                                $category = $medicine->category->name ?? 'Uncategorized';
-                            @endphp
-                            <option value="{{ $medicine->id }}" 
-                                    data-category="{{ $category }}"
-                                    {{ old('medicine_id') == $medicine->id ? 'selected' : '' }}>
-                                {{ $medicine->name }} ({{ $category }}) - Stock: {{ $medicine->stock_quantity }}
-                            </option>
-                        @endforeach
-                    </select>
-                    @error('medicine_id')
-                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
-                    @enderror
-                    <p class="text-xs text-gray-500 mt-1" id="filter_note">Items filtered by selected category</p>
-                </div>
-
                 <!-- New Item Fields -->
-                <div class="md:col-span-2 hidden" id="new_medicine_section">
+                <div class="md:col-span-2" id="new_medicine_section">
                     <div class="bg-green-50 border border-green-200 rounded-lg p-4">
                         <h3 class="text-lg font-semibold text-green-800 mb-4">
                             <i class="fas fa-plus-circle mr-2"></i><span id="new_item_title">New Item Details</span>
@@ -268,12 +272,12 @@
                     </div>
                 </div>
 
-                <!-- Supplier - REQUIRED -->
-                <div class="md:col-span-2">
+                <!-- Supplier - REQUIRED for Purchased Stock, HIDDEN for Opening Stock -->
+                <div class="md:col-span-2" id="supplier_field">
                     <label class="block text-sm font-medium text-gray-700 mb-2">
-                        Supplier <span class="text-red-500">*</span>
+                        Supplier <span class="text-red-500" id="supplier_required">*</span>
                     </label>
-                    <select name="supplier_id" id="supplier_id" required
+                    <select name="supplier_id" id="supplier_id"
                             class="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('supplier_id') border-red-500 @enderror">
                         <option value="">-- Select Supplier --</option>
                         @foreach($suppliers as $supplier)
@@ -285,7 +289,7 @@
                     @error('supplier_id')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
-                    <p class="text-xs text-gray-500 mt-1">
+                    <p class="text-xs text-gray-500 mt-1" id="supplier_note">
                         <i class="fas fa-info-circle mr-1"></i>
                         Supplier selection is required for payment tracking and inventory management
                     </p>
@@ -409,11 +413,11 @@
                 <!-- Expiry Date (Pharmacy Only) -->
                 <div id="expiry_date_field">
                     <label class="block text-sm font-medium text-gray-700 mb-2">
-                        Expiry Date <span class="text-red-500" id="expiry_required">*</span>
+                        Expiry Date
                     </label>
                     <input type="date" name="expiry_date" id="expiry_date" value="{{ old('expiry_date') }}" min="{{ date('Y-m-d') }}"
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
-                    <p class="text-xs text-gray-500 mt-1" id="expiry_note">Required for Pharmacy items</p>
+                    <p class="text-xs text-gray-500 mt-1" id="expiry_note">Optional for Pharmacy items</p>
                 </div>
 
                 <!-- Notes -->
@@ -449,9 +453,7 @@
         const expiryInput = document.getElementById('expiry_date');
         const expiryRequired = document.getElementById('expiry_required');
         const expiryNote = document.getElementById('expiry_note');
-        const selectLabel = document.getElementById('select_item_label');
         const newItemTitle = document.getElementById('new_item_title');
-        const medicineSelect = document.getElementById('medicine_id');
         
         // Update visual selection
         document.querySelectorAll('.pharmacy-category-option, .supermarket-category-option').forEach(opt => {
@@ -463,15 +465,12 @@
             // Show pharmacy fields, hide supermarket fields
             if (pharmacyFields) pharmacyFields.classList.remove('hidden');
             if (supermarketFields) supermarketFields.classList.add('hidden');
-            // Expiry date required for Pharmacy
+            // Expiry date optional for Pharmacy
             if (expiryField) expiryField.classList.remove('hidden');
-            if (expiryInput) expiryInput.setAttribute('required', 'required');
-            if (expiryRequired) expiryRequired.classList.remove('hidden');
-            if (expiryNote) expiryNote.textContent = 'Required for Pharmacy items';
-            if (selectLabel) selectLabel.textContent = 'Select Medicine';
+            if (expiryInput) expiryInput.removeAttribute('required');
+            if (expiryRequired) expiryRequired.classList.add('hidden');
+            if (expiryNote) expiryNote.textContent = 'Optional for Pharmacy items';
             if (newItemTitle) newItemTitle.textContent = 'New Medicine Details';
-            // Filter medicines by category
-            filterMedicinesByCategory('Pharmacy');
         } else if (category === 'Supermarket') {
             document.querySelector('.supermarket-category-option').classList.add('border-green-500', 'bg-green-50');
             // Show supermarket fields, hide pharmacy fields
@@ -481,10 +480,7 @@
             if (expiryField) expiryField.classList.add('hidden');
             if (expiryInput) expiryInput.removeAttribute('required');
             if (expiryRequired) expiryRequired.classList.add('hidden');
-            if (selectLabel) selectLabel.textContent = 'Select Product';
             if (newItemTitle) newItemTitle.textContent = 'New Product Details';
-            // Filter medicines by category
-            filterMedicinesByCategory('Supermarket');
         }
         
         // Update new item field requirements
@@ -493,7 +489,7 @@
     
     // Filter medicines dropdown by category
     function filterMedicinesByCategory(category) {
-        const select = document.getElementById('medicine_id');
+        // medicine_id removed - always using new item mode
         const options = select.querySelectorAll('option');
         options.forEach(option => {
             if (option.value === '') {
@@ -555,30 +551,10 @@
         if (newUnitPrice) newUnitPrice.setAttribute('required', 'required');
     }
 
-    // Toggle between existing and new item
-    function toggleMedicineInput() {
-        const medicineType = document.querySelector('input[name="medicine_type"]:checked').value;
-        const existingSection = document.getElementById('existing_medicine_section');
-        const newSection = document.getElementById('new_medicine_section');
-        const medicineSelect = document.getElementById('medicine_id');
-        const category = document.querySelector('input[name="category"]:checked')?.value || 'Pharmacy';
-        
-        if (medicineType === 'new') {
-            existingSection.classList.add('hidden');
-            newSection.classList.remove('hidden');
-            medicineSelect.removeAttribute('required');
-            medicineSelect.value = '';
-            updateNewItemRequirements(category);
-        } else {
-            existingSection.classList.remove('hidden');
-            newSection.classList.add('hidden');
-            medicineSelect.setAttribute('required', 'required');
-            
-            // Clear all new item fields
-            document.querySelectorAll('#new_medicine_section input, #new_medicine_section select').forEach(input => {
-                if (input.type !== 'radio') input.value = '';
-            });
-        }
+    // Update new item requirements based on category
+    function updateNewItemRequirements(category) {
+        // This function is kept for compatibility but simplified
+        // All new item fields are always visible now
     }
     
     // Initialize on page load
@@ -645,6 +621,35 @@
         }
     }
 
+    // Toggle fields based on Stock Entry Type
+    function toggleStockType(stockType) {
+        const supplierField = document.getElementById('supplier_field');
+        const supplierSelect = document.getElementById('supplier_id');
+        const supplierRequired = document.getElementById('supplier_required');
+        const supplierNote = document.getElementById('supplier_note');
+        const openingStockInfo = document.getElementById('opening_stock_info');
+        
+        if (stockType === 'opening') {
+            // Hide supplier field for opening stock
+            supplierField.style.display = 'none';
+            supplierSelect.removeAttribute('required');
+            openingStockInfo.style.display = 'block';
+        } else {
+            // Show supplier field for purchased stock
+            supplierField.style.display = 'block';
+            supplierSelect.setAttribute('required', 'required');
+            openingStockInfo.style.display = 'none';
+        }
+    }
+    
+    // Initialize on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        const selectedStockType = document.querySelector('input[name="stock_type"]:checked');
+        if (selectedStockType) {
+            toggleStockType(selectedStockType.value);
+        }
+    });
+    
     document.getElementById('quantity').addEventListener('input', calculateTotal);
     document.getElementById('purchase_price').addEventListener('input', calculateTotal);
     document.getElementById('discount_type').addEventListener('change', updateDiscountCalculation);
@@ -654,59 +659,145 @@
     calculateTotal();
     updateDiscountCalculation();
     
-    // Form validation before submit
-    document.getElementById('purchaseForm').addEventListener('submit', function(e) {
-        const supplierId = document.getElementById('supplier_id').value;
-        const category = document.querySelector('input[name="category"]:checked')?.value;
-        const medicineType = document.querySelector('input[name="medicine_type"]:checked')?.value;
-        
-        // Check supplier selection
-        if (!supplierId || supplierId === '') {
-            e.preventDefault();
-            alert('⚠️ Please select a supplier. Supplier selection is required for inventory management and payment tracking.');
-            document.getElementById('supplier_id').focus();
-            document.getElementById('supplier_id').classList.add('border-red-500');
-            return false;
+    // Form validation before submit - Wait for DOM to be ready
+    document.addEventListener('DOMContentLoaded', function() {
+        const purchaseForm = document.getElementById('purchaseForm');
+        if (!purchaseForm) {
+            console.error('Purchase form element not found!');
+            return;
         }
         
-        // Check category selection
-        if (!category) {
-            e.preventDefault();
-            alert('⚠️ Please select a category (Pharmacy or Supermarket).');
-            return false;
-        }
+        console.log('Purchase form found, attaching submit listener...');
         
-        // Check medicine/item selection
-        if (medicineType === 'existing') {
-            const medicineId = document.getElementById('medicine_id').value;
-            if (!medicineId || medicineId === '') {
-                e.preventDefault();
-                alert('⚠️ Please select an existing item or choose "Add New Item".');
-                return false;
-            }
-        } else {
-            // Check new item fields based on category
-            if (category === 'Pharmacy') {
-                const medicineName = document.getElementById('new_medicine_name').value;
-                const typeOfMedicine = document.getElementById('new_type_of_medicine_id').value;
-                if (!medicineName || !typeOfMedicine) {
+        purchaseForm.addEventListener('submit', function(e) {
+            console.log('Form submit event triggered');
+            
+            let isValid = true;
+            let errorMessages = [];
+            
+            try {
+                // Check supplier selection (only required for purchased stock)
+                const stockTypeRadio = document.querySelector('input[name="stock_type"]:checked');
+                const stockType = stockTypeRadio ? stockTypeRadio.value : 'purchased';
+                const supplierIdEl = document.getElementById('supplier_id');
+                const supplierId = supplierIdEl ? supplierIdEl.value : '';
+                console.log('Stock Type:', stockType, 'Supplier ID:', supplierId);
+                
+                if (stockType === 'purchased') {
+                    // Supplier is required for purchased stock
+                    if (!supplierId || supplierId === '' || supplierId === null) {
+                        isValid = false;
+                        errorMessages.push('⚠️ Please select a supplier for purchased stock.');
+                        if (supplierIdEl) {
+                            supplierIdEl.focus();
+                            supplierIdEl.classList.add('border-red-500');
+                        }
+                    } else {
+                        if (supplierIdEl) supplierIdEl.classList.remove('border-red-500');
+                    }
+                } else {
+                    // Opening stock doesn't need supplier
+                    if (supplierIdEl) supplierIdEl.classList.remove('border-red-500');
+                }
+                
+                // Check category selection
+                const categoryRadio = document.querySelector('input[name="category"]:checked');
+                const category = categoryRadio ? categoryRadio.value : null;
+                console.log('Category:', category);
+                if (!category) {
+                    isValid = false;
+                    errorMessages.push('⚠️ Please select a category (Pharmacy or Supermarket).');
+                }
+                
+                // Check new item fields based on category (always in "Add New Item" mode)
+                if (category === 'Pharmacy') {
+                    const medicineNameEl = document.getElementById('new_medicine_name');
+                    const typeOfMedicineEl = document.getElementById('new_type_of_medicine_id');
+                    const medicineName = medicineNameEl ? medicineNameEl.value.trim() : '';
+                    const typeOfMedicine = typeOfMedicineEl ? typeOfMedicineEl.value : '';
+                    console.log('New Medicine - Name:', medicineName, 'Type:', typeOfMedicine);
+                    
+                    if (!medicineName || !typeOfMedicine) {
+                        isValid = false;
+                        errorMessages.push('⚠️ Please fill in Medicine Name and Medicine Type for Pharmacy items.');
+                        if (!medicineName && medicineNameEl) medicineNameEl.focus();
+                        else if (!typeOfMedicine && typeOfMedicineEl) typeOfMedicineEl.focus();
+                    }
+                } else if (category === 'Supermarket') {
+                    const productNameEl = document.getElementById('new_product_name');
+                    const unitTypeEl = document.getElementById('new_unit_type');
+                    const productName = productNameEl ? productNameEl.value.trim() : '';
+                    const unitType = unitTypeEl ? unitTypeEl.value.trim() : '';
+                    console.log('New Product - Name:', productName, 'Unit:', unitType);
+                    
+                    if (!productName || !unitType) {
+                        isValid = false;
+                        errorMessages.push('⚠️ Please fill in Product Name and Unit Type for Supermarket items.');
+                        if (!productName && productNameEl) productNameEl.focus();
+                        else if (!unitType && unitTypeEl) unitTypeEl.focus();
+                    }
+                }
+                
+                // Check purchase price
+                const purchasePriceEl = document.getElementById('purchase_price');
+                const purchasePrice = purchasePriceEl ? parseFloat(purchasePriceEl.value) : 0;
+                console.log('Purchase Price:', purchasePrice);
+                if (!purchasePrice || purchasePrice <= 0 || isNaN(purchasePrice)) {
+                    isValid = false;
+                    errorMessages.push('⚠️ Please enter a valid purchase price (greater than 0).');
+                    if (purchasePriceEl) purchasePriceEl.focus();
+                }
+                
+                // Check quantity
+                const quantityEl = document.getElementById('quantity');
+                const quantity = quantityEl ? parseInt(quantityEl.value) : 0;
+                console.log('Quantity:', quantity);
+                if (!quantity || quantity <= 0 || isNaN(quantity)) {
+                    isValid = false;
+                    errorMessages.push('⚠️ Please enter a valid quantity (greater than 0).');
+                    if (quantityEl) quantityEl.focus();
+                }
+                
+                console.log('Validation result:', isValid, 'Errors:', errorMessages);
+                
+                // Prevent submission if validation fails
+                if (!isValid) {
                     e.preventDefault();
-                    alert('⚠️ Please fill in all required fields for Pharmacy items (Medicine Name and Medicine Type).');
+                    e.stopPropagation();
+                    alert(errorMessages.join('\n\n'));
+                    console.log('Form submission prevented due to validation errors');
                     return false;
                 }
-            } else {
-                const productName = document.getElementById('new_product_name').value;
-                const unitType = document.getElementById('new_unit_type').value;
-                if (!productName || !unitType) {
-                    e.preventDefault();
-                    alert('⚠️ Please fill in all required fields for Supermarket items (Product Name and Unit Type).');
-                    return false;
+                
+                console.log('Validation passed, allowing form submission...');
+                
+                // Show loading state on submit button
+                const submitBtn = document.getElementById('submitBtn');
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Processing...';
                 }
+                
+                // Allow form to submit
+                return true;
+                
+            } catch (error) {
+                console.error('Validation error:', error);
+                // Don't prevent submission if there's a JavaScript error
+                // Let server-side validation handle it
+                console.log('JavaScript error occurred, allowing form submission anyway');
+                return true;
             }
-        }
+        });
         
-        // Remove error styling if validation passes
-        document.getElementById('supplier_id').classList.remove('border-red-500');
+        // Also add click handler to button as fallback
+        const submitBtn = document.getElementById('submitBtn');
+        if (submitBtn) {
+            submitBtn.addEventListener('click', function(e) {
+                console.log('Submit button clicked');
+                // Let the form submit handler do the validation
+            });
+        }
     });
 </script>
 @endsection

@@ -19,8 +19,14 @@ class SupplierController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Supplier::withCount('purchases')
-            ->withSum('purchases as total_purchase_amount', 'total_cost')
+        // CRITICAL: Exclude opening stock from supplier statistics
+        // Opening stock has no supplier and should not affect Accounts Payable
+        $query = Supplier::withCount(['purchases' => function($q) {
+                $q->where('stock_type', 'purchased'); // Only purchased stock
+            }])
+            ->withSum(['purchases as total_purchase_amount' => function($q) {
+                $q->where('stock_type', 'purchased'); // Only purchased stock
+            }], 'total_cost')
             ->withSum('payments as total_paid_amount', 'amount');
 
         // Filters

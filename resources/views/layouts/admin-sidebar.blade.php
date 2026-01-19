@@ -189,6 +189,14 @@
           </a>
         </li>
 
+        <!-- Inventory Valuation Method -->
+        <li class="relative">
+          <a href="{{ route('accounting.inventory-valuation.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('accounting.inventory-valuation*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-calculator text-xl mr-4"></i>
+            <span>Inventory Valuation</span>
+          </a>
+        </li>
+
         <!-- Income Statement -->
         <li class="relative">
           <a href="{{ route('accounting.income-statement') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -739,6 +747,19 @@
             <span>🔄 Step 4: Restore Inventory</span>
           </a>
         </li>
+
+        <!-- Inventory Valuation Method (Admin/Accountant/Pharmacist) -->
+        @if(in_array(auth()->user()->role, ['Admin', 'Accountant', 'Pharmacist']))
+        <li class="relative">
+          <a href="{{ route('accounting.inventory-valuation.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('accounting.inventory-valuation*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-calculator text-xl mr-4"></i>
+            <span>📊 Inventory Valuation</span>
+            @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
+            <span class="ml-auto text-xs bg-blue-500 text-white px-2 py-0.5 rounded">Admin/Accountant</span>
+            @endif
+          </a>
+        </li>
+        @endif
 
         <!-- STEP 5: Suppliers Management -->
         <li class="relative">

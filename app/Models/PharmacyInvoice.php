@@ -287,13 +287,18 @@ class PharmacyInvoice extends Model
         }
         $invoiceTotal = $invoiceRevenue->sum('grand_total');
         
-        // Get revenue from walk-in sales (PharmacySale table)
-        $walkInRevenue = \App\Models\PharmacySale::walkInSales();
+        // Get revenue from walk-in sales (PharmacySale table) - account for returns
+        $walkInSales = \App\Models\PharmacySale::walkInSales();
         if ($startDate && $endDate) {
             // Use whereBetween with Carbon instances (Laravel handles conversion)
-            $walkInRevenue->whereBetween('sold_at', [$startDate, $endDate]);
+            $walkInSales->whereBetween('sold_at', [$startDate, $endDate]);
         }
-        $walkInTotal = $walkInRevenue->sum('total_amount');
+        $walkInSales = $walkInSales->with('returns')->get();
+        
+        $walkInTotal = $walkInSales->sum(function($sale) {
+            $returnedAmount = $sale->returns()->sum('total_amount');
+            return max(0, $sale->total_amount - $returnedAmount);
+        });
         
         return $invoiceTotal + $walkInTotal;
     }
@@ -343,12 +348,17 @@ class PharmacyInvoice extends Model
         }
         
         // Walk-in sales are tracked in pharmacy_sales without invoices
-        $query = \App\Models\PharmacySale::walkInSales();
+        // Calculate net sales after returns
+        $sales = \App\Models\PharmacySale::walkInSales();
         if ($startDate && $endDate) {
-            // Use whereBetween with Carbon instances (Laravel handles conversion)
-            $query->whereBetween('sold_at', [$startDate, $endDate]);
+            $sales->whereBetween('sold_at', [$startDate, $endDate]);
         }
-        return $query->sum('total_amount');
+        $sales = $sales->with('returns')->get();
+        
+        return $sales->sum(function($sale) {
+            $returnedAmount = $sale->returns()->sum('total_amount');
+            return max(0, $sale->total_amount - $returnedAmount);
+        });
     }
 
     public static function getDailyRevenue($date = null)
@@ -365,10 +375,16 @@ class PharmacyInvoice extends Model
             ->whereDate('invoice_date', $dateString)
             ->sum('grand_total');
         
-        // Get revenue from walk-in sales (using sold_at)
-        $walkInRevenue = \App\Models\PharmacySale::walkInSales()
+        // Get revenue from walk-in sales (using sold_at) - account for returns
+        $walkInSales = \App\Models\PharmacySale::walkInSales()
             ->whereDate('sold_at', $dateString)
-            ->sum('total_amount');
+            ->with('returns')
+            ->get();
+        
+        $walkInRevenue = $walkInSales->sum(function($sale) {
+            $returnedAmount = $sale->returns()->sum('total_amount');
+            return max(0, $sale->total_amount - $returnedAmount);
+        });
         
         return $invoiceRevenue + $walkInRevenue;
     }
@@ -384,11 +400,17 @@ class PharmacyInvoice extends Model
             ->whereMonth('invoice_date', $month)
             ->sum('grand_total');
         
-        // Get revenue from walk-in sales (using sold_at)
-        $walkInRevenue = \App\Models\PharmacySale::walkInSales()
+        // Get revenue from walk-in sales (using sold_at) - account for returns
+        $walkInSales = \App\Models\PharmacySale::walkInSales()
             ->whereYear('sold_at', $year)
             ->whereMonth('sold_at', $month)
-            ->sum('total_amount');
+            ->with('returns')
+            ->get();
+        
+        $walkInRevenue = $walkInSales->sum(function($sale) {
+            $returnedAmount = $sale->returns()->sum('total_amount');
+            return max(0, $sale->total_amount - $returnedAmount);
+        });
         
         return $invoiceRevenue + $walkInRevenue;
     }
@@ -402,10 +424,16 @@ class PharmacyInvoice extends Model
             ->whereYear('invoice_date', $year)
             ->sum('grand_total');
         
-        // Get revenue from walk-in sales (using sold_at)
-        $walkInRevenue = \App\Models\PharmacySale::walkInSales()
+        // Get revenue from walk-in sales (using sold_at) - account for returns
+        $walkInSales = \App\Models\PharmacySale::walkInSales()
             ->whereYear('sold_at', $year)
-            ->sum('total_amount');
+            ->with('returns')
+            ->get();
+        
+        $walkInRevenue = $walkInSales->sum(function($sale) {
+            $returnedAmount = $sale->returns()->sum('total_amount');
+            return max(0, $sale->total_amount - $returnedAmount);
+        });
         
         return $invoiceRevenue + $walkInRevenue;
     }

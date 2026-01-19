@@ -136,6 +136,7 @@
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Profit</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Financial Account</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Created By</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
@@ -169,20 +170,55 @@
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-700">{{ $sale->medicine_name }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">{{ $sale->quantity }}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">${{ number_format($sale->purchase_price ?? 0, 2) }}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">
+                                @php
+                                    // Calculate FIFO purchase price to match Income Statement
+                                    $fifoPurchasePrice = 0;
+                                    $fifoCost = 0;
+                                    if ($sale->medicine_id && $sale->medicine && $sale->quantity > 0) {
+                                        try {
+                                            $fifoResult = \App\Services\FIFOCostService::calculateFIFOCost(
+                                                $sale->medicine,
+                                                $sale->quantity,
+                                                $sale->sold_at ?? now()
+                                            );
+                                            $fifoPurchasePrice = $fifoResult['purchase_price'];
+                                            $fifoCost = $fifoResult['total_cost'];
+                                        } catch (\Exception $e) {
+                                            // Fallback to stored values
+                                            $fifoPurchasePrice = $sale->purchase_price ?? 0;
+                                            $fifoCost = $sale->total_cost ?? ($fifoPurchasePrice * $sale->quantity);
+                                        }
+                                    } else {
+                                        $fifoPurchasePrice = $sale->purchase_price ?? 0;
+                                        $fifoCost = $sale->total_cost ?? ($fifoPurchasePrice * $sale->quantity);
+                                    }
+                                @endphp
+                                ${{ number_format($fifoPurchasePrice, 2) }}
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">${{ number_format($sale->unit_price, 2) }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-green-600 font-semibold">${{ number_format($sale->total_amount, 2) }}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-blue-600 font-bold">${{ number_format($sale->profit ?? 0, 2) }}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-blue-600 font-bold">${{ number_format($sale->total_amount - $fifoCost, 2) }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm">
                                 <span class="px-2 py-1 rounded text-xs font-bold bg-green-100 text-green-800">Paid</span>
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-700">
                                 {{ $sale->financialAccount ? $sale->financialAccount->account_name : ($sale->invoice && $sale->invoice->financialAccount ? $sale->invoice->financialAccount->account_name : 'N/A') }}
                             </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                                @if($sale->pharmacist)
+                                    <div class="flex items-center">
+                                        <i class="fas fa-user-circle mr-2 text-gray-400"></i>
+                                        <span>{{ $sale->pharmacist->name }}</span>
+                                    </div>
+                                @else
+                                    <span class="text-gray-400">N/A</span>
+                                @endif
+                            </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="11" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="12" class="px-6 py-12 text-center text-gray-500">
                                 No paid sales found for the selected period.
                             </td>
                         </tr>
@@ -191,9 +227,9 @@
                     <tfoot class="bg-gray-50">
                         <tr>
                             <td colspan="6" class="px-6 py-4 text-right font-bold text-gray-900">Totals:</td>
-                            <td class="px-6 py-4 text-right font-bold text-green-600">${{ number_format($sales->sum('total_amount'), 2) }}</td>
-                            <td class="px-6 py-4 text-right font-bold text-blue-600">${{ number_format($sales->sum('profit'), 2) }}</td>
-                            <td colspan="3" class="px-6 py-4"></td>
+                            <td class="px-6 py-4 text-right font-bold text-green-600">${{ number_format($totalRevenue, 2) }}</td>
+                            <td class="px-6 py-4 text-right font-bold text-blue-600">${{ number_format($totalProfit, 2) }}</td>
+                            <td colspan="4" class="px-6 py-4"></td>
                         </tr>
                     </tfoot>
                 </table>

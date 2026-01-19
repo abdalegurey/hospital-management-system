@@ -40,26 +40,29 @@ class Supplier extends Model
 
     /**
      * Get all purchases from this supplier
+     * CRITICAL: Excludes opening stock (opening stock has no supplier)
      */
     public function purchases()
     {
-        return $this->hasMany(MedicinePurchase::class);
+        return $this->hasMany(MedicinePurchase::class)->where('stock_type', 'purchased');
     }
 
     /**
      * Get total purchase amount from this supplier
+     * CRITICAL: Excludes opening stock
      */
     public function getTotalPurchaseAmountAttribute()
     {
-        return $this->purchases()->sum('total_cost');
+        return $this->purchases()->where('stock_type', 'purchased')->sum('total_cost');
     }
 
     /**
      * Get total purchases count
+     * CRITICAL: Excludes opening stock
      */
     public function getTotalPurchasesAttribute()
     {
-        return $this->purchases()->count();
+        return $this->purchases()->where('stock_type', 'purchased')->count();
     }
 
     /**

@@ -1186,26 +1186,285 @@ class AccountingController extends Controller
 
     /**
      * Get Inventory transactions
+     * CRITICAL: Inventory is an ASSET
+     * Purchases = DEBIT (increases inventory asset)
+     * Sales = CREDIT (decreases inventory asset - using cost, not revenue)
      */
     private function getInventoryTransactions(Carbon $asOfDateTime)
     {
-        // Inventory transactions would come from purchase and sale records
-        // This is a simplified version - you may need to expand based on your inventory system
         $transactions = collect();
-
-        // Add placeholder for inventory transactions
-        $transactions->push([
-            'date' => $asOfDateTime,
-            'description' => 'Inventory Valuation',
-            'debit' => 0,
-            'credit' => 0,
-            'balance' => 0,
-            'type' => 'inventory',
-            'source' => 'Inventory System',
-            'created_by' => 'System',
-            'reference' => null,
-        ]);
-
+        
+        // Get current inventory value from BalanceSheetService (matches Balance Sheet calculation)
+        $balanceSheetService = new \App\Services\BalanceSheetService();
+        $balanceSheet = $balanceSheetService->generateBalanceSheet($asOfDateTime);
+        $currentInventoryValue = (float)($balanceSheet['assets']['current_assets']['inventory']['value'] ?? 0);
+        
+        // Get all purchases up to asOfDateTime (DEBIT - increases inventory)
+        // CRITICAL: Include BOTH purchased stock AND opening stock for inventory valuation
+        // Opening stock is part of inventory assets, even though it has no supplier
+        $purchases = \App\Models\MedicinePurchase::where(function($query) use ($asOfDateTime) {
+                $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                      ->orWhereDate('created_at', '<=', $asOfDateTime);
+            })
+            ->with(['medicine', 'supplier', 'addedBy'])
+            ->orderBy('purchase_date', 'asc')
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        
+        // Get all sales up to asOfDateTime (CREDIT - decreases inventory using cost)
+        $sales = \App\Models\PharmacySale::where(function($query) use ($asOfDateTime) {
+                $query->whereDate('sold_at', '<=', $asOfDateTime)
+                      ->orWhereDate('created_at', '<=', $asOfDateTime);
+            })
+            ->with(['medicine', 'patient', 'pharmacist'])
+            ->orderBy('sold_at', 'asc')
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        
+        // Get all returns up to asOfDateTime (DEBIT - increases inventory back)
+        $returns = \App\Models\PharmacyReturn::where(function($query) use ($asOfDateTime) {
+                $query->whereDate('returned_at', '<=', $asOfDateTime)
+                      ->orWhereDate('created_at', '<=', $asOfDateTime);
+            })
+            ->with(['medicine', 'sale.medicine', 'patient', 'processedBy'])
+            ->orderBy('returned_at', 'asc')
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        
+        // Combine purchases and sales, sort by date
+        $allTransactions = collect();
+        
+        // Add purchases as DEBIT entries
+        foreach ($purchases as $purchase) {
+            $cost = (float)($purchase->net_cost ?? $purchase->total_cost ?? 0);
+            if ($cost > 0) {
+                $medicineName = $purchase->medicine ? $purchase->medicine->medicine_name : ($purchase->medicine_name ?? 'N/A');
+                $supplierName = $purchase->supplier ? $purchase->supplier->name : 'N/A';
+                $addedByName = $purchase->addedBy ? $purchase->addedBy->name : 'System';
+                
+                $allTransactions->push([
+                    'date' => $purchase->purchase_date ?? $purchase->created_at,
+                    'description' => "Purchase: {$medicineName} (Qty: {$purchase->quantity})" . ($supplierName !== 'N/A' ? " - Supplier: {$supplierName}" : ''),
+                    'debit' => $cost,
+                    'credit' => 0,
+                    'type' => 'purchase',
+                    'source' => 'MedicinePurchase',
+                    'created_by' => $addedByName,
+                    'reference' => $purchase->invoice_number ?? ('PUR-' . $purchase->id),
+                    'patient_name' => 'N/A',
+                    'patient_phone' => 'N/A',
+                    'patient_email' => 'N/A',
+                    'patient_address' => 'N/A',
+                ]);
+            }
+        }
+        
+        // Add sales as CREDIT entries (using FIFO cost to match Balance Sheet)
+        foreach ($sales as $sale) {
+            // CRITICAL: Use FIFO calculation to match Balance Sheet inventory valuation
+            $cost = 0;
+            $purchasePrice = 0;
+            
+            if ($sale->medicine_id && $sale->medicine && $sale->quantity > 0) {
+                try {
+                    $fifoResult = \App\Services\FIFOCostService::calculateFIFOCost(
+                        $sale->medicine,
+                        $sale->quantity,
+                        $sale->sold_at ?? now()
+                    );
+                    $cost = $fifoResult['total_cost'];
+                    $purchasePrice = $fifoResult['purchase_price'];
+                } catch (\Exception $e) {
+                    \Log::error('FIFO calculation failed for sale ' . $sale->id . ' in inventory transactions: ' . $e->getMessage());
+                    // Fallback to stored values
+                    if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                        $cost = (float)$sale->total_cost;
+                        $purchasePrice = $sale->purchase_price ?? 0;
+                    } elseif ($sale->purchase_price && $sale->quantity) {
+                        $purchasePrice = (float)$sale->purchase_price;
+                        $cost = $purchasePrice * $sale->quantity;
+                    }
+                }
+            } elseif ($sale->total_cost !== null && $sale->total_cost > 0) {
+                // Fallback: Use stored total_cost if medicine not available
+                $cost = (float)$sale->total_cost;
+                $purchasePrice = $sale->purchase_price ?? 0;
+            } elseif ($sale->purchase_price && $sale->quantity) {
+                // Fallback: Calculate from stored purchase_price
+                $purchasePrice = (float)$sale->purchase_price;
+                $cost = $purchasePrice * $sale->quantity;
+            }
+            
+            if ($cost > 0) {
+                $medicineName = $sale->medicine ? $sale->medicine->medicine_name : ($sale->medicine_name ?? 'N/A');
+                $patientName = 'N/A';
+                $patientPhone = 'N/A';
+                $patientEmail = 'N/A';
+                $patientAddress = 'N/A';
+                
+                if ($sale->patient) {
+                    $patientName = ($sale->patient->first_name ?? '') . ' ' . ($sale->patient->last_name ?? '');
+                    $patientPhone = $sale->patient->phone ?? 'N/A';
+                    $patientEmail = $sale->patient->email ?? 'N/A';
+                    $patientAddress = $sale->patient->address ?? 'N/A';
+                }
+                
+                $pharmacistName = $sale->pharmacist ? $sale->pharmacist->name : 'System';
+                
+                $allTransactions->push([
+                    'date' => $sale->sold_at ?? $sale->created_at,
+                    'description' => "Sale: {$medicineName} (Qty: {$sale->quantity})" . ($patientName !== 'N/A' ? " - {$patientName}" : ''),
+                    'debit' => 0,
+                    'credit' => $cost,
+                    'type' => 'sale',
+                    'source' => 'PharmacySale',
+                    'created_by' => $pharmacistName,
+                    'reference' => $sale->invoice_id ? ('INV-' . $sale->invoice_id) : ('SALE-' . $sale->id),
+                    'patient_name' => $patientName,
+                    'patient_phone' => $patientPhone,
+                    'patient_email' => $patientEmail,
+                    'patient_address' => $patientAddress,
+                ]);
+            }
+        }
+        
+        // Add returns as DEBIT entries (restores inventory)
+        foreach ($returns as $return) {
+            // Use FIFO cost from original sale to restore inventory
+            $cost = 0;
+            
+            if ($return->sale && $return->sale->medicine_id && $return->sale->medicine && $return->quantity > 0) {
+                try {
+                    // Use FIFO to calculate the cost that was originally deducted
+                    $fifoResult = \App\Services\FIFOCostService::calculateFIFOCost(
+                        $return->sale->medicine,
+                        $return->quantity,
+                        $return->sale->sold_at ?? $return->returned_at ?? now()
+                    );
+                    $cost = $fifoResult['total_cost'];
+                } catch (\Exception $e) {
+                    \Log::error('FIFO calculation failed for return ' . $return->id . ' in inventory transactions: ' . $e->getMessage());
+                    // Fallback to stored values
+                    if ($return->total_cost !== null && $return->total_cost > 0) {
+                        $cost = (float)$return->total_cost;
+                    } elseif ($return->purchase_price && $return->quantity) {
+                        $cost = $return->purchase_price * $return->quantity;
+                    } elseif ($return->sale && $return->sale->purchase_price && $return->quantity) {
+                        $cost = $return->sale->purchase_price * $return->quantity;
+                    }
+                }
+            } elseif ($return->total_cost !== null && $return->total_cost > 0) {
+                $cost = (float)$return->total_cost;
+            } elseif ($return->purchase_price && $return->quantity) {
+                $cost = $return->purchase_price * $return->quantity;
+            }
+            
+            if ($cost > 0) {
+                $medicineName = $return->medicine ? $return->medicine->name : ($return->medicine_name ?? ($return->sale ? $return->sale->medicine_name : 'N/A'));
+                $processedByName = $return->processedBy ? $return->processedBy->name : 'System';
+                
+                $allTransactions->push([
+                    'date' => $return->returned_at ?? $return->created_at,
+                    'description' => "Return: {$medicineName} (Qty: {$return->quantity})",
+                    'debit' => $cost,
+                    'credit' => 0,
+                    'type' => 'return',
+                    'source' => 'PharmacyReturn',
+                    'created_by' => $processedByName,
+                    'reference' => $return->return_number ?? ('RET-' . $return->id),
+                    'patient_name' => 'N/A',
+                    'patient_phone' => 'N/A',
+                    'patient_email' => 'N/A',
+                    'patient_address' => 'N/A',
+                ]);
+            }
+        }
+        
+        // Sort all transactions by date, then by type (purchases/returns before sales on same date), then by ID
+        $sortedTransactions = $allTransactions->sortBy(function($transaction) {
+            $typeOrder = ['purchase' => 0, 'return' => 1, 'sale' => 2, 'adjustment' => 3, 'valuation' => 4];
+            return [
+                $transaction['date']->format('Y-m-d H:i:s'),
+                $typeOrder[$transaction['type']] ?? 99,
+                $transaction['reference'] ?? '',
+            ];
+        })->values();
+        
+        // Calculate running balance
+        $runningBalance = 0;
+        foreach ($sortedTransactions as $transaction) {
+            $runningBalance = $runningBalance + $transaction['debit'] - $transaction['credit'];
+            $transaction['balance'] = $runningBalance;
+            $transactions->push($transaction);
+        }
+        
+        // CRITICAL: Verify final balance matches Balance Sheet value
+        // If there's a discrepancy, add an adjustment entry to reconcile
+        $calculatedBalance = $runningBalance;
+        $balanceDifference = abs($currentInventoryValue - $calculatedBalance);
+        
+        // If balance doesn't match and we have transactions, add an adjustment entry
+        // This ensures the ledger shows the correct final balance matching the Balance Sheet
+        if ($balanceDifference > 0.01 && $transactions->isNotEmpty()) {
+            // Add adjustment entry to reconcile with Balance Sheet valuation
+            $adjustmentAmount = $currentInventoryValue - $calculatedBalance;
+            if ($adjustmentAmount > 0) {
+                // Positive adjustment (inventory value higher than transactions suggest)
+                $transactions->push([
+                    'date' => $asOfDateTime,
+                    'description' => 'Inventory Valuation Adjustment (FIFO)',
+                    'debit' => $adjustmentAmount,
+                    'credit' => 0,
+                    'balance' => $currentInventoryValue,
+                    'type' => 'adjustment',
+                    'source' => 'Inventory System',
+                    'created_by' => 'System',
+                    'reference' => 'VALUATION',
+                    'patient_name' => 'N/A',
+                    'patient_phone' => 'N/A',
+                    'patient_email' => 'N/A',
+                    'patient_address' => 'N/A',
+                ]);
+            } else {
+                // Negative adjustment (inventory value lower than transactions suggest)
+                $transactions->push([
+                    'date' => $asOfDateTime,
+                    'description' => 'Inventory Valuation Adjustment (FIFO)',
+                    'debit' => 0,
+                    'credit' => abs($adjustmentAmount),
+                    'balance' => $currentInventoryValue,
+                    'type' => 'adjustment',
+                    'source' => 'Inventory System',
+                    'created_by' => 'System',
+                    'reference' => 'VALUATION',
+                    'patient_name' => 'N/A',
+                    'patient_phone' => 'N/A',
+                    'patient_email' => 'N/A',
+                    'patient_address' => 'N/A',
+                ]);
+            }
+        } elseif ($transactions->isEmpty() && $currentInventoryValue > 0) {
+            // If no transactions but inventory value exists, show current valuation
+            $transactions->push([
+                'date' => $asOfDateTime,
+                'description' => 'Current Inventory Valuation (FIFO)',
+                'debit' => $currentInventoryValue,
+                'credit' => 0,
+                'balance' => $currentInventoryValue,
+                'type' => 'valuation',
+                'source' => 'Inventory System',
+                'created_by' => 'System',
+                'reference' => null,
+                'patient_name' => 'N/A',
+                'patient_phone' => 'N/A',
+                'patient_email' => 'N/A',
+                'patient_address' => 'N/A',
+            ]);
+        }
+        
         return $transactions;
     }
 
@@ -1601,29 +1860,40 @@ class AccountingController extends Controller
         // Also subtract cost of returned items to get accurate Cost of Sales
         $costOfSales = 0;
         if (\Schema::hasTable('pharmacy_sales')) {
-            // Get all sales in the period
-            $sales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
+            // Get all sales in the period with medicine relationship
+            $sales = \App\Models\PharmacySale::with('medicine')
+                ->whereBetween('sold_at', [$startDateTime, $endDateTime])
                 ->get();
             
-            // Calculate cost for each sale (use total_cost if available, otherwise calculate)
-            // CRITICAL: If purchase_price is 0 or null, fall back to medicine's average_purchase_price or cost
+            // Calculate cost for each sale using the selected valuation method
+            // CRITICAL: Use the system's selected valuation method (FIFO, LIFO, WAC, etc.)
             foreach ($sales as $sale) {
                 $saleCost = 0;
                 
-                if ($sale->total_cost !== null && $sale->total_cost > 0) {
-                    $saleCost = (float)$sale->total_cost;
-                } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
-                    // Use sale's purchase_price if available and > 0
-                    $saleCost = (float)($sale->purchase_price * $sale->quantity);
-                } elseif ($sale->quantity > 0) {
-                    // Fall back to medicine's purchase price if sale's purchase_price is 0 or null
-                    $medicine = $sale->medicine;
-                    if ($medicine) {
-                        $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                        if ($purchasePrice > 0) {
-                            $saleCost = (float)($purchasePrice * $sale->quantity);
+                if ($sale->quantity > 0 && $sale->medicine) {
+                    // Use the selected valuation method for accurate cost
+                    try {
+                        $costResult = \App\Services\InventoryCostService::calculateCost(
+                            $sale->medicine,
+                            $sale->quantity,
+                            $sale->sold_at ?? now()
+                        );
+                        $saleCost = $costResult['total_cost'];
+                    } catch (\Exception $e) {
+                        \Log::error('Cost calculation failed for sale ' . $sale->id . ': ' . $e->getMessage());
+                        // Fallback to stored values
+                        if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                            $saleCost = (float)$sale->total_cost;
+                        } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
+                            $saleCost = (float)($sale->purchase_price * $sale->quantity);
                         }
                     }
+                } elseif ($sale->total_cost !== null && $sale->total_cost > 0) {
+                    // Fallback: Use stored total_cost if medicine not available
+                    $saleCost = (float)$sale->total_cost;
+                } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
+                    // Fallback: Use sale's purchase_price if available
+                    $saleCost = (float)($sale->purchase_price * $sale->quantity);
                 }
                 
                 $costOfSales += $saleCost;
@@ -2360,26 +2630,57 @@ class AccountingController extends Controller
                 ->orderBy('sold_at', 'desc')
                 ->get()
                 ->map(function($sale) {
-                    // Calculate cost: use total_cost if available, otherwise calculate
-                    // If purchase_price is 0 or null, fall back to medicine's purchase price
+                    // CRITICAL: Use the selected valuation method (FIFO, LIFO, WAC, etc.) to ensure accuracy
+                    // This ensures correct cost based on the system's inventory valuation method
                     $cost = 0;
                     $purchasePrice = 0;
                     
-                    if ($sale->total_cost !== null && $sale->total_cost > 0) {
-                        $cost = (float)$sale->total_cost;
-                        $purchasePrice = $sale->purchase_price ?? 0;
-                    } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
-                        $purchasePrice = (float)$sale->purchase_price;
-                        $cost = $purchasePrice * $sale->quantity;
-                    } elseif ($sale->quantity > 0) {
-                        // Fall back to medicine's purchase price
-                        $medicine = $sale->medicine;
-                        if ($medicine) {
-                            $purchasePrice = (float)($medicine->average_purchase_price ?? $medicine->cost ?? 0);
-                            if ($purchasePrice > 0) {
+                    // Use the selected valuation method if medicine is available
+                    if ($sale->medicine_id && $sale->quantity > 0) {
+                        // Load medicine if not already loaded
+                        if (!$sale->relationLoaded('medicine')) {
+                            $sale->load('medicine');
+                        }
+                        
+                        if ($sale->medicine) {
+                            // Use the selected valuation method (FIFO, LIFO, WAC, etc.) for accurate cost of sales
+                            try {
+                                $costResult = \App\Services\InventoryCostService::calculateCost(
+                                    $sale->medicine, 
+                                    $sale->quantity, 
+                                    $sale->sold_at ?? now()
+                                );
+                                $purchasePrice = $costResult['purchase_price'];
+                                $cost = $costResult['total_cost'];
+                            } catch (\Exception $e) {
+                                // If cost calculation fails, fall back to stored values
+                                \Log::error('Cost calculation failed for sale ' . $sale->id . ': ' . $e->getMessage());
+                                if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                                    $cost = (float)$sale->total_cost;
+                                    $purchasePrice = $sale->purchase_price ?? 0;
+                                } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0) {
+                                    $purchasePrice = (float)$sale->purchase_price;
+                                    $cost = $purchasePrice * $sale->quantity;
+                                }
+                            }
+                        } else {
+                            // Medicine not found, use fallback
+                            if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                                $cost = (float)$sale->total_cost;
+                                $purchasePrice = $sale->purchase_price ?? 0;
+                            } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0) {
+                                $purchasePrice = (float)$sale->purchase_price;
                                 $cost = $purchasePrice * $sale->quantity;
                             }
                         }
+                    } elseif ($sale->total_cost !== null && $sale->total_cost > 0) {
+                        // Fallback: Use stored values if medicine not available
+                        $cost = (float)$sale->total_cost;
+                        $purchasePrice = $sale->purchase_price ?? 0;
+                    } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
+                        // Fallback: Calculate from stored purchase_price
+                        $purchasePrice = (float)$sale->purchase_price;
+                        $cost = $purchasePrice * $sale->quantity;
                     }
                     
                     return [
@@ -2398,34 +2699,69 @@ class AccountingController extends Controller
                 });
             
             // Get returns that reduce cost of sales
-            $returns = \App\Models\PharmacyReturn::with(['sale', 'medicine', 'patient'])
+            $returns = \App\Models\PharmacyReturn::with(['sale.medicine', 'medicine', 'patient'])
                 ->whereBetween('returned_at', [$startDateTime, $endDateTime])
                 ->orderBy('returned_at', 'desc')
                 ->get()
                 ->map(function($return) {
-                    // Calculate cost: use total_cost if available, otherwise calculate
-                    // If purchase_price is 0 or null, fall back to medicine's or sale's purchase price
+                    // CRITICAL: Always recalculate using FIFO based on the original sale date
+                    // Returns should use the same purchase price as the original sale
                     $cost = 0;
                     $purchasePrice = 0;
                     
-                    if ($return->total_cost !== null && $return->total_cost > 0) {
-                        $cost = (float)$return->total_cost;
-                        $purchasePrice = $return->purchase_price ?? 0;
-                    } elseif ($return->purchase_price !== null && $return->purchase_price > 0 && $return->quantity > 0) {
-                        $purchasePrice = (float)$return->purchase_price;
-                        $cost = $purchasePrice * $return->quantity;
-                    } elseif ($return->sale && $return->sale->purchase_price !== null && $return->sale->purchase_price > 0 && $return->quantity > 0) {
-                        $purchasePrice = (float)$return->sale->purchase_price;
-                        $cost = $purchasePrice * $return->quantity;
-                    } elseif ($return->quantity > 0) {
-                        // Fall back to medicine's purchase price
-                        $medicine = $return->medicine;
-                        if ($medicine) {
-                            $purchasePrice = (float)($medicine->average_purchase_price ?? $medicine->cost ?? 0);
-                            if ($purchasePrice > 0) {
+                    // Use the original sale's purchase price if available and correct
+                    // Otherwise recalculate using FIFO based on the sale date
+                    if ($return->sale && $return->sale->medicine_id && $return->quantity > 0) {
+                        $sale = $return->sale;
+                        
+                        // Load medicine if not already loaded
+                        if (!$sale->relationLoaded('medicine')) {
+                            $sale->load('medicine');
+                        }
+                        
+                        if ($sale->medicine) {
+                            // Recalculate cost using selected valuation method for the return quantity based on original sale date
+                            // This ensures we use the correct purchase price from when the sale was made
+                            try {
+                                $costResult = \App\Services\InventoryCostService::calculateCost(
+                                    $sale->medicine,
+                                    $return->quantity, // Return quantity
+                                    $sale->sold_at ?? $return->returned_at ?? now() // Use original sale date
+                                );
+                                $purchasePrice = $costResult['purchase_price'];
+                                $cost = $costResult['total_cost'];
+                            } catch (\Exception $e) {
+                                // Fallback: Use stored values if cost calculation fails
+                                \Log::error('Cost calculation failed for return ' . $return->id . ': ' . $e->getMessage());
+                                if ($return->total_cost !== null && $return->total_cost > 0) {
+                                    $cost = (float)$return->total_cost;
+                                    $purchasePrice = $return->purchase_price ?? 0;
+                                } elseif ($return->purchase_price !== null && $return->purchase_price > 0) {
+                                    $purchasePrice = (float)$return->purchase_price;
+                                    $cost = $purchasePrice * $return->quantity;
+                                } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0) {
+                                    $purchasePrice = (float)$sale->purchase_price;
+                                    $cost = $purchasePrice * $return->quantity;
+                                }
+                            }
+                        } else {
+                            // Medicine not found, use fallback
+                            if ($return->total_cost !== null && $return->total_cost > 0) {
+                                $cost = (float)$return->total_cost;
+                                $purchasePrice = $return->purchase_price ?? 0;
+                            } elseif ($return->purchase_price !== null && $return->purchase_price > 0) {
+                                $purchasePrice = (float)$return->purchase_price;
                                 $cost = $purchasePrice * $return->quantity;
                             }
                         }
+                    } elseif ($return->total_cost !== null && $return->total_cost > 0) {
+                        // Fallback: Use stored values
+                        $cost = (float)$return->total_cost;
+                        $purchasePrice = $return->purchase_price ?? 0;
+                    } elseif ($return->purchase_price !== null && $return->purchase_price > 0 && $return->quantity > 0) {
+                        // Fallback: Calculate from stored purchase_price
+                        $purchasePrice = (float)$return->purchase_price;
+                        $cost = $purchasePrice * $return->quantity;
                     }
                     
                     return [

@@ -483,16 +483,13 @@ class BalanceSheetService
     }
     
     /**
-     * Calculate Inventory Value (at purchase price)
+     * Calculate Inventory Value using selected valuation method
+     * Supports: FIFO, LIFO, Weighted Average Cost, Specific Identification
      */
     private function calculateInventoryValue(): float
     {
-        return Medicine::where('stock_quantity', '>', 0)
-            ->get()
-            ->sum(function($medicine) {
-                $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                return $medicine->stock_quantity * $purchasePrice;
-            });
+        $valuationService = new \App\Services\InventoryValuationService();
+        return $valuationService->calculateInventoryValue();
     }
     
     /**
@@ -680,6 +677,94 @@ class BalanceSheetService
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->sum('amount');
         
+        // CRITICAL: Calculate Cost of Sales (Cost of Goods Sold)
+        // This must match Income Statement calculation to ensure Retained Earnings = Net Income
+        // Cost of Sales = Cost of inventory items sold (using selected valuation method)
+        $costOfSales = 0;
+        if (Schema::hasTable('pharmacy_sales')) {
+            // Get all sales up to asOfDateTime
+            $sales = \App\Models\PharmacySale::with('medicine')
+                ->whereDate('sold_at', '<=', $asOfDateTime)
+                ->orWhereDate('created_at', '<=', $asOfDateTime)
+                ->get();
+            
+            // Calculate cost for each sale using the selected valuation method (matching Income Statement)
+            foreach ($sales as $sale) {
+                $saleCost = 0;
+                
+                if ($sale->quantity > 0 && $sale->medicine) {
+                    // Use the selected valuation method for accurate cost
+                    try {
+                        $costResult = \App\Services\InventoryCostService::calculateCost(
+                            $sale->medicine,
+                            $sale->quantity,
+                            $sale->sold_at ?? now()
+                        );
+                        $saleCost = $costResult['total_cost'];
+                    } catch (\Exception $e) {
+                        \Log::error('Cost calculation failed for sale ' . $sale->id . ' in Balance Sheet: ' . $e->getMessage());
+                        // Fallback to stored values
+                        if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                            $saleCost = (float)$sale->total_cost;
+                        } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
+                            $saleCost = (float)($sale->purchase_price * $sale->quantity);
+                        }
+                    }
+                } elseif ($sale->total_cost !== null && $sale->total_cost > 0) {
+                    // Fallback: Use stored total_cost if medicine not available
+                    $saleCost = (float)$sale->total_cost;
+                } elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
+                    // Fallback: Use sale's purchase_price if available
+                    $saleCost = (float)($sale->purchase_price * $sale->quantity);
+                }
+                
+                $costOfSales += $saleCost;
+            }
+            
+            // Subtract cost of returned items (returns reduce Cost of Sales)
+            if (Schema::hasTable('pharmacy_returns')) {
+                $returns = \App\Models\PharmacyReturn::with('sale')
+                    ->whereDate('returned_at', '<=', $asOfDateTime)
+                    ->orWhereDate('created_at', '<=', $asOfDateTime)
+                    ->get();
+                
+                foreach ($returns as $return) {
+                    $returnCost = 0;
+                    
+                    // Use the selected valuation method to calculate return cost (matching Income Statement)
+                    if ($return->sale && $return->sale->medicine_id && $return->sale->medicine && $return->quantity > 0) {
+                        try {
+                            $costResult = \App\Services\InventoryCostService::calculateCost(
+                                $return->sale->medicine,
+                                $return->quantity,
+                                $return->sale->sold_at ?? $return->returned_at ?? now()
+                            );
+                            $returnCost = $costResult['total_cost'];
+                        } catch (\Exception $e) {
+                            \Log::error('Cost calculation failed for return ' . $return->id . ' in Balance Sheet: ' . $e->getMessage());
+                            // Fallback to stored values
+                            if ($return->total_cost !== null && $return->total_cost > 0) {
+                                $returnCost = (float)$return->total_cost;
+                            } elseif ($return->purchase_price && $return->quantity) {
+                                $returnCost = $return->purchase_price * $return->quantity;
+                            } elseif ($return->sale && $return->sale->purchase_price && $return->quantity) {
+                                $returnCost = $return->sale->purchase_price * $return->quantity;
+                            }
+                        }
+                    } elseif ($return->total_cost !== null && $return->total_cost > 0) {
+                        $returnCost = (float)$return->total_cost;
+                    } elseif ($return->purchase_price && $return->quantity) {
+                        $returnCost = $return->purchase_price * $return->quantity;
+                    }
+                    
+                    $costOfSales -= $returnCost;
+                }
+            }
+            
+            // Ensure Cost of Sales is never negative
+            $costOfSales = max(0, $costOfSales);
+        }
+        
         // Total Expenses (from Financial Transactions - expense type)
         // CRITICAL: Exclude liability_payment transactions (they reduce liabilities, not expenses)
         // CRITICAL: Only count completed transactions (not reversed)
@@ -694,6 +779,7 @@ class BalanceSheetService
         \Log::info('Balance Sheet Net Profit Calculation', [
             'as_of_date' => $asOfDateTime->format('Y-m-d'),
             'total_revenue' => $totalRevenue,
+            'cost_of_sales' => $costOfSales,
             'total_expenses_before_depreciation' => $totalExpenses,
         ]);
         
@@ -725,7 +811,7 @@ class BalanceSheetService
         
         // CRITICAL: Add Accumulated Depreciation as expense for Retained Earnings calculation
         // This ensures that depreciation reduces Retained Earnings, matching the reduction in asset value
-        // Formula: Retained Earnings = Revenue - Expenses (including depreciation)
+        // Formula: Retained Earnings = Revenue - Cost of Sales - Expenses (including depreciation)
         $accumulatedDepreciation = 0;
         if (Schema::hasTable('assets')) {
             $fixedAssets = Asset::where('status', Asset::STATUS_ACTIVE)->get();
@@ -735,11 +821,13 @@ class BalanceSheetService
         }
         $totalExpenses += $accumulatedDepreciation;
         
-        // Net Profit = Revenue - Expenses (including depreciation)
-        $netProfit = $totalRevenue - $totalExpenses;
+        // Net Profit = Revenue - Cost of Sales - Expenses (including depreciation)
+        // This matches Income Statement: Net Income = Revenue - Cost of Sales - Expenses
+        $netProfit = $totalRevenue - $costOfSales - $totalExpenses;
         
         return [
             'total_revenue' => $totalRevenue,
+            'cost_of_sales' => $costOfSales,
             'total_expenses' => $totalExpenses,
             'net_profit' => $netProfit,
             'accumulated_depreciation' => $accumulatedDepreciation, // For debugging

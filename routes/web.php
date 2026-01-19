@@ -574,6 +574,13 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/receipts/{payment}/pdf', [App\Http\Controllers\AccountingController::class, 'exportReceiptPdf'])->name('receipts.pdf');
     });
 
+    // Inventory Valuation Routes (Admin, Accountant, Pharmacist)
+    // Note: Controller handles role-based access (Admin/Accountant can update, Pharmacist can view)
+    Route::prefix('accounting')->name('accounting.')->group(function () {
+        Route::get('/inventory-valuation', [App\Http\Controllers\Accounting\InventoryValuationController::class, 'index'])->name('inventory-valuation.index');
+        Route::put('/inventory-valuation', [App\Http\Controllers\Accounting\InventoryValuationController::class, 'update'])->name('inventory-valuation.update');
+    });
+
     // Patient Debt Management Routes (Accountant, Admin only)
     Route::prefix('patient-debts')->name('patient-debts.')->group(function () {
         Route::get('/', [App\Http\Controllers\PatientDebtController::class, 'index'])->name('index');

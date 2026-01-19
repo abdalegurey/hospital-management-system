@@ -117,10 +117,15 @@ class Medicine extends Model
     /**
      * Get total payable to supplier for this item
      * Uses net_cost (after discount) for accurate accounting
+     * CRITICAL: Excludes opening stock (opening stock has no supplier and no payable)
      */
     public function getSupplierPayableAttribute()
     {
-        $purchases = $this->purchases()->whereNotNull('supplier_id')->get();
+        // CRITICAL: Only include purchased stock, exclude opening stock
+        $purchases = $this->purchases()
+            ->whereNotNull('supplier_id')
+            ->where('stock_type', 'purchased') // Exclude opening stock
+            ->get();
         // Use net_cost if available, otherwise fallback to total_cost for backward compatibility
         return $purchases->sum(function($purchase) {
             return $purchase->net_cost ?? $purchase->total_cost ?? 0;

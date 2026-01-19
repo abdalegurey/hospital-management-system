@@ -135,15 +135,40 @@
                                 @if($sale->notes)
                                     <div class="text-xs text-gray-500">{{ Str::limit($sale->notes, 30) }}</div>
                                 @endif
+                                @if(isset($sale->returned_quantity) && $sale->returned_quantity > 0)
+                                    <div class="text-xs text-orange-600 mt-1">
+                                        <i class="fas fa-undo mr-1"></i>Returned: {{ $sale->returned_quantity }} units
+                                    </div>
+                                @endif
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-700">
-                                {{ $sale->quantity }}
+                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
+                                @php
+                                    $netQuantity = isset($sale->net_quantity) ? $sale->net_quantity : $sale->quantity;
+                                    $originalQuantity = $sale->quantity;
+                                    $returnedQty = isset($sale->returned_quantity) ? $sale->returned_quantity : 0;
+                                @endphp
+                                @if($returnedQty > 0)
+                                    <div class="text-gray-700">{{ $netQuantity }}</div>
+                                    <div class="text-xs text-gray-400 line-through">{{ $originalQuantity }}</div>
+                                    <div class="text-xs text-orange-600">-{{ $returnedQty }}</div>
+                                @else
+                                    <div class="text-gray-700">{{ $netQuantity }}</div>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-700">
                                 ${{ number_format($sale->unit_price, 2) }}
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-700">
-                                ${{ number_format($sale->quantity * $sale->unit_price, 2) }}
+                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
+                                @php
+                                    $netSubtotal = isset($sale->net_amount) ? $sale->net_amount : ($sale->quantity * $sale->unit_price);
+                                    $originalSubtotal = $sale->quantity * $sale->unit_price;
+                                @endphp
+                                @if($returnedQty > 0)
+                                    <div class="text-gray-700">${{ number_format($netSubtotal, 2) }}</div>
+                                    <div class="text-xs text-gray-400 line-through">${{ number_format($originalSubtotal, 2) }}</div>
+                                @else
+                                    <div class="text-gray-700">${{ number_format($netSubtotal, 2) }}</div>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
                                 @if($sale->discount && $sale->discount > 0)
@@ -153,7 +178,17 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                <span class="font-bold text-green-600">${{ number_format($sale->total_amount - ($sale->discount ?? 0), 2) }}</span>
+                                @php
+                                    $netPaidAmount = isset($sale->net_amount) ? $sale->net_amount : ($sale->total_amount - ($sale->discount ?? 0));
+                                    $originalPaidAmount = $sale->total_amount - ($sale->discount ?? 0);
+                                    $returnedQty = isset($sale->returned_quantity) ? $sale->returned_quantity : 0;
+                                @endphp
+                                @if($returnedQty > 0)
+                                    <div class="font-bold text-green-600">${{ number_format($netPaidAmount, 2) }}</div>
+                                    <div class="text-xs text-gray-400 line-through">${{ number_format($originalPaidAmount, 2) }}</div>
+                                @else
+                                    <span class="font-bold text-green-600">${{ number_format($netPaidAmount, 2) }}</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                 @if($sale->financialAccount)
