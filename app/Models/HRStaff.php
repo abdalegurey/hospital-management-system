@@ -39,13 +39,19 @@ class HRStaff extends Model
         'casual_leave_balance',
         'status',
         'employment_type',
+        'volunteer_amount',
+        'approved_by',
+        'approved_at',
+        'created_by',
     ];
 
     protected $casts = [
         'salary' => 'decimal:2',
+        'volunteer_amount' => 'decimal:2',
         'hire_date' => 'date',
         'date_of_birth' => 'date',
         'termination_date' => 'date',
+        'approved_at' => 'datetime',
         'annual_leave_balance' => 'integer',
         'sick_leave_balance' => 'integer',
         'casual_leave_balance' => 'integer',
@@ -73,6 +79,10 @@ class HRStaff extends Model
             if (empty($model->employment_type)) {
                 $model->employment_type = 'Salary';
             }
+            // Set default status to pending if not provided
+            if (empty($model->status)) {
+                $model->status = 'pending';
+            }
             // Set default leave balances
             if (!isset($model->annual_leave_balance)) {
                 $model->annual_leave_balance = 30; // 30 days annual leave
@@ -83,13 +93,17 @@ class HRStaff extends Model
             if (!isset($model->casual_leave_balance)) {
                 $model->casual_leave_balance = 7; // 7 days casual leave
             }
+            // Set created_by if not set
+            if (empty($model->created_by) && auth()->check()) {
+                $model->created_by = auth()->id();
+            }
         });
     }
 
     // Relationships
     public function attendance()
     {
-        return $this->hasMany(EmployeeAttendance::class);
+        return $this->hasMany(EmployeeAttendance::class, 'hr_staff_id');
     }
 
     public function leaves()
@@ -100,6 +114,11 @@ class HRStaff extends Model
     public function payrollRecords()
     {
         return $this->hasMany(PayrollRecord::class);
+    }
+
+    public function salaryRecords()
+    {
+        return $this->hasMany(SalaryRecord::class, 'employee_id');
     }
 
     public function performanceReviews()
@@ -117,10 +136,35 @@ class HRStaff extends Model
         return $this->belongsTo(Department::class);
     }
 
+    public function approvedBy()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function createdBy()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
     // Scopes
     public function scopeActive($query)
     {
         return $query->where('status', 'active');
+    }
+
+    public function scopePending($query)
+    {
+        return $query->where('status', 'pending');
+    }
+
+    public function scopeApproved($query)
+    {
+        return $query->where('status', 'approved');
+    }
+
+    public function scopeActiveOrApproved($query)
+    {
+        return $query->whereIn('status', ['active', 'approved']);
     }
 
     public function scopeByRole($query, $role)
@@ -139,8 +183,47 @@ class HRStaff extends Model
         return $this->status === 'active';
     }
 
+    public function isPending()
+    {
+        return $this->status === 'pending';
+    }
+
+    public function isApproved()
+    {
+        return in_array($this->status, ['approved', 'active']);
+    }
+
+    public function canLogAttendance()
+    {
+        return $this->status === 'active';
+    }
+
+    public function canReceiveSalary()
+    {
+        return $this->status === 'active';
+    }
+
+    public function approve($approvedByUserId)
+    {
+        $this->update([
+            'status' => 'approved',
+            'approved_by' => $approvedByUserId,
+            'approved_at' => now(),
+        ]);
+        
+        // After approval, activate the employee
+        $this->update(['status' => 'active']);
+        
+        return $this;
+    }
+
     public function getFormattedSalaryAttribute()
     {
         return '$' . number_format($this->salary, 2);
+    }
+
+    public function getFormattedVolunteerAmountAttribute()
+    {
+        return $this->volunteer_amount ? '$' . number_format($this->volunteer_amount, 2) : null;
     }
 }

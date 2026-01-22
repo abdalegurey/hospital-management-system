@@ -72,7 +72,10 @@ class AccountingController extends Controller
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
         // Use Inventory Valuation Service to calculate using selected method (FIFO/LIFO/Weighted Average)
         $valuationService = new \App\Services\InventoryValuationService();
-        $inventoryValue = $valuationService->calculateInventoryValue($asOfDateTime);
+        $inventoryValue = (float) $valuationService->calculateInventoryValue($asOfDateTime);
+        
+        // Ensure inventory value is properly cast to float
+        $inventoryValue = round($inventoryValue, 2);
         
         // Total Current Assets
         $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue;
@@ -1081,16 +1084,75 @@ class AccountingController extends Controller
                     $query->where('source_type', $sourceType);
                 }
                 
+                // CRITICAL: Exclude transactions from cancelled services
+                $query->whereNotExists(function($subQuery) {
+                    $subQuery->select(\DB::raw(1))
+                        ->from('lab_requests')
+                        ->whereColumn('lab_requests.id', 'financial_transactions.source_id')
+                        ->where('financial_transactions.source_type', 'App\\Models\\LabRequest')
+                        ->where('lab_requests.status', \App\Models\LabRequest::STATUS_CANCELLED);
+                })
+                ->whereNotExists(function($subQuery) {
+                    $subQuery->select(\DB::raw(1))
+                        ->from('radiology_requests')
+                        ->whereColumn('radiology_requests.id', 'financial_transactions.source_id')
+                        ->where('financial_transactions.source_type', 'App\\Models\\RadiologyRequest')
+                        ->where('radiology_requests.status', \App\Models\RadiologyRequest::STATUS_CANCELLED);
+                })
+                ->whereNotExists(function($subQuery) {
+                    $subQuery->select(\DB::raw(1))
+                        ->from('surgeries')
+                        ->whereColumn('surgeries.id', 'financial_transactions.source_id')
+                        ->where('financial_transactions.source_type', 'App\\Models\\Surgery')
+                        ->whereIn('surgeries.status', ['Cancelled', 'cancelled']);
+                })
+                ->whereNotExists(function($subQuery) {
+                    $subQuery->select(\DB::raw(1))
+                        ->from('appointments')
+                        ->whereColumn('appointments.id', 'financial_transactions.source_id')
+                        ->where('financial_transactions.source_type', 'App\\Models\\Appointment')
+                        ->where('appointments.status', \App\Models\Appointment::STATUS_CANCELLED)
+                        ->whereIn('appointments.payment_status', ['Unpaid', 'Partial']);
+                });
+                
                 $transactions = $query->with(['financialAccount', 'source'])
                     ->orderBy('transaction_date', 'desc')
+                    ->orderBy('id', 'desc')
                     ->get()
                     ->map(function($transaction) {
+                        // Generate better reference numbers
+                        $reference = $transaction->transaction_number ?? 'TXN-' . $transaction->id;
+                        if ($transaction->source) {
+                            if (method_exists($transaction->source, 'getReferenceNumber')) {
+                                $reference = $transaction->source->getReferenceNumber();
+                            } elseif (isset($transaction->source->id)) {
+                                $sourceType = class_basename($transaction->source_type);
+                                if ($sourceType === 'Appointment') {
+                                    $reference = 'APT-' . ($transaction->source->global_appointment_code ?? $transaction->source->id);
+                                } elseif ($sourceType === 'LabRequest') {
+                                    $reference = 'LAB-' . $transaction->source->id;
+                                } elseif ($sourceType === 'RadiologyRequest') {
+                                    $reference = $transaction->source->request_number ?? 'RAD-' . $transaction->source->id;
+                                } elseif ($sourceType === 'Surgery') {
+                                    $reference = $transaction->source->global_appointment_code ?? 'SUR-' . $transaction->source->id;
+                                } elseif ($sourceType === 'Admission') {
+                                    $reference = $transaction->source->admission_number ?? 'ADM-' . $transaction->source->id;
+                                } elseif ($sourceType === 'PharmacySale') {
+                                    $reference = 'SALE-' . $transaction->source->id;
+                                } elseif ($sourceType === 'PharmacyInvoice') {
+                                    $reference = $transaction->source->invoice_number ?? 'PHARM-' . $transaction->source->id;
+                                } else {
+                                    $reference = $sourceType . '-' . $transaction->source->id;
+                                }
+                            }
+                        }
+                        
                         return [
                             'date' => $transaction->transaction_date->format('Y-m-d'),
-                            'description' => $transaction->description ?? $transaction->source_type,
+                            'description' => $transaction->description ?? 'Revenue Transaction',
                             'debit' => 0,
-                            'credit' => $transaction->amount,
-                            'reference' => $transaction->source_type . ' #' . ($transaction->source_id ?? 'N/A'),
+                            'credit' => $transaction->amount, // Revenue increases equity (credit)
+                            'reference' => $reference,
                         ];
                     });
             }
@@ -1106,28 +1168,35 @@ class AccountingController extends Controller
                     ->where('status', 'completed')
                     ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
                     ->orderBy('transaction_date', 'desc')
+                    ->orderBy('id', 'desc')
                     ->get()
                     ->map(function($finance) {
+                        $description = $finance->description ?? 'Salary Payment';
+                        if ($finance->employee_name) {
+                            $description = 'Salary: ' . $finance->employee_name;
+                        }
+                        
                         return [
                             'date' => $finance->transaction_date->format('Y-m-d'),
-                            'description' => $finance->description ?? 'Salary Payment',
-                            'debit' => $finance->amount,
+                            'description' => $description,
+                            'debit' => $finance->amount, // Expenses decrease equity (debit)
                             'credit' => 0,
-                            'reference' => 'Salary Payment #' . ($finance->id ?? 'N/A'),
+                            'reference' => $finance->transaction_number ?? 'SAL-' . ($finance->id ?? 'N/A'),
                         ];
                     });
             } elseif ($accountName === 'Supplier Payments' && \Schema::hasTable('supplier_payments')) {
                 $transactions = \App\Models\SupplierPayment::whereBetween('payment_date', [$startDateTime, $endDateTime])
                     ->with('supplier')
                     ->orderBy('payment_date', 'desc')
+                    ->orderBy('id', 'desc')
                     ->get()
                     ->map(function($payment) {
                         return [
                             'date' => $payment->payment_date->format('Y-m-d'),
-                            'description' => 'Payment to ' . ($payment->supplier->name ?? 'Supplier'),
-                            'debit' => $payment->amount,
+                            'description' => 'Payment to ' . ($payment->supplier->name ?? $payment->supplier->company_name ?? 'Supplier'),
+                            'debit' => $payment->amount, // Expenses decrease equity (debit)
                             'credit' => 0,
-                            'reference' => 'Supplier Payment #' . ($payment->id ?? 'N/A'),
+                            'reference' => $payment->payment_number ?? 'SUP-PAY-' . ($payment->id ?? 'N/A'),
                         ];
                     });
             } else {
@@ -1137,14 +1206,25 @@ class AccountingController extends Controller
                     ->where('source_type', 'App\\Models\\Expense')
                     ->with(['financialAccount', 'source'])
                     ->orderBy('transaction_date', 'desc')
+                    ->orderBy('id', 'desc')
                     ->get()
                     ->map(function($transaction) {
+                        // Generate better reference numbers
+                        $reference = $transaction->transaction_number ?? 'TXN-' . $transaction->id;
+                        if ($transaction->source) {
+                            if (isset($transaction->source->expense_number)) {
+                                $reference = $transaction->source->expense_number;
+                            } elseif (isset($transaction->source->id)) {
+                                $reference = 'EXP-' . $transaction->source->id;
+                            }
+                        }
+                        
                         return [
                             'date' => $transaction->transaction_date->format('Y-m-d'),
-                            'description' => $transaction->description ?? 'Expense',
-                            'debit' => $transaction->amount,
+                            'description' => $transaction->description ?? ($transaction->source->expense_type ?? 'Expense') . ($transaction->source->description ? ': ' . $transaction->source->description : ''),
+                            'debit' => $transaction->amount, // Expenses decrease equity (debit)
                             'credit' => 0,
-                            'reference' => $transaction->source_type . ' #' . ($transaction->source_id ?? 'N/A'),
+                            'reference' => $reference,
                         ];
                     });
             }
@@ -1172,11 +1252,11 @@ class AccountingController extends Controller
                     }
                     
                     $transactions[] = [
-                        'date' => $sale->sold_at->format('Y-m-d'),
-                        'description' => 'Cost of ' . $sale->medicine_name,
-                        'debit' => $cost,
+                        'date' => $sale->sold_at ? $sale->sold_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        'description' => 'Cost of Goods Sold: ' . ($sale->medicine_name ?? 'Medicine'),
+                        'debit' => $cost, // Cost of Sales is an expense (debit)
                         'credit' => 0,
-                        'reference' => 'Sale #' . ($sale->id ?? 'N/A'),
+                        'reference' => 'SALE-' . ($sale->id ?? 'N/A'),
                     ];
                 }
                 
@@ -1229,10 +1309,10 @@ class AccountingController extends Controller
                         // In accounting: Credit Cost of Sales = Debit Inventory Asset (restore inventory)
                         $transactions[] = [
                             'date' => $return->returned_at ? $return->returned_at->format('Y-m-d') : now()->format('Y-m-d'),
-                            'description' => 'Return of ' . ($return->medicine_name ?? 'Medicine'),
+                            'description' => 'Return: ' . ($return->medicine_name ?? 'Medicine') . ' (Qty: ' . ($return->quantity ?? 0) . ')',
                             'debit' => 0,
                             'credit' => $returnCost > 0 ? $returnCost : 0, // Credit to reverse Cost of Sales
-                            'reference' => 'Return #' . ($return->id ?? 'N/A'),
+                            'reference' => 'RET-' . ($return->id ?? 'N/A'),
                         ];
                     }
                 }
@@ -1300,6 +1380,18 @@ class AccountingController extends Controller
                 $reference = $reference; // Already formatted
             }
             
+            // Calculate debit/credit for Accounts Receivable
+            // AR is an asset: Balance = Debit, Payments = Credit
+            $balance = $debt['balance'] ?? 0;
+            $paid = $debt['paid_amount'] ?? 0;
+            $totalAmount = $debt['total_amount'] ?? 0;
+            
+            // Original invoice: Debit AR (total_amount), Credit Revenue (total_amount)
+            // Payments: Debit Cash (paid), Credit AR (paid)
+            // Current balance: Debit AR (balance), Credit Revenue (total_amount - paid)
+            $debit = $balance; // Outstanding balance is a debit to AR
+            $credit = $paid; // Payments reduce AR (credit)
+            
             $receivables[] = [
                 'date' => $debt['date'] ? (is_string($debt['date']) ? $debt['date'] : $debt['date']->format('Y-m-d')) : now()->format('Y-m-d'),
                 'type' => $debt['type'] ?? 'Unknown',
@@ -1307,9 +1399,11 @@ class AccountingController extends Controller
                 'customer_name' => $debt['customer_name'] ?? null,
                 'phone' => $phone,
                 'reference' => $reference,
-                'total_amount' => $debt['total_amount'] ?? 0,
-                'paid' => $debt['paid_amount'] ?? 0,
-                'balance' => $debt['balance'] ?? 0,
+                'total_amount' => $totalAmount,
+                'paid' => $paid,
+                'balance' => $balance,
+                'debit' => $debit,
+                'credit' => $credit,
             ];
         }
         
@@ -1322,6 +1416,8 @@ class AccountingController extends Controller
         $totalAmount = collect($receivables)->sum('total_amount');
         $totalPaid = collect($receivables)->sum('paid');
         $totalBalance = collect($receivables)->sum('balance');
+        $totalDebit = collect($receivables)->sum('debit');
+        $totalCredit = collect($receivables)->sum('credit');
         
         return response()->json([
             'success' => true,
@@ -1329,6 +1425,8 @@ class AccountingController extends Controller
             'total_amount' => $totalAmount,
             'total_paid' => $totalPaid,
             'total_balance' => $totalBalance,
+            'total_debit' => $totalDebit,
+            'total_credit' => $totalCredit,
         ]);
     }
 
@@ -1359,6 +1457,11 @@ class AccountingController extends Controller
                     $totalPaid += $medicine->supplier_paid;
                 }
                 
+                // Calculate debit/credit for Accounts Payable
+                // AP is a liability: Balance = Credit, Payments = Debit
+                $debit = $totalPaid; // Payments reduce AP (debit)
+                $credit = $balance; // Outstanding balance is a credit to AP
+                
                 $payables[] = [
                     'supplier_name' => $supplier->name,
                     'vendor_name' => $supplier->company_name,
@@ -1368,6 +1471,8 @@ class AccountingController extends Controller
                     'total_amount' => $totalPayable,
                     'paid' => $totalPaid,
                     'balance' => $balance,
+                    'debit' => $debit,
+                    'credit' => $credit,
                 ];
             }
         }
@@ -1381,6 +1486,11 @@ class AccountingController extends Controller
             foreach ($payableInvoices as $invoice) {
                 $balance = (float)($invoice->remaining_balance ?? ($invoice->total_amount - $invoice->amount_paid));
                 if ($balance > 0) {
+                    // Calculate debit/credit for Accounts Payable
+                    // AP is a liability: Balance = Credit, Payments = Debit
+                    $debit = $invoice->amount_paid; // Payments reduce AP (debit)
+                    $credit = $balance; // Outstanding balance is a credit to AP
+                    
                     $payables[] = [
                         'supplier_name' => $invoice->company_supplier_name,
                         'vendor_name' => $invoice->company_supplier_name,
@@ -1390,6 +1500,8 @@ class AccountingController extends Controller
                         'total_amount' => $invoice->total_amount,
                         'paid' => $invoice->amount_paid,
                         'balance' => $balance,
+                        'debit' => $debit,
+                        'credit' => $credit,
                     ];
                 }
             }
@@ -1400,9 +1512,21 @@ class AccountingController extends Controller
             return strcmp($b['date'], $a['date']);
         });
         
+        // Calculate totals
+        $totalAmount = collect($payables)->sum('total_amount');
+        $totalPaid = collect($payables)->sum('paid');
+        $totalBalance = collect($payables)->sum('balance');
+        $totalDebit = collect($payables)->sum('debit');
+        $totalCredit = collect($payables)->sum('credit');
+        
         return response()->json([
             'success' => true,
             'payables' => $payables,
+            'total_amount' => $totalAmount,
+            'total_paid' => $totalPaid,
+            'total_balance' => $totalBalance,
+            'total_debit' => $totalDebit,
+            'total_credit' => $totalCredit,
         ]);
     }
 
@@ -1429,14 +1553,29 @@ class AccountingController extends Controller
             ->orderBy('transaction_date', 'desc')
             ->orderBy('id', 'desc')
             ->get()
-            ->map(function($transaction) {
+            ->map(function($transaction) use ($account) {
+                // PROPER ACCOUNTING RULES for Asset Accounts (Cash/Bank):
+                // - When money comes IN (income, transfer_in): DEBIT the asset (increases asset)
+                // - When money goes OUT (expense, transfer_out, liability_payment): CREDIT the asset (decreases asset)
+                
+                $debit = 0;
+                $credit = 0;
+                
+                if (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
+                    // Money coming IN: Debit the asset account
+                    $debit = $transaction->amount;
+                } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment'])) {
+                    // Money going OUT: Credit the asset account
+                    $credit = $transaction->amount;
+                }
+                
                 return [
                     'date' => $transaction->transaction_date->format('Y-m-d'),
                     'type' => $transaction->transaction_type,
                     'description' => $transaction->description ?? 'Transaction',
                     'reference' => $transaction->transaction_number ?? 'N/A',
-                    'debit' => in_array($transaction->transaction_type, ['expense', 'transfer_out']) ? $transaction->amount : 0,
-                    'credit' => in_array($transaction->transaction_type, ['income', 'transfer_in']) ? $transaction->amount : 0,
+                    'debit' => $debit,
+                    'credit' => $credit,
                     'balance' => $transaction->new_balance ?? 0,
                     'created_by' => $transaction->creator->name ?? 'System',
                 ];
@@ -1652,6 +1791,11 @@ class AccountingController extends Controller
             
             $calculatedTotal += $medicineValue;
             
+            // Calculate debit/credit for Inventory (Asset)
+            // Inventory is an asset: Current value = Debit, Credit = 0 (for current inventory display)
+            $debit = round($medicineValue, 2); // Inventory asset value
+            $credit = 0; // No credit for current inventory (sales would credit inventory, but we show current stock)
+            
             $inventory[] = [
                 'name' => $medicine->name,
                 'category' => $medicine->category->name ?? 'N/A',
@@ -1659,17 +1803,165 @@ class AccountingController extends Controller
                 'purchase_price' => round($purchasePrice, 4), // Purchase cost per unit
                 'selling_price' => $medicine->selling_price ?? $medicine->unit_price ?? 0, // For reference only
                 'total_value' => round($medicineValue, 2), // Actual calculated value using valuation method
+                'debit' => $debit,
+                'credit' => $credit,
             ];
         }
         
         // Use the service total (which matches balance sheet exactly)
         $finalTotal = round($totalInventoryValue, 2);
         
+        // Calculate totals for debit/credit
+        $totalDebit = collect($inventory)->sum('debit');
+        $totalCredit = collect($inventory)->sum('credit');
+        
         return response()->json([
             'success' => true,
             'inventory' => $inventory,
             'total_value' => $finalTotal, // Use service calculation (matches balance sheet exactly)
             'calculated_sum' => round($calculatedTotal, 2), // Sum of individual items for verification
+            'total_debit' => $totalDebit,
+            'total_credit' => $totalCredit,
+        ]);
+    }
+
+    /**
+     * Get equity details (Retained Earnings / Unallocated Earnings)
+     */
+    public function getEquityDetails(Request $request)
+    {
+        $equityType = $request->input('equity_type'); // 'retained' or 'unallocated'
+        $period = $request->input('period'); // 'current' or 'previous'
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+        
+        $currentYear = Carbon::parse($asOfDate)->year;
+        $currentYearStart = Carbon::create($currentYear, 1, 1)->startOfDay();
+        
+        $transactions = [];
+        
+        if ($equityType === 'retained') {
+            // Retained Earnings = Revenue - Expenses - Cost of Sales - Depreciation
+            if ($period === 'current') {
+                // Current year transactions
+                $revenueTransactions = \App\Models\FinancialTransaction::where('transaction_type', 'income')
+                    ->where('status', 'completed')
+                    ->whereBetween('transaction_date', [$currentYearStart, $asOfDateTime])
+                    ->whereNotExists(function($query) {
+                        $query->select(\DB::raw(1))
+                            ->from('lab_requests')
+                            ->whereColumn('lab_requests.id', 'financial_transactions.source_id')
+                            ->where('financial_transactions.source_type', 'App\\Models\\LabRequest')
+                            ->where('lab_requests.status', \App\Models\LabRequest::STATUS_CANCELLED);
+                    })
+                    ->whereNotExists(function($query) {
+                        $query->select(\DB::raw(1))
+                            ->from('radiology_requests')
+                            ->whereColumn('radiology_requests.id', 'financial_transactions.source_id')
+                            ->where('financial_transactions.source_type', 'App\\Models\\RadiologyRequest')
+                            ->where('radiology_requests.status', \App\Models\RadiologyRequest::STATUS_CANCELLED);
+                    })
+                    ->whereNotExists(function($query) {
+                        $query->select(\DB::raw(1))
+                            ->from('surgeries')
+                            ->whereColumn('surgeries.id', 'financial_transactions.source_id')
+                            ->where('financial_transactions.source_type', 'App\\Models\\Surgery')
+                            ->whereIn('surgeries.status', ['Cancelled', 'cancelled']);
+                    })
+                    ->get();
+                
+                $expenseTransactions = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+                    ->where('status', 'completed')
+                    ->whereBetween('transaction_date', [$currentYearStart, $asOfDateTime])
+                    ->get();
+                
+                // Add revenue transactions (Credit to Equity)
+                foreach ($revenueTransactions as $txn) {
+                    $transactions[] = [
+                        'date' => $txn->transaction_date->format('Y-m-d'),
+                        'type' => 'Revenue',
+                        'description' => $txn->description ?? 'Income Transaction',
+                        'reference' => $txn->transaction_number ?? 'TXN-' . $txn->id,
+                        'amount' => $txn->amount,
+                        'debit' => 0,
+                        'credit' => $txn->amount, // Revenue increases equity (credit)
+                    ];
+                }
+                
+                // Add expense transactions (Debit to Equity)
+                foreach ($expenseTransactions as $txn) {
+                    $transactions[] = [
+                        'date' => $txn->transaction_date->format('Y-m-d'),
+                        'type' => 'Expense',
+                        'description' => $txn->description ?? 'Expense Transaction',
+                        'reference' => $txn->transaction_number ?? 'TXN-' . $txn->id,
+                        'amount' => $txn->amount,
+                        'debit' => $txn->amount, // Expenses decrease equity (debit)
+                        'credit' => 0,
+                    ];
+                }
+            } else {
+                // Previous years - would need to calculate from before current year start
+                // For now, return empty or calculate from all transactions before current year
+                $previousYearStart = Carbon::create($currentYear - 1, 1, 1)->startOfDay();
+                $previousYearEnd = $currentYearStart->copy()->subSecond();
+                
+                $revenueTransactions = \App\Models\FinancialTransaction::where('transaction_type', 'income')
+                    ->where('status', 'completed')
+                    ->whereBetween('transaction_date', [$previousYearStart, $previousYearEnd])
+                    ->get();
+                
+                $expenseTransactions = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+                    ->where('status', 'completed')
+                    ->whereBetween('transaction_date', [$previousYearStart, $previousYearEnd])
+                    ->get();
+                
+                foreach ($revenueTransactions as $txn) {
+                    $transactions[] = [
+                        'date' => $txn->transaction_date->format('Y-m-d'),
+                        'type' => 'Revenue',
+                        'description' => $txn->description ?? 'Income Transaction',
+                        'reference' => $txn->transaction_number ?? 'TXN-' . $txn->id,
+                        'amount' => $txn->amount,
+                        'debit' => 0,
+                        'credit' => $txn->amount,
+                    ];
+                }
+                
+                foreach ($expenseTransactions as $txn) {
+                    $transactions[] = [
+                        'date' => $txn->transaction_date->format('Y-m-d'),
+                        'type' => 'Expense',
+                        'description' => $txn->description ?? 'Expense Transaction',
+                        'reference' => $txn->transaction_number ?? 'TXN-' . $txn->id,
+                        'amount' => $txn->amount,
+                        'debit' => $txn->amount,
+                        'credit' => 0,
+                    ];
+                }
+            }
+        } else {
+            // Unallocated Earnings - typically 0 in this system, but can be used for adjustments
+            // For now, return empty or show any manual adjustments
+            $transactions = [];
+        }
+        
+        // Sort by date descending
+        usort($transactions, function($a, $b) {
+            return strcmp($b['date'], $a['date']);
+        });
+        
+        // Calculate totals
+        $totalAmount = collect($transactions)->sum('amount');
+        $totalDebit = collect($transactions)->sum('debit');
+        $totalCredit = collect($transactions)->sum('credit');
+        
+        return response()->json([
+            'success' => true,
+            'transactions' => $transactions,
+            'total_amount' => $totalAmount,
+            'total_debit' => $totalDebit,
+            'total_credit' => $totalCredit,
         ]);
     }
 

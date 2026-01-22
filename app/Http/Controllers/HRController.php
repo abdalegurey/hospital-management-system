@@ -152,10 +152,16 @@ class HRController extends Controller
 
         DB::beginTransaction();
         try {
-            // Update user role and status
+            // Validate department requirement for Doctors
+            if ($validated['role'] === 'Doctor' && empty($validated['department_id'])) {
+                return back()->with('error', 'Department is required for Doctor role.')
+                    ->withInput();
+            }
+
+            // Update user role and set status to pending (requires Admin approval)
             $updateData = [
                 'role' => $validated['role'],
-                'status' => 'active',
+                'status' => 'pending', // Employee must be approved by Admin
             ];
             
             // Also update name if provided
@@ -176,8 +182,10 @@ class HRController extends Controller
                     'role' => $validated['role'],
                     'department_id' => $validated['department_id'] ?? null,
                     'salary' => $validated['salary'] ?? 0,
+                    'volunteer_amount' => ($employmentType === 'Volunteer' && isset($validated['volunteer_amount'])) ? $validated['volunteer_amount'] : null,
                     'employment_type' => $employmentType,
-                    'status' => 'active',
+                    'status' => 'pending', // Requires Admin approval
+                    'created_by' => Auth::id(),
                 ]);
             } else {
                 HRStaff::create([
@@ -186,9 +194,11 @@ class HRController extends Controller
                     'role' => $validated['role'],
                     'department_id' => $validated['department_id'] ?? null,
                     'salary' => $validated['salary'] ?? 0,
+                    'volunteer_amount' => ($employmentType === 'Volunteer' && isset($validated['volunteer_amount'])) ? $validated['volunteer_amount'] : null,
                     'employment_type' => $employmentType,
                     'hire_date' => now(),
-                    'status' => 'active',
+                    'status' => 'pending', // Requires Admin approval
+                    'created_by' => Auth::id(),
                 ]);
             }
 
@@ -211,7 +221,7 @@ class HRController extends Controller
             DB::commit();
 
             return redirect()->route('hr.pending-users')
-                ->with('success', 'Role assigned successfully. User can now access the system.');
+                ->with('success', 'Role assigned successfully. Employee is now pending Admin approval.');
         } catch (\Illuminate\Database\QueryException $e) {
             DB::rollBack();
             \Log::error('Error assigning role: ' . $e->getMessage(), [
@@ -405,9 +415,12 @@ class HRController extends Controller
         
         $attendance = $query->orderByDesc('attendance_date')->orderByDesc('check_in')->paginate(20);
         
-        // Get all users with roles (not just HRStaff)
+        // Get only active employees (enforced at query level)
         $staff = User::whereNotNull('role')
             ->where('role', '!=', 'Patient')
+            ->whereHas('hrStaff', function($query) {
+                $query->where('status', 'active'); // Only active employees
+            })
             ->with(['hrStaff', 'doctor'])
             ->orderBy('name')
             ->get();
@@ -446,6 +459,11 @@ class HRController extends Controller
         
         if (!$hrStaff) {
             return back()->with('error', 'Employee record not found. Please assign role first.');
+        }
+
+        // STRICT RULE: Only active employees can log attendance
+        if (!$hrStaff->canLogAttendance()) {
+            return back()->with('error', 'Cannot record attendance for inactive or unapproved employees. Employee status: ' . $hrStaff->status);
         }
 
         DB::beginTransaction();
@@ -903,6 +921,266 @@ class HRController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Error saving performance review: ' . $e->getMessage())->withInput();
+        }
+    }
+
+    /**
+     * Show employee details
+     */
+    public function showEmployee(HRStaff $employee)
+    {
+        // Check authorization - HR_Manager and Admin can view
+        if (!in_array(Auth::user()->role, ['HR_Manager', 'Admin', 'admin'])) {
+            abort(403, 'This action is unauthorized.');
+        }
+
+        $employee->load(['user', 'department', 'createdBy', 'approvedBy', 'attendance', 'leaves', 'salaryRecords', 'performanceReviews']);
+
+        return view('hr.employees.show', compact('employee'));
+    }
+
+    /**
+     * Show form to edit employee
+     */
+    public function editEmployee(HRStaff $employee)
+    {
+        // Check authorization - HR_Manager and Admin can edit
+        if (!in_array(Auth::user()->role, ['HR_Manager', 'Admin', 'admin'])) {
+            abort(403, 'This action is unauthorized.');
+        }
+
+        $departments = Department::orderBy('name')->get();
+
+        return view('hr.employees.edit', compact('employee', 'departments'));
+    }
+
+    /**
+     * Update employee
+     */
+    public function updateEmployee(Request $request, HRStaff $employee)
+    {
+        // Check authorization - HR_Manager and Admin can update
+        if (!in_array(Auth::user()->role, ['HR_Manager', 'Admin', 'admin'])) {
+            abort(403, 'This action is unauthorized.');
+        }
+
+        $validated = $request->validate([
+            'full_name' => 'required|string|max:255',
+            'role' => 'required|in:Doctor,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant',
+            'department_id' => 'required_if:role,Doctor|nullable|exists:departments,id',
+            'salary' => 'nullable|numeric|min:0',
+            'volunteer_amount' => 'nullable|numeric|min:0',
+            'status' => 'required|in:pending,approved,active,inactive,terminated,on_leave',
+            'employment_type' => 'required|in:Salary,Volunteer',
+            'phone' => 'nullable|string|max:20',
+            'email' => 'nullable|email|max:255',
+        ]);
+
+        // Validate department requirement for Doctors
+        if ($validated['role'] === 'Doctor' && empty($validated['department_id'])) {
+            return back()->with('error', 'Department is required for Doctor role.')
+                ->withInput();
+        }
+
+        DB::beginTransaction();
+        try {
+            $employee->update($validated);
+
+            // Also update user record if needed
+            if ($employee->user) {
+                $userUpdate = [];
+                if (!empty($validated['full_name'])) {
+                    $userUpdate['name'] = $validated['full_name'];
+                }
+                if (!empty($validated['email'])) {
+                    $userUpdate['email'] = $validated['email'];
+                }
+                if (!empty($userUpdate)) {
+                    $employee->user->update($userUpdate);
+                }
+            }
+
+            DB::commit();
+
+            return redirect()->route('hr.reports.employee-list')
+                ->with('success', 'Employee information updated successfully.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Error updating employee: ' . $e->getMessage(), [
+                'employee_id' => $employee->id,
+                'validated' => $validated,
+                'exception' => $e
+            ]);
+            return back()->with('error', 'Error updating employee: ' . $e->getMessage())->withInput();
+        }
+    }
+
+    /**
+     * Delete employee
+     */
+    public function destroyEmployee(HRStaff $employee)
+    {
+        // Check authorization - Only Admin can delete
+        if (!in_array(Auth::user()->role, ['Admin', 'admin'])) {
+            abort(403, 'This action is unauthorized.');
+        }
+
+        DB::beginTransaction();
+        try {
+            $employeeName = $employee->full_name;
+            $employee->delete();
+
+            DB::commit();
+
+            return redirect()->route('hr.reports.employee-list')
+                ->with('success', 'Employee ' . $employeeName . ' has been deleted successfully.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Error deleting employee: ' . $e->getMessage(), [
+                'employee_id' => $employee->id,
+                'exception' => $e
+            ]);
+            return back()->with('error', 'Error deleting employee: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Show employee details by user (creates HR staff record if needed)
+     */
+    public function showEmployeeByUser(User $user)
+    {
+        // Check authorization first - HR_Manager and Admin can view
+        if (!in_array(Auth::user()->role, ['HR_Manager', 'Admin'])) {
+            abort(403, 'This action is unauthorized.');
+        }
+
+        $hrStaff = $user->hrStaff;
+        
+        // Create HR staff record if it doesn't exist
+        if (!$hrStaff) {
+            $hrStaff = $this->createHRStaffFromUser($user);
+        }
+
+        $hrStaff->load(['user', 'department', 'createdBy', 'approvedBy', 'attendance', 'leaves', 'salaryRecords', 'performanceReviews']);
+
+        return view('hr.employees.show', ['employee' => $hrStaff]);
+    }
+
+    /**
+     * Show form to edit employee by user (creates HR staff record if needed)
+     */
+    public function editEmployeeByUser(User $user)
+    {
+        // Check authorization first - HR_Manager and Admin can edit
+        if (!in_array(Auth::user()->role, ['HR_Manager', 'Admin'])) {
+            abort(403, 'This action is unauthorized.');
+        }
+
+        $hrStaff = $user->hrStaff;
+        
+        // Create HR staff record if it doesn't exist
+        if (!$hrStaff) {
+            $hrStaff = $this->createHRStaffFromUser($user);
+        }
+
+        $departments = Department::orderBy('name')->get();
+
+        return view('hr.employees.edit', ['employee' => $hrStaff, 'departments' => $departments]);
+    }
+
+    /**
+     * Update employee by user
+     */
+    public function updateEmployeeByUser(Request $request, User $user)
+    {
+        $hrStaff = $user->hrStaff;
+        
+        // Create HR staff record if it doesn't exist
+        if (!$hrStaff) {
+            $hrStaff = $this->createHRStaffFromUser($user);
+        }
+
+        $this->authorize('update', $hrStaff);
+
+        return $this->updateEmployee($request, $hrStaff);
+    }
+
+    /**
+     * Delete employee by user
+     */
+    public function destroyEmployeeByUser(User $user)
+    {
+        $hrStaff = $user->hrStaff;
+        
+        if ($hrStaff) {
+            return $this->destroyEmployee($hrStaff);
+        } else {
+            // If no HR staff record, just update user status
+            DB::beginTransaction();
+            try {
+                $userName = $user->name;
+                $user->update(['status' => 'inactive', 'role' => null]);
+                
+                DB::commit();
+                
+                return redirect()->route('hr.reports.employee-list')
+                    ->with('success', 'User ' . $userName . ' has been deactivated successfully.');
+            } catch (\Exception $e) {
+                DB::rollBack();
+                return back()->with('error', 'Error deactivating user: ' . $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Create HR staff record from user
+     */
+    private function createHRStaffFromUser(User $user)
+    {
+        // Check if HR staff already exists
+        $existingHRStaff = HRStaff::where('user_id', $user->id)->first();
+        if ($existingHRStaff) {
+            return $existingHRStaff;
+        }
+
+        $doctor = $user->doctor;
+        $departmentId = null;
+        
+        // Get department from doctor if exists
+        if ($doctor && $doctor->department_id) {
+            $departmentId = $doctor->department_id;
+        }
+        
+        // Determine employment type (default to Salary)
+        $employmentType = 'Salary';
+        
+        // Determine status - if user is active, set to active, otherwise pending
+        $status = ($user->status === 'active') ? 'active' : 'pending';
+        
+        DB::beginTransaction();
+        try {
+            $hrStaff = HRStaff::create([
+                'user_id' => $user->id,
+                'full_name' => $user->name,
+                'role' => $user->role,
+                'department_id' => $departmentId,
+                'salary' => 0,
+                'employment_type' => $employmentType,
+                'hire_date' => $user->created_at ?? now(),
+                'status' => $status,
+                'created_by' => Auth::id(),
+            ]);
+
+            DB::commit();
+            
+            return $hrStaff;
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Error creating HR staff from user: ' . $e->getMessage(), [
+                'user_id' => $user->id,
+                'exception' => $e
+            ]);
+            throw $e;
         }
     }
 }

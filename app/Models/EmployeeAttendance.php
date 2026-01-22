@@ -41,7 +41,7 @@ class EmployeeAttendance extends Model
 
     public function hrStaff()
     {
-        return $this->belongsTo(HRStaff::class);
+        return $this->belongsTo(HRStaff::class, 'hr_staff_id');
     }
 
     public function markedBy()

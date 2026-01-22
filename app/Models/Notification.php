@@ -167,6 +167,10 @@ class Notification extends Model
     const TYPE_RADIOLOGY_REQUEST_PAID = 'radiology_request_paid';
     const TYPE_RADIOLOGY_REQUEST_PARTIAL = 'radiology_request_partial';
     const TYPE_RADIOLOGY_RESULT_READY = 'radiology_result_ready';
+    // Salary notification types
+    const TYPE_SALARY_UNPAID = 'salary_unpaid';
+    const TYPE_SALARY_APPROVED = 'salary_approved';
+    const TYPE_SALARY_REJECTED = 'salary_rejected';
 
     /**
      * Scope to filter notifications by role

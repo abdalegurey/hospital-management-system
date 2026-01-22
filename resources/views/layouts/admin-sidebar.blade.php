@@ -75,6 +75,16 @@
           </a>
         </li>
 
+        <!-- Employee Approvals (Admin only) -->
+        @if(auth()->user()->role === 'Admin')
+        <li class="relative">
+          <a href="{{ route('hr.approvals.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-user-check text-xl mr-4"></i>
+            <span>Employee Approvals</span>
+          </a>
+        </li>
+        @endif
+
         <!-- Pending Users -->
         <li class="relative">
           <a href="{{ route('hr.pending-users') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -91,6 +101,14 @@
           </a>
         </li>
 
+        <!-- Salaries -->
+        <li class="relative">
+          <a href="{{ route('hr.salaries.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-money-bill-wave text-xl mr-4"></i>
+            <span>Salaries</span>
+          </a>
+        </li>
+
         <!-- Leaves -->
         <li class="relative">
           <a href="{{ route('hr.leaves') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -104,6 +122,14 @@
           <a href="{{ route('hr.payroll') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-money-check-alt text-xl mr-4"></i>
             <span>Payroll</span>
+          </a>
+        </li>
+
+        <!-- HR Reports -->
+        <li class="relative">
+          <a href="{{ route('hr.reports.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-file-alt text-xl mr-4"></i>
+            <span>HR Reports</span>
           </a>
         </li>
 

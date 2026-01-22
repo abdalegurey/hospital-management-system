@@ -406,12 +406,18 @@ class PatientDebtService
 
     /**
      * Get Appointment debts (if any unpaid or partial appointments)
+     * CRITICAL: Exclude cancelled unpaid appointments - they should not appear in patient debts
+     * Reason: The service was NOT delivered and NO receivable exists
      */
     protected function getAppointmentDebts(array $filters = []): Collection
     {
         $query = Appointment::with(['patient', 'doctor'])
             ->whereIn('payment_status', ['Unpaid', 'Partial'])
-            ->where('is_free', false);
+            ->where('is_free', false)
+            // CRITICAL ACCOUNTING RULE: Exclude cancelled unpaid appointments
+            // If status = cancelled AND payment_status = unpaid/partial, then NO receivable exists
+            // Reason: The service was NOT delivered and NO receivable exists
+            ->where('status', '!=', Appointment::STATUS_CANCELLED);
 
         // Apply filters
         if (isset($filters['patient_id'])) {

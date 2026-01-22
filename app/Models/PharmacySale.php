@@ -259,9 +259,16 @@ class PharmacySale extends Model
         parent::boot();
 
         static::saving(function ($sale) {
-            // Calculate profit if purchase_price is set
-            if ($sale->purchase_price !== null) {
+            // CRITICAL: Only recalculate total_cost if it's NOT already set (from FIFO/LIFO calculation)
+            // If total_cost is already set, it means FIFO/LIFO was calculated in the controller
+            // and we must NOT overwrite it with simple multiplication
+            if ($sale->total_cost === null && $sale->purchase_price !== null) {
+                // Fallback: Only calculate if total_cost is not set and purchase_price is available
                 $sale->total_cost = $sale->quantity * $sale->purchase_price;
+            }
+            
+            // Calculate profit if total_cost is set
+            if ($sale->total_cost !== null && $sale->total_amount !== null) {
                 $sale->profit = $sale->total_amount - $sale->total_cost;
                 
                 // Calculate profit percentage

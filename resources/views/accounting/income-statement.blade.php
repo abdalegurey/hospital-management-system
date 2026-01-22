@@ -109,13 +109,11 @@
                             <span>Pharmacy Sales</span>
                             <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['pharmacy'], 2) }}</span>
                         </div>
-                        @if($incomeStatement['revenue']['breakdown']['emergency'] > 0)
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Revenue', 'Emergency Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
                             <span>Emergency Services</span>
-                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['emergency'], 2) }}</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['emergency'] ?? 0, 2) }}</span>
                         </div>
-                        @endif
                     </div>
                     
                     <!-- Income Total -->

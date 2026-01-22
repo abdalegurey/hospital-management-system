@@ -227,11 +227,15 @@
                             
                             <div class="ml-6 space-y-1 mb-2">
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span>Current Year Unallocated Earnings</span>
+                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('unallocated', 'current', '{{ $balanceSheet['as_of_date'] }}')">
+                                        Current Year Unallocated Earnings
+                                    </span>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_unallocated'] ?? 0, 2) }}</span>
                                 </div>
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span>Previous Years Unallocated Earnings</span>
+                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('unallocated', 'previous', '{{ $balanceSheet['as_of_date'] }}')">
+                                        Previous Years Unallocated Earnings
+                                    </span>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['previous_years_unallocated'] ?? 0, 2) }}</span>
                                 </div>
                             </div>
@@ -248,11 +252,15 @@
                             
                             <div class="ml-6 space-y-1 mb-2">
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span>Current Year Retained Earnings</span>
+                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('retained', 'current', '{{ $balanceSheet['as_of_date'] }}')">
+                                        Current Year Retained Earnings
+                                    </span>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_retained'] ?? $balanceSheet['equity']['retained_earnings'], 2) }}</span>
                                 </div>
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span>Previous Years Retained Earnings</span>
+                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('retained', 'previous', '{{ $balanceSheet['as_of_date'] }}')">
+                                        Previous Years Retained Earnings
+                                    </span>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['previous_years_retained'] ?? 0, 2) }}</span>
                                 </div>
                             </div>
@@ -292,8 +300,10 @@ function showAccountsReceivable(asOfDate) {
     const arTotalAmount = document.getElementById('arTotalAmount');
     const arTotalPaid = document.getElementById('arTotalPaid');
     const arTotalBalance = document.getElementById('arTotalBalance');
+    const arTotalDebit = document.getElementById('arTotalDebit');
+    const arTotalCredit = document.getElementById('arTotalCredit');
     
-    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4">Loading...</td></tr>';
     modal.classList.remove('hidden');
     
     fetch('{{ route("accounting.accounts-receivable-details") }}', {
@@ -312,7 +322,7 @@ function showAccountsReceivable(asOfDate) {
             tbody.innerHTML = '';
             
             if (!data.receivables || data.receivables.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-gray-500">No outstanding receivables found</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-gray-500">No outstanding receivables found</td></tr>';
             } else {
                 data.receivables.forEach(item => {
                     const row = document.createElement('tr');
@@ -326,6 +336,8 @@ function showAccountsReceivable(asOfDate) {
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-blue-600">$${parseFloat(item.debit || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-purple-600">$${parseFloat(item.credit || 0).toFixed(2)}</td>
                     `;
                     tbody.appendChild(row);
                 });
@@ -335,17 +347,21 @@ function showAccountsReceivable(asOfDate) {
             const totalAmount = parseFloat(data.total_amount || 0);
             const totalPaid = parseFloat(data.total_paid || 0);
             const totalBalance = parseFloat(data.total_balance || 0);
+            const totalDebit = parseFloat(data.total_debit || 0);
+            const totalCredit = parseFloat(data.total_credit || 0);
             
             arTotalAmount.textContent = '$' + totalAmount.toFixed(2);
             arTotalPaid.textContent = '$' + totalPaid.toFixed(2);
             arTotalBalance.textContent = '$' + totalBalance.toFixed(2);
+            arTotalDebit.textContent = '$' + totalDebit.toFixed(2);
+            arTotalCredit.textContent = '$' + totalCredit.toFixed(2);
         } else {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
         }
     })
     .catch(error => {
         console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
     });
 }
 
@@ -359,8 +375,10 @@ function showAccountsPayable(asOfDate) {
     const apTotalAmount = document.getElementById('apTotalAmount');
     const apTotalPaid = document.getElementById('apTotalPaid');
     const apTotalBalance = document.getElementById('apTotalBalance');
+    const apTotalDebit = document.getElementById('apTotalDebit');
+    const apTotalCredit = document.getElementById('apTotalCredit');
     
-    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4">Loading...</td></tr>';
     modal.classList.remove('hidden');
     
     fetch('{{ route("accounting.accounts-payable-details") }}', {
@@ -377,18 +395,11 @@ function showAccountsPayable(asOfDate) {
     .then(data => {
         if (data.success) {
             tbody.innerHTML = '';
-            let totalAmount = 0;
-            let totalPaid = 0;
-            let totalBalance = 0;
             
             if (data.payables.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-gray-500">No outstanding payables found</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-gray-500">No outstanding payables found</td></tr>';
             } else {
                 data.payables.forEach(item => {
-                    totalAmount += parseFloat(item.total_amount || 0);
-                    totalPaid += parseFloat(item.paid || 0);
-                    totalBalance += parseFloat(item.balance || 0);
-                    
                     const row = document.createElement('tr');
                     row.className = 'hover:bg-gray-50';
                     row.innerHTML = `
@@ -399,21 +410,32 @@ function showAccountsPayable(asOfDate) {
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-blue-600">$${parseFloat(item.debit || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-purple-600">$${parseFloat(item.credit || 0).toFixed(2)}</td>
                     `;
                     tbody.appendChild(row);
                 });
             }
             
+            // Use backend-calculated totals to ensure consistency
+            const totalAmount = parseFloat(data.total_amount || 0);
+            const totalPaid = parseFloat(data.total_paid || 0);
+            const totalBalance = parseFloat(data.total_balance || 0);
+            const totalDebit = parseFloat(data.total_debit || 0);
+            const totalCredit = parseFloat(data.total_credit || 0);
+            
             apTotalAmount.textContent = '$' + totalAmount.toFixed(2);
             apTotalPaid.textContent = '$' + totalPaid.toFixed(2);
             apTotalBalance.textContent = '$' + totalBalance.toFixed(2);
+            apTotalDebit.textContent = '$' + totalDebit.toFixed(2);
+            apTotalCredit.textContent = '$' + totalCredit.toFixed(2);
         } else {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-red-500">Error loading data</td></tr>';
         }
     })
     .catch(error => {
         console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-red-500">Error loading data</td></tr>';
     });
 }
 
@@ -425,8 +447,10 @@ function showInventoryDetails(asOfDate) {
     const modal = document.getElementById('inventoryModal');
     const tbody = document.getElementById('inventoryTableBody');
     const totalValue = document.getElementById('inventoryTotalValue');
+    const totalDebit = document.getElementById('inventoryTotalDebit');
+    const totalCredit = document.getElementById('inventoryTotalCredit');
     
-    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4">Loading...</td></tr>';
     modal.classList.remove('hidden');
     
     fetch('{{ route("accounting.inventory-details") }}', {
@@ -445,7 +469,7 @@ function showInventoryDetails(asOfDate) {
             tbody.innerHTML = '';
             
             if (data.inventory.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-gray-500">No inventory items found</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-gray-500">No inventory items found</td></tr>';
             } else {
                 data.inventory.forEach(item => {
                     const row = document.createElement('tr');
@@ -456,19 +480,23 @@ function showInventoryDetails(asOfDate) {
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-600">${item.quantity}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-blue-600">$${parseFloat(item.purchase_price || 0).toFixed(4)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono font-semibold text-indigo-600">$${parseFloat(item.total_value || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-blue-600">$${parseFloat(item.debit || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-purple-600">$${parseFloat(item.credit || 0).toFixed(2)}</td>
                     `;
                     tbody.appendChild(row);
                 });
             }
             
             totalValue.textContent = '$' + parseFloat(data.total_value || 0).toFixed(2);
+            totalDebit.textContent = '$' + parseFloat(data.total_debit || 0).toFixed(2);
+            totalCredit.textContent = '$' + parseFloat(data.total_credit || 0).toFixed(2);
         } else {
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading inventory</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading inventory</td></tr>';
         }
     })
     .catch(error => {
         console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading inventory</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading inventory</td></tr>';
     });
 }
 
@@ -542,6 +570,78 @@ function showAccountTransactions(accountId, accountName, asOfDate) {
 
 function closeAccountTransactionsModal() {
     document.getElementById('accountTransactionsModal').classList.add('hidden');
+}
+
+function showEquityDetails(equityType, period, asOfDate) {
+    const modal = document.getElementById('equityDetailsModal');
+    const title = document.getElementById('equityDetailsTitle');
+    const tbody = document.getElementById('equityDetailsTableBody');
+    const totalAmount = document.getElementById('equityTotalAmount');
+    const totalAmountFooter = document.getElementById('equityTotalAmountFooter');
+    const totalDebit = document.getElementById('equityTotalDebit');
+    const totalCredit = document.getElementById('equityTotalCredit');
+    
+    // Set title based on type and period
+    const titleText = equityType === 'retained' 
+        ? (period === 'current' ? 'Current Year Retained Earnings - Details' : 'Previous Years Retained Earnings - Details')
+        : (period === 'current' ? 'Current Year Unallocated Earnings - Details' : 'Previous Years Unallocated Earnings - Details');
+    title.textContent = titleText;
+    
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4">Loading...</td></tr>';
+    modal.classList.remove('hidden');
+    
+    fetch('{{ route("accounting.equity-details") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({
+            equity_type: equityType,
+            period: period,
+            as_of_date: asOfDate
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            tbody.innerHTML = '';
+            
+            if (!data.transactions || data.transactions.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
+            } else {
+                data.transactions.forEach(item => {
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.type}</td>
+                        <td class="px-6 py-4 text-sm text-gray-900">${item.description || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.amount || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-blue-600">$${parseFloat(item.debit || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-purple-600">$${parseFloat(item.credit || 0).toFixed(2)}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            }
+            
+            totalAmount.textContent = '$' + parseFloat(data.total_amount || 0).toFixed(2);
+            totalAmountFooter.textContent = '$' + parseFloat(data.total_amount || 0).toFixed(2);
+            totalDebit.textContent = '$' + parseFloat(data.total_debit || 0).toFixed(2);
+            totalCredit.textContent = '$' + parseFloat(data.total_credit || 0).toFixed(2);
+        } else {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+    });
+}
+
+function closeEquityDetailsModal() {
+    document.getElementById('equityDetailsModal').classList.add('hidden');
 }
 </script>
 @endsection

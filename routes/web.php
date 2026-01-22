@@ -388,6 +388,10 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::resource('emergency-services', App\Http\Controllers\EmergencyServiceController::class);
     
     // Emergency Billings Routes
+    Route::get('emergency-billings/{emergencyBilling}/pdf', [App\Http\Controllers\EmergencyBillingController::class, 'generatePdf'])->name('emergency-billings.pdf');
+    Route::get('emergency-billings/{emergencyBilling}/print', [App\Http\Controllers\EmergencyBillingController::class, 'print'])->name('emergency-billings.print');
+    Route::get('emergency-billings/{emergencyBilling}/collect-payment', [App\Http\Controllers\EmergencyBillingController::class, 'collectPayment'])->name('emergency-billings.collect-payment');
+    Route::post('emergency-billings/{emergencyBilling}/process-payment', [App\Http\Controllers\EmergencyBillingController::class, 'processPayment'])->name('emergency-billings.process-payment');
     Route::resource('emergency-billings', App\Http\Controllers\EmergencyBillingController::class);
 
     // Finance Routes (Finance Officer, Accountant role)
@@ -456,9 +460,42 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::put('/departments/{department}', [App\Http\Controllers\HRController::class, 'updateDepartment'])->name('departments.update');
         Route::delete('/departments/{department}', [App\Http\Controllers\HRController::class, 'deleteDepartment'])->name('departments.delete');
         
+        // Employee Management Routes (supports both HRStaff ID and User ID)
+        Route::prefix('employees')->name('employees.')->group(function () {
+            Route::get('/user/{user}', [App\Http\Controllers\HRController::class, 'showEmployeeByUser'])->name('show.user');
+            Route::get('/user/{user}/edit', [App\Http\Controllers\HRController::class, 'editEmployeeByUser'])->name('edit.user');
+            Route::put('/user/{user}', [App\Http\Controllers\HRController::class, 'updateEmployeeByUser'])->name('update.user');
+            Route::delete('/user/{user}', [App\Http\Controllers\HRController::class, 'destroyEmployeeByUser'])->name('destroy.user');
+            Route::get('/{employee}', [App\Http\Controllers\HRController::class, 'showEmployee'])->name('show');
+            Route::get('/{employee}/edit', [App\Http\Controllers\HRController::class, 'editEmployee'])->name('edit');
+            Route::put('/{employee}', [App\Http\Controllers\HRController::class, 'updateEmployee'])->name('update');
+            Route::delete('/{employee}', [App\Http\Controllers\HRController::class, 'destroyEmployee'])->name('destroy');
+        });
+        
+        // Employee Approval Routes (Admin only)
+        Route::prefix('approvals')->name('approvals.')->group(function () {
+            Route::get('/', [App\Http\Controllers\EmployeeApprovalController::class, 'index'])->name('index');
+            Route::post('/{employee}/approve', [App\Http\Controllers\EmployeeApprovalController::class, 'approve'])->name('approve');
+            Route::post('/{employee}/reject', [App\Http\Controllers\EmployeeApprovalController::class, 'reject'])->name('reject');
+        });
+        
         // Attendance Management Routes
         Route::get('/attendance', [App\Http\Controllers\HRController::class, 'attendance'])->name('attendance');
         Route::post('/attendance/mark', [App\Http\Controllers\HRController::class, 'markAttendance'])->name('attendance.mark');
+        
+        // Salary Management Routes
+        Route::prefix('salaries')->name('salaries.')->group(function () {
+            Route::get('/', [App\Http\Controllers\SalaryController::class, 'index'])->name('index');
+            Route::get('/create', [App\Http\Controllers\SalaryController::class, 'create'])->name('create');
+            Route::post('/', [App\Http\Controllers\SalaryController::class, 'store'])->name('store');
+            Route::get('/{salary}/edit', [App\Http\Controllers\SalaryController::class, 'edit'])->name('edit');
+            Route::put('/{salary}', [App\Http\Controllers\SalaryController::class, 'update'])->name('update');
+            Route::get('/{salary}/pay', [App\Http\Controllers\SalaryController::class, 'showPayForm'])->name('pay');
+            Route::post('/{salary}/pay', [App\Http\Controllers\SalaryController::class, 'pay'])->name('process-payment');
+            Route::post('/{salary}/approve', [App\Http\Controllers\SalaryController::class, 'approve'])->name('approve');
+            Route::post('/{salary}/reject', [App\Http\Controllers\SalaryController::class, 'reject'])->name('reject');
+            Route::get('/generate-pdf', [App\Http\Controllers\SalaryController::class, 'generatePDF'])->name('generate-pdf');
+        });
         
         // Leave Management Routes
         Route::get('/leaves', [App\Http\Controllers\HRController::class, 'leaves'])->name('leaves');
@@ -472,6 +509,15 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         
         // Performance Management Routes
         Route::get('/performance', [App\Http\Controllers\HRController::class, 'performance'])->name('performance');
+        
+        // HR Reports Routes
+        Route::prefix('reports')->name('reports.')->group(function () {
+            Route::get('/', [App\Http\Controllers\HRReportController::class, 'index'])->name('index');
+            Route::get('/employee-list', [App\Http\Controllers\HRReportController::class, 'employeeList'])->name('employee-list');
+            Route::get('/attendance', [App\Http\Controllers\HRReportController::class, 'attendanceReport'])->name('attendance');
+            Route::get('/salary', [App\Http\Controllers\HRReportController::class, 'salaryReport'])->name('salary');
+            Route::get('/volunteer', [App\Http\Controllers\HRReportController::class, 'volunteerReport'])->name('volunteer');
+        });
         Route::post('/performance/save', [App\Http\Controllers\HRController::class, 'savePerformanceReview'])->name('performance.save');
         Route::post('/performance/{performance}/save', [App\Http\Controllers\HRController::class, 'savePerformanceReview'])->name('performance.update');
     });
@@ -490,6 +536,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::post('/accounts-payable-details', [App\Http\Controllers\AccountingController::class, 'getAccountsPayableDetails'])->name('accounts-payable-details');
         Route::post('/account-transactions', [App\Http\Controllers\AccountingController::class, 'getAccountTransactions'])->name('account-transactions');
         Route::post('/inventory-details', [App\Http\Controllers\AccountingController::class, 'getInventoryDetails'])->name('inventory-details');
+        Route::post('/equity-details', [App\Http\Controllers\AccountingController::class, 'getEquityDetails'])->name('equity-details');
         Route::get('/income-statement', [App\Http\Controllers\AccountingController::class, 'incomeStatement'])->name('income-statement');
         Route::get('/income-statement/comparison', [App\Http\Controllers\AccountingController::class, 'incomeStatementComparison'])->name('income-statement.comparison');
         Route::get('/income-statement/journals', [App\Http\Controllers\AccountingController::class, 'incomeStatementJournals'])->name('income-statement.journals');

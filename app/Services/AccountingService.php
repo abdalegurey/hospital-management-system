@@ -117,12 +117,23 @@ class AccountingService
         $payableInvoices = \App\Models\PayableInvoice::whereDate('created_at', $date)->get();
         
         // Hospital services - Include appointments from the date OR unpaid appointments created on the date
+        // CRITICAL ACCOUNTING RULE: Exclude cancelled unpaid appointments - they should not appear in accounting reports
+        // Reason: The service was NOT delivered and NO receivable exists
         $appointments = \App\Models\Appointment::where(function($q) use ($date) {
                 $q->whereDate('appointment_date', $date)
                   ->orWhere(function($subQ) use ($date) {
                       // Include unpaid appointments created on this date
                       $subQ->whereDate('created_at', $date)
                            ->whereIn('payment_status', ['Unpaid', 'Partial']);
+                  });
+            })
+            // CRITICAL: Exclude cancelled unpaid appointments from accounting
+            ->where(function($q) {
+                $q->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+                  ->orWhere(function($subQ) {
+                      // Only include cancelled if payment_status is NOT unpaid/partial
+                      $subQ->where('status', \App\Models\Appointment::STATUS_CANCELLED)
+                           ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
                   });
             })
             ->with('patient', 'doctor', 'financialAccount')
@@ -324,7 +335,12 @@ class AccountingService
         $outstandingBalance = Invoice::where('status', '!=', 'Paid')->sum('remaining_balance');
         $outstandingBalance += \App\Models\PharmacyInvoice::whereIn('payment_status', ['unpaid', 'partially_paid'])->sum('balance');
         $outstandingBalance += \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])->sum('remaining_balance');
-        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
+        // CRITICAL ACCOUNTING RULE: Exclude cancelled unpaid appointments from outstanding balance
+        // If status = cancelled AND payment_status = unpaid/partial, then NO receivable exists
+        // Reason: The service was NOT delivered and NO receivable exists
+        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+            ->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
         $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - paid_amount)'));
         $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
         $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('GREATEST(0, surgery_cost - amount_paid)'));
@@ -384,6 +400,13 @@ class AccountingService
         
         // Add appointments with details (only unpaid or partially paid)
         foreach ($appointments as $appointment) {
+            // CRITICAL ACCOUNTING RULE: Skip cancelled unpaid appointments
+            // If status = cancelled AND payment_status = unpaid/partial, then NO receivable exists
+            if ($appointment->status === \App\Models\Appointment::STATUS_CANCELLED && 
+                in_array($appointment->payment_status, ['Unpaid', 'Partial'])) {
+                continue;
+            }
+            
             // For unpaid appointments, consultation_fee is stored as 0, so use doctor's fee instead
             $storedFee = $appointment->consultation_fee ?? 0;
             $paymentStatus = $appointment->payment_status ?? 'Unpaid';
@@ -402,6 +425,7 @@ class AccountingService
             
             $discount = $appointment->discount ?? 0;
             $totalAmount = max(0, $consultationFee - $discount); // Net amount after discount
+            $amountAfterDiscount = $totalAmount; // totalAmount already includes discount
             $amountPaid = $appointment->amount_paid ?? 0;
             $remainingBalance = max(0, $totalAmount - $amountPaid);
             
@@ -521,8 +545,13 @@ class AccountingService
         // Add radiology requests with details (unpaid, partially paid, or approved)
         foreach ($radiologyRequests as $radiologyRequest) {
             $totalAmount = $radiologyRequest->total_amount ?? 0;
+            $discount = (float)($radiologyRequest->discount ?? 0);
             $amountPaid = $radiologyRequest->amount_paid ?? 0;
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Calculate amount after discount
+            $amountAfterDiscount = max(0, $totalAmount - $discount);
+            // Balance = amount after discount - paid amount
+            $remainingBalance = max(0, $amountAfterDiscount - $amountPaid);
             
             // Check payment status first
             $paymentStatus = $radiologyRequest->payment_status ?? 'Unpaid';
@@ -560,8 +589,13 @@ class AccountingService
         // Add surgeries with details (only unpaid or partially paid)
         foreach ($surgeries as $surgery) {
             $totalAmount = $surgery->surgery_cost ?? 0;
+            $discount = (float)($surgery->discount ?? 0);
             $amountPaid = $surgery->amount_paid ?? 0;
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Calculate amount after discount
+            $amountAfterDiscount = max(0, $totalAmount - $discount);
+            // Balance = amount after discount - paid amount
+            $remainingBalance = max(0, $amountAfterDiscount - $amountPaid);
             
             // Check payment status first
             $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
@@ -613,6 +647,7 @@ class AccountingService
                 $billingService = app(\App\Services\AdmissionBillingService::class);
                 $billing = $billingService->calculateBill($admission);
                 $totalAmount = (float)($billing['total_amount'] ?? 0);
+                $amountAfterDiscount = $totalAmount; // totalAmount from billing service already includes discount
                 $amountPaid = (float)($billing['amount_paid'] ?? 0);
                 $remainingBalance = (float)($billing['balance'] ?? max(0, $totalAmount - $amountPaid));
             } catch (\Exception $e) {
@@ -1149,7 +1184,18 @@ class AccountingService
         $payableInvoices = \App\Models\PayableInvoice::whereBetween('created_at', [$startDate, $endDate])->get();
         
         // Hospital services - Include items from date range ONLY (matching statistics)
+        // CRITICAL ACCOUNTING RULE: Exclude cancelled unpaid appointments - they should not appear in accounting reports
+        // Reason: The service was NOT delivered and NO receivable exists
         $appointments = \App\Models\Appointment::whereBetween('appointment_date', [$startDate, $endDate])
+            // CRITICAL: Exclude cancelled unpaid appointments from accounting
+            ->where(function($q) {
+                $q->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+                  ->orWhere(function($subQ) {
+                      // Only include cancelled if payment_status is NOT unpaid/partial
+                      $subQ->where('status', \App\Models\Appointment::STATUS_CANCELLED)
+                           ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
+                  });
+            })
             ->with('patient', 'doctor', 'financialAccount')
             ->get();
         
@@ -1427,7 +1473,12 @@ class AccountingService
         $outstandingBalance = Invoice::where('status', '!=', 'Paid')->sum('remaining_balance');
         $outstandingBalance += \App\Models\PharmacyInvoice::whereIn('payment_status', ['unpaid', 'partially_paid'])->sum('balance');
         $outstandingBalance += \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])->sum('remaining_balance');
-        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
+        // CRITICAL ACCOUNTING RULE: Exclude cancelled unpaid appointments from outstanding balance
+        // If status = cancelled AND payment_status = unpaid/partial, then NO receivable exists
+        // Reason: The service was NOT delivered and NO receivable exists
+        $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+            ->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
         // CRITICAL: Exclude cancelled lab requests
         $outstandingBalance += \App\Models\LabRequest::where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
             ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
@@ -1510,6 +1561,13 @@ class AccountingService
         
         // Add appointments with details (only unpaid or partially paid)
         foreach ($appointments as $appointment) {
+            // CRITICAL ACCOUNTING RULE: Skip cancelled unpaid appointments
+            // If status = cancelled AND payment_status = unpaid/partial, then NO receivable exists
+            if ($appointment->status === \App\Models\Appointment::STATUS_CANCELLED && 
+                in_array($appointment->payment_status, ['Unpaid', 'Partial'])) {
+                continue;
+            }
+            
             // For unpaid appointments, consultation_fee is stored as 0, so use doctor's fee instead
             $storedFee = $appointment->consultation_fee ?? 0;
             $paymentStatus = $appointment->payment_status ?? 'Unpaid';
@@ -1528,6 +1586,7 @@ class AccountingService
             
             $discount = $appointment->discount ?? 0;
             $totalAmount = max(0, $consultationFee - $discount); // Net amount after discount
+            $amountAfterDiscount = $totalAmount; // totalAmount already includes discount
             $amountPaid = $appointment->amount_paid ?? 0;
             $remainingBalance = max(0, $totalAmount - $amountPaid);
             
@@ -1647,8 +1706,13 @@ class AccountingService
         // Add radiology requests with details (unpaid, partially paid, or approved)
         foreach ($radiologyRequests as $radiologyRequest) {
             $totalAmount = $radiologyRequest->total_amount ?? 0;
+            $discount = (float)($radiologyRequest->discount ?? 0);
             $amountPaid = $radiologyRequest->amount_paid ?? 0;
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Calculate amount after discount
+            $amountAfterDiscount = max(0, $totalAmount - $discount);
+            // Balance = amount after discount - paid amount
+            $remainingBalance = max(0, $amountAfterDiscount - $amountPaid);
             
             // Check payment status first
             $paymentStatus = $radiologyRequest->payment_status ?? 'Unpaid';
@@ -1686,8 +1750,13 @@ class AccountingService
         // Add surgeries with details (only unpaid or partially paid)
         foreach ($surgeries as $surgery) {
             $totalAmount = $surgery->surgery_cost ?? 0;
+            $discount = (float)($surgery->discount ?? 0);
             $amountPaid = $surgery->amount_paid ?? 0;
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Calculate amount after discount
+            $amountAfterDiscount = max(0, $totalAmount - $discount);
+            // Balance = amount after discount - paid amount
+            $remainingBalance = max(0, $amountAfterDiscount - $amountPaid);
             
             // Check payment status first
             $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
@@ -1739,6 +1808,7 @@ class AccountingService
                 $billingService = app(\App\Services\AdmissionBillingService::class);
                 $billing = $billingService->calculateBill($admission);
                 $totalAmount = (float)($billing['total_amount'] ?? 0);
+                $amountAfterDiscount = $totalAmount; // totalAmount from billing service already includes discount
                 $amountPaid = (float)($billing['amount_paid'] ?? 0);
                 $remainingBalance = (float)($billing['balance'] ?? max(0, $totalAmount - $amountPaid));
             } catch (\Exception $e) {
@@ -1822,8 +1892,13 @@ class AccountingService
         // Add emergency billings with details (only unpaid or partially paid)
         foreach ($emergencyBillings as $emergencyBilling) {
             $totalAmount = $emergencyBilling->total_amount ?? 0;
+            $discount = (float)($emergencyBilling->discount ?? 0);
             $amountPaid = $emergencyBilling->amount_paid ?? 0;
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            
+            // Calculate amount after discount
+            $amountAfterDiscount = max(0, $totalAmount - $discount);
+            // Balance = amount after discount - paid amount
+            $remainingBalance = max(0, $amountAfterDiscount - $amountPaid);
             
             // Check payment status first
             $paymentStatus = $emergencyBilling->payment_status ?? 'Unpaid';

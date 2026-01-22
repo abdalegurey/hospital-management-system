@@ -172,24 +172,18 @@
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">{{ $sale->quantity }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">
                                 @php
-                                    // Recalculate purchase price using inventory valuation method
-                                    if ($sale->medicine_id && $sale->medicine) {
-                                        $valuationService = new \App\Services\InventoryValuationService();
-                                        $saleCost = $valuationService->calculateCostOfGoodsSold(
-                                            $sale->medicine_id,
-                                            $sale->quantity,
-                                            $sale->sold_at ?? now(),
-                                            $sale->id
-                                        );
-                                        $purchasePrice = $sale->quantity > 0 ? ($saleCost / $sale->quantity) : 0;
-                                        $totalCost = $saleCost;
-                                    } else {
-                                        // Fallback to stored values
-                                        $purchasePrice = $sale->purchase_price ?? 0;
-                                        if ($purchasePrice == 0 && $sale->medicine) {
-                                            $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
-                                        }
-                                        $totalCost = $sale->total_cost ?? ($purchasePrice * $sale->quantity);
+                                    // CRITICAL: Use STORED values from database (calculated at sale time using FIFO/LIFO)
+                                    // DO NOT recalculate - this ensures consistency with accounting records
+                                    // The stored total_cost was calculated correctly when the sale occurred
+                                    $purchasePrice = $sale->purchase_price ?? 0;
+                                    $totalCost = $sale->total_cost ?? 0;
+                                    
+                                    // Fallback only if stored values are missing (should not happen for properly processed sales)
+                                    if ($purchasePrice == 0 && $sale->medicine) {
+                                        $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
+                                    }
+                                    if ($totalCost == 0 && $purchasePrice > 0) {
+                                        $totalCost = $purchasePrice * $sale->quantity;
                                     }
                                 @endphp
                                 ${{ number_format($purchasePrice, 2) }}
@@ -198,8 +192,9 @@
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-green-600 font-semibold">${{ number_format($sale->total_amount, 2) }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-blue-600 font-bold">
                                 @php
-                                    // Calculate profit from recalculated cost
-                                    $saleProfit = $sale->total_amount - $totalCost;
+                                    // Use stored profit value (calculated at sale time)
+                                    // This ensures accuracy and consistency with accounting records
+                                    $saleProfit = $sale->profit ?? ($sale->total_amount - $totalCost);
                                 @endphp
                                 ${{ number_format($saleProfit, 2) }}
                             </td>

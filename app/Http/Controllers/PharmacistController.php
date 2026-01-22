@@ -848,7 +848,11 @@ class PharmacistController extends Controller
             ->orderBy('name')
             ->get();
         
-        return view('pharmacist.invoice-sale-create', compact('medicines'));
+        // Get all pharmacy customers for the dropdown
+        $customers = \App\Models\PharmacyCustomer::orderBy('name')
+            ->get();
+        
+        return view('pharmacist.invoice-sale-create', compact('medicines', 'customers'));
     }
 
     /**

@@ -63,14 +63,16 @@
                         <select name="customer_id" id="customer-select" 
                                 class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
                             <option value="">-- Select Existing Customer --</option>
-                            @foreach($customers as $customer)
-                                <option value="{{ $customer->id }}" 
-                                        data-name="{{ $customer->name ?? '' }}"
-                                        data-phone="{{ $customer->phone ?? '' }}"
-                                        {{ old('customer_id') == $customer->id ? 'selected' : '' }}>
-                                    {{ $customer->name ?? 'Unnamed' }} - {{ $customer->phone ?? 'No Phone' }}
-                                </option>
-                            @endforeach
+                            @if(isset($customers) && $customers->count() > 0)
+                                @foreach($customers as $customer)
+                                    <option value="{{ $customer->id }}" 
+                                            data-name="{{ $customer->name ?? '' }}"
+                                            data-phone="{{ $customer->phone ?? '' }}"
+                                            {{ old('customer_id') == $customer->id ? 'selected' : '' }}>
+                                        {{ $customer->name ?? 'Unnamed' }} - {{ $customer->phone ?? 'No Phone' }}
+                                    </option>
+                                @endforeach
+                            @endif
                         </select>
                         <a href="{{ route('pharmacist.customers.create') }}" target="_blank" class="mt-2 text-sm text-blue-600 hover:underline block">
                             <i class="fas fa-plus mr-1"></i>Create New Customer

@@ -1103,9 +1103,9 @@
                             @endif
                         </div>
                         @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
-                        <a href="{{ route('payments.edit-appointment', $appointment) }}" 
+                        <a href="{{ route('appointments.edit', $appointment) }}" 
                            class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-semibold">
-                            <i class="fas fa-edit mr-1"></i>Edit Payment
+                            <i class="fas fa-edit mr-1"></i>Edit Appointment
                         </a>
                         @endif
                     </div>
