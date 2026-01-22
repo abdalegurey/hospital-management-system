@@ -69,9 +69,50 @@ class InventoryReturnController extends Controller
             $unitPrice = $sale->unit_price;
             $returnAmount = $returnQuantity * $unitPrice;
             
-            // Get purchase price for profit calculation
-            $purchasePrice = $sale->purchase_price ?? $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-            $returnCost = $returnQuantity * $purchasePrice;
+            // Calculate return COGS breakdown from original sale breakdown
+            // Proportionally reverse the original sale's COGS breakdown
+            $returnBreakdown = [];
+            $returnCost = 0;
+            $purchasePrice = 0;
+            
+            if ($sale->cogs_breakdown && is_array($sale->cogs_breakdown) && count($sale->cogs_breakdown) > 0) {
+                // Original sale breakdown exists - proportionally reverse it
+                $originalQuantity = $sale->quantity;
+                $proportion = $returnQuantity / $originalQuantity;
+                
+                foreach ($sale->cogs_breakdown as $batch) {
+                    $returnedQty = round($batch['quantity'] * $proportion, 4);
+                    if ($returnedQty > 0) {
+                        $returnedSubtotal = round($returnedQty * $batch['unit_cost'], 4);
+                        $returnCost += $returnedSubtotal;
+                        
+                        $returnBreakdown[] = [
+                            'purchase_id' => $batch['purchase_id'],
+                            'purchase_date' => $batch['purchase_date'],
+                            'quantity' => $returnedQty,
+                            'unit_cost' => $batch['unit_cost'],
+                            'subtotal' => $returnedSubtotal,
+                        ];
+                    }
+                }
+                
+                // Calculate average purchase price from breakdown
+                $purchasePrice = $returnQuantity > 0 ? ($returnCost / $returnQuantity) : 0;
+            } else {
+                // Fallback: Use stored purchase_price or medicine cost
+                $purchasePrice = $sale->purchase_price ?? $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+                $returnCost = $returnQuantity * $purchasePrice;
+                
+                // Create simple breakdown
+                $returnBreakdown[] = [
+                    'purchase_id' => null,
+                    'purchase_date' => 'N/A (No original breakdown)',
+                    'quantity' => $returnQuantity,
+                    'unit_cost' => round($purchasePrice, 4),
+                    'subtotal' => round($returnCost, 4),
+                ];
+            }
+            
             $returnProfit = $returnAmount - $returnCost;
 
             // Get the account that received the original payment
@@ -87,7 +128,7 @@ class InventoryReturnController extends Controller
                     ->withInput();
             }
 
-            // Create return record
+            // Create return record with COGS breakdown
             $return = PharmacyReturn::create([
                 'pharmacy_sale_id' => $sale->id,
                 'medicine_id' => $medicine->id,
@@ -98,8 +139,9 @@ class InventoryReturnController extends Controller
                 'unit_price' => $unitPrice,
                 'purchase_price' => $purchasePrice,
                 'total_amount' => $returnAmount,
-                'total_cost' => $returnCost,
-                'profit' => $returnProfit,
+                'total_cost' => round($returnCost, 4),
+                'profit' => round($returnProfit, 4),
+                'cogs_breakdown' => $returnBreakdown,
                 'financial_account_id' => $account->id,
                 'reason' => $validated['reason'],
                 'notes' => $validated['notes'] ?? null,

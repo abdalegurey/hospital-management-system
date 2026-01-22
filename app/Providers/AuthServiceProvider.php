@@ -19,8 +19,6 @@ class AuthServiceProvider extends ServiceProvider
         \App\Models\LabRequest::class => \App\Policies\LabRequestPolicy::class,
         \App\Models\FinancialAccount::class => \App\Policies\FinancialAccountPolicy::class,
         \App\Models\Equipment::class => \App\Policies\EquipmentPolicy::class,
-        \App\Models\EmergencyService::class => \App\Policies\EmergencyServicePolicy::class,
-        \App\Models\EmergencyBilling::class => \App\Policies\EmergencyBillingPolicy::class,
     ];
 
     /**
@@ -67,7 +65,7 @@ class AuthServiceProvider extends ServiceProvider
         // Per access rules: only Admin and Receptionist manage patient records
         Gate::define('manage_patients', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
         Gate::define('manage_doctors', fn($user) => in_array($user->role, ['Admin']));
-        Gate::define('manage_pharmacy', fn($user) => in_array($user->role, ['Admin', 'Pharmacist', 'Accountant']));
+        Gate::define('manage_pharmacy', fn($user) => in_array($user->role, ['Admin', 'Pharmacist']));
         Gate::define('manage_lab', fn($user) => in_array($user->role, ['Admin', 'Lab Technician']));
         Gate::define('manage_wards', fn($user) => in_array($user->role, ['Admin', 'Nurse', 'Doctor']));
         Gate::define('manage_invoices', fn($user) => in_array($user->role, ['Admin', 'Accountant', 'Doctor', 'Nurse']));
@@ -95,8 +93,7 @@ class AuthServiceProvider extends ServiceProvider
             $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
             $isDoctor = in_array($role, ['Doctor', 'doctor'], true) || ($hasSpatie && $user->hasRole('Doctor'));
             $isNurse = in_array($role, ['Nurse', 'nurse'], true) || ($hasSpatie && $user->hasRole('Nurse'));
-            $isAccountant = in_array($role, ['Accountant', 'accountant'], true) || ($hasSpatie && $user->hasRole('Accountant'));
-            return $isReceptionist || $isAdmin || $isDoctor || $isNurse || $isAccountant;
+            return $isReceptionist || $isAdmin || $isDoctor || $isNurse;
         });
         Gate::define('appointment.create', function($user) {
             $role = $user->role ?? '';
@@ -193,7 +190,7 @@ class AuthServiceProvider extends ServiceProvider
         // ========================================
         // PHARMACY PERMISSIONS
         // ========================================
-        Gate::define('pharmacy.manage_inventory', fn($user) => in_array($user->role, ['Admin', 'Pharmacist', 'Accountant']));
+        Gate::define('pharmacy.manage_inventory', fn($user) => in_array($user->role, ['Admin', 'Pharmacist']));
         Gate::define('pharmacy.create_sale', fn($user) => in_array($user->role, ['Admin', 'Pharmacist']));
         Gate::define('pharmacy.view_sales', fn($user) => in_array($user->role, ['Admin', 'Pharmacist', 'Accountant']));
         Gate::define('pharmacy.manage_medicine', fn($user) => in_array($user->role, ['Admin', 'Pharmacist']));

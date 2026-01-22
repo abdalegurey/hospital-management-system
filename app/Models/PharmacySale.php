@@ -33,6 +33,7 @@ class PharmacySale extends Model
         'sold_at',
         'financial_account_id',
         'return_status',
+        'cogs_breakdown',
     ];
 
     protected $casts = [
@@ -44,6 +45,7 @@ class PharmacySale extends Model
         'profit' => 'decimal:2',
         'profit_percentage' => 'decimal:2',
         'discount' => 'decimal:2',
+        'cogs_breakdown' => 'array',
     ];
 
     /**
@@ -279,6 +281,24 @@ class PharmacySale extends Model
                 'total_amount' => $sale->total_amount,
                 'profit' => $sale->profit,
             ]);
+            
+            // Create automatic journal entries (double-entry bookkeeping)
+            // This ensures proper accounting: Revenue, Cost of Sales, Inventory Asset
+            if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                \App\Services\PharmacySaleAccountingService::createJournalEntries($sale);
+            }
+        });
+        
+        static::updated(function ($sale) {
+            // Update journal entries if COGS changed
+            if ($sale->isDirty(['total_cost', 'total_amount', 'quantity'])) {
+                \App\Services\PharmacySaleAccountingService::updateJournalEntries($sale);
+            }
+        });
+        
+        static::deleting(function ($sale) {
+            // Delete journal entries when sale is deleted
+            \App\Services\PharmacySaleAccountingService::deleteJournalEntries($sale);
         });
     }
 

@@ -80,6 +80,8 @@
 
         <form action="{{ route('pharmacist.purchases.store') }}" method="POST" id="purchaseForm">
             @csrf
+            <!-- Hidden field to indicate this is a new medicine purchase -->
+            <input type="hidden" name="medicine_type" value="new">
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <!-- Category Selection - MUST BE FIRST -->
@@ -413,11 +415,11 @@
                 <!-- Expiry Date (Pharmacy Only) -->
                 <div id="expiry_date_field">
                     <label class="block text-sm font-medium text-gray-700 mb-2">
-                        Expiry Date
+                        Expiry Date <span class="text-gray-400 text-xs">(Optional)</span>
                     </label>
                     <input type="date" name="expiry_date" id="expiry_date" value="{{ old('expiry_date') }}" min="{{ date('Y-m-d') }}"
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
-                    <p class="text-xs text-gray-500 mt-1" id="expiry_note">Optional for Pharmacy items</p>
+                    <p class="text-xs text-gray-500 mt-1" id="expiry_note">Optional - Leave blank if not applicable</p>
                 </div>
 
                 <!-- Notes -->

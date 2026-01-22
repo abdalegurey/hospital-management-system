@@ -129,13 +129,17 @@ class AccountingService
             ->get();
         
         // Include ALL lab requests (for financial reporting)
+        // CRITICAL: Exclude cancelled lab requests from accounting reports
         // This ensures unpaid/partially paid requests are included regardless of approval status
         $labRequests = \App\Models\LabRequest::whereDate('created_at', $date)
+            ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
             ->with('patient', 'doctor', 'approvedBy', 'financialAccount')
             ->get();
         
         // Show approved Radiology Requests OR partial/unpaid requests (for financial reporting)
+        // CRITICAL: Exclude cancelled radiology requests from accounting reports
         $radiologyRequests = \App\Models\RadiologyRequest::whereDate('created_at', $date)
+            ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
             ->where(function($q) {
                 $q->where('approved', true) // Approved requests
                   ->orWhereIn('payment_status', ['Partial', 'Unpaid', 'Pending Payment']); // Partial/Unpaid requests
@@ -144,6 +148,7 @@ class AccountingService
             ->get();
         
         // Include surgeries from the date OR unpaid surgeries created on the date
+        // CRITICAL: Exclude cancelled surgeries from accounting reports
         $surgeries = \App\Models\Surgery::where(function($q) use ($date) {
                 $q->whereDate('surgery_date', $date)
                   ->orWhere(function($subQ) use ($date) {
@@ -152,6 +157,8 @@ class AccountingService
                            ->whereIn('payment_status', ['pending', 'partially_paid']);
                   });
             })
+            ->where('status', '!=', 'Cancelled')
+            ->where('status', '!=', 'cancelled')
             ->with('patient', 'doctor', 'financialAccount')
             ->get();
         
@@ -424,7 +431,7 @@ class AccountingService
                     'invoice_number' => 'APT-' . ($appointment->global_appointment_code ?? $appointment->id),
                     'invoice_date' => $appointment->appointment_date->format('Y-m-d'),
                     'customer' => $appointment->patient ? ($appointment->patient->first_name . ' ' . $appointment->patient->last_name) : 'N/A',
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
@@ -442,6 +449,15 @@ class AccountingService
             // NOTE: tests is an accessor, not a relationship, so we access it directly
             if ($totalAmount <= 0 && ($labRequest->approval_status ?? 'Pending Approval') === 'Approved') {
                 // Use the tests accessor (getTestsAttribute) which calls testDetails()
+                $tests = $labRequest->tests; // This uses the accessor
+                if ($tests && $tests->count() > 0) {
+                    $totalAmount = (float)$tests->sum('price');
+                }
+            }
+            
+            // CRITICAL: Also calculate from tests if total_amount is 0 and payment_status is Unpaid or NULL
+            // This ensures LAB-4 and other unpaid requests with tests are included
+            if ($totalAmount <= 0 && ($labRequest->payment_status === null || in_array($labRequest->payment_status, ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed']))) {
                 $tests = $labRequest->tests; // This uses the accessor
                 if ($tests && $tests->count() > 0) {
                     $totalAmount = (float)$tests->sum('price');
@@ -482,8 +498,9 @@ class AccountingService
                 $status = 'Unpaid';
             }
             
-            // Include if unpaid, partially paid, or approved with balance
-            if (in_array($status, ['Unpaid', 'Partially Paid']) || ($isApproved && $remainingBalance > 0.01)) {
+            // CRITICAL: Include ALL lab requests that have a balance > 0, regardless of status
+            // This ensures all unpaid lab requests appear in the report, including LAB-4
+            if ($remainingBalance > 0.01) {
                 $invoiceDetails->push([
                     'type' => 'Lab Request',
                     'invoice_number' => 'LAB-' . $labRequest->id,
@@ -530,7 +547,7 @@ class AccountingService
                     'invoice_number' => $radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id,
                     'invoice_date' => $radiologyRequest->created_at->format('Y-m-d'),
                     'customer' => $radiologyRequest->patient ? ($radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name) : 'N/A',
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
@@ -579,7 +596,7 @@ class AccountingService
                     'invoice_number' => $surgery->global_appointment_code ?? ('SUR-' . $surgery->id),
                     'invoice_date' => $surgery->surgery_date->format('Y-m-d'),
                     'customer' => $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'N/A',
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
@@ -662,7 +679,7 @@ class AccountingService
                     'invoice_number' => $admissionNumber,
                     'invoice_date' => $admission->admission_date ? $admission->admission_date->format('Y-m-d') : ($admission->created_at->format('Y-m-d')),
                     'customer' => $customerName . $wardInfo . $doctorInfo, // Include ward and doctor in customer field
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
@@ -1039,8 +1056,31 @@ class AccountingService
     public static function generatePeriodReport(Carbon $startDate, Carbon $endDate, string $type): array
     {
         // Get income transactions for the period
+        // CRITICAL: Exclude transactions from cancelled services
         $incomeTransactions = FinancialTransaction::whereBetween('transaction_date', [$startDate, $endDate])
             ->whereIn('transaction_type', ['income', 'transfer_in'])
+            ->where('status', 'completed')
+            ->whereNotExists(function($query) {
+                $query->select(\DB::raw(1))
+                    ->from('lab_requests')
+                    ->whereColumn('lab_requests.id', 'financial_transactions.source_id')
+                    ->where('financial_transactions.source_type', 'App\\Models\\LabRequest')
+                    ->where('lab_requests.status', \App\Models\LabRequest::STATUS_CANCELLED);
+            })
+            ->whereNotExists(function($query) {
+                $query->select(\DB::raw(1))
+                    ->from('radiology_requests')
+                    ->whereColumn('radiology_requests.id', 'financial_transactions.source_id')
+                    ->where('financial_transactions.source_type', 'App\\Models\\RadiologyRequest')
+                    ->where('radiology_requests.status', \App\Models\RadiologyRequest::STATUS_CANCELLED);
+            })
+            ->whereNotExists(function($query) {
+                $query->select(\DB::raw(1))
+                    ->from('surgeries')
+                    ->whereColumn('surgeries.id', 'financial_transactions.source_id')
+                    ->where('financial_transactions.source_type', 'App\\Models\\Surgery')
+                    ->whereIn('surgeries.status', ['Cancelled', 'cancelled']);
+            })
             ->get();
         
         // Get expense transactions for the period
@@ -1064,11 +1104,15 @@ class AccountingService
         
         // Hospital services FOR STATISTICS (date-specific only)
         $appointmentsForStats = \App\Models\Appointment::whereBetween('appointment_date', [$startDate, $endDate])->get();
+        // CRITICAL: Exclude cancelled lab requests from statistics
         $labRequestsForStats = \App\Models\LabRequest::whereBetween('created_at', [$startDate, $endDate])
+            ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
             ->where('total_amount', '>', 0)
             ->get();
         // Include approved Radiology Requests OR partial/unpaid requests for statistics
+        // CRITICAL: Exclude cancelled radiology requests from statistics
         $radiologyRequestsForStats = \App\Models\RadiologyRequest::whereBetween('created_at', [$startDate, $endDate])
+            ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
             ->where('total_amount', '>', 0)
             ->where(function($q) {
                 $q->where('approved', true) // Approved requests
@@ -1076,6 +1120,7 @@ class AccountingService
             })
             ->get();
         // Include surgeries from the date range OR unpaid surgeries created in the date range
+        // CRITICAL: Exclude cancelled surgeries from statistics
         $surgeriesForStats = \App\Models\Surgery::where(function($q) use ($startDate, $endDate) {
                 $q->whereBetween('surgery_date', [$startDate, $endDate])
                   ->orWhere(function($subQ) use ($startDate, $endDate) {
@@ -1084,6 +1129,8 @@ class AccountingService
                            ->whereIn('payment_status', ['pending', 'partially_paid']);
                   });
             })
+            ->where('status', '!=', 'Cancelled')
+            ->where('status', '!=', 'cancelled')
             ->get();
         $admissionsForStats = \App\Models\Admission::whereBetween('admission_date', [$startDate, $endDate])->get();
         $emergencyBillingsForStats = \App\Models\EmergencyBilling::whereBetween('payment_date', [$startDate, $endDate])->get();
@@ -1110,32 +1157,95 @@ class AccountingService
         // This ensures unpaid/partially paid requests are included regardless of approval status
         // Include ALL lab requests (for financial reporting)
         // CRITICAL: Include approved lab requests even if total_amount is 0 or not set - they are debts until paid
-        $labRequests = \App\Models\LabRequest::whereBetween('created_at', [$startDate, $endDate])
+        // CRITICAL: Exclude cancelled lab requests from invoice details
+        // CRITICAL: Include unpaid/partial lab requests created BEFORE the period if they're still unpaid
+        // This ensures all outstanding debts are shown, not just those created in the period
+        // CRITICAL: Include ALL unpaid/partial lab requests regardless of total_amount or approval status
+        // The balance will be calculated in the foreach loop from tests if needed
+        // CRITICAL: Include ALL unpaid lab requests regardless of creation date
+        // This ensures LAB-4 and all other unpaid requests are included
+        $labRequests = \App\Models\LabRequest::where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
             ->where(function($q) {
-                // Include if total_amount > 0 OR if approved (approved requests are debts even if amount not set)
-                $q->where('total_amount', '>', 0)
-                  ->orWhere('approval_status', 'Approved');
+                // Include if unpaid/partial/pending/unpaid allowed OR NULL payment_status
+                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
+                  ->orWhereNull('payment_status')
+                  ->orWhere(function($subQ) {
+                      // OR if approved with balance
+                      $subQ->where('approval_status', 'Approved')
+                           ->where(function($balanceQ) {
+                               $balanceQ->whereColumn('paid_amount', '<', \DB::raw('(COALESCE(total_amount, 0) - COALESCE(discount, 0))'))
+                                        ->orWhere('paid_amount', 0)
+                                        ->orWhereNull('paid_amount');
+                           });
+                  });
+            })
+            ->where(function($q) {
+                // CRITICAL: Include ALL unpaid/partial lab requests regardless of total_amount or approval status
+                // This ensures LAB-4 and ALL other unpaid requests are included - the balance will be calculated in the foreach loop
+                // Include if:
+                // 1. Payment status is unpaid/partial/pending/unpaid allowed OR NULL (defaults to unpaid)
+                // 2. OR if approved (even if payment status is paid, if there's a balance it should be included)
+                // 3. OR if total_amount > 0 (has a value)
+                // 4. OR if payment_status is NULL (treat as unpaid)
+                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
+                  ->orWhereNull('payment_status')
+                  ->orWhere(function($subQ) {
+                      $subQ->where('approval_status', 'Approved')
+                           ->where(function($balanceQ) {
+                               // Approved requests with balance
+                               $balanceQ->whereColumn('paid_amount', '<', \DB::raw('(COALESCE(total_amount, 0) - COALESCE(discount, 0))'))
+                                        ->orWhere('paid_amount', 0)
+                                        ->orWhereNull('paid_amount');
+                           });
+                  })
+                  ->orWhere('total_amount', '>', 0);
             })
             ->with('patient', 'doctor', 'approvedBy', 'financialAccount')
             ->get();
         
-        // Show approved Radiology Requests OR partial/unpaid requests (for financial reporting)
-        $radiologyRequests = \App\Models\RadiologyRequest::whereBetween('created_at', [$startDate, $endDate])
-            ->where('total_amount', '>', 0)
+        // CRITICAL: Include ALL unpaid radiology requests regardless of creation date
+        // This ensures RAD-2026-000001, RAD-2026-000004 and all other unpaid requests are included
+        $radiologyRequests = \App\Models\RadiologyRequest::where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
             ->where(function($q) {
-                $q->where('approved', true) // Approved requests
-                  ->orWhereIn('payment_status', ['Partial', 'Unpaid', 'Pending Payment']); // Partial/Unpaid requests
+                // Include if unpaid/partial/pending OR NULL payment_status
+                $q->whereIn('payment_status', ['Partial', 'Unpaid', 'Pending Payment', 'pending', 'partially_paid'])
+                  ->orWhereNull('payment_status')
+                  ->orWhere(function($subQ) {
+                      // OR if approved with balance
+                      $subQ->where('approved', true)
+                           ->where(function($balanceQ) {
+                               $balanceQ->whereColumn('amount_paid', '<', \DB::raw('(COALESCE(total_amount, 0) - COALESCE(discount, 0))'))
+                                        ->orWhere('amount_paid', 0)
+                                        ->orWhereNull('amount_paid');
+                           });
+                  })
+                  ->orWhere('total_amount', '>', 0); // Has a value
             })
             ->with('patient', 'doctor', 'financialAccount')
             ->get();
         
         // Include surgeries from the date range OR unpaid surgeries created in the date range
-        $surgeries = \App\Models\Surgery::where(function($q) use ($startDate, $endDate) {
+        // CRITICAL: Exclude cancelled surgeries from invoice details
+        // CRITICAL: Include unpaid/partial surgeries created BEFORE the period if they're still unpaid
+        $surgeries = \App\Models\Surgery::where('status', '!=', 'Cancelled')
+            ->where('status', '!=', 'cancelled')
+            ->where(function($q) use ($startDate, $endDate) {
+                // Include if surgery date is within the period
                 $q->whereBetween('surgery_date', [$startDate, $endDate])
+                  // OR if created within the period and unpaid/partial
                   ->orWhere(function($subQ) use ($startDate, $endDate) {
-                      // Include unpaid surgeries created in this date range
                       $subQ->whereBetween('created_at', [$startDate, $endDate])
-                           ->whereIn('payment_status', ['pending', 'partially_paid']);
+                           ->whereIn('payment_status', ['pending', 'partially_paid', 'Pending', 'Partial']);
+                  })
+                  // OR if created before the period but still unpaid/partial
+                  ->orWhere(function($subQ) use ($endDate) {
+                      $subQ->where('created_at', '<=', $endDate)
+                           ->whereIn('payment_status', ['pending', 'partially_paid', 'Pending', 'Partial'])
+                           ->where(function($balanceQ) {
+                               // Only include if there's still a balance
+                               $balanceQ->whereColumn('amount_paid', '<', \DB::raw('(COALESCE(surgery_cost, 0) - COALESCE(discount, 0))'))
+                                        ->orWhere('amount_paid', 0);
+                           });
                   });
             })
             ->with('patient', 'doctor', 'financialAccount')
@@ -1313,16 +1423,27 @@ class AccountingService
         }
         
         // Calculate outstanding balance from all invoice types
+        // CRITICAL: Exclude cancelled services from outstanding balance calculation
         $outstandingBalance = Invoice::where('status', '!=', 'Paid')->sum('remaining_balance');
         $outstandingBalance += \App\Models\PharmacyInvoice::whereIn('payment_status', ['unpaid', 'partially_paid'])->sum('balance');
         $outstandingBalance += \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])->sum('remaining_balance');
         $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
-        $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - paid_amount)'));
-        $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
-        $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('GREATEST(0, surgery_cost - amount_paid)'));
+        // CRITICAL: Exclude cancelled lab requests
+        $outstandingBalance += \App\Models\LabRequest::where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
+            ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
+            ->sum(\DB::raw('GREATEST(0, (COALESCE(total_amount, 0) - COALESCE(discount, 0)) - COALESCE(paid_amount, 0))'));
+        // CRITICAL: Exclude cancelled radiology requests
+        $outstandingBalance += \App\Models\RadiologyRequest::where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
+            ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'pending', 'partially_paid'])
+            ->sum(\DB::raw('GREATEST(0, (COALESCE(total_amount, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
+        // CRITICAL: Exclude cancelled surgeries
+        $outstandingBalance += \App\Models\Surgery::where('status', '!=', 'Cancelled')
+            ->where('status', '!=', 'cancelled')
+            ->whereIn('payment_status', ['pending', 'partial', 'Pending', 'Partial'])
+            ->sum(\DB::raw('GREATEST(0, (COALESCE(surgery_cost, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
         $outstandingBalance += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
         $outstandingBalance += \App\Models\EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
-
+        
         $breakdown = [
             'by_day' => $incomeTransactions->groupBy(function ($transaction) {
                 return $transaction->transaction_date->format('Y-m-d');
@@ -1436,7 +1557,7 @@ class AccountingService
                     'invoice_number' => 'APT-' . ($appointment->global_appointment_code ?? $appointment->id),
                     'invoice_date' => $appointment->appointment_date->format('Y-m-d'),
                     'customer' => $appointment->patient ? ($appointment->patient->first_name . ' ' . $appointment->patient->last_name) : 'N/A',
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
@@ -1454,6 +1575,15 @@ class AccountingService
             // NOTE: tests is an accessor, not a relationship, so we access it directly
             if ($totalAmount <= 0 && ($labRequest->approval_status ?? 'Pending Approval') === 'Approved') {
                 // Use the tests accessor (getTestsAttribute) which calls testDetails()
+                $tests = $labRequest->tests; // This uses the accessor
+                if ($tests && $tests->count() > 0) {
+                    $totalAmount = (float)$tests->sum('price');
+                }
+            }
+            
+            // CRITICAL: Also calculate from tests if total_amount is 0 and payment_status is Unpaid or NULL
+            // This ensures LAB-4 and other unpaid requests with tests are included
+            if ($totalAmount <= 0 && ($labRequest->payment_status === null || in_array($labRequest->payment_status, ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed']))) {
                 $tests = $labRequest->tests; // This uses the accessor
                 if ($tests && $tests->count() > 0) {
                     $totalAmount = (float)$tests->sum('price');
@@ -1494,8 +1624,9 @@ class AccountingService
                 $status = 'Unpaid';
             }
             
-            // Include if unpaid, partially paid, or approved with balance
-            if (in_array($status, ['Unpaid', 'Partially Paid']) || ($isApproved && $remainingBalance > 0.01)) {
+            // CRITICAL: Include ALL lab requests that have a balance > 0, regardless of status
+            // This ensures all unpaid lab requests appear in the report, including LAB-4
+            if ($remainingBalance > 0.01) {
                 $invoiceDetails->push([
                     'type' => 'Lab Request',
                     'invoice_number' => 'LAB-' . $labRequest->id,
@@ -1542,7 +1673,7 @@ class AccountingService
                     'invoice_number' => $radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id,
                     'invoice_date' => $radiologyRequest->created_at->format('Y-m-d'),
                     'customer' => $radiologyRequest->patient ? ($radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name) : 'N/A',
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
@@ -1591,7 +1722,7 @@ class AccountingService
                     'invoice_number' => $surgery->global_appointment_code ?? ('SUR-' . $surgery->id),
                     'invoice_date' => $surgery->surgery_date->format('Y-m-d'),
                     'customer' => $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'N/A',
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
@@ -1674,7 +1805,7 @@ class AccountingService
                     'invoice_number' => $admissionNumber,
                     'invoice_date' => $admission->admission_date ? $admission->admission_date->format('Y-m-d') : ($admission->created_at->format('Y-m-d')),
                     'customer' => $customerName . $wardInfo . $doctorInfo, // Include ward and doctor in customer field
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
@@ -1727,7 +1858,7 @@ class AccountingService
                     'invoice_number' => 'EMG-' . $emergencyBilling->id,
                     'invoice_date' => $emergencyBilling->payment_date ? $emergencyBilling->payment_date->format('Y-m-d') : $emergencyBilling->created_at->format('Y-m-d'),
                     'customer' => $emergencyBilling->patient ? ($emergencyBilling->patient->first_name . ' ' . $emergencyBilling->patient->last_name) : 'N/A',
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                     'amount_paid' => $amountPaid,
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,

@@ -1451,12 +1451,14 @@ class LabRequestController extends Controller
             'cancellation_reason' => 'required|string|min:10|max:1000',
         ]);
 
-        // Update request status
-        $labRequest->status = LabRequest::STATUS_CANCELLED;
-        $labRequest->cancellation_reason = $validated['cancellation_reason'];
-        $labRequest->cancelled_at = now();
-        $labRequest->cancelled_by = Auth::id();
-        $labRequest->save();
+        // CRITICAL: Use ServiceCancellationAccountingService to handle all accounting reversals
+        // This ensures cancelled services are removed from debts, receivables, and reports
+        $cancellationService = new \App\Services\ServiceCancellationAccountingService();
+        $cancellationService->handleLabRequestCancellation(
+            $labRequest,
+            $validated['cancellation_reason'],
+            Auth::id()
+        );
 
         // Log cancellation
         \Illuminate\Support\Facades\Log::info('Lab Request Cancelled', [

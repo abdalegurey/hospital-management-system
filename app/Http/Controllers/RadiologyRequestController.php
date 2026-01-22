@@ -1289,35 +1289,80 @@ class RadiologyRequestController extends Controller
             'cancellation_reason' => 'required|string|max:1000',
         ]);
 
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        // CRITICAL: Use ServiceCancellationAccountingService to handle all accounting reversals
+        // This ensures cancelled services are removed from debts, receivables, and reports
+        // The service handles the transaction internally
         try {
-            $radiologyRequest->update([
-                'status' => RadiologyRequest::STATUS_CANCELLED,
-                'cancellation_reason' => $validated['cancellation_reason'],
-                'cancelled_at' => now(),
-                'cancelled_by' => Auth::id(),
-            ]);
+            $cancellationService = new \App\Services\ServiceCancellationAccountingService();
+            $cancellationService->handleRadiologyRequestCancellation(
+                $radiologyRequest,
+                $validated['cancellation_reason'],
+                Auth::id()
+            );
 
             // Log the status change (if StatusChangeLog model exists)
+            // Note: Status already updated by cancellation service
             if (class_exists(\App\Models\StatusChangeLog::class)) {
                 \App\Models\StatusChangeLog::create([
                     'loggable_type' => RadiologyRequest::class,
                     'loggable_id' => $radiologyRequest->id,
                     'user_id' => Auth::id(),
-                    'old_status' => $radiologyRequest->getOriginal('status'),
+                    'old_status' => $radiologyRequest->getOriginal('status') ?? 'Active',
                     'new_status' => RadiologyRequest::STATUS_CANCELLED,
                     'reason' => 'Cancelled by Receptionist: ' . $validated['cancellation_reason'],
                 ]);
             }
 
-            \Illuminate\Support\Facades\DB::commit();
             return redirect()->route('radiology.requests.index')
                 ->with('success', '✅ Radiology Request #' . $radiologyRequest->id . ' has been cancelled successfully.');
 
         } catch (\Exception $e) {
-            \Illuminate\Support\Facades\DB::rollBack();
             return back()->with('error', 'Failed to cancel radiology request: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Approve a radiology request
+     * Allows Receptionist to approve requests for Radiologist to process
+     */
+    public function approve(Request $request, RadiologyRequest $radiologyRequest)
+    {
+        // Only Receptionist and Admin can approve
+        if (!in_array(auth()->user()->role, ['Receptionist', 'Admin'])) {
+            abort(403, 'Only Receptionists and Admins can approve radiology requests.');
+        }
+
+        // Check if already approved
+        if ($radiologyRequest->approved) {
+            return redirect()->back()
+                ->with('info', 'This radiology request is already approved.');
+        }
+
+        // Validate that request can be approved
+        // Can approve if status is Requested or Pending Payment
+        if (!in_array($radiologyRequest->status, [RadiologyRequest::STATUS_REQUESTED, RadiologyRequest::STATUS_PENDING_PAYMENT])) {
+            return redirect()->back()
+                ->with('error', 'This radiology request cannot be approved in its current status.');
+        }
+
+        // Update the request to approved
+        $radiologyRequest->update([
+            'approved' => true,
+            'approved_by' => auth()->id(),
+            'approved_at' => now(),
+            'status' => RadiologyRequest::STATUS_APPROVED,
+            'approval_notes' => $request->input('approval_notes', 'Approved by ' . auth()->user()->name . ' on ' . now()->format('Y-m-d H:i:s')),
+        ]);
+
+        // Log the approval
+        \Log::info('Radiology Request Approved', [
+            'radiology_request_id' => $radiologyRequest->id,
+            'approved_by' => auth()->id(),
+            'approved_at' => now(),
+        ]);
+
+        return redirect()->back()
+            ->with('success', 'Radiology request has been approved and is now available for Radiologist to process.');
     }
 }
 

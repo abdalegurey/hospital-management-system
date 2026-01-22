@@ -3,36 +3,37 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <!-- Navigation Tabs -->
+        @include('accounting.balance-sheet-tabs')
+        
+        <!-- Unposted Journal Entries Alert -->
+        @if(isset($balanceSheet['has_unposted_entries']) && $balanceSheet['has_unposted_entries'])
+        <div class="bg-blue-50 border-l-4 border-blue-400 p-4 mb-4 rounded">
+            <div class="flex">
+                <div class="flex-shrink-0">
+                    <i class="fas fa-info-circle text-blue-400"></i>
+                </div>
+                <div class="ml-3">
+                    <p class="text-sm text-gray-700">
+                        <strong>There are unposted Journal Entries prior or included in this period.</strong>
+                    </p>
+                </div>
+            </div>
+        </div>
+        @endif
+        
         <!-- Header -->
         <div class="mb-6 flex items-center justify-between">
             <div>
                 <h1 class="text-3xl font-bold">⚖️ Balance Sheet</h1>
-                @if(isset($balanceSheet) && $balanceSheet)
-                    <p class="text-gray-600 mt-1">Financial position as of {{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('F d, Y') }}</p>
-                    <p class="text-xs text-gray-500 mt-1">Prepared by: {{ $balanceSheet['prepared_by'] }} | {{ $balanceSheet['prepared_at']->format('M d, Y h:i A') }}</p>
-                @else
-                    <p class="text-gray-600 mt-1">Financial position</p>
-                @endif
+                <p class="text-gray-600 mt-1">As of {{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('F d, Y') }}</p>
             </div>
             <div class="flex gap-3">
-                @if(isset($balanceSheet) && $balanceSheet)
-                <a href="{{ route('accounting.balance-sheet.excel', ['as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                   class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700"
-                   title="Export to Excel">
-                    <i class="fas fa-file-excel mr-2"></i>Export Excel
-                </a>
-                @if(isset($balanceSheet['is_balanced']) && $balanceSheet['is_balanced'])
-                <a href="{{ route('accounting.balance-sheet.pdf', ['as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
+                <a href="{{ route('accounting.balance-sheet.pdf', ['as_of_date' => $balanceSheet['as_of_date']]) }}" 
                    class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
                    target="_blank">
                     <i class="fas fa-file-pdf mr-2"></i>Export PDF
                 </a>
-                @else
-                <button disabled class="px-4 py-2 bg-gray-400 text-white rounded cursor-not-allowed" title="Cannot export PDF: Balance Sheet not balanced">
-                    <i class="fas fa-file-pdf mr-2"></i>Export PDF (Disabled)
-                </button>
-                @endif
-                @endif
                 <a href="{{ route('accounting.dashboard') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
                     <i class="fas fa-arrow-left mr-2"></i>Back
                 </a>
@@ -44,7 +45,7 @@
             <form method="GET" action="{{ route('accounting.balance-sheet') }}" class="flex items-end gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">As of Date</label>
-                    <input type="date" name="as_of_date" value="{{ $balanceSheet['as_of_date'] ?? $as_of_date ?? now()->format('Y-m-d') }}" 
+                    <input type="date" name="as_of_date" value="{{ $balanceSheet['as_of_date'] }}" 
                            class="px-4 py-2 border border-gray-300 rounded-md">
                 </div>
                 <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
@@ -53,539 +54,494 @@
             </form>
         </div>
 
-        <!-- Error Alert (if balance sheet error occurred) -->
-        @if(isset($error))
-        <div class="bg-red-50 border-l-4 border-red-600 p-4 mb-6 rounded">
-            <div class="flex items-center">
-                <i class="fas fa-exclamation-triangle text-red-600 text-2xl mr-3"></i>
-                <div>
-                    <h3 class="text-red-800 font-bold">CRITICAL ACCOUNTING ERROR</h3>
-                    <p class="text-red-700 mt-1">{{ $error }}</p>
-                    <p class="text-xs text-red-600 mt-2">Please check the application logs for more details.</p>
+        <!-- Balance Sheet Report -->
+        <div class="bg-white rounded-lg shadow overflow-hidden">
+            <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
+                <div class="flex justify-between items-center">
+                    <h2 class="text-xl font-bold text-gray-800">As of {{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('m/d/Y') }}</h2>
+                    <div class="text-sm text-gray-600">Balance</div>
                 </div>
             </div>
-        </div>
-        @endif
-
-        @if($errors->has('balance_error'))
-        <div class="bg-red-50 border-l-4 border-red-600 p-4 mb-6 rounded">
-            <div class="flex items-center">
-                <i class="fas fa-exclamation-triangle text-red-600 text-2xl mr-3"></i>
-                <div>
-                    <h3 class="text-red-800 font-bold">CRITICAL ACCOUNTING ERROR</h3>
-                    <p class="text-red-700 mt-1">{{ $errors->first('balance_error') }}</p>
-                </div>
-            </div>
-        </div>
-        @endif
-
-        @if(!isset($balanceSheet) || !$balanceSheet)
-            <!-- Show error message only, no balance sheet content -->
-        @else
-        <!-- Balance Check Alert -->
-        @if(isset($balanceSheet['is_balanced']) && !$balanceSheet['is_balanced'])
-        <div class="bg-red-50 border-l-4 border-red-600 p-4 mb-6 rounded">
-            <div class="flex items-center">
-                <i class="fas fa-exclamation-triangle text-red-600 text-2xl mr-3"></i>
-                <div>
-                    <h3 class="font-bold text-red-900">⚠️ Balance Sheet Imbalance Detected</h3>
-                    <p class="text-sm text-red-700 mt-1">
-                        Assets (${{ number_format($balanceSheet['equation']['assets'], 2) }}) ≠ 
-                        Liabilities + Equity (${{ number_format($balanceSheet['equation']['liabilities_plus_equity'], 2) }})
-                        <br>
-                        Difference: ${{ number_format(abs($balanceSheet['balance_check']), 2) }}
-                    </p>
-                    <p class="text-xs text-red-600 mt-2">Please review all transactions and ensure data integrity.</p>
-                </div>
-            </div>
-        </div>
-        @endif
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <!-- LEFT SIDE: ASSETS -->
-            <div class="space-y-6">
-                <!-- ASSETS Section -->
-                <div class="bg-white rounded-lg shadow overflow-hidden">
-                    <div class="bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-4">
-                        <h2 class="text-xl font-bold text-white">ASSETS</h2>
-                    </div>
-                    
-                    <!-- Current Assets -->
-                    <div class="p-6">
-                        <h3 class="text-lg font-bold text-blue-600 mb-4 border-b-2 border-blue-200 pb-2">Current Assets</h3>
+            
+            <div class="p-6">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <!-- LEFT COLUMN: ASSETS -->
+                    <div>
+                        <h3 class="text-lg font-bold text-gray-800 mb-4">ASSETS</h3>
                         
-                        <!-- Cash and Cash Equivalents -->
+                        <!-- Current Assets -->
                         <div class="mb-4">
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="font-semibold text-gray-700">Cash and Cash Equivalents</span>
-                            </div>
+                            <h4 class="text-md font-semibold text-gray-700 mb-2">Current Assets</h4>
                             
-                            <!-- Cash Accounts -->
-                            @if(count($balanceSheet['assets']['current_assets']['cash']['cash_accounts']) > 0)
-                            <div class="ml-4 mb-2">
-                                <a href="{{ route('financial-accounts.index') }}" 
-                                   class="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline">
-                                    Cash:
-                                </a>
-                                @foreach($balanceSheet['assets']['current_assets']['cash']['cash_accounts'] as $account)
-                                <div class="flex justify-between text-sm text-gray-600 ml-2 mb-1">
-                                    <span>
-                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'account', 'id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                           class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                            {{ $account->account_name }}
-                                        </a>
-                                        @if($account->account_number)(#{{ $account->account_number }})@endif
-                                    </span>
-                                    <span class="font-mono">${{ number_format($account->current_balance, 2) }}</span>
+                            <!-- Bank and Cash Accounts -->
+                            <div class="mb-2">
+                                <div class="flex justify-between text-gray-700 mb-1">
+                                    <span>Bank and Cash Accounts</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['cash']['total'], 2) }}</span>
                                 </div>
-                                @endforeach
-                            </div>
-                            @endif
-                            
-                            <!-- Bank Accounts -->
-                            @if(count($balanceSheet['assets']['current_assets']['cash']['bank_accounts']) > 0)
-                            <div class="ml-4 mb-2">
-                                <a href="{{ route('financial-accounts.index') }}" 
-                                   class="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline">
-                                    Bank:
-                                </a>
-                                @foreach($balanceSheet['assets']['current_assets']['cash']['bank_accounts'] as $account)
-                                <div class="flex justify-between text-sm text-gray-600 ml-2 mb-1">
-                                    <span>
-                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'account', 'id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                           class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
+                                <!-- Individual Accounts with Types -->
+                                @if(isset($balanceSheet['assets']['current_assets']['cash']['accounts']) && $balanceSheet['assets']['current_assets']['cash']['accounts']->count() > 0)
+                                <div class="ml-6 space-y-1">
+                                    @foreach($balanceSheet['assets']['current_assets']['cash']['accounts'] as $account)
+                                    <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded" 
+                                         onclick="showAccountTransactions({{ $account->id }}, '{{ $account->account_name }}', '{{ $balanceSheet['as_of_date'] }}')">
+                                        <span>
                                             {{ $account->account_name }}
-                                        </a>
-                                        @if($account->account_number)(#{{ $account->account_number }})@endif
-                                    </span>
-                                    <span class="font-mono">${{ number_format($account->current_balance, 2) }}</span>
+                                            <span class="text-xs text-gray-400">({{ $account->account_type }})</span>
+                                        </span>
+                                        <span class="font-mono">${{ number_format($account->current_balance, 2) }}</span>
+                                    </div>
+                                    @endforeach
                                 </div>
-                                @endforeach
-                            </div>
-                            @endif
-                            
-                            <!-- Mobile Money Accounts -->
-                            @if(count($balanceSheet['assets']['current_assets']['cash']['mobile_accounts']) > 0)
-                            <div class="ml-4 mb-2">
-                                <a href="{{ route('financial-accounts.index') }}" 
-                                   class="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline">
-                                    Mobile Money (EVC, Sahal, etc.):
-                                </a>
-                                @foreach($balanceSheet['assets']['current_assets']['cash']['mobile_accounts'] as $account)
-                                <div class="flex justify-between text-sm text-gray-600 ml-2 mb-1">
-                                    <span>
-                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'account', 'id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                           class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                            {{ $account->account_name }}
-                                        </a>
-                                        @if($account->account_number)(#{{ $account->account_number }})@endif
-                                    </span>
-                                    <span class="font-mono">${{ number_format($account->current_balance ?? 0, 2) }}</span>
-                                </div>
-                                @endforeach
-                            </div>
-                            @endif
-                            
-                            <!-- Other Accounts (any uncategorized account types) -->
-                            @if(isset($balanceSheet['assets']['current_assets']['cash']['other_accounts']) && count($balanceSheet['assets']['current_assets']['cash']['other_accounts']) > 0)
-                            <div class="ml-4 mb-2">
-                                <a href="{{ route('financial-accounts.index') }}" 
-                                   class="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline">
-                                    Other Accounts:
-                                </a>
-                                @foreach($balanceSheet['assets']['current_assets']['cash']['other_accounts'] as $account)
-                                <div class="flex justify-between text-sm text-gray-600 ml-2 mb-1">
-                                    <span>
-                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'account', 'id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                           class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                            {{ $account->account_name }}
-                                        </a>
-                                        @if($account->account_number)(#{{ $account->account_number }})@endif
-                                        <span class="text-xs text-gray-500">({{ $account->account_type }})</span>
-                                    </span>
-                                    <span class="font-mono">${{ number_format($account->current_balance ?? 0, 2) }}</span>
-                                </div>
-                                @endforeach
-                            </div>
-                            @endif
-                            
-                            <div class="flex justify-between font-semibold text-gray-800 ml-4 pt-2 border-t">
-                                <span>Total Cash & Cash Equivalents</span>
-                                <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['cash']['total'], 2) }}</span>
-                            </div>
-                            <p class="text-xs text-gray-500 ml-4 mt-1">Sum of all active financial accounts (Cash, Bank, Mobile Money, and other account types)</p>
-                        </div>
-                        
-                        <!-- Accounts Receivable -->
-                        <div class="mb-4">
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="font-semibold text-gray-700">Accounts Receivable</span>
-                            </div>
-                            <div class="ml-4 space-y-1">
-                                @if(isset($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']))
-                                    <div class="flex justify-between text-sm text-gray-600">
-                                        <span>
-                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_appointments', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                               class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                                Appointments
-                                            </a>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['appointments'] ?? 0, 2) }}</span>
-                                    </div>
-                                    <div class="flex justify-between text-sm text-gray-600">
-                                        <span>
-                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_lab', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                               class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                                Lab Requests
-                                            </a>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['lab_requests'] ?? 0, 2) }}</span>
-                                    </div>
-                                    <div class="flex justify-between text-sm text-gray-600">
-                                        <span>
-                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_radiology', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                               class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                                Radiology Requests
-                                            </a>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['radiology_requests'] ?? 0, 2) }}</span>
-                                    </div>
-                                    <div class="flex justify-between text-sm text-gray-600">
-                                        <span>
-                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_surgery', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                               class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                                Surgeries
-                                            </a>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['surgeries'] ?? 0, 2) }}</span>
-                                    </div>
-                                    <div class="flex justify-between text-sm text-gray-600">
-                                        <span>
-                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_admissions', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                               class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                                Admissions
-                                            </a>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['admissions'] ?? 0, 2) }}</span>
-                                    </div>
-                                    @if($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['pharmacy'] > 0)
-                                    <div class="flex justify-between text-sm text-gray-600">
-                                        <span>
-                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_pharmacy', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                               class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                                Pharmacy
-                                            </a>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['pharmacy'], 2) }}</span>
-                                    </div>
-                                    @endif
-                                    @if($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['emergency'] > 0)
-                                    <div class="flex justify-between text-sm text-gray-600">
-                                        <span>
-                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ar_emergency', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                               class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                                Emergency Services
-                                            </a>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['breakdown']['emergency'], 2) }}</span>
-                                    </div>
-                                    @endif
                                 @endif
                             </div>
-                            <div class="flex justify-between font-semibold text-gray-800 ml-4 pt-2 border-t mt-2">
-                                <span>Total Accounts Receivable</span>
-                                <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable']['total'], 2) }}</span>
-                            </div>
-                            <p class="text-xs text-gray-500 ml-4 mt-1">Outstanding payments from patients</p>
-                        </div>
-                        
-                        <!-- Inventory -->
-                        <div class="mb-4">
-                            <div class="flex justify-between items-center text-gray-700">
-                                <span class="font-semibold">
-                                        <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'inventory', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                       class="text-blue-600 hover:text-blue-800 hover:underline">
-                                        Inventory Assets
-                                    </a>
-                                </span>
-                                <div class="flex items-center gap-2">
-                                    <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['inventory']['value'], 2) }}</span>
-                                    <a href="{{ route('accounting.inventory-valuation.index') }}" 
-                                       class="text-xs text-gray-500 hover:text-blue-600" 
-                                       title="Configure valuation method">
-                                        <i class="fas fa-cog"></i>
-                                    </a>
+                            
+                            <!-- Receivables -->
+                            <div class="mb-2">
+                                <div class="flex justify-between text-gray-700">
+                                    <span class="cursor-pointer hover:text-blue-600" onclick="showAccountsReceivable('{{ $balanceSheet['as_of_date'] }}')">
+                                        Receivables
+                                    </span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable'], 2) }}</span>
                                 </div>
                             </div>
-                            <p class="text-xs text-gray-500 ml-4 mt-1">
-                                Pharmacy stock value 
-                                @php
-                                    $valuationMethod = \App\Services\InventoryValuationService::getValuationMethod();
-                                    $methodNames = \App\Services\InventoryValuationService::getAvailableMethods();
-                                @endphp
-                                ({{ $methodNames[$valuationMethod] ?? 'Weighted Average Cost' }})
-                            </p>
+                            
+                            <!-- Indented items under Current Assets -->
+                            <div class="ml-6 space-y-1 mb-2">
+                                <!-- Outstanding Payments (if any) -->
+                                @if(isset($balanceSheet['assets']['current_assets']['outstanding_payments']) && $balanceSheet['assets']['current_assets']['outstanding_payments'] != 0)
+                                <div class="flex justify-between text-sm text-gray-600">
+                                    <span>101404 Outstanding Payments</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['outstanding_payments'], 2) }}</span>
+                                </div>
+                                @endif
+                                
+                                <!-- Inventory Valuation -->
+                                <div class="flex justify-between text-sm text-gray-600">
+                                    <span class="cursor-pointer hover:text-blue-600" onclick="showInventoryDetails('{{ $balanceSheet['as_of_date'] }}')">
+                                        110100 Inventory Valuation
+                                    </span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['inventory'], 2) }}</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Total Current Assets (indented items) -->
+                            <div class="ml-6 mb-2">
+                                <div class="flex justify-between text-sm font-semibold text-gray-700 border-t pt-1">
+                                    <span>Total Current Assets</span>
+                                    <span class="font-mono">${{ number_format(($balanceSheet['assets']['current_assets']['outstanding_payments'] ?? 0) + $balanceSheet['assets']['current_assets']['inventory'], 2) }}</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Prepayments -->
+                            <div class="mb-2">
+                                <div class="flex justify-between text-gray-700">
+                                    <span>Prepayments</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['prepayments'] ?? 0, 2) }}</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Total Current Assets (main) -->
+                            <div class="flex justify-between font-bold text-gray-800 border-t-2 pt-2 mt-2">
+                                <span>Total Current Assets</span>
+                                <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['total'], 2) }}</span>
+                            </div>
                         </div>
                         
-                        <!-- Total Current Assets -->
-                        <div class="flex justify-between font-bold text-blue-700 pt-3 border-t-2 border-blue-300 text-lg">
-                            <span>Total Current Assets</span>
-                            <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['total'], 2) }}</span>
+                        <!-- Fixed Assets -->
+                        <div class="mb-4">
+                            <div class="flex justify-between text-gray-700 mb-2">
+                                <span>Plus Fixed Assets</span>
+                                <span class="font-mono">${{ number_format($balanceSheet['assets']['fixed_assets']['total'], 2) }}</span>
+                            </div>
                         </div>
-                    </div>
-                    
-                    <!-- Fixed Assets -->
-                    <div class="px-6 pb-6">
-                        <h3 class="text-lg font-bold text-blue-600 mb-4 border-b-2 border-blue-200 pb-2">
-                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'fixed_assets', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                               class="text-blue-600 hover:text-blue-800 hover:underline">
-                                Non-Current Assets (Fixed Assets)
-                            </a>
-                        </h3>
-                        <div class="flex justify-between text-gray-700 mb-1">
-                            <span class="font-semibold">Asset Cost</span>
-                            <span class="font-mono">${{ number_format($balanceSheet['assets']['fixed_assets']['cost'] ?? 0, 2) }}</span>
+                        
+                        <!-- Non-current Assets -->
+                        <div class="mb-4">
+                            <div class="flex justify-between text-gray-700 mb-2">
+                                <span>Plus Non-current Assets</span>
+                                <span class="font-mono">${{ number_format($balanceSheet['assets']['non_current_assets'] ?? 0, 2) }}</span>
+                            </div>
                         </div>
-                        <div class="flex justify-between text-gray-700 mb-1">
-                            <span class="font-semibold">Accumulated Depreciation</span>
-                            <span class="font-mono text-red-600">- ${{ number_format($balanceSheet['assets']['fixed_assets']['accumulated_depreciation'] ?? 0, 2) }}</span>
-                        </div>
-                        <div class="flex justify-between text-gray-700 mb-2">
-                            <span class="font-semibold">Net Asset Value</span>
-                            <span class="font-mono">${{ number_format($balanceSheet['assets']['fixed_assets']['net_value'] ?? 0, 2) }}</span>
-                        </div>
-                        <p class="text-xs text-gray-500 ml-4 mt-1">Fixed assets from Assets Management module (cost minus accumulated depreciation).</p>
-                        <div class="flex justify-between font-bold text-blue-700 pt-3 border-t-2 border-blue-300 text-lg">
-                            <span>Total Fixed Assets</span>
-                            <span class="font-mono">${{ number_format($balanceSheet['assets']['fixed_assets']['total'] ?? 0, 2) }}</span>
-                        </div>
-                    </div>
-                    
-                    <!-- TOTAL ASSETS -->
-                    <div class="bg-blue-50 px-6 py-4 border-t-4 border-blue-600">
-                        <div class="flex justify-between font-bold text-blue-900 text-xl">
-                            <span>TOTAL ASSETS</span>
+                        
+                        <!-- TOTAL ASSETS -->
+                        <div class="flex justify-between font-bold text-lg text-gray-900 border-t-2 pt-3 mt-4">
+                            <span>Total ASSETS</span>
                             <span class="font-mono">${{ number_format($balanceSheet['assets']['total'], 2) }}</span>
                         </div>
                     </div>
-                </div>
-            </div>
-
-            <!-- RIGHT SIDE: LIABILITIES & EQUITY -->
-            <div class="space-y-6">
-                <!-- LIABILITIES Section -->
-                <div class="bg-white rounded-lg shadow overflow-hidden">
-                    <div class="bg-gradient-to-r from-red-600 to-red-700 px-6 py-4">
-                        <h2 class="text-xl font-bold text-white">LIABILITIES</h2>
-                    </div>
                     
-                    <!-- Current Liabilities -->
-                    <div class="p-6">
-                        <h3 class="text-lg font-bold text-red-600 mb-4 border-b-2 border-red-200 pb-2">Current Liabilities</h3>
+                    <!-- RIGHT COLUMN: LIABILITIES & EQUITY -->
+                    <div>
+                        <h3 class="text-lg font-bold text-gray-800 mb-4">LIABILITIES</h3>
                         
-                        <!-- Accounts Payable -->
+                        <!-- Current Liabilities -->
                         <div class="mb-4">
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="font-semibold text-gray-700">
-                                    <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ap_supplier', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                       class="text-blue-600 hover:text-blue-800 hover:underline">
-                                        Accounts Payable
-                                    </a>
-                                </span>
+                            <h4 class="text-md font-semibold text-gray-700 mb-2">Current Liabilities</h4>
+                            
+                            <!-- Indented items under Current Liabilities -->
+                            <div class="ml-6 space-y-1 mb-2">
+                                <div class="flex justify-between text-sm text-gray-600">
+                                    <span>Current Liabilities</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['other'] ?? 0, 2) }}</span>
+                                </div>
                             </div>
-                            @if(isset($balanceSheet['liabilities']['current_liabilities']['accounts_payable']['breakdown']) && count($balanceSheet['liabilities']['current_liabilities']['accounts_payable']['breakdown']) > 0)
-                            <div class="ml-4 space-y-1 mb-2">
-                                @php
-                                    $supplierBreakdown = $balanceSheet['liabilities']['current_liabilities']['accounts_payable']['supplier_breakdown'] ?? [];
-                                    $payableInvoicesBreakdown = $balanceSheet['liabilities']['current_liabilities']['accounts_payable']['payable_invoices_breakdown'] ?? [];
-                                @endphp
-                                
-                                @if(count($supplierBreakdown) > 0)
-                                    @foreach($supplierBreakdown as $supplier)
-                                    <div class="flex justify-between text-sm text-gray-600">
-                                        <span>
-                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ap_supplier', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                               class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                                {{ $supplier['supplier'] }}
-                                            </a>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($supplier['amount'], 2) }}</span>
-                                    </div>
-                                    @endforeach
-                                @endif
-                                
-                                @if(count($payableInvoicesBreakdown) > 0)
-                                    @foreach($payableInvoicesBreakdown as $invoice)
-                                    <div class="flex justify-between text-sm text-gray-600">
-                                        <span>
-                                            <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ap_supplier', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                               class="text-blue-600 hover:text-blue-800 hover:underline font-medium">
-                                                {{ $invoice['supplier'] }} ({{ $invoice['invoice_number'] ?? 'Invoice' }})
-                                            </a>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($invoice['amount'], 2) }}</span>
-                                    </div>
-                                    @endforeach
-                                @endif
+                            
+                            <!-- Payables -->
+                            <div class="mb-2">
+                                <div class="flex justify-between text-gray-700">
+                                    <span class="cursor-pointer hover:text-red-600" onclick="showAccountsPayable('{{ $balanceSheet['as_of_date'] }}')">
+                                        Payables
+                                    </span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['accounts_payable'], 2) }}</span>
+                                </div>
                             </div>
-                            @endif
-                            <div class="flex justify-between font-semibold text-gray-800 ml-4 pt-2 border-t">
-                                <span>
-                                    <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'ap_supplier', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                       class="text-blue-600 hover:text-blue-800 hover:underline">
-                                        Total Accounts Payable
-                                    </a>
-                                </span>
-                                <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['accounts_payable']['total'], 2) }}</span>
+                            
+                            <!-- Total Current Liabilities -->
+                            <div class="flex justify-between font-bold text-gray-800 border-t-2 pt-2 mt-2">
+                                <span>Total Current Liabilities</span>
+                                <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['total'], 2) }}</span>
                             </div>
-                            <p class="text-xs text-gray-500 ml-4 mt-1">Outstanding supplier payments (unpaid inventory purchases and payable invoices)</p>
                         </div>
                         
-                        <!-- Total Current Liabilities -->
-                        <div class="flex justify-between font-bold text-red-700 pt-3 border-t-2 border-red-300 text-lg">
-                            <span>Total Current Liabilities</span>
-                            <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['total'], 2) }}</span>
+                        <!-- Non-current Liabilities -->
+                        <div class="mb-4">
+                            <div class="flex justify-between text-gray-700 mb-2">
+                                <span>Plus Non-current Liabilities</span>
+                                <span class="font-mono">${{ number_format($balanceSheet['liabilities']['non_current_liabilities'] ?? 0, 2) }}</span>
+                            </div>
                         </div>
-                    </div>
-                    
-                    <!-- Long-Term Liabilities -->
-                    @if($balanceSheet['liabilities']['long_term_liabilities']['total'] > 0)
-                    <div class="px-6 pb-6">
-                        <h3 class="text-lg font-bold text-red-600 mb-4 border-b-2 border-red-200 pb-2">Long-Term Liabilities</h3>
-                        <div class="flex justify-between text-gray-700 mb-2">
-                            <span class="font-semibold">Loans & Long-term Obligations</span>
-                            <span class="font-mono">${{ number_format($balanceSheet['liabilities']['long_term_liabilities']['total'], 2) }}</span>
-                        </div>
-                    </div>
-                    @endif
-                    
-                    <!-- TOTAL LIABILITIES -->
-                    <div class="bg-red-50 px-6 py-4 border-t-4 border-red-600">
-                        <div class="flex justify-between font-bold text-red-900 text-xl">
-                            <span>TOTAL LIABILITIES</span>
+                        
+                        <!-- TOTAL LIABILITIES -->
+                        <div class="flex justify-between font-bold text-lg text-gray-900 border-t-2 pt-3 mt-4 mb-6">
+                            <span>Total LIABILITIES</span>
                             <span class="font-mono">${{ number_format($balanceSheet['liabilities']['total'], 2) }}</span>
                         </div>
-                    </div>
-                </div>
-
-                <!-- EQUITY Section -->
-                <div class="bg-white rounded-lg shadow overflow-hidden">
-                    <div class="bg-gradient-to-r from-green-600 to-green-700 px-6 py-4">
-                        <h2 class="text-xl font-bold text-white">EQUITY</h2>
-                    </div>
-                    
-                    <div class="p-6">
-                        <h3 class="text-lg font-bold text-green-600 mb-4 border-b-2 border-green-200 pb-2">
-                            <a href="{{ route('accounting.income-statement', ['as_of_date' => $balanceSheet['as_of_date']]) }}" 
-                               class="text-green-600 hover:text-green-800 hover:underline">
-                                Owner's Equity
-                            </a>
-                        </h3>
                         
-                        <div class="space-y-3">
-                            @if($balanceSheet['equity']['owner_capital'] > 0)
-                            <div class="flex justify-between text-gray-700">
-                                <span class="font-semibold">Owner Capital</span>
-                                <span class="font-mono">${{ number_format($balanceSheet['equity']['owner_capital'], 2) }}</span>
-                            </div>
-                            @endif
+                        <!-- EQUITY -->
+                        <h3 class="text-lg font-bold text-gray-800 mb-4">EQUITY</h3>
+                        
+                        <!-- Unallocated Earnings -->
+                        <div class="mb-4">
+                            <h4 class="text-md font-semibold text-gray-700 mb-2">Unallocated Earnings</h4>
                             
-                            <div class="flex justify-between font-bold text-green-700 pt-3 border-t-2">
-                                <span>
-                                    <a href="{{ route('accounting.balance-sheet.transactions', ['type' => 'retained_earnings', 'as_of_date' => $balanceSheet['as_of_date'] ?? now()->format('Y-m-d')]) }}" 
-                                       class="text-green-700 hover:text-green-900 hover:underline">
-                                        Retained Earnings
-                                    </a>
-                                </span>
-                                <span class="font-mono">${{ number_format($balanceSheet['equity']['retained_earnings']['net_profit'] ?? $balanceSheet['equity']['retained_earnings']['net_earnings'] ?? 0, 2) }}</span>
+                            <div class="ml-6 space-y-1 mb-2">
+                                <div class="flex justify-between text-sm text-gray-600">
+                                    <span>Current Year Unallocated Earnings</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_unallocated'] ?? 0, 2) }}</span>
+                                </div>
+                                <div class="flex justify-between text-sm text-gray-600">
+                                    <span>Previous Years Unallocated Earnings</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['equity']['previous_years_unallocated'] ?? 0, 2) }}</span>
+                                </div>
                             </div>
-                            <p class="text-xs text-gray-500 mt-1">Retained Earnings = Revenue - Expenses (as of {{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('M d, Y') }})</p>
+                            
+                            <div class="ml-6 flex justify-between text-sm font-semibold text-gray-700 border-t pt-1 mb-2">
+                                <span>Total Unallocated Earnings</span>
+                                <span class="font-mono">${{ number_format(($balanceSheet['equity']['current_year_unallocated'] ?? 0) + ($balanceSheet['equity']['previous_years_unallocated'] ?? 0), 2) }}</span>
+                            </div>
                         </div>
-                    </div>
-                    
-                    <!-- TOTAL EQUITY -->
-                    <div class="bg-green-50 px-6 py-4 border-t-4 border-green-600">
-                        <div class="flex justify-between font-bold text-green-900 text-xl">
-                            <span>TOTAL EQUITY</span>
+                        
+                        <!-- Retained Earnings -->
+                        <div class="mb-4">
+                            <h4 class="text-md font-semibold text-gray-700 mb-2">Retained Earnings</h4>
+                            
+                            <div class="ml-6 space-y-1 mb-2">
+                                <div class="flex justify-between text-sm text-gray-600">
+                                    <span>Current Year Retained Earnings</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_retained'] ?? $balanceSheet['equity']['retained_earnings'], 2) }}</span>
+                                </div>
+                                <div class="flex justify-between text-sm text-gray-600">
+                                    <span>Previous Years Retained Earnings</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['equity']['previous_years_retained'] ?? 0, 2) }}</span>
+                                </div>
+                            </div>
+                            
+                            <div class="ml-6 flex justify-between text-sm font-semibold text-gray-700 border-t pt-1 mb-2">
+                                <span>Total Retained Earnings</span>
+                                <span class="font-mono">${{ number_format($balanceSheet['equity']['retained_earnings'], 2) }}</span>
+                            </div>
+                        </div>
+                        
+                        <!-- TOTAL EQUITY -->
+                        <div class="flex justify-between font-bold text-lg text-gray-900 border-t-2 pt-3 mt-4 mb-6">
+                            <span>Total EQUITY</span>
                             <span class="font-mono">${{ number_format($balanceSheet['equity']['total'], 2) }}</span>
                         </div>
-                    </div>
-                </div>
-
-                <!-- Balance Verification -->
-                <div class="bg-white rounded-lg shadow overflow-hidden">
-                    <div class="bg-gradient-to-r {{ $balanceSheet['is_balanced'] ? 'from-green-600 to-green-700' : 'from-red-600 to-red-700' }} px-6 py-4">
-                        <h2 class="text-xl font-bold text-white">ACCOUNTING EQUATION</h2>
-                    </div>
-                    <div class="p-6">
-                        <div class="text-center space-y-4">
-                            <div class="text-lg font-semibold text-gray-700">
-                                Assets = Liabilities + Equity
-                            </div>
-                            <div class="text-2xl font-bold {{ $balanceSheet['is_balanced'] ? 'text-green-600' : 'text-red-600' }}">
-                                ${{ number_format($balanceSheet['equation']['assets'], 2) }} = 
-                                ${{ number_format($balanceSheet['liabilities']['total'], 2) }} + 
-                                ${{ number_format($balanceSheet['equity']['total'], 2) }}
-                            </div>
-                            @if($balanceSheet['is_balanced'])
-                                <div class="flex items-center justify-center text-green-600 font-semibold">
-                                    <i class="fas fa-check-circle mr-2"></i> Balance Sheet is Balanced ✓
-                                </div>
-                            @else
-                                <div class="flex items-center justify-center text-red-600 font-semibold">
-                                    <i class="fas fa-exclamation-triangle mr-2"></i> 
-                                    Imbalance: ${{ number_format(abs($balanceSheet['balance_check']), 2) }}
-                                </div>
-                            @endif
+                        
+                        <!-- LIABILITIES + EQUITY -->
+                        <div class="flex justify-between font-bold text-lg text-gray-900 border-t-2 pt-3 mt-4">
+                            <span>LIABILITIES + EQUITY</span>
+                            <span class="font-mono">${{ number_format($balanceSheet['liabilities']['total'] + $balanceSheet['equity']['total'], 2) }}</span>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
-
-        <!-- Financial Summary -->
-        <div class="mt-6 bg-white rounded-lg shadow p-6">
-            <h3 class="text-lg font-bold mb-4">Financial Summary</h3>
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div class="text-center p-4 bg-blue-50 rounded">
-                    <div class="text-sm text-gray-600">Total Assets</div>
-                    <div class="text-2xl font-bold text-blue-600">${{ number_format($balanceSheet['assets']['total'], 2) }}</div>
-                </div>
-                <div class="text-center p-4 bg-red-50 rounded">
-                    <div class="text-sm text-gray-600">Total Liabilities</div>
-                    <div class="text-2xl font-bold text-red-600">${{ number_format($balanceSheet['liabilities']['total'], 2) }}</div>
-                </div>
-                <div class="text-center p-4 bg-green-50 rounded">
-                    <div class="text-sm text-gray-600">Total Equity</div>
-                    <div class="text-2xl font-bold text-green-600">${{ number_format($balanceSheet['equity']['total'], 2) }}</div>
-                </div>
-                <div class="text-center p-4 bg-purple-50 rounded">
-                    <div class="text-sm text-gray-600">Current Ratio</div>
-                    <div class="text-2xl font-bold text-purple-600">
-                        @if($balanceSheet['liabilities']['current_liabilities']['total'] > 0)
-                            {{ number_format($balanceSheet['assets']['current_assets']['total'] / $balanceSheet['liabilities']['current_liabilities']['total'], 2) }}
-                        @else
-                            ∞
-                        @endif
-                    </div>
-                    <p class="text-xs text-gray-500 mt-1">Current Assets / Current Liabilities</p>
-                </div>
-            </div>
-        </div>
-
-        <!-- Notes -->
-        <div class="mt-6 bg-blue-50 border-l-4 border-blue-600 p-4 rounded">
-            <h4 class="font-bold text-blue-900 mb-2">📝 Notes:</h4>
-            <ul class="text-sm text-gray-700 space-y-1 ml-4">
-                <li>• Cash balances are from active financial accounts (Cash, Bank, Mobile Money)</li>
-                <li>• Accounts Receivable includes all unpaid/partial payments from all services (with discounts applied)</li>
-                <li>• Inventory value is based on pharmacy stock at purchase price (cost or average_purchase_price)</li>
-                <li>• Accounts Payable includes unpaid supplier balances from inventory purchases</li>
-                <li>• Retained Earnings = Total Revenue - Total Expenses (from all financial transactions)</li>
-                <li>• Balance Sheet follows the accounting equation: Assets = Liabilities + Equity</li>
-                <li>• All calculations are based on data as of {{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('F d, Y') }}</li>
-            </ul>
-        </div>
-        @endif
     </div>
 </div>
+
+<!-- Include modals and JavaScript (keep existing modals) -->
+@include('accounting.balance-sheet-modals')
+
+<script>
+// Keep all existing JavaScript functions from the original file
+function showAccountsReceivable(asOfDate) {
+    const modal = document.getElementById('accountsReceivableModal');
+    const tbody = document.getElementById('accountsReceivableTableBody');
+    const arTotalAmount = document.getElementById('arTotalAmount');
+    const arTotalPaid = document.getElementById('arTotalPaid');
+    const arTotalBalance = document.getElementById('arTotalBalance');
+    
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4">Loading...</td></tr>';
+    modal.classList.remove('hidden');
+    
+    fetch('{{ route("accounting.accounts-receivable-details") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({
+            as_of_date: asOfDate
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            tbody.innerHTML = '';
+            
+            if (!data.receivables || data.receivables.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-gray-500">No outstanding receivables found</td></tr>';
+            } else {
+                data.receivables.forEach(item => {
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.type}</td>
+                        <td class="px-6 py-4 text-sm text-gray-900">${item.patient_name || item.customer_name || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.phone || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            }
+            
+            // Use backend-calculated totals to ensure consistency with Balance Sheet
+            const totalAmount = parseFloat(data.total_amount || 0);
+            const totalPaid = parseFloat(data.total_paid || 0);
+            const totalBalance = parseFloat(data.total_balance || 0);
+            
+            arTotalAmount.textContent = '$' + totalAmount.toFixed(2);
+            arTotalPaid.textContent = '$' + totalPaid.toFixed(2);
+            arTotalBalance.textContent = '$' + totalBalance.toFixed(2);
+        } else {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+    });
+}
+
+function closeAccountsReceivableModal() {
+    document.getElementById('accountsReceivableModal').classList.add('hidden');
+}
+
+function showAccountsPayable(asOfDate) {
+    const modal = document.getElementById('accountsPayableModal');
+    const tbody = document.getElementById('accountsPayableTableBody');
+    const apTotalAmount = document.getElementById('apTotalAmount');
+    const apTotalPaid = document.getElementById('apTotalPaid');
+    const apTotalBalance = document.getElementById('apTotalBalance');
+    
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4">Loading...</td></tr>';
+    modal.classList.remove('hidden');
+    
+    fetch('{{ route("accounting.accounts-payable-details") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({
+            as_of_date: asOfDate
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            tbody.innerHTML = '';
+            let totalAmount = 0;
+            let totalPaid = 0;
+            let totalBalance = 0;
+            
+            if (data.payables.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-gray-500">No outstanding payables found</td></tr>';
+            } else {
+                data.payables.forEach(item => {
+                    totalAmount += parseFloat(item.total_amount || 0);
+                    totalPaid += parseFloat(item.paid || 0);
+                    totalBalance += parseFloat(item.balance || 0);
+                    
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="px-6 py-4 text-sm text-gray-900">${item.supplier_name || item.vendor_name || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.type}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            }
+            
+            apTotalAmount.textContent = '$' + totalAmount.toFixed(2);
+            apTotalPaid.textContent = '$' + totalPaid.toFixed(2);
+            apTotalBalance.textContent = '$' + totalBalance.toFixed(2);
+        } else {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+    });
+}
+
+function closeAccountsPayableModal() {
+    document.getElementById('accountsPayableModal').classList.add('hidden');
+}
+
+function showInventoryDetails(asOfDate) {
+    const modal = document.getElementById('inventoryModal');
+    const tbody = document.getElementById('inventoryTableBody');
+    const totalValue = document.getElementById('inventoryTotalValue');
+    
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4">Loading...</td></tr>';
+    modal.classList.remove('hidden');
+    
+    fetch('{{ route("accounting.inventory-details") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({
+            as_of_date: asOfDate
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            tbody.innerHTML = '';
+            
+            if (data.inventory.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-gray-500">No inventory items found</td></tr>';
+            } else {
+                data.inventory.forEach(item => {
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="px-6 py-4 text-sm text-gray-900">${item.name}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.category}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-600">${item.quantity}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-blue-600">$${parseFloat(item.purchase_price || 0).toFixed(4)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono font-semibold text-indigo-600">$${parseFloat(item.total_value || 0).toFixed(2)}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            }
+            
+            totalValue.textContent = '$' + parseFloat(data.total_value || 0).toFixed(2);
+        } else {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading inventory</td></tr>';
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading inventory</td></tr>';
+    });
+}
+
+function closeInventoryModal() {
+    document.getElementById('inventoryModal').classList.add('hidden');
+}
+
+function showAccountTransactions(accountId, accountName, asOfDate) {
+    const modal = document.getElementById('accountTransactionsModal');
+    const modalTitle = document.getElementById('accountTransactionsTitle');
+    const tbody = document.getElementById('accountTransactionsTableBody');
+    const totalDebit = document.getElementById('atTotalDebit');
+    const totalCredit = document.getElementById('atTotalCredit');
+    const currentBalance = document.getElementById('atCurrentBalance');
+    
+    modalTitle.textContent = accountName + ' - Transactions';
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4">Loading...</td></tr>';
+    modal.classList.remove('hidden');
+    
+    fetch('{{ route("accounting.account-transactions") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({
+            account_id: accountId,
+            as_of_date: asOfDate
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            tbody.innerHTML = '';
+            let totalDebitAmount = 0;
+            let totalCreditAmount = 0;
+            
+            if (data.transactions.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
+            } else {
+                data.transactions.forEach(transaction => {
+                    totalDebitAmount += parseFloat(transaction.debit || 0);
+                    totalCreditAmount += parseFloat(transaction.credit || 0);
+                    
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.date}</td>
+                        <td class="px-6 py-4 text-sm text-gray-600">${transaction.type}</td>
+                        <td class="px-6 py-4 text-sm text-gray-900">${transaction.description}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${transaction.reference}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.debit > 0 ? 'text-red-600' : ''}">${transaction.debit > 0 ? '$' + parseFloat(transaction.debit).toFixed(2) : '-'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.credit > 0 ? 'text-green-600' : ''}">${transaction.credit > 0 ? '$' + parseFloat(transaction.credit).toFixed(2) : '-'}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            }
+            
+            totalDebit.textContent = '$' + totalDebitAmount.toFixed(2);
+            totalCredit.textContent = '$' + totalCreditAmount.toFixed(2);
+            currentBalance.textContent = '$' + parseFloat(data.current_balance || 0).toFixed(2);
+        } else {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+    });
+}
+
+function closeAccountTransactionsModal() {
+    document.getElementById('accountTransactionsModal').classList.add('hidden');
+}
+</script>
 @endsection

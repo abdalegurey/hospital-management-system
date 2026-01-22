@@ -174,11 +174,14 @@ class ReportsController extends Controller
         $labPaymentCount = 0;
         
         if ($statusFilter === 'all' || $statusFilter === 'lab') {
+            // CRITICAL: Exclude cancelled lab requests from revenue reports
             $labRevenue = LabRequest::where('paid_amount', '>', 0)
+                ->where('status', '!=', LabRequest::STATUS_CANCELLED)
                 ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
                 ->sum('paid_amount');
 
             $labPaymentCount = LabRequest::where('paid_amount', '>', 0)
+                ->where('status', '!=', LabRequest::STATUS_CANCELLED)
                 ->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])
                 ->count();
         }
@@ -188,11 +191,16 @@ class ReportsController extends Controller
         $surgeryPaymentCount = 0;
         
         if ($statusFilter === 'all' || $statusFilter === 'surgery') {
+            // CRITICAL: Exclude cancelled surgeries from revenue reports
             $surgeryRevenue = Surgery::where('amount_paid', '>', 0)
+                ->where('status', '!=', 'Cancelled')
+                ->where('status', '!=', 'cancelled')
                 ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
                 ->sum('amount_paid');
 
             $surgeryPaymentCount = Surgery::where('amount_paid', '>', 0)
+                ->where('status', '!=', 'Cancelled')
+                ->where('status', '!=', 'cancelled')
                 ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
                 ->count();
         }
@@ -202,11 +210,14 @@ class ReportsController extends Controller
         $radiologyPaymentCount = 0;
         
         if ($statusFilter === 'all' || $statusFilter === 'radiology') {
+            // CRITICAL: Exclude cancelled radiology requests from revenue reports
             $radiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)
+                ->where('status', '!=', RadiologyRequest::STATUS_CANCELLED)
                 ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
                 ->sum('amount_paid');
 
             $radiologyPaymentCount = RadiologyRequest::where('amount_paid', '>', 0)
+                ->where('status', '!=', RadiologyRequest::STATUS_CANCELLED)
                 ->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
                 ->count();
         }

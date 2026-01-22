@@ -11,19 +11,19 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Period</label>
                     <select name="period" class="px-4 py-2 border border-gray-300 rounded-md">
-                        <option value="daily" {{ $period === 'daily' ? 'selected' : '' }}>Daily</option>
-                        <option value="monthly" {{ $period === 'monthly' ? 'selected' : '' }}>Monthly</option>
-                        <option value="yearly" {{ $period === 'yearly' ? 'selected' : '' }}>Yearly</option>
-                        <option value="custom" {{ $period === 'custom' ? 'selected' : '' }}>Custom Range</option>
+                        <option value="daily" {{ ($period ?? 'monthly') === 'daily' ? 'selected' : '' }}>Daily</option>
+                        <option value="monthly" {{ ($period ?? 'monthly') === 'monthly' ? 'selected' : '' }}>Monthly</option>
+                        <option value="yearly" {{ ($period ?? 'monthly') === 'yearly' ? 'selected' : '' }}>Yearly</option>
+                        <option value="custom" {{ ($period ?? 'monthly') === 'custom' ? 'selected' : '' }}>Custom Range</option>
                     </select>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-                    <input type="date" name="start_date" value="{{ $startDate }}" class="px-4 py-2 border border-gray-300 rounded-md">
+                    <input type="date" name="start_date" value="{{ $startDate ?? now()->startOfMonth()->format('Y-m-d') }}" class="px-4 py-2 border border-gray-300 rounded-md">
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-                    <input type="date" name="end_date" value="{{ $endDate }}" class="px-4 py-2 border border-gray-300 rounded-md">
+                    <input type="date" name="end_date" value="{{ $endDate ?? now()->format('Y-m-d') }}" class="px-4 py-2 border border-gray-300 rounded-md">
                 </div>
                 <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
                     <i class="fas fa-sync mr-2"></i>Update
@@ -57,39 +57,36 @@
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
-                        @forelse($postedEntries as $entry)
+                        @forelse(isset($postedEntries) ? $postedEntries : [] as $entry)
                         <tr>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                {{ $entry->transaction_date->format('M d, Y') }}
+                                {{ $entry->entry_date->format('M d, Y') }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                {{ $entry->transaction_number }}
+                                {{ $entry->entry_number }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                {{ $entry->account->account_name ?? 'N/A' }}
-                                @if($entry->account && $entry->account->account_number)
-                                    (#{{ $entry->account->account_number }})
-                                @endif
+                                {{ $entry->account_name ?? 'N/A' }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
-                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full {{ $entry->transaction_type === 'income' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
-                                    {{ ucfirst($entry->transaction_type) }}
+                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full {{ $entry->entry_type === 'Credit' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
+                                    {{ $entry->entry_type }}
                                 </span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                {{ $entry->source_name }}
+                                {{ $entry->reference_type ?? 'N/A' }}
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
                                 {{ $entry->description ?? 'N/A' }}
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono {{ $entry->transaction_type === 'income' ? 'text-green-600' : 'text-red-600' }}">
-                                {{ $entry->transaction_type === 'income' ? '+' : '-' }}${{ number_format($entry->amount, 2) }}
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono {{ $entry->entry_type === 'Credit' ? 'text-green-600' : 'text-red-600' }}">
+                                {{ $entry->entry_type === 'Credit' ? '+' : '-' }}${{ number_format($entry->amount, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-gray-600">
-                                ${{ number_format($entry->new_balance ?? 0, 2) }}
+                                ${{ number_format($entry->balance ?? 0, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                {{ $entry->approver->name ?? $entry->creator->name ?? 'System' }}
+                                {{ $entry->createdBy->name ?? 'System' }}
                             </td>
                         </tr>
                         @empty
@@ -103,13 +100,17 @@
                 </table>
             </div>
 
+            @if(isset($postedEntries) && method_exists($postedEntries, 'links'))
             <div class="bg-gray-50 px-6 py-4 border-t border-gray-200">
                 {{ $postedEntries->links() }}
             </div>
+            @endif
         </div>
     </div>
 </div>
 @endsection
+
+
 
 
 

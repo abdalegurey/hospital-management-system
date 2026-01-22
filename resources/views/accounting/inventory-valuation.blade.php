@@ -58,7 +58,6 @@
             
             <form method="POST" action="{{ route('accounting.inventory-valuation.update') }}">
                 @csrf
-                @method('PUT')
 
                 <div class="space-y-4">
                     @foreach($availableMethods as $method => $label)

@@ -89,10 +89,39 @@
             $allInvoiceDetails = $reportBreakdown['invoice_details'] ?? [];
             
             // Invoice details already filtered by date in the service - just filter by status and sort
+            // CRITICAL: Also filter out cancelled services from stored breakdown data
             $invoiceDetails = collect($allInvoiceDetails)
                 ->filter(function($invoice) {
                     // Filter to show only Unpaid or Partially Paid invoices
-                    return isset($invoice['status']) && in_array($invoice['status'], ['Unpaid', 'Partially Paid']);
+                    if (!isset($invoice['status']) || !in_array($invoice['status'], ['Unpaid', 'Partially Paid'])) {
+                        return false;
+                    }
+                    
+                    // CRITICAL: Exclude cancelled services by checking the source record
+                    // This handles cases where old reports contain cancelled services
+                    $type = $invoice['type'] ?? '';
+                    $id = $invoice['id'] ?? null;
+                    
+                    if ($id && in_array($type, ['Lab Request', 'Radiology Request', 'Surgery'])) {
+                        if ($type === 'Lab Request') {
+                            $record = \App\Models\LabRequest::find($id);
+                            if ($record && $record->status === \App\Models\LabRequest::STATUS_CANCELLED) {
+                                return false; // Exclude cancelled lab request
+                            }
+                        } elseif ($type === 'Radiology Request') {
+                            $record = \App\Models\RadiologyRequest::find($id);
+                            if ($record && $record->status === \App\Models\RadiologyRequest::STATUS_CANCELLED) {
+                                return false; // Exclude cancelled radiology request
+                            }
+                        } elseif ($type === 'Surgery') {
+                            $record = \App\Models\Surgery::find($id);
+                            if ($record && in_array($record->status, ['Cancelled', 'cancelled'])) {
+                                return false; // Exclude cancelled surgery
+                            }
+                        }
+                    }
+                    
+                    return true;
                 })
                 ->sortByDesc(function($invoice) {
                     return $invoice['invoice_date'] ?? '0000-00-00';

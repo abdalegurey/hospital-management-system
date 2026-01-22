@@ -132,3 +132,6 @@ php artisan tinker
 The 403 error should now be resolved. Pharmacist can access the page in read-only mode, while Admin and Accountant have full access.
 
 
+
+
+

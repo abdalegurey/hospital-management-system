@@ -11,19 +11,19 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Period</label>
                     <select name="period" class="px-4 py-2 border border-gray-300 rounded-md">
-                        <option value="daily" {{ $comparison['period'] === 'daily' ? 'selected' : '' }}>Daily</option>
-                        <option value="monthly" {{ $comparison['period'] === 'monthly' ? 'selected' : '' }}>Monthly</option>
-                        <option value="yearly" {{ $comparison['period'] === 'yearly' ? 'selected' : '' }}>Yearly</option>
-                        <option value="custom" {{ $comparison['period'] === 'custom' ? 'selected' : '' }}>Custom Range</option>
+                        <option value="daily" {{ ($comparison['period'] ?? 'monthly') === 'daily' ? 'selected' : '' }}>Daily</option>
+                        <option value="monthly" {{ ($comparison['period'] ?? 'monthly') === 'monthly' ? 'selected' : '' }}>Monthly</option>
+                        <option value="yearly" {{ ($comparison['period'] ?? 'monthly') === 'yearly' ? 'selected' : '' }}>Yearly</option>
+                        <option value="custom" {{ ($comparison['period'] ?? 'monthly') === 'custom' ? 'selected' : '' }}>Custom Range</option>
                     </select>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-                    <input type="date" name="start_date" value="{{ $comparison['current_period']['start_date'] }}" class="px-4 py-2 border border-gray-300 rounded-md">
+                    <input type="date" name="start_date" value="{{ $comparison['current_period']['start_date'] ?? now()->startOfMonth()->format('Y-m-d') }}" class="px-4 py-2 border border-gray-300 rounded-md">
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-                    <input type="date" name="end_date" value="{{ $comparison['current_period']['end_date'] }}" class="px-4 py-2 border border-gray-300 rounded-md">
+                    <input type="date" name="end_date" value="{{ $comparison['current_period']['end_date'] ?? now()->format('Y-m-d') }}" class="px-4 py-2 border border-gray-300 rounded-md">
                 </div>
                 <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
                     <i class="fas fa-sync mr-2"></i>Update
@@ -99,6 +99,8 @@
     </div>
 </div>
 @endsection
+
+
 
 
 

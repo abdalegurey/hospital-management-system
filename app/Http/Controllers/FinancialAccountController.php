@@ -65,13 +65,11 @@ class FinancialAccountController extends Controller
             'status' => 'required|in:active,inactive,closed',
         ]);
 
-        // Create account with opening balance set to 0 initially
-        // The opening balance transaction will set the correct balance
         $account = FinancialAccount::create([
             'account_name' => $validated['account_name'],
             'account_number' => $validated['account_number'] ?? null,
             'account_type' => $validated['account_type'],
-            'current_balance' => 0, // Start at 0, will be set by opening balance transaction
+            'current_balance' => $validated['opening_balance'],
             'opening_balance' => $validated['opening_balance'],
             'currency' => $validated['currency'],
             'description' => $validated['description'] ?? null,
@@ -80,7 +78,6 @@ class FinancialAccountController extends Controller
         ]);
 
         // Record opening balance as initial transaction if > 0
-        // This will properly increment the balance from 0 to opening_balance
         if ($validated['opening_balance'] > 0) {
             $this->transactionService->recordIncome(
                 account: $account,
@@ -119,22 +116,9 @@ class FinancialAccountController extends Controller
             $sourceType
         );
 
-        // If no filters are applied, ensure opening balance transaction is included
-        // Check if opening balance transaction exists and is not in the results
-        if (empty($startDate) && empty($endDate) && empty($transactionType) && empty($sourceType)) {
-            $openingBalanceTransaction = $account->transactions()
-                ->where('source_type', 'App\\Models\\FinancialAccount')
-                ->where('description', 'like', '%Opening Balance%')
-                ->first();
-            
-            if ($openingBalanceTransaction && !$transactions->contains('id', $openingBalanceTransaction->id)) {
-                $transactions->prepend($openingBalanceTransaction);
-            }
-        }
-
-        // Calculate statistics from filtered transactions
-        $totalIncome = $transactions->whereIn('transaction_type', ['income', 'transfer_in'])->sum('amount');
-        $totalExpenses = $transactions->whereIn('transaction_type', ['expense', 'transfer_out'])->sum('amount');
+        // Calculate statistics
+        $totalIncome = $account->getTotalIncome();
+        $totalExpenses = $account->getTotalExpenses();
         $netBalance = $totalIncome - $totalExpenses;
 
         return view('financial-accounts.show', compact(
@@ -244,17 +228,15 @@ class FinancialAccountController extends Controller
                 
                 case 'set':
                     $difference = $amount - $previousBalance;
-                    // Use proper increment/decrement instead of direct assignment
+                    $account->current_balance = $amount;
+                    $newBalance = $amount;
                     if ($difference > 0) {
-                        $account->credit($difference);
                         $transactionType = 'income';
                         $description = "Manual balance adjustment: Set to {$amount} (added {$difference})";
                     } else {
-                        $account->debit(abs($difference));
                         $transactionType = 'expense';
                         $description = "Manual balance adjustment: Set to {$amount} (subtracted " . abs($difference) . ")";
                     }
-                    $newBalance = $amount;
                     break;
             }
 
@@ -291,30 +273,6 @@ class FinancialAccountController extends Controller
             ->get(['id', 'account_name', 'account_type', 'current_balance']);
 
         return response()->json($accounts);
-    }
-
-    /**
-     * Show transaction details
-     */
-    public function showTransaction(FinancialTransaction $transaction)
-    {
-        // Load all relationships
-        $transaction->load([
-            'account',
-            'source',
-            'patient',
-            'doctor',
-            'creator',
-            'approver',
-            'editor',
-            'relatedTransfer'
-        ]);
-
-        // Get the account for authorization check
-        $account = $transaction->account;
-        $this->authorize('view', $account);
-
-        return view('financial-accounts.transaction-details', compact('transaction', 'account'));
     }
 }
 

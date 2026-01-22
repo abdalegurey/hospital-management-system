@@ -71,6 +71,8 @@ class PatientDebtService
     protected function getLabRequestDebts(array $filters = []): Collection
     {
         $query = LabRequest::with(['patient', 'doctor', 'paymentReceiver', 'approvedBy'])
+            // CRITICAL: Exclude cancelled lab requests - they should not appear in patient debts
+            ->where('status', '!=', LabRequest::STATUS_CANCELLED)
             ->where(function($q) {
                 // Include unpaid/partial/unpaid allowed requests OR approved requests (even if paid, they might have balance)
                 $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
@@ -145,7 +147,9 @@ class PatientDebtService
     protected function getRadiologyRequestDebts(array $filters = []): Collection
     {
         // CRITICAL: Include unpaid/partial radiology requests (approved or not) - they are patient debts
+        // CRITICAL: Exclude cancelled radiology requests - they should not appear in patient debts
         $query = RadiologyRequest::with(['patient', 'doctor', 'paymentReceivedBy', 'invoice'])
+            ->where('status', '!=', RadiologyRequest::STATUS_CANCELLED)
             ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'pending', 'partially_paid']);
 
         // Apply filters
@@ -205,7 +209,10 @@ class PatientDebtService
      */
     protected function getSurgeryDebts(array $filters = []): Collection
     {
+        // CRITICAL: Exclude cancelled surgeries - they should not appear in patient debts
         $query = Surgery::with(['patient', 'doctor', 'paymentReceivedBy'])
+            ->where('status', '!=', 'Cancelled')
+            ->where('status', '!=', 'cancelled')
             ->whereIn('payment_status', ['pending', 'partially_paid', 'Pending', 'Partial']);
 
         // Apply filters

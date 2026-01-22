@@ -26,6 +26,7 @@ class PharmacyReturn extends Model
         'total_amount',
         'total_cost',
         'profit',
+        'cogs_breakdown',
         'financial_account_id',
         'reason',
         'notes',
@@ -40,10 +41,11 @@ class PharmacyReturn extends Model
         'total_amount' => 'decimal:2',
         'total_cost' => 'decimal:2',
         'profit' => 'decimal:2',
+        'cogs_breakdown' => 'array',
     ];
 
     /**
-     * Boot method to auto-generate return number
+     * Boot method to auto-generate return number and create journal entries
      */
     protected static function boot()
     {
@@ -53,6 +55,26 @@ class PharmacyReturn extends Model
             if (!$return->return_number) {
                 $return->return_number = self::generateReturnNumber();
             }
+        });
+        
+        static::created(function ($return) {
+            // Create automatic journal entries to reverse COGS and inventory (double-entry bookkeeping)
+            // This ensures proper accounting: Reverse Revenue, Reverse Cost of Sales, Restore Inventory Asset
+            if ($return->total_cost !== null && $return->total_cost > 0) {
+                \App\Services\PharmacyReturnAccountingService::createJournalEntries($return);
+            }
+        });
+        
+        static::updated(function ($return) {
+            // Update journal entries if return cost changed
+            if ($return->isDirty(['total_cost', 'total_amount', 'quantity'])) {
+                \App\Services\PharmacyReturnAccountingService::updateJournalEntries($return);
+            }
+        });
+        
+        static::deleting(function ($return) {
+            // Delete journal entries when return is deleted
+            \App\Services\PharmacyReturnAccountingService::deleteJournalEntries($return);
         });
     }
 

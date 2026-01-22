@@ -551,12 +551,14 @@ class SurgeryController extends Controller
             'cancellation_reason' => 'required|string|max:1000',
         ]);
 
-        // Update surgery status
-        $surgery->status = 'cancelled';
-        $surgery->cancellation_reason = $validated['cancellation_reason'];
-        $surgery->cancelled_at = now();
-        $surgery->cancelled_by = Auth::id();
-        $surgery->save();
+        // CRITICAL: Use ServiceCancellationAccountingService to handle all accounting reversals
+        // This ensures cancelled services are removed from debts, receivables, and reports
+        $cancellationService = new \App\Services\ServiceCancellationAccountingService();
+        $cancellationService->handleSurgeryCancellation(
+            $surgery,
+            $validated['cancellation_reason'],
+            Auth::id()
+        );
 
         // Log cancellation
         \Illuminate\Support\Facades\Log::info('Surgery Request Cancelled', [

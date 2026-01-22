@@ -290,7 +290,7 @@
             </p>
             @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
             <div class="flex gap-2">
-                <form action="{{ route('radiology-requests.approve', $radiologyRequest) }}" method="POST" class="inline">
+                <form action="{{ route('radiology.requests.approve', $radiologyRequest) }}" method="POST" class="inline">
                     @csrf
                     <button type="submit" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold text-sm">
                         <i class="fas fa-check mr-1"></i>Approve Now

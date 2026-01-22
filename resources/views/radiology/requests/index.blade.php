@@ -319,7 +319,7 @@
                                         && !$radiologyRequest->approved
                                         && in_array($radiologyRequest->status, [\App\Models\RadiologyRequest::STATUS_REQUESTED, \App\Models\RadiologyRequest::STATUS_PENDING_PAYMENT])
                                         && in_array($radiologyRequest->payment_status, ['Paid', 'Unpaid', 'Pending Payment']))
-                                        <form action="{{ route('radiology-requests.approve', $radiologyRequest) }}" method="POST" class="inline">
+                                        <form action="{{ route('radiology.requests.approve', $radiologyRequest) }}" method="POST" class="inline">
                                             @csrf
                                             <button type="submit" class="text-green-600 hover:text-green-900 font-medium" title="Approve Request">
                                                 <i class="fas fa-check-circle"></i> Approve

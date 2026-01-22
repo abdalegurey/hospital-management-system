@@ -9,7 +9,6 @@ use App\Models\PharmacyInvoice;
 use App\Models\Medicine;
 use App\Models\InventoryRestore;
 use App\Models\Patient;
-use App\Services\FIFOCostService;
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
 use App\Models\AuditLog;
@@ -23,20 +22,7 @@ class PharmacistController extends Controller
 {
     public function __construct()
     {
-        // Allow Accountant to view invoices (read-only)
-        // Other pharmacy actions require manage_pharmacy permission
-        $this->middleware('can:manage_pharmacy')->except(['invoices', 'viewInvoice']);
-        
-        // For invoices, allow Admin, Pharmacist, and Accountant
-        $this->middleware(function ($request, $next) {
-            $routeName = $request->route() ? $request->route()->getName() : null;
-            if (in_array($routeName, ['pharmacist.invoices', 'pharmacist.invoice', 'pharmacist.invoice-pdf', 'pharmacist.invoice.payment-history'])) {
-                if (!in_array(auth()->user()->role, ['Admin', 'Pharmacist', 'Accountant'])) {
-                    abort(403, 'THIS ACTION IS UNAUTHORIZED.');
-                }
-            }
-            return $next($request);
-        })->only(['invoices', 'viewInvoice', 'downloadInvoicePDF', 'viewPaymentHistory']);
+        $this->middleware('can:manage_pharmacy');
     }
 
     /**
@@ -144,16 +130,15 @@ class PharmacistController extends Controller
         $totalInStock = Medicine::sum('stock_quantity');
         $lowStockCount = Medicine::whereColumn('stock_quantity', '<=', 'min_stock_level')->count();
         
-        // Purchase costs (exclude opening stock)
         $dailyPurchaseCost = \App\Models\MedicinePurchase::getDailyCost();
         $monthlyPurchaseCost = \App\Models\MedicinePurchase::getMonthlyCost();
         $yearlyPurchaseCost = \App\Models\MedicinePurchase::getYearlyCost();
-        $totalPurchaseCost = \App\Models\MedicinePurchase::where('stock_type', 'purchased')->sum('total_cost'); // Only purchased stock
+        $totalPurchaseCost = \App\Models\MedicinePurchase::sum('total_cost');
         
-        // Calculate inventory value (stock quantity × selling price) - includes opening stock
+        // Calculate inventory value (stock quantity × selling price)
         $inventoryValue = Medicine::sum(DB::raw('stock_quantity * unit_price'));
         
-        // Recent purchases (include both purchased and opening stock for display)
+        // Recent purchases
         $recentPurchases = \App\Models\MedicinePurchase::with(['medicine', 'supplier', 'addedBy'])
             ->latest('purchase_date')
             ->take(5)
@@ -387,36 +372,60 @@ class PharmacistController extends Controller
                     'payment_date' => now(),
                 ]);
 
-                // Update financial account balance using FinancialTransactionService
+                // Update financial account balance
                 $financialAccount = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+                $previousBalance = $financialAccount->current_balance;
+                $newBalance = $previousBalance + $amountPaid;
                 
-                // Use FinancialTransactionService to properly increment balance
-                $transactionService = app(\App\Services\FinancialTransactionService::class);
-                $transactionService->recordIncome(
-                    account: $financialAccount,
-                    amount: $amountPaid,
-                    sourceType: 'App\\Models\\PharmacyInvoice',
-                    sourceId: $invoice->id,
-                    patientId: $patient->id,
-                    paymentMethod: 'cash',
-                    description: "Prescription sale #{$prescription->id} - {$patient->first_name} {$patient->last_name}",
-                    notes: "Direct Payment | Prescription ID: {$prescription->id} | Invoice: {$invoice->invoice_number} | Processed by: " . Auth::user()->name
-                );
+                $financialAccount->update([
+                    'current_balance' => $newBalance,
+                ]);
+
+                // Create financial transaction record with full traceability
+                \App\Models\FinancialTransaction::create([
+                    'financial_account_id' => $financialAccount->id,
+                    'transaction_type' => 'income',
+                    'source_type' => 'App\\Models\\PharmacyInvoice',
+                    'source_id' => $invoice->id,
+                    'amount' => $amountPaid,
+                    'previous_balance' => $previousBalance,
+                    'new_balance' => $newBalance,
+                    'payment_method' => 'cash',
+                    'description' => "Prescription sale #{$prescription->id} - {$patient->first_name} {$patient->last_name}",
+                    'notes' => "Direct Payment | Prescription ID: {$prescription->id} | Invoice: {$invoice->invoice_number} | Processed by: " . Auth::user()->name,
+                    'patient_id' => $patient->id,
+                    'created_by' => Auth::id(),
+                    'status' => 'completed',
+                    'transaction_date' => now(),
+                ]);
             }
 
             // Create sales records and update stock
+            $valuationService = new \App\Services\InventoryValuationService();
+            
             foreach ($validated['sales'] as $index => $sale) {
                 $saleAmount = $sale['quantity'] * $sale['unit_price'];
 
                 $medicine = $sale['medicine_id'] ? Medicine::find($sale['medicine_id']) : null;
                 
-                // Calculate FIFO cost if medicine is available
+                // Calculate purchase price using inventory valuation method with detailed breakdown
                 $purchasePrice = 0;
                 $totalCost = 0;
-                if ($medicine) {
-                    $fifoResult = FIFOCostService::calculateFIFOCost($medicine, $sale['quantity'], now());
-                    $purchasePrice = $fifoResult['purchase_price'];
-                    $totalCost = $fifoResult['total_cost'];
+                $cogsBreakdown = null;
+                
+                if ($medicine && $sale['medicine_id']) {
+                    $cogsResult = $valuationService->calculateCostOfGoodsSoldWithBreakdown(
+                        $medicine->id, 
+                        $sale['quantity'], 
+                        now()
+                    );
+                    $totalCost = $cogsResult['total_cost'];
+                    $cogsBreakdown = $cogsResult['breakdown'];
+                    $purchasePrice = $sale['quantity'] > 0 ? ($totalCost / $sale['quantity']) : 0;
+                } else {
+                    // Fallback to medicine cost if no medicine_id
+                    $purchasePrice = $medicine ? ($medicine->cost ?? $medicine->average_purchase_price ?? 0) : 0;
+                    $totalCost = $purchasePrice * $sale['quantity'];
                 }
                 
                 $pharmacySale = PharmacySale::create([
@@ -434,6 +443,7 @@ class PharmacistController extends Controller
                     'total_amount' => $saleAmount,
                     'total_cost' => $totalCost,
                     'profit' => $saleAmount - $totalCost,
+                    'cogs_breakdown' => $cogsBreakdown,
                     'financial_account_id' => $paymentMethod === 'direct_payment' ? $validated['financial_account_id'] : null,
                     'notes' => $sale['notes'] ?? null,
                     'sold_at' => now(),
@@ -587,348 +597,141 @@ class PharmacistController extends Controller
     }
 
     /**
+     * Export Sales Report to PDF
+     */
+    /**
      * Profit Report
      */
     public function profitReport(Request $request)
     {
-        $fromDate = $request->input('from_date');
-        $toDate = $request->input('to_date');
-        $search = $request->input('search');
+        $fromDate = $request->input('from_date', Carbon::now()->startOfMonth()->format('Y-m-d'));
+        $toDate = $request->input('to_date', Carbon::now()->format('Y-m-d'));
+        $search = $request->input('search', '');
 
-        // CRITICAL: Only show PAID sales
-        // Build query step by step to avoid column reference issues
+        $fromDateTime = Carbon::parse($fromDate)->startOfDay();
+        $toDateTime = Carbon::parse($toDate)->endOfDay();
+
+        // Build base query for sales in the date range
+        $baseQuery = PharmacySale::whereBetween('sold_at', [$fromDateTime, $toDateTime])
+            ->with('medicine');
         
-        // Step 1: Get paid invoice IDs
-        $paidInvoiceIds = \App\Models\PharmacyInvoice::where('payment_status', 'paid')
-            ->pluck('id')
-            ->toArray();
-        
-        // Step 2: Get paid prescription IDs from pharmacy invoices
-        // Prescriptions don't have payment_status, so we get it from pharmacy_invoices
-        $paidPrescriptionIds = \App\Models\PharmacyInvoice::where('payment_status', 'paid')
-            ->whereNotNull('prescription_id')
-            ->pluck('prescription_id')
-            ->toArray();
-
-        // Step 3: Build the main query
-        $query = PharmacySale::with(['medicine', 'pharmacist', 'invoice.customer', 'patient', 'financialAccount']);
-
-        // Filter by payment status - using IDs to avoid column reference issues
-        $query->where(function($q) use ($paidInvoiceIds, $paidPrescriptionIds) {
-            // Walk-in sales are always paid (they have financial_account_id and are cash sales)
-            $q->where('sale_type', 'walk-in')
-              ->whereNotNull('financial_account_id')
-            // Paid invoices - check if invoice_id is in paid invoice IDs
-            ->orWhere(function($invoiceQ) use ($paidInvoiceIds) {
-                $invoiceQ->where('sale_type', 'invoice')
-                         ->whereIn('invoice_id', $paidInvoiceIds);
-            })
-            // Paid prescriptions - check if prescription_id is in paid prescription IDs
-            ->orWhere(function($prescriptionQ) use ($paidPrescriptionIds) {
-                $prescriptionQ->where('sale_type', 'prescription')
-                             ->whereIn('prescription_id', $paidPrescriptionIds);
-            });
-        });
-
-        // Filter by date range
-        if ($fromDate && $toDate) {
-            $query->whereBetween('sold_at', [
-                Carbon::parse($fromDate)->startOfDay(),
-                Carbon::parse($toDate)->endOfDay()
-            ]);
-        } else {
-            // Default to current month
-            $query->whereMonth('sold_at', Carbon::now()->month)
-                  ->whereYear('sold_at', Carbon::now()->year);
-        }
-
-        // Search
-        if ($search) {
-            $query->where(function($q) use ($search) {
-                $q->where('medicine_name', 'LIKE', "%{$search}%")
-                  ->orWhere('customer_name', 'LIKE', "%{$search}%")
-                  ->orWhereHas('medicine', function($medicineQuery) use ($search) {
-                      $medicineQuery->where('name', 'LIKE', "%{$search}%");
-                  });
+        // Apply search filter if provided
+        if (!empty($search)) {
+            $baseQuery->whereHas('medicine', function($q) use ($search) {
+                $q->where('name', 'LIKE', "%{$search}%");
             });
         }
+        
+        // Get all sales for calculations (not paginated) - use same query
+        $allSales = (clone $baseQuery)->get();
+        
+        // Paginate sales for display in table
+        $sales = $baseQuery->orderBy('sold_at', 'desc')->paginate(50);
+        
+        // Calculate total revenue (sum of all sale amounts)
+        $totalRevenue = $allSales->sum('total_amount');
 
-        $sales = $query->latest('sold_at')->paginate(50);
-
-        // Calculate profit totals - use FIFO to match Income Statement and Cost of Sales
-        // CRITICAL: Always recalculate using FIFO to ensure accuracy
-        $totalRevenue = $sales->sum('total_amount');
-        $totalCost = $sales->sum(function($sale) {
-            // Use FIFO calculation to match Income Statement
-            if ($sale->medicine_id && $sale->medicine && $sale->quantity > 0) {
-                try {
-                    $fifoResult = \App\Services\FIFOCostService::calculateFIFOCost(
-                        $sale->medicine,
-                        $sale->quantity,
-                        $sale->sold_at ?? now()
-                    );
-                    return $fifoResult['total_cost'];
-                } catch (\Exception $e) {
-                    \Log::error('FIFO calculation failed for sale ' . $sale->id . ': ' . $e->getMessage());
-                    // Fallback to stored values
-                    if ($sale->total_cost !== null && $sale->total_cost > 0) {
-                        return (float)$sale->total_cost;
-                    } elseif ($sale->purchase_price && $sale->quantity) {
-                        return $sale->purchase_price * $sale->quantity;
-                    }
-                    return 0;
-                }
-            } elseif ($sale->total_cost !== null && $sale->total_cost > 0) {
-                // Fallback: Use stored total_cost if medicine not available
-                return (float)$sale->total_cost;
-            } elseif ($sale->purchase_price && $sale->quantity) {
-                // Fallback: Calculate from stored purchase_price
-                return $sale->purchase_price * $sale->quantity;
+        // CRITICAL: Use STORED total_cost from sales (calculated at sale time using FIFO/LIFO)
+        // DO NOT recalculate - this ensures consistency with accounting records
+        // COGS was already calculated and stored when the sale occurred
+        $totalCost = $allSales->sum(function($sale) {
+            // Priority 1: Use stored total_cost (most accurate, calculated at sale time)
+            if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                return floatval($sale->total_cost);
+            }
+            // Priority 2: Calculate from stored purchase_price
+            elseif ($sale->purchase_price !== null && $sale->purchase_price > 0 && $sale->quantity > 0) {
+                return floatval($sale->purchase_price) * floatval($sale->quantity);
+            }
+            // Priority 3: Fallback to medicine cost (should not happen if sale was processed correctly)
+            elseif ($sale->medicine) {
+                $purchasePrice = floatval($sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0);
+                return $purchasePrice * floatval($sale->quantity);
             }
             return 0;
         });
+
+        // Calculate profit from stored COGS
         $totalProfit = $totalRevenue - $totalCost;
+        
+        // Also calculate profit margin
         $profitMargin = $totalRevenue > 0 ? ($totalProfit / $totalRevenue) * 100 : 0;
 
-        // Daily/Monthly/Yearly profit (only PAID sales) - use FIFO to match Income Statement
-        $dailyProfit = PharmacySale::with('medicine')
-            ->whereDate('sold_at', Carbon::today())
-            ->where(function($q) use ($paidInvoiceIds, $paidPrescriptionIds) {
-                $q->where('sale_type', 'walk-in')
-                  ->whereNotNull('financial_account_id')
-                ->orWhere(function($invoiceQ) use ($paidInvoiceIds) {
-                    $invoiceQ->where('sale_type', 'invoice')
-                             ->whereIn('invoice_id', $paidInvoiceIds);
-                })
-                ->orWhere(function($prescriptionQ) use ($paidPrescriptionIds) {
-                    $prescriptionQ->where('sale_type', 'prescription')
-                                 ->whereIn('prescription_id', $paidPrescriptionIds);
-                });
-            })
-            ->get()
-            ->sum(function($sale) {
-                // Use FIFO calculation to match Income Statement
-                $cost = 0;
-                if ($sale->medicine_id && $sale->medicine && $sale->quantity > 0) {
-                    try {
-                        $fifoResult = \App\Services\FIFOCostService::calculateFIFOCost(
-                            $sale->medicine,
-                            $sale->quantity,
-                            $sale->sold_at ?? now()
-                        );
-                        $cost = $fifoResult['total_cost'];
-                    } catch (\Exception $e) {
-                        // Fallback to stored values
-                        if ($sale->total_cost !== null && $sale->total_cost > 0) {
-                            $cost = (float)$sale->total_cost;
-                        } elseif ($sale->purchase_price && $sale->quantity) {
-                            $cost = $sale->purchase_price * $sale->quantity;
-                        }
-                    }
-                } elseif ($sale->total_cost !== null && $sale->total_cost > 0) {
-                    $cost = (float)$sale->total_cost;
-                } elseif ($sale->purchase_price && $sale->quantity) {
-                    $cost = $sale->purchase_price * $sale->quantity;
-                }
-                return ($sale->total_amount ?? 0) - $cost;
-            });
+        // Daily profit (today) - Use stored total_cost ONLY (NO recalculation)
+        $todaySales = PharmacySale::whereDate('sold_at', Carbon::today())->get();
+        $todayRevenue = $todaySales->sum('total_amount');
+        $todayCost = $todaySales->sum('total_cost'); // Use stored total_cost (calculated at sale time)
+        $dailyProfit = $todayRevenue - $todayCost;
 
-        $monthlyProfit = PharmacySale::with('medicine')
-            ->whereMonth('sold_at', Carbon::now()->month)
+        // Monthly profit (this month) - Use stored total_cost ONLY (NO recalculation)
+        $monthlySales = PharmacySale::whereMonth('sold_at', Carbon::now()->month)
             ->whereYear('sold_at', Carbon::now()->year)
-            ->where(function($q) use ($paidInvoiceIds, $paidPrescriptionIds) {
-                $q->where('sale_type', 'walk-in')
-                  ->whereNotNull('financial_account_id')
-                ->orWhere(function($invoiceQ) use ($paidInvoiceIds) {
-                    $invoiceQ->where('sale_type', 'invoice')
-                             ->whereIn('invoice_id', $paidInvoiceIds);
-                })
-                ->orWhere(function($prescriptionQ) use ($paidPrescriptionIds) {
-                    $prescriptionQ->where('sale_type', 'prescription')
-                                 ->whereIn('prescription_id', $paidPrescriptionIds);
-                });
-            })
-            ->get()
-            ->sum(function($sale) {
-                // Use FIFO calculation to match Income Statement
-                $cost = 0;
-                if ($sale->medicine_id && $sale->medicine && $sale->quantity > 0) {
-                    try {
-                        $fifoResult = \App\Services\FIFOCostService::calculateFIFOCost(
-                            $sale->medicine,
-                            $sale->quantity,
-                            $sale->sold_at ?? now()
-                        );
-                        $cost = $fifoResult['total_cost'];
-                    } catch (\Exception $e) {
-                        // Fallback to stored values
-                        if ($sale->total_cost !== null && $sale->total_cost > 0) {
-                            $cost = (float)$sale->total_cost;
-                        } elseif ($sale->purchase_price && $sale->quantity) {
-                            $cost = $sale->purchase_price * $sale->quantity;
-                        }
-                    }
-                } elseif ($sale->total_cost !== null && $sale->total_cost > 0) {
-                    $cost = (float)$sale->total_cost;
-                } elseif ($sale->purchase_price && $sale->quantity) {
-                    $cost = $sale->purchase_price * $sale->quantity;
-                }
-                return ($sale->total_amount ?? 0) - $cost;
-            });
+            ->get();
+        $monthlyRevenue = $monthlySales->sum('total_amount');
+        $monthlyCost = $monthlySales->sum('total_cost'); // Use stored total_cost (calculated at sale time)
+        $monthlyProfit = $monthlyRevenue - $monthlyCost;
 
-        $yearlyProfit = PharmacySale::with('medicine')
-            ->whereYear('sold_at', Carbon::now()->year)
-            ->where(function($q) use ($paidInvoiceIds, $paidPrescriptionIds) {
-                $q->where('sale_type', 'walk-in')
-                  ->whereNotNull('financial_account_id')
-                ->orWhere(function($invoiceQ) use ($paidInvoiceIds) {
-                    $invoiceQ->where('sale_type', 'invoice')
-                             ->whereIn('invoice_id', $paidInvoiceIds);
-                })
-                ->orWhere(function($prescriptionQ) use ($paidPrescriptionIds) {
-                    $prescriptionQ->where('sale_type', 'prescription')
-                                 ->whereIn('prescription_id', $paidPrescriptionIds);
-                });
-            })
-            ->get()
-            ->sum(function($sale) {
-                // Use FIFO calculation to match Income Statement
-                $cost = 0;
-                if ($sale->medicine_id && $sale->medicine && $sale->quantity > 0) {
-                    try {
-                        $fifoResult = \App\Services\FIFOCostService::calculateFIFOCost(
-                            $sale->medicine,
-                            $sale->quantity,
-                            $sale->sold_at ?? now()
-                        );
-                        $cost = $fifoResult['total_cost'];
-                    } catch (\Exception $e) {
-                        // Fallback to stored values
-                        if ($sale->total_cost !== null && $sale->total_cost > 0) {
-                            $cost = (float)$sale->total_cost;
-                        } elseif ($sale->purchase_price && $sale->quantity) {
-                            $cost = $sale->purchase_price * $sale->quantity;
-                        }
-                    }
-                } elseif ($sale->total_cost !== null && $sale->total_cost > 0) {
-                    $cost = (float)$sale->total_cost;
-                } elseif ($sale->purchase_price && $sale->quantity) {
-                    $cost = $sale->purchase_price * $sale->quantity;
-                }
-                return ($sale->total_amount ?? 0) - $cost;
-            });
+        // Yearly profit (this year) - Use stored total_cost ONLY (NO recalculation)
+        $yearlySales = PharmacySale::whereYear('sold_at', Carbon::now()->year)->get();
+        $yearlyRevenue = $yearlySales->sum('total_amount');
+        $yearlyCost = $yearlySales->sum('total_cost'); // Use stored total_cost (calculated at sale time)
+        $yearlyProfit = $yearlyRevenue - $yearlyCost;
 
         return view('pharmacist.profit-report', compact(
-            'sales',
-            'fromDate',
-            'toDate',
-            'search',
             'totalRevenue',
             'totalCost',
             'totalProfit',
             'profitMargin',
             'dailyProfit',
             'monthlyProfit',
-            'yearlyProfit'
+            'yearlyProfit',
+            'fromDate',
+            'toDate',
+            'search',
+            'sales'
         ));
     }
 
     /**
-     * Export Profit Report to PDF
+     * Export Profit Report PDF
      */
     public function exportProfitReportPDF(Request $request)
     {
-        $fromDate = $request->input('from_date');
-        $toDate = $request->input('to_date');
+        $fromDate = $request->input('from_date', Carbon::now()->startOfMonth()->format('Y-m-d'));
+        $toDate = $request->input('to_date', Carbon::now()->format('Y-m-d'));
 
-        // Get paid invoice IDs (same logic as profitReport)
-        $paidInvoiceIds = \App\Models\PharmacyInvoice::where('payment_status', 'paid')
-            ->pluck('id')
-            ->toArray();
-        
-        $paidPrescriptionIds = \App\Models\PharmacyInvoice::where('payment_status', 'paid')
-            ->whereNotNull('prescription_id')
-            ->pluck('prescription_id')
-            ->toArray();
+        $fromDateTime = Carbon::parse($fromDate)->startOfDay();
+        $toDateTime = Carbon::parse($toDate)->endOfDay();
 
-        $query = PharmacySale::with(['medicine', 'pharmacist', 'invoice.customer', 'patient', 'financialAccount']);
+        $sales = PharmacySale::whereBetween('sold_at', [$fromDateTime, $toDateTime])
+            ->with('medicine')
+            ->get();
 
-        // Filter by payment status - using IDs to avoid column reference issues
-        $query->where(function($q) use ($paidInvoiceIds, $paidPrescriptionIds) {
-            $q->where('sale_type', 'walk-in')
-              ->whereNotNull('financial_account_id')
-            ->orWhere(function($invoiceQ) use ($paidInvoiceIds) {
-                $invoiceQ->where('sale_type', 'invoice')
-                         ->whereIn('invoice_id', $paidInvoiceIds);
-            })
-            ->orWhere(function($prescriptionQ) use ($paidPrescriptionIds) {
-                $prescriptionQ->where('sale_type', 'prescription')
-                             ->whereIn('prescription_id', $paidPrescriptionIds);
-            });
-        });
-
-        if ($fromDate && $toDate) {
-            $query->whereBetween('sold_at', [
-                Carbon::parse($fromDate)->startOfDay(),
-                Carbon::parse($toDate)->endOfDay()
-            ]);
-        } else {
-            $query->whereMonth('sold_at', Carbon::now()->month)
-                  ->whereYear('sold_at', Carbon::now()->year);
+        $totalRevenue = $sales->sum('total_amount');
+        $totalCost = 0;
+        foreach ($sales as $sale) {
+            if ($sale->medicine) {
+                $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
+                $totalCost += $purchasePrice * $sale->quantity;
+            }
         }
 
-        $sales = $query->latest('sold_at')->get();
-
-        // Calculate profit totals - use FIFO to match Income Statement
-        $totalRevenue = $sales->sum('total_amount');
-        $totalCost = $sales->sum(function($sale) {
-            // Use FIFO calculation to match Income Statement
-            if ($sale->medicine_id && $sale->medicine && $sale->quantity > 0) {
-                try {
-                    $fifoResult = \App\Services\FIFOCostService::calculateFIFOCost(
-                        $sale->medicine,
-                        $sale->quantity,
-                        $sale->sold_at ?? now()
-                    );
-                    return $fifoResult['total_cost'];
-                } catch (\Exception $e) {
-                    \Log::error('FIFO calculation failed for sale ' . $sale->id . ': ' . $e->getMessage());
-                    // Fallback to stored values
-                    if ($sale->total_cost !== null && $sale->total_cost > 0) {
-                        return (float)$sale->total_cost;
-                    } elseif ($sale->purchase_price && $sale->quantity) {
-                        return $sale->purchase_price * $sale->quantity;
-                    }
-                    return 0;
-                }
-            } elseif ($sale->total_cost !== null && $sale->total_cost > 0) {
-                return (float)$sale->total_cost;
-            } elseif ($sale->purchase_price && $sale->quantity) {
-                return $sale->purchase_price * $sale->quantity;
-            }
-            return 0;
-        });
         $totalProfit = $totalRevenue - $totalCost;
         $profitMargin = $totalRevenue > 0 ? ($totalProfit / $totalRevenue) * 100 : 0;
 
         $pdf = PDF::loadView('pharmacist.profit-report-pdf', compact(
-            'sales',
-            'fromDate',
-            'toDate',
             'totalRevenue',
             'totalCost',
             'totalProfit',
-            'profitMargin'
-        ))->setPaper('a4', 'landscape');
+            'profitMargin',
+            'fromDate',
+            'toDate',
+            'sales'
+        ));
 
-        $filename = 'profit-report-' . ($fromDate ? Carbon::parse($fromDate)->format('Y-m-d') : '') . 
-                    ($toDate ? '-' . Carbon::parse($toDate)->format('Y-m-d') : '') . '.pdf';
-        return $pdf->stream($filename);
+        return $pdf->download('profit-report-' . $fromDate . '-to-' . $toDate . '.pdf');
     }
 
-    /**
-     * Export Sales Report to PDF
-     */
     public function exportSalesPDF(Request $request)
     {
         $year = $request->input('year', Carbon::now()->year);
@@ -964,7 +767,7 @@ class PharmacistController extends Controller
         ))->setPaper('a4', 'landscape');
 
         $filename = 'pharmacy-sales-report-' . $year . ($month ? '-' . str_pad($month, 2, '0', STR_PAD_LEFT) : '') . '.pdf';
-        return $pdf->stream($filename);
+        return $pdf->download($filename);
     }
 
     /**
@@ -1045,9 +848,7 @@ class PharmacistController extends Controller
             ->orderBy('name')
             ->get();
         
-        $customers = \App\Models\PharmacyCustomer::orderBy('name')->get();
-        
-        return view('pharmacist.invoice-sale-create', compact('medicines', 'customers'));
+        return view('pharmacist.invoice-sale-create', compact('medicines'));
     }
 
     /**
@@ -1056,7 +857,6 @@ class PharmacistController extends Controller
     public function processInvoiceSale(Request $request)
     {
         $validated = $request->validate([
-            'customer_id' => 'nullable|exists:pharmacy_customers,id',
             'customer_name' => 'required|string|max:255',
             'customer_phone' => 'required|string|max:20',
             'items' => 'required|array|min:1',
@@ -1117,7 +917,6 @@ class PharmacistController extends Controller
             $invoice = PharmacyInvoice::create([
                 'sale_type' => 'invoice',
                 'patient_id' => null,
-                'customer_id' => $validated['customer_id'] ?? null,
                 'customer_name' => $validated['customer_name'],
                 'customer_phone' => $validated['customer_phone'],
                 'items' => $items,
@@ -1135,17 +934,20 @@ class PharmacistController extends Controller
             ]);
 
             // Create sales records and transactions, update stock
+            $valuationService = new \App\Services\InventoryValuationService();
+            
             foreach ($items as $item) {
                 $medicine = Medicine::findOrFail($item['medicine_id']);
                 
-                // Get purchase price using FIFO for profit calculation
-                $fifoResult = FIFOCostService::calculateFIFOCost($medicine, $item['quantity'], now());
-                $purchasePrice = $fifoResult['purchase_price'];
-                $sellingPrice = $item['unit_price'];
-                $quantity = $item['quantity'];
-                $totalCost = $fifoResult['total_cost'];
-                $totalSale = $sellingPrice * $quantity;
-                $profit = $totalSale - $totalCost;
+                // Calculate purchase price using inventory valuation method with detailed breakdown
+                // CRITICAL: FIFO/LIFO is triggered ONLY at sale time, NOT at purchase time
+                $cogsResult = $valuationService->calculateCostOfGoodsSoldWithBreakdown(
+                    $medicine->id, 
+                    $item['quantity'], 
+                    now()
+                );
+                $totalCost = $cogsResult['total_cost'];
+                $purchasePrice = $item['quantity'] > 0 ? ($totalCost / $item['quantity']) : 0;
                 
                 // Create sale record (no financial_account_id for invoice sales)
                 PharmacySale::create([
@@ -1159,12 +961,13 @@ class PharmacistController extends Controller
                     'medicine_id' => $medicine->id,
                     'type_of_medicine_id' => $medicine->type_of_medicine_id,
                     'medicine_name' => $item['medicine_name'],
-                    'quantity' => $quantity,
-                    'unit_price' => $sellingPrice,
+                    'quantity' => $item['quantity'],
+                    'unit_price' => $item['unit_price'],
                     'purchase_price' => $purchasePrice,
-                    'total_amount' => $totalSale,
-                    'total_cost' => $totalCost,
-                    'profit' => $profit,
+                    'total_amount' => $item['total'],
+                    'total_cost' => $totalCost, // Stored COGS calculated using FIFO/LIFO at sale time
+                    'profit' => $item['total'] - $totalCost,
+                    'cogs_breakdown' => $cogsResult['breakdown'], // Store detailed breakdown for audit
                     'sold_at' => now(),
                     'notes' => $validated['notes'] ?? null,
                 ]);
@@ -1221,13 +1024,11 @@ class PharmacistController extends Controller
             ->orderBy('name')
             ->get();
         
-        $customers = \App\Models\PharmacyCustomer::orderBy('name')->get();
-        
         $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->orderBy('account_name')
             ->get();
         
-        return view('pharmacist.invoice-sale-edit', compact('invoice', 'medicines', 'customers', 'financialAccounts'));
+        return view('pharmacist.invoice-sale-edit', compact('invoice', 'medicines', 'financialAccounts'));
     }
 
     /**
@@ -1243,7 +1044,6 @@ class PharmacistController extends Controller
 
         $validated = $request->validate([
             // Note: financial_account_id removed - invoices are credit sales
-            'customer_id' => 'nullable|exists:pharmacy_customers,id',
             'customer_name' => 'required|string|max:255',
             'customer_phone' => 'required|string|max:20',
             'items' => 'required|array|min:1',
@@ -1290,7 +1090,6 @@ class PharmacistController extends Controller
 
             // Update invoice (no financial_account_id for credit invoices)
             $invoice->update([
-                'customer_id' => $validated['customer_id'] ?? null,
                 'customer_name' => $validated['customer_name'],
                 'customer_phone' => $validated['customer_phone'],
                 'items' => $items,
@@ -1319,17 +1118,20 @@ class PharmacistController extends Controller
             PharmacyTransaction::where('notes', 'LIKE', "%Invoice sale to {$invoice->customer_name}%")->delete();
 
             // Create new sales and transactions
+            $valuationService = new \App\Services\InventoryValuationService();
+            
             foreach ($items as $item) {
                 $medicine = Medicine::findOrFail($item['medicine_id']);
                 
-                // Get purchase price using FIFO for profit calculation
-                $fifoResult = FIFOCostService::calculateFIFOCost($medicine, $item['quantity'], now());
-                $purchasePrice = $fifoResult['purchase_price'];
-                $sellingPrice = $item['unit_price'];
-                $quantity = $item['quantity'];
-                $totalCost = $fifoResult['total_cost'];
-                $totalSale = $sellingPrice * $quantity;
-                $profit = $totalSale - $totalCost;
+                // Calculate purchase price using inventory valuation method with detailed breakdown
+                // CRITICAL: FIFO/LIFO is triggered ONLY at sale time, NOT at purchase time
+                $cogsResult = $valuationService->calculateCostOfGoodsSoldWithBreakdown(
+                    $medicine->id, 
+                    $item['quantity'], 
+                    now()
+                );
+                $totalCost = $cogsResult['total_cost'];
+                $purchasePrice = $item['quantity'] > 0 ? ($totalCost / $item['quantity']) : 0;
                 
                 // Create sale record (no financial_account_id for invoice sales)
                 PharmacySale::create([
@@ -1343,12 +1145,13 @@ class PharmacistController extends Controller
                     'medicine_id' => $medicine->id,
                     'type_of_medicine_id' => $medicine->type_of_medicine_id,
                     'medicine_name' => $item['medicine_name'],
-                    'quantity' => $quantity,
-                    'unit_price' => $sellingPrice,
+                    'quantity' => $item['quantity'],
+                    'unit_price' => $item['unit_price'],
                     'purchase_price' => $purchasePrice,
-                    'total_amount' => $totalSale,
-                    'total_cost' => $totalCost,
-                    'profit' => $profit,
+                    'total_amount' => $item['total'],
+                    'total_cost' => $totalCost, // Stored COGS calculated using FIFO/LIFO at sale time
+                    'profit' => $item['total'] - $totalCost,
+                    'cogs_breakdown' => $cogsResult['breakdown'], // Store detailed breakdown for audit
                     'sold_at' => now(),
                     'notes' => $validated['notes'] ?? null,
                 ]);
@@ -1400,54 +1203,27 @@ class PharmacistController extends Controller
         }
 
         $sales = $query->orderBy('sold_at', 'desc')->paginate(20);
-        
-        // Calculate net quantities and amounts after returns for each sale
-        $sales->getCollection()->transform(function($sale) {
-            $totalReturnedQty = $sale->returns()->sum('quantity');
-            $totalReturnedAmount = $sale->returns()->sum('total_amount');
-            $totalReturnedCost = $sale->returns()->sum('total_cost');
-            
-            $sale->net_quantity = max(0, $sale->quantity - $totalReturnedQty);
-            $sale->net_amount = max(0, $sale->total_amount - $totalReturnedAmount);
-            $sale->net_cost = max(0, ($sale->total_cost ?? 0) - $totalReturnedCost);
-            $sale->net_profit = $sale->net_amount - $sale->net_cost;
-            $sale->returned_quantity = $totalReturnedQty;
-            $sale->returned_amount = $totalReturnedAmount;
-            
-            return $sale;
-        });
 
-        // Statistics - Calculate net amounts after returns
-        $dailySales = PharmacySale::walkInSales()
+        // Statistics
+        $dailyTotal = PharmacySale::walkInSales()
             ->whereDate('sold_at', Carbon::today())
-            ->with('returns')
-            ->get();
+            ->sum('total_amount');
         
-        $dailyTotal = $dailySales->sum(function($sale) {
-            $returnedAmount = $sale->returns()->sum('total_amount');
-            return max(0, $sale->total_amount - $returnedAmount);
-        });
+        $dailyCount = PharmacySale::walkInSales()
+            ->whereDate('sold_at', Carbon::today())
+            ->count();
         
-        $dailyCount = $dailySales->count();
-        
-        $monthlySales = PharmacySale::walkInSales()
+        $monthlyTotal = PharmacySale::walkInSales()
             ->whereMonth('sold_at', Carbon::now()->month)
             ->whereYear('sold_at', Carbon::now()->year)
-            ->with('returns')
-            ->get();
+            ->sum('total_amount');
         
-        $monthlyTotal = $monthlySales->sum(function($sale) {
-            $returnedAmount = $sale->returns()->sum('total_amount');
-            return max(0, $sale->total_amount - $returnedAmount);
-        });
+        $monthlyCount = PharmacySale::walkInSales()
+            ->whereMonth('sold_at', Carbon::now()->month)
+            ->whereYear('sold_at', Carbon::now()->year)
+            ->count();
         
-        $monthlyCount = $monthlySales->count();
-        
-        $allSales = PharmacySale::walkInSales()->with('returns')->get();
-        $totalSales = $allSales->sum(function($sale) {
-            $returnedAmount = $sale->returns()->sum('total_amount');
-            return max(0, $sale->total_amount - $returnedAmount);
-        });
+        $totalSales = PharmacySale::walkInSales()->sum('total_amount');
 
         return view('pharmacist.walk-in-sales-list', compact(
             'sales',
@@ -1528,16 +1304,20 @@ class PharmacistController extends Controller
             $previousBalance = $financialAccount->current_balance;
 
             // Create sales records and transactions, update stock (NO INVOICE for walk-in)
+            $valuationService = new \App\Services\InventoryValuationService();
             $sales = [];
             $isFirstSale = true;
             foreach ($items as $item) {
                 $medicine = Medicine::findOrFail($item['medicine_id']);
                 
-                // Get purchase price using FIFO for profit calculation
-                $fifoResult = FIFOCostService::calculateFIFOCost($medicine, $item['quantity'], now());
-                $purchasePrice = $fifoResult['purchase_price'];
-                $totalCost = $fifoResult['total_cost'];
-                $profit = $item['total'] - $totalCost;
+                // Calculate purchase price using inventory valuation method with detailed breakdown
+                $cogsResult = $valuationService->calculateCostOfGoodsSoldWithBreakdown(
+                    $medicine->id, 
+                    $item['quantity'], 
+                    now()
+                );
+                $totalCost = $cogsResult['total_cost'];
+                $purchasePrice = $item['quantity'] > 0 ? ($totalCost / $item['quantity']) : 0;
                 
                 // Create sale record (walk-in = no invoice)
                 // Store discount only on the first sale record
@@ -1553,7 +1333,8 @@ class PharmacistController extends Controller
                     'purchase_price' => $purchasePrice,
                     'total_amount' => $item['total'],
                     'total_cost' => $totalCost,
-                    'profit' => $profit,
+                    'profit' => $item['total'] - $totalCost,
+                    'cogs_breakdown' => $cogsResult['breakdown'],
                     'discount' => $isFirstSale ? $discount : 0, // Store discount only on first sale
                     'sold_at' => now(),
                     'notes' => $validated['notes'] ?? null,
@@ -1630,6 +1411,15 @@ class PharmacistController extends Controller
 
         $sale->load('financialAccount');
 
+        // Get valuation method
+        $valuationMethod = \App\Services\InventoryValuationService::getValuationMethod();
+        $methodLabels = [
+            'fifo' => 'FIFO',
+            'lifo' => 'LIFO',
+            'weighted_average' => 'Weighted Average',
+            'specific_identification' => 'Specific Identification',
+        ];
+        
         return response()->json([
             'id' => $sale->id,
             'sold_at' => $sale->sold_at->format('M d, Y h:i A'),
@@ -1637,7 +1427,12 @@ class PharmacistController extends Controller
             'quantity' => $sale->quantity,
             'unit_price' => floatval($sale->unit_price),
             'total_amount' => floatval($sale->total_amount),
+            'purchase_price' => floatval($sale->purchase_price ?? 0),
+            'total_cost' => floatval($sale->total_cost ?? 0),
+            'profit' => floatval($sale->profit ?? 0),
             'discount' => floatval($sale->discount ?? 0),
+            'cogs_breakdown' => $sale->cogs_breakdown ?? [],
+            'valuation_method' => $methodLabels[$valuationMethod] ?? $valuationMethod,
             'notes' => $sale->notes,
             'pharmacist' => $sale->pharmacist->name,
             'account' => $sale->financialAccount ? $sale->financialAccount->account_name : null,
@@ -1685,224 +1480,50 @@ class PharmacistController extends Controller
         try {
             $medicine = Medicine::findOrFail($validated['medicine_id']);
             
-            // Get old values for reversal
-            $oldQuantity = $sale->quantity;
-            $oldMedicineId = $sale->medicine_id;
-            $oldTotal = $sale->total_amount;
-            $oldFinancialAccountId = $sale->financial_account_id;
+            // Calculate new total
+            $newTotal = $validated['quantity'] * $validated['unit_price'];
             
-            // Calculate new values
-            $newQuantity = $validated['quantity'];
-            $newUnitPrice = $validated['unit_price'];
-            $newTotal = $newQuantity * $newUnitPrice;
-            
-            // Get purchase price using FIFO for profit calculation
-            $fifoResult = FIFOCostService::calculateFIFOCost($medicine, $newQuantity, $sale->sold_at ?? now());
-            $purchasePrice = $fifoResult['purchase_price'];
-            $newTotalCost = $fifoResult['total_cost'];
-            $newProfit = $newTotal - $newTotalCost;
-            
-            // STEP 1: Handle financial account and transaction
-            $oldAccount = null;
-            $oldTransaction = null;
-            $accountChanged = ($oldFinancialAccountId != $validated['financial_account_id']);
-            
-            // Find existing financial transaction for this sale
-            if ($oldFinancialAccountId) {
-                $oldAccount = \App\Models\FinancialAccount::find($oldFinancialAccountId);
-                if ($oldAccount) {
-                    // Find transaction linked to this specific sale
-                    $oldTransaction = \App\Models\FinancialTransaction::where('financial_account_id', $oldFinancialAccountId)
-                        ->where('source_type', 'App\\Models\\PharmacySale')
-                        ->where('source_id', $sale->id)
-                        ->where('transaction_type', 'income')
-                        ->first();
-                    
-                    // If not found, might be linked to first sale in a multi-item sale - search by account and notes
-                    if (!$oldTransaction && $oldAccount) {
-                        $oldTransaction = \App\Models\FinancialTransaction::where('financial_account_id', $oldFinancialAccountId)
-                            ->where('source_type', 'App\\Models\\PharmacySale')
-                            ->where('transaction_type', 'income')
-                            ->where(function($q) use ($sale) {
-                                $q->where('source_id', $sale->id)
-                                  ->orWhere('notes', 'LIKE', '%Sale IDs: ' . $sale->id . '%');
-                            })
-                            ->first();
-                    }
-                    
-                    // Reverse old transaction if found
-                    if ($oldTransaction) {
-                        // Debit the old account to reverse the old amount
-                        $oldAccount->debit($oldTotal);
-                        
-                        // If account changed, delete old transaction (will create new one)
-                        // If same account, update existing transaction
-                        if ($accountChanged) {
-                            $oldTransaction->delete();
-                            $oldTransaction = null; // Will create new one below
-                        }
-                    }
-                }
-            }
-            
-            // STEP 2: Update inventory stock BEFORE updating sale record
-            if ($oldMedicineId != $validated['medicine_id']) {
-                // Medicine changed - restore old, deduct new
-                if ($oldMedicineId) {
-                    $oldMedicine = Medicine::find($oldMedicineId);
+            // Update stock if medicine changed or quantity changed
+            if ($sale->medicine_id != $validated['medicine_id'] || $sale->quantity != $validated['quantity']) {
+                // Restore old stock
+                if ($sale->medicine_id) {
+                    $oldMedicine = Medicine::find($sale->medicine_id);
                     if ($oldMedicine) {
-                        $oldMedicine->updateStock($oldQuantity, 'IN');
+                        $oldMedicine->stock_quantity += $sale->quantity;
+                        $oldMedicine->save();
                     }
                 }
                 
-                // Check new stock availability (refresh medicine to get current stock)
-                $medicine->refresh();
-                if ($medicine->stock_quantity < $newQuantity) {
-                    DB::rollBack();
+                // Check new stock availability
+                if ($medicine->stock_quantity < $validated['quantity']) {
                     return back()->withErrors([
                         'quantity' => "Insufficient stock for {$medicine->name}. Available: {$medicine->stock_quantity}"
                     ])->withInput();
                 }
                 
                 // Deduct new stock
-                $medicine->updateStock($newQuantity, 'OUT');
-            } else {
-                // Same medicine, quantity changed
-                $quantityDifference = $newQuantity - $oldQuantity;
-                
-                // Refresh medicine to get current stock
-                $medicine->refresh();
-                
-                if ($quantityDifference > 0) {
-                    // Quantity increased - need to deduct more
-                    if ($medicine->stock_quantity < $quantityDifference) {
-                        DB::rollBack();
-                        return back()->withErrors([
-                            'quantity' => "Insufficient stock for {$medicine->name}. Available: {$medicine->stock_quantity}"
-                        ])->withInput();
-                    }
-                    $medicine->updateStock($quantityDifference, 'OUT');
-                } elseif ($quantityDifference < 0) {
-                    // Quantity decreased - restore stock
-                    $medicine->updateStock(abs($quantityDifference), 'IN');
-                }
+                $medicine->stock_quantity -= $validated['quantity'];
+                $medicine->save();
             }
-            
-            // STEP 3: Update sale record with new profit calculation using FIFO
-            $fifoResult = FIFOCostService::calculateFIFOCost($medicine, $newQuantity, $sale->sold_at ?? now());
-            $fifoPurchasePrice = $fifoResult['purchase_price'];
-            $fifoTotalCost = $fifoResult['total_cost'];
-            $fifoProfit = $newTotal - $fifoTotalCost;
-            $profitPercentage = $fifoTotalCost > 0 ? (($fifoProfit / $fifoTotalCost) * 100) : 0;
-            
+
+            // Update sale
             $sale->update([
                 'medicine_id' => $medicine->id,
                 'medicine_name' => $medicine->name,
-                'quantity' => $newQuantity,
-                'unit_price' => $newUnitPrice,
-                'purchase_price' => $fifoPurchasePrice,
+                'quantity' => $validated['quantity'],
+                'unit_price' => $validated['unit_price'],
                 'total_amount' => $newTotal,
-                'total_cost' => $fifoTotalCost,
-                'profit' => $fifoProfit,
-                'profit_percentage' => $profitPercentage,
                 'financial_account_id' => $validated['financial_account_id'],
                 'notes' => $validated['notes'] ?? null,
             ]);
-            
-            // STEP 4: Update or create pharmacy transaction
-            $pharmacyTransaction = PharmacyTransaction::where('medicine_id', $oldMedicineId)
-                ->where('transaction_type', 'OUT')
-                ->where(function($q) {
-                    $q->where('notes', 'LIKE', '%Walk-in%')
-                      ->orWhere('notes', 'LIKE', '%cash sale%');
-                })
-                ->whereDate('transaction_date', $sale->sold_at->toDateString())
-                ->orderBy('created_at', 'desc')
-                ->first();
-            
-            if ($pharmacyTransaction) {
-                $pharmacyTransaction->update([
-                    'medicine_id' => $medicine->id,
-                    'quantity' => $newQuantity,
-                    'unit_price' => $newUnitPrice,
-                    'total_amount' => $newTotal,
-                ]);
-            } else {
-                // Create new pharmacy transaction if not found
-                PharmacyTransaction::create([
-                    'medicine_id' => $medicine->id,
-                    'transaction_type' => 'OUT',
-                    'batch_number' => $medicine->batch_no ?? null,
-                    'quantity' => $newQuantity,
-                    'unit_price' => $newUnitPrice,
-                    'total_amount' => $newTotal,
-                    'created_by' => Auth::id(),
-                    'transaction_date' => $sale->sold_at ?? now(),
-                    'notes' => "Walk-in sale (Updated)",
-                ]);
-            }
-            
-            // STEP 5: Update or create financial transaction
-            $newAccount = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
-            
-            if ($oldTransaction && !$accountChanged) {
-                // Update existing transaction (same account)
-                $previousBalance = $newAccount->current_balance - $oldTransaction->amount;
-                $amountDifference = $newTotal - $oldTotal;
-                
-                if ($amountDifference != 0) {
-                    if ($amountDifference > 0) {
-                        $newAccount->credit($amountDifference);
-                    } else {
-                        $newAccount->debit(abs($amountDifference));
-                    }
-                }
-                
-                $newBalance = $newAccount->fresh()->current_balance;
-                
-                $oldTransaction->update([
-                    'amount' => $newTotal,
-                    'previous_balance' => $previousBalance,
-                    'new_balance' => $newBalance,
-                    'description' => 'Walk-in sale (Updated): ' . $medicine->name,
-                    'notes' => ($validated['notes'] ?? 'Walk-in sale updated') . ' | Updated by: ' . Auth::user()->name,
-                    'edited_by' => Auth::id(),
-                    'edited_at' => now(),
-                ]);
-            } else {
-                // Create new transaction (account changed or no existing transaction)
-                $previousBalance = $newAccount->current_balance;
-                $newAccount->credit($newTotal);
-                $newBalance = $newAccount->fresh()->current_balance;
-                
-                \App\Models\FinancialTransaction::create([
-                    'financial_account_id' => $validated['financial_account_id'],
-                    'transaction_type' => 'income',
-                    'source_type' => 'App\\Models\\PharmacySale',
-                    'source_id' => $sale->id,
-                    'amount' => $newTotal,
-                    'previous_balance' => $previousBalance,
-                    'new_balance' => $newBalance,
-                    'payment_method' => 'cash',
-                    'description' => 'Walk-in sale (Updated): ' . $medicine->name,
-                    'notes' => ($validated['notes'] ?? 'Walk-in sale updated') . ' | Updated by: ' . Auth::user()->name,
-                    'created_by' => Auth::id(),
-                    'status' => 'completed',
-                    'transaction_date' => $sale->sold_at ?? now(),
-                ]);
-            }
 
             DB::commit();
 
             return redirect()->route('pharmacist.walk-in-sale')
-                ->with('success', '✅ Walk-in sale updated successfully! Inventory, financial account, and profit recalculated.');
+                ->with('success', '✅ Walk-in sale updated successfully!');
 
         } catch (\Exception $e) {
             DB::rollBack();
-            \Log::error('Walk-in sale update failed: ' . $e->getMessage(), [
-                'sale_id' => $sale->id,
-                'trace' => $e->getTraceAsString()
-            ]);
             return back()->withErrors(['error' => 'Failed to update sale: ' . $e->getMessage()])->withInput();
         }
     }
@@ -2584,54 +2205,22 @@ class PharmacistController extends Controller
         $invoiceSales = PharmacyInvoice::getInvoiceSales($fromDate, $toDate); // Invoice sales
         $walkInSales = PharmacyInvoice::getWalkInSales($fromDate, $toDate); // Walk-in cash sales
 
-        // Inventory metrics - account for returns
+        // Inventory metrics
         $totalInQuantity = PharmacyTransaction::getInQuantity($fromDate, $toDate);
-        
-        // OUT quantity should be net of returns (returns add back to inventory)
-        $outQuantity = PharmacyTransaction::getOutQuantity($fromDate, $toDate);
-        $returnedQuantity = \App\Models\PharmacyReturn::whereBetween('returned_at', [$fromDate, $toDate])
-            ->sum('quantity');
-        $totalOutQuantity = max(0, $outQuantity - $returnedQuantity);
-        
+        $totalOutQuantity = PharmacyTransaction::getOutQuantity($fromDate, $toDate);
         $totalInAmount = PharmacyTransaction::getTotalInAmount($fromDate, $toDate);
-        
-        // OUT amount should be net of returns
-        $outAmount = PharmacyTransaction::getTotalOutAmount($fromDate, $toDate);
-        $returnedAmount = \App\Models\PharmacyReturn::whereBetween('returned_at', [$fromDate, $toDate])
-            ->sum('total_amount');
-        $totalOutAmount = max(0, $outAmount - $returnedAmount);
+        $totalOutAmount = PharmacyTransaction::getTotalOutAmount($fromDate, $toDate);
 
         // Top selling medicines - ensure dates are Carbon instances with proper boundaries
-        // Account for returns in calculations
         $fromDateForQuery = $fromDate instanceof \Carbon\Carbon ? $fromDate->copy()->startOfDay() : \Carbon\Carbon::parse($fromDate)->startOfDay();
         $toDateForQuery = $toDate instanceof \Carbon\Carbon ? $toDate->copy()->endOfDay() : \Carbon\Carbon::parse($toDate)->endOfDay();
         
-        $topSellingMedicines = PharmacySale::with('returns')
+        $topSellingMedicines = PharmacySale::select('medicine_name', 'medicine_id', DB::raw('SUM(quantity) as total_quantity'), DB::raw('SUM(total_amount) as total_revenue'))
             ->whereBetween('sold_at', [$fromDateForQuery, $toDateForQuery])
-            ->get()
-            ->groupBy(function($sale) {
-                return $sale->medicine_id . '_' . $sale->medicine_name;
-            })
-            ->map(function($sales, $key) {
-                $firstSale = $sales->first();
-                $totalQuantity = $sales->sum(function($sale) {
-                    $returnedQty = $sale->returns()->sum('quantity');
-                    return max(0, $sale->quantity - $returnedQty);
-                });
-                $totalRevenue = $sales->sum(function($sale) {
-                    $returnedAmount = $sale->returns()->sum('total_amount');
-                    return max(0, $sale->total_amount - $returnedAmount);
-                });
-                return (object)[
-                    'medicine_id' => $firstSale->medicine_id,
-                    'medicine_name' => $firstSale->medicine_name,
-                    'total_quantity' => $totalQuantity,
-                    'total_revenue' => $totalRevenue,
-                ];
-            })
-            ->sortByDesc('total_quantity')
-            ->take(10)
-            ->values();
+            ->groupBy('medicine_name', 'medicine_id')
+            ->orderByDesc('total_quantity')
+            ->limit(10)
+            ->get();
 
         // Low stock medicines
         $lowStockMedicines = Medicine::whereColumn('stock_quantity', '<=', 'min_stock_level')->get();
@@ -2691,96 +2280,13 @@ class PharmacistController extends Controller
      */
     public function downloadInvoicePDF(PharmacyInvoice $invoice)
     {
-        $invoice->load(['prescription', 'patient', 'pharmacist', 'customer', 'sales.medicine', 'payments.receivedBy']);
+        $invoice->load(['prescription', 'patient', 'pharmacist', 'sales.medicine', 'payments.receivedBy']);
         
         $pdf = PDF::loadView('pharmacist.invoice-pdf', compact('invoice'))
             ->setPaper('a4', 'portrait');
 
         $filename = 'invoice-' . $invoice->invoice_number . '.pdf';
-        return $pdf->stream($filename);
-    }
-
-    /**
-     * Print multiple invoices by date range
-     */
-    public function printMultipleInvoices(Request $request)
-    {
-        $validated = $request->validate([
-            'from_date' => 'required|date',
-            'to_date' => 'required|date|after_or_equal:from_date',
-        ]);
-
-        $fromDate = Carbon::parse($validated['from_date'])->startOfDay();
-        $toDate = Carbon::parse($validated['to_date'])->endOfDay();
-
-        $invoices = PharmacyInvoice::with(['pharmacist', 'patient', 'prescription.patient', 'customer', 'sales.medicine', 'payments'])
-            ->whereBetween('invoice_date', [$fromDate, $toDate])
-            ->orderBy('invoice_date')
-            ->get();
-
-        if ($invoices->isEmpty()) {
-            return back()->with('error', 'No invoices found for the selected date range.');
-        }
-
-        // Calculate grand total
-        $grandTotal = $invoices->sum('grand_total');
-
-        $pdf = PDF::loadView('pharmacist.invoices-multiple-pdf', compact('invoices', 'fromDate', 'toDate', 'grandTotal'))
-            ->setPaper('a4', 'portrait');
-
-        $filename = 'invoices-' . $fromDate->format('Y-m-d') . '-to-' . $toDate->format('Y-m-d') . '.pdf';
-        return $pdf->stream($filename);
-    }
-
-    /**
-     * Print multiple invoices for a single customer
-     */
-    public function printMultipleInvoicesByCustomer(Request $request)
-    {
-        $validated = $request->validate([
-            'customer_id' => 'required|exists:pharmacy_customers,id',
-            'from_date' => 'nullable|date',
-            'to_date' => 'nullable|date|after_or_equal:from_date',
-        ]);
-
-        $customer = \App\Models\PharmacyCustomer::findOrFail($validated['customer_id']);
-
-        $query = PharmacyInvoice::with(['pharmacist', 'patient', 'prescription.patient', 'customer', 'sales.medicine', 'payments'])
-            ->where(function($q) use ($customer) {
-                $q->where('customer_id', $customer->id)
-                  ->orWhere(function($q2) use ($customer) {
-                      $q2->where('customer_name', $customer->name)
-                         ->where('customer_phone', $customer->phone);
-                  });
-            });
-
-        // Apply date range filter if provided
-        if (!empty($validated['from_date']) && !empty($validated['to_date'])) {
-            $fromDate = Carbon::parse($validated['from_date'])->startOfDay();
-            $toDate = Carbon::parse($validated['to_date'])->endOfDay();
-            $query->whereBetween('invoice_date', [$fromDate, $toDate]);
-        }
-
-        $invoices = $query->orderBy('invoice_date', 'desc')->get();
-
-        if ($invoices->isEmpty()) {
-            return back()->with('error', 'No invoices found for this customer' . 
-                (!empty($validated['from_date']) ? ' in the selected date range' : '') . '.');
-        }
-
-        // Calculate grand total
-        $grandTotal = $invoices->sum('grand_total');
-        $totalPaid = $invoices->sum('amount_paid');
-        $totalBalance = $invoices->sum('balance');
-
-        $fromDate = !empty($validated['from_date']) ? Carbon::parse($validated['from_date']) : null;
-        $toDate = !empty($validated['to_date']) ? Carbon::parse($validated['to_date']) : null;
-
-        $pdf = PDF::loadView('pharmacist.invoices-customer-pdf', compact('invoices', 'customer', 'fromDate', 'toDate', 'grandTotal', 'totalPaid', 'totalBalance'))
-            ->setPaper('a4', 'portrait');
-
-        $filename = 'invoices-' . str_replace(' ', '-', $customer->name) . '-' . ($fromDate ? $fromDate->format('Y-m-d') : 'all') . '.pdf';
-        return $pdf->stream($filename);
+        return $pdf->download($filename);
     }
 
     /**
@@ -2804,14 +2310,8 @@ class PharmacistController extends Controller
             $query->where('sale_type', $request->sale_type);
         }
 
-        // Filter by payment status (supports single value or array for multiple statuses)
         if ($request->filled('payment_status')) {
-            $paymentStatus = $request->payment_status;
-            if (is_array($paymentStatus)) {
-                $query->whereIn('payment_status', $paymentStatus);
-            } else {
-                $query->where('payment_status', $paymentStatus);
-            }
+            $query->where('payment_status', $request->payment_status);
         }
 
         if ($request->filled('from_date') && $request->filled('to_date')) {
@@ -2847,14 +2347,10 @@ class PharmacistController extends Controller
             ->orderBy('account_name')
             ->get();
 
-        // Get customers for bulk print by customer
-        $customers = \App\Models\PharmacyCustomer::orderBy('name')->get();
-
         return view('pharmacist.invoices', compact(
             'invoices',
             'paidTotal',
             'paidCount',
-            'customers',
             'unpaidTotal',
             'unpaidCount',
             'partiallyPaidTotal',
@@ -3209,31 +2705,12 @@ class PharmacistController extends Controller
 
             // Calculate purchase price and profit
             $medicine = $sale->medicine;
-            // Use FIFO to calculate purchase price for the return
-            // CRITICAL: Use the original sale date to ensure we get the correct FIFO cost
-            $purchasePrice = 0;
-            $totalCost = 0;
-            
-            if ($medicine && $sale->sold_at) {
-                // Recalculate FIFO cost based on original sale date
-                $fifoResult = FIFOCostService::calculateFIFOCost(
-                    $medicine,
-                    $validated['quantity'],
-                    $sale->sold_at
-                );
-                $purchasePrice = $fifoResult['purchase_price'];
-                $totalCost = $fifoResult['total_cost'];
-            } else {
-                // Fallback: Use stored purchase price or medicine cost
-                $purchasePrice = $sale->purchase_price ?? ($medicine ? ($medicine->cost ?? $medicine->average_purchase_price ?? 0) : 0);
-                $totalCost = $purchasePrice * $validated['quantity'];
-            }
-            
+            $purchasePrice = $medicine ? ($medicine->cost ?? $medicine->average_purchase_price ?? 0) : 0;
+            $totalCost = $purchasePrice * $validated['quantity'];
             $profitReversed = $refundAmount - $totalCost;
             $returnType = $validated['quantity'] >= $sale->quantity ? 'full' : 'partial';
 
             // Create return record
-            // CRITICAL: Use FIFO-calculated purchase_price to ensure accuracy
             $return = \App\Models\PharmacyReturn::create([
                 'pharmacy_sale_id' => $sale->id,
                 'pharmacy_invoice_id' => $sale->invoice_id,
@@ -3245,9 +2722,9 @@ class PharmacistController extends Controller
                 'quantity' => $validated['quantity'],
                 'return_type' => $returnType,
                 'unit_price' => $sale->unit_price,
-                'purchase_price' => $purchasePrice, // FIFO-calculated purchase price
+                'purchase_price' => $purchasePrice,
                 'total_amount' => $refundAmount,
-                'total_cost' => $totalCost, // FIFO-calculated total cost
+                'total_cost' => $totalCost,
                 'profit' => $profitReversed,
                 'financial_account_id' => $financialAccount->id,
                 'reason' => $validated['reason'],
@@ -3256,16 +2733,28 @@ class PharmacistController extends Controller
                 'returned_at' => now(),
             ]);
 
-            // Use FinancialTransactionService to properly decrement balance
-            $transactionService = app(\App\Services\FinancialTransactionService::class);
-            $transactionService->recordExpense(
-                account: $financialAccount,
-                amount: $refundAmount,
-                sourceType: 'App\\Models\\PharmacyReturn',
-                sourceId: $return->id,
-                description: "Medicine return/refund: {$sale->medicine_name} | Return #{$return->return_number}",
-                notes: "Return Reason: {$validated['reason']} | Sale ID: {$sale->id} | Processed by: " . Auth::user()->name . ($validated['notes'] ? " | Notes: {$validated['notes']}" : '')
-            );
+            // Deduct from financial account
+            $financialAccount->update([
+                'current_balance' => $newBalance,
+            ]);
+
+            // Create financial transaction (expense/refund)
+            \App\Models\FinancialTransaction::create([
+                'financial_account_id' => $financialAccount->id,
+                'transaction_type' => 'expense',
+                'source_type' => 'App\\Models\\PharmacyReturn',
+                'source_id' => $return->id,
+                'amount' => $refundAmount,
+                'previous_balance' => $previousBalance,
+                'new_balance' => $newBalance,
+                'payment_method' => 'refund',
+                'description' => "Medicine return/refund: {$sale->medicine_name} | Return #{$return->return_number}",
+                'notes' => "Return Reason: {$validated['reason']} | Sale ID: {$sale->id} | Processed by: " . Auth::user()->name . ($validated['notes'] ? " | Notes: {$validated['notes']}" : ''),
+                'patient_id' => $sale->patient_id,
+                'created_by' => Auth::id(),
+                'status' => 'completed',
+                'transaction_date' => now(),
+            ]);
 
             // Restore stock if medicine_id exists
             if ($sale->medicine_id) {
@@ -3597,10 +3086,8 @@ class PharmacistController extends Controller
             ->with('category')
             ->get()
             ->map(function($medicine) use ($supplier) {
-                // CRITICAL: Exclude opening stock from supplier medicine purchases
                 $medicinePurchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
                     ->where('supplier_id', $supplier->id)
-                    ->where('stock_type', 'purchased') // Only show purchased stock
                     ->get();
                 
                 return [
@@ -3701,12 +3188,6 @@ class PharmacistController extends Controller
      */
     public function createPurchase()
     {
-        // STRICT: Only Admin and Pharmacist can manage opening inventory
-        $user = Auth::user();
-        if (!in_array($user->role ?? '', ['Admin', 'Pharmacist'])) {
-            abort(403, 'Only Admin and Pharmacist can manage inventory.');
-        }
-        
         $medicines = Medicine::orderBy('name')->get();
         $suppliers = \App\Models\Supplier::active()->orderBy('name')->get();
         $typeOfMedicines = \App\Models\TypeOfMedicine::active()->orderBy('type_name')->get();
@@ -3719,24 +3200,11 @@ class PharmacistController extends Controller
      */
     public function storePurchase(Request $request)
     {
-        // STRICT: Only Admin and Pharmacist can manage opening inventory
-        $user = Auth::user();
-        if (!in_array($user->role ?? '', ['Admin', 'Pharmacist'])) {
-            abort(403, 'Only Admin and Pharmacist can manage inventory.');
-        }
-        
-        // Always use 'new' mode since we removed the option to select existing items
-        $medicineType = 'new';
-        
-        // Get stock type (opening or purchased)
-        $stockType = $request->input('stock_type', 'purchased');
-        if (!in_array($stockType, ['opening', 'purchased'])) {
-            return back()->with('error', 'Invalid stock entry type.')->withInput();
-        }
+        // Check if adding new medicine or using existing
+        $medicineType = $request->input('medicine_type', 'existing');
         
         // Debug: Log the medicine type
         \Log::info('Purchase Medicine Type: ' . $medicineType);
-        \Log::info('Stock Type: ' . $stockType);
         \Log::info('Request Data:', $request->all());
         
         // Get category first
@@ -3745,122 +3213,156 @@ class PharmacistController extends Controller
             return back()->with('error', 'Please select a valid category (Pharmacy or Supermarket)')->withInput();
         }
         
-        // Always validate as new item (removed existing item selection)
-        // Validate based on category
-        $rules = [
-            'stock_type' => 'required|in:opening,purchased',
-            'new_unit_price' => 'required|numeric|min:0.01',
-            'new_min_stock' => 'nullable|integer|min:0',
-            'new_sku' => 'nullable|string|max:100',
-            'category' => 'required|in:Pharmacy,Supermarket',
-            'quantity' => 'required|integer|min:1',
-            'purchase_price' => 'required|numeric|min:0.01',
-            'purchase_date' => 'required|date',
-            'batch_number' => 'nullable|string|max:100',
-            'notes' => 'nullable|string',
-        ];
-        
-        // Supplier is ONLY required for purchased stock, NOT for opening stock
-        if ($stockType === 'purchased') {
-            $rules['supplier_id'] = 'required|exists:suppliers,id';
+        if ($medicineType === 'new') {
+            // Get stock type (purchased or opening)
+            $stockType = $request->input('stock_type', 'purchased');
+            
+            // Validate based on category
+            $rules = [
+                'new_unit_price' => 'required|numeric|min:0.01',
+                'new_min_stock' => 'nullable|integer|min:0',
+                'new_sku' => 'nullable|string|max:100',
+                'stock_type' => 'required|in:purchased,opening',
+                'category' => 'required|in:Pharmacy,Supermarket',
+                'quantity' => 'required|integer|min:1',
+                'purchase_price' => 'required|numeric|min:0.01',
+                'purchase_date' => 'required|date',
+                'batch_number' => 'nullable|string|max:100',
+                'notes' => 'nullable|string',
+            ];
+            
+            // Supplier is only required for purchased stock, not opening stock
+            if ($stockType === 'purchased') {
+                $rules['supplier_id'] = 'required|exists:suppliers,id';
+            } else {
+                $rules['supplier_id'] = 'nullable|exists:suppliers,id';
+            }
+            
+            // Add SKU uniqueness check if provided
+            if ($request->filled('new_sku')) {
+                $rules['new_sku'] = 'nullable|string|max:100|unique:medicines,sku';
+            }
+            
+            if ($category === 'Pharmacy') {
+                $rules['new_medicine_name'] = 'required|string|max:255';
+                $rules['new_type_of_medicine_id'] = 'required|exists:type_of_medicines,id';
+                $rules['new_generic_name'] = 'nullable|string|max:255';
+                $rules['new_manufacturer'] = 'nullable|string|max:255';
+                $rules['expiry_date'] = 'nullable|date|after_or_equal:today';
+            } else {
+                $rules['new_product_name'] = 'required|string|max:255';
+                $rules['new_unit_type'] = 'required|string|max:50';
+                $rules['expiry_date'] = 'nullable|date|after_or_equal:today';
+            }
+            
+            $validated = $request->validate($rules);
         } else {
-            // Opening stock: supplier is optional (should be null)
-            $rules['supplier_id'] = 'nullable|exists:suppliers,id';
+            // Validate for existing medicine
+            $validated = $request->validate([
+                'medicine_id' => 'required|exists:medicines,id',
+                'supplier_id' => 'required|exists:suppliers,id',
+                'category' => 'required|in:Pharmacy,Supermarket',
+                'quantity' => 'required|integer|min:1',
+                'purchase_price' => 'required|numeric|min:0.01',
+                'purchase_date' => 'required|date',
+                'batch_number' => 'nullable|string|max:100',
+                'expiry_date' => 'nullable|date|after_or_equal:today',
+                'discount_type' => 'nullable|in:none,percentage,fixed',
+                'discount_value' => 'nullable|numeric|min:0',
+                'notes' => 'nullable|string',
+            ]);
         }
-        
-        // Add SKU uniqueness check if provided
-        if ($request->filled('new_sku')) {
-            $rules['new_sku'] = 'nullable|string|max:100|unique:medicines,sku';
-        }
-        
-        if ($category === 'Pharmacy') {
-            $rules['new_medicine_name'] = 'required|string|max:255';
-            $rules['new_type_of_medicine_id'] = 'required|exists:type_of_medicines,id';
-            $rules['new_generic_name'] = 'nullable|string|max:255';
-            $rules['new_manufacturer'] = 'nullable|string|max:255';
-            $rules['expiry_date'] = 'nullable|date|after_or_equal:today';
-        } else {
-            $rules['new_product_name'] = 'required|string|max:255';
-            $rules['new_unit_type'] = 'required|string|max:50';
-            $rules['expiry_date'] = 'nullable|date|after_or_equal:today';
-        }
-        
-        $validated = $request->validate($rules);
 
         try {
             DB::beginTransaction();
 
-            // Always create new item (removed existing item selection)
-            // Get category
-            $categoryName = $validated['category'];
-            $category = \App\Models\MedicineCategory::where('name', $categoryName)->first();
-            if (!$category) {
-                $category = \App\Models\MedicineCategory::create(['name' => $categoryName, 'description' => $categoryName . ' items']);
-            }
-            
-            // Determine item name based on category
-            $itemName = $categoryName === 'Pharmacy' 
-                ? ($validated['new_medicine_name'] ?? '')
-                : ($validated['new_product_name'] ?? '');
-            
-            if (empty($itemName)) {
-                return back()->with('error', 'Item name is required')->withInput();
-            }
-            
-            // Generate SKU if not provided (ensure uniqueness)
-            // Handle empty string as null
-            $providedSku = !empty(trim($validated['new_sku'] ?? '')) ? trim($validated['new_sku']) : null;
-            
-            if ($providedSku) {
-                $sku = $providedSku;
-                // Ensure SKU is unique if provided
-                $counter = 1;
-                $baseSku = $sku;
-                while (\App\Models\Medicine::where('sku', $sku)->exists()) {
-                    $sku = $baseSku . '-' . $counter;
-                    $counter++;
+            // If new item, create it first
+            if ($medicineType === 'new') {
+                // Get category
+                $categoryName = $validated['category'];
+                $category = \App\Models\MedicineCategory::where('name', $categoryName)->first();
+                if (!$category) {
+                    $category = \App\Models\MedicineCategory::create(['name' => $categoryName, 'description' => $categoryName . ' items']);
                 }
+                
+                // Determine item name based on category
+                $itemName = $categoryName === 'Pharmacy' 
+                    ? ($validated['new_medicine_name'] ?? '')
+                    : ($validated['new_product_name'] ?? '');
+                
+                if (empty($itemName)) {
+                    return back()->with('error', 'Item name is required')->withInput();
+                }
+                
+                // Generate SKU if not provided (ensure uniqueness)
+                // Handle empty string as null
+                $providedSku = !empty(trim($validated['new_sku'] ?? '')) ? trim($validated['new_sku']) : null;
+                
+                if ($providedSku) {
+                    $sku = $providedSku;
+                    // Ensure SKU is unique if provided
+                    $counter = 1;
+                    $baseSku = $sku;
+                    while (\App\Models\Medicine::where('sku', $sku)->exists()) {
+                        $sku = $baseSku . '-' . $counter;
+                        $counter++;
+                    }
+                } else {
+                    // Auto-generate SKU if not provided
+                    $baseSku = strtoupper(substr($categoryName, 0, 3)) . '-' . strtoupper(substr(md5($itemName . time()), 0, 8));
+                    $sku = $baseSku;
+                    $counter = 1;
+                    // Ensure SKU is unique
+                    while (\App\Models\Medicine::where('sku', $sku)->exists()) {
+                        $sku = $baseSku . '-' . $counter;
+                        $counter++;
+                    }
+                }
+                
+                // Get stock type
+                $stockType = $request->input('stock_type', 'purchased');
+                
+                // Prepare medicine data
+                $medicineData = [
+                    'name' => $itemName,
+                    'category_id' => $category->id,
+                    'supplier_id' => $validated['supplier_id'] ?? null, // Set supplier on medicine (nullable for opening stock)
+                    'unit_price' => $validated['new_unit_price'],
+                    'stock_quantity' => 0, // Will be updated below
+                    'description' => $validated['notes'] ?? null,
+                    'sku' => $sku,
+                    'cost' => $validated['purchase_price'], // Use purchase price as cost
+                    'min_stock_level' => $validated['new_min_stock'] ?? 10,
+                    'batch_no' => $validated['batch_number'] ?? null,
+                    'location' => null,
+                ];
+                
+                // Category-specific fields
+                if ($categoryName === 'Pharmacy') {
+                    $medicineData['type_of_medicine_id'] = $validated['new_type_of_medicine_id'] ?? null;
+                    $medicineData['generic_name'] = !empty(trim($validated['new_generic_name'] ?? '')) ? trim($validated['new_generic_name']) : null;
+                    $medicineData['manufacturer'] = !empty(trim($validated['new_manufacturer'] ?? '')) ? trim($validated['new_manufacturer']) : null;
+                    $medicineData['expiry_date'] = $validated['expiry_date'] ?? null;
+                } else {
+                    // For Supermarket, store unit type in description or create a custom field
+                    $medicineData['description'] = ($validated['notes'] ?? '') . ($validated['new_unit_type'] ? ' | Unit: ' . $validated['new_unit_type'] : '');
+                }
+                
+                // Create new medicine/item
+                $medicine = Medicine::create($medicineData);
+                $medicineId = $medicine->id;
             } else {
-                // Auto-generate SKU if not provided
-                $baseSku = strtoupper(substr($categoryName, 0, 3)) . '-' . strtoupper(substr(md5($itemName . time()), 0, 8));
-                $sku = $baseSku;
-                $counter = 1;
-                // Ensure SKU is unique
-                while (\App\Models\Medicine::where('sku', $sku)->exists()) {
-                    $sku = $baseSku . '-' . $counter;
-                    $counter++;
+                // Use existing medicine
+                if (empty($validated['medicine_id'])) {
+                    return back()->with('error', 'Please select a medicine or choose "Add New Medicine"')->withInput();
+                }
+                $medicineId = $validated['medicine_id'];
+                $medicine = Medicine::find($medicineId);
+                
+                if (!$medicine) {
+                    return back()->with('error', 'Selected medicine not found')->withInput();
                 }
             }
-            
-            // Prepare medicine data
-            $medicineData = [
-                'name' => $itemName,
-                'category_id' => $category->id,
-                'supplier_id' => $stockType === 'purchased' ? ($validated['supplier_id'] ?? null) : null, // Only set supplier for purchased stock
-                'unit_price' => $validated['new_unit_price'],
-                'stock_quantity' => 0, // Will be updated below
-                'description' => $validated['notes'] ?? null,
-                'sku' => $sku,
-                'cost' => $validated['purchase_price'], // Use purchase price as cost
-                'min_stock_level' => $validated['new_min_stock'] ?? 10,
-                'batch_no' => $validated['batch_number'] ?? null,
-                'location' => null,
-            ];
-            
-            // Category-specific fields
-            if ($categoryName === 'Pharmacy') {
-                $medicineData['type_of_medicine_id'] = $validated['new_type_of_medicine_id'] ?? null;
-                $medicineData['generic_name'] = !empty(trim($validated['new_generic_name'] ?? '')) ? trim($validated['new_generic_name']) : null;
-                $medicineData['manufacturer'] = !empty(trim($validated['new_manufacturer'] ?? '')) ? trim($validated['new_manufacturer']) : null;
-                $medicineData['expiry_date'] = $validated['expiry_date'] ?? null;
-            } else {
-                // For Supermarket, store unit type in description or create a custom field
-                $medicineData['description'] = ($validated['notes'] ?? '') . ($validated['new_unit_type'] ? ' | Unit: ' . $validated['new_unit_type'] : '');
-            }
-            
-            // Create new medicine/item
-            $medicine = Medicine::create($medicineData);
-            $medicineId = $medicine->id;
 
             // Calculate costs with discount
             $grossTotal = $validated['quantity'] * $validated['purchase_price'];
@@ -3877,11 +3379,13 @@ class PharmacistController extends Controller
             
             $netCost = $grossTotal - $discountAmount;
             
+            // Get stock type
+            $stockType = $request->input('stock_type', 'purchased');
+            
             // Prepare purchase data
             $purchaseData = [
                 'medicine_id' => $medicineId,
-                'stock_type' => $stockType, // 'opening' or 'purchased'
-                'supplier_id' => $stockType === 'purchased' ? ($validated['supplier_id'] ?? null) : null, // NULL for opening stock
+                'supplier_id' => $validated['supplier_id'] ?? null, // Nullable for opening stock
                 'category' => $validated['category'],
                 'quantity' => $validated['quantity'],
                 'purchase_price' => $validated['purchase_price'],
@@ -3898,26 +3402,20 @@ class PharmacistController extends Controller
                 'added_by' => Auth::id(),
             ];
             
-            // CRITICAL: For purchased stock, ensure supplier_id is set
+            // Supplier is only required for purchased stock, not opening stock
             if ($stockType === 'purchased' && empty($purchaseData['supplier_id'])) {
                 return back()->with('error', 'Supplier selection is required for purchased stock. Please select a supplier.')->withInput();
-            }
-            
-            // CRITICAL: For opening stock, ensure supplier_id is NULL
-            if ($stockType === 'opening' && !empty($purchaseData['supplier_id'])) {
-                $purchaseData['supplier_id'] = null; // Force NULL for opening stock
             }
 
             // Create purchase record
             $purchase = \App\Models\MedicinePurchase::create($purchaseData);
             
-            // Update medicine stock
+            // Update medicine stock and supplier
             $oldStock = $medicine->stock_quantity;
             $medicine->stock_quantity += $validated['quantity'];
             
-            // Update supplier_id on medicine ONLY for purchased stock
-            // Opening stock should NOT set supplier_id on medicine
-            if ($stockType === 'purchased' && !$medicine->supplier_id && !empty($validated['supplier_id'])) {
+            // Update supplier_id on medicine if not already set (only for purchased stock)
+            if (!$medicine->supplier_id && !empty($validated['supplier_id'])) {
                 $medicine->supplier_id = $validated['supplier_id'];
             }
             
@@ -3937,11 +3435,10 @@ class PharmacistController extends Controller
             $newValues = [
                 'purchase_id' => $purchase->id,
                 'invoice_number' => $purchase->invoice_number,
-                'stock_type' => $stockType,
                 'medicine_id' => $medicine->id,
                 'medicine_name' => $medicine->name,
-                'supplier_id' => $stockType === 'purchased' ? ($validated['supplier_id'] ?? null) : null,
-                'supplier_name' => $stockType === 'purchased' ? ($purchase->supplier->name ?? 'N/A') : 'Opening Stock (No Supplier)',
+                'supplier_id' => $validated['supplier_id'],
+                'supplier_name' => $purchase->supplier->name ?? 'N/A',
                 'quantity' => $validated['quantity'],
                 'purchase_price' => $validated['purchase_price'],
                 'gross_total' => $grossTotal,
@@ -3958,12 +3455,10 @@ class PharmacistController extends Controller
                 'user_role' => Auth::user()->role,
             ];
             
-            // Log based on stock type
-            $logAction = $stockType === 'opening' ? 'opening_stock_created' : 'inventory_purchase_created';
-            \App\Models\AuditLog::log($logAction, $purchase, $oldValues, $newValues);
+            \App\Models\AuditLog::log('inventory_purchase_created', $purchase, $oldValues, $newValues);
             
-            // Additional log for discount if applied (only for purchased stock)
-            if ($stockType === 'purchased' && $discountAmount > 0) {
+            // Additional log for discount if applied
+            if ($discountAmount > 0) {
                 \App\Models\AuditLog::log('purchase_discount_applied', $purchase, [
                     'gross_total' => $grossTotal,
                 ], [
@@ -3974,36 +3469,23 @@ class PharmacistController extends Controller
                 ]);
             }
 
-            // CRITICAL ACCOUNTING RULE: Opening Stock does NOT create financial transactions
-            // Opening Stock does NOT affect Accounts Payable
-            // Opening Stock does NOT affect Financial Accounts
-            // Only create transaction for purchased stock
-            if ($stockType === 'purchased') {
-                // Create IN transaction (use net_cost) - ONLY for purchased stock
-                \App\Models\PharmacyTransaction::create([
-                    'medicine_id' => $medicine->id,
-                    'transaction_type' => 'IN',
-                    'batch_number' => $validated['batch_number'] ?? null,
-                    'quantity' => $validated['quantity'],
-                    'unit_price' => $validated['purchase_price'],
-                    'total_amount' => $netCost, // Use net cost after discount
-                    'created_by' => Auth::id(),
-                    'transaction_date' => $validated['purchase_date'],
-                    'notes' => 'Purchase from ' . ($purchase->supplier ? $purchase->supplier->name : 'Direct Purchase') . ' - Invoice: ' . $purchase->invoice_number . ($discountAmount > 0 ? ' (Discount: $' . number_format($discountAmount, 2) . ')' : ''),
-                ]);
-            } else {
-                // Opening stock: NO transaction created
-                \Log::info('Opening Stock recorded: ' . $medicine->name . ', Quantity: ' . $validated['quantity'] . ', No financial transactions created.');
-            }
+            // Create IN transaction (use net_cost)
+            \App\Models\PharmacyTransaction::create([
+                'medicine_id' => $medicine->id,
+                'transaction_type' => 'IN',
+                'batch_number' => $validated['batch_number'] ?? null,
+                'quantity' => $validated['quantity'],
+                'unit_price' => $validated['purchase_price'],
+                'total_amount' => $netCost, // Use net cost after discount
+                'created_by' => Auth::id(),
+                'transaction_date' => $validated['purchase_date'],
+                'notes' => 'Purchase from ' . ($purchase->supplier ? $purchase->supplier->name : 'Direct Purchase') . ' - Invoice: ' . $purchase->invoice_number . ($discountAmount > 0 ? ' (Discount: $' . number_format($discountAmount, 2) . ')' : ''),
+            ]);
 
             DB::commit();
 
-            $successMessage = $stockType === 'opening' 
-                ? '✅ Opening stock recorded successfully! Item: ' . $medicine->name . ' (Quantity: ' . $validated['quantity'] . ')'
-                : '✅ Purchase recorded successfully! Invoice: ' . $purchase->invoice_number;
-            
             return redirect()->route('pharmacist.purchases')
-                ->with('success', $successMessage);
+                ->with('success', '✅ Purchase recorded successfully! Invoice: ' . $purchase->invoice_number);
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -4060,13 +3542,6 @@ class PharmacistController extends Controller
             'reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string|max:1000',
         ]);
-
-        // Only Admin and Accountant can perform full returns
-        if ($validated['return_type'] === 'full' && !in_array($userRole, ['Admin', 'Accountant'])) {
-            return back()
-                ->withErrors(['return_type' => 'Only Admins and Accountants can perform full returns.'])
-                ->withInput();
-        }
 
         // If full return, set quantity to available amount
         if ($validated['return_type'] === 'full') {
@@ -4180,17 +3655,11 @@ class PharmacistController extends Controller
      */
     public function editPurchase(\App\Models\MedicinePurchase $purchase)
     {
-        // STRICT: Only Admin and Pharmacist can manage opening inventory
-        $user = Auth::user();
-        if (!in_array($user->role ?? '', ['Admin', 'Pharmacist'])) {
-            abort(403, 'Only Admin and Pharmacist can manage inventory.');
-        }
-        
         $purchase->load(['medicine', 'supplier']);
         $medicines = Medicine::orderBy('name')->get();
         $suppliers = \App\Models\Supplier::active()->orderBy('name')->get();
         $typeOfMedicines = \App\Models\TypeOfMedicine::active()->orderBy('type_name')->get();
-
+        
         return view('pharmacist.purchase-edit', compact('purchase', 'medicines', 'suppliers', 'typeOfMedicines'));
     }
 
@@ -4325,6 +3794,6 @@ class PharmacistController extends Controller
             'dateRange'
         ))->setPaper('a4', 'portrait');
 
-        return $pdf->stream('purchase-report-' . date('Y-m-d') . '.pdf');
+        return $pdf->download('purchase-report-' . date('Y-m-d') . '.pdf');
     }
 }

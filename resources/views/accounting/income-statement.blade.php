@@ -3,277 +3,345 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <!-- Navigation Tabs -->
         @include('accounting.income-statement-tabs')
-
-        <!-- Alert Message -->
-        <div class="bg-blue-50 border-l-4 border-blue-400 p-4 mb-4">
+        
+        <!-- Unposted Journal Entries Alert -->
+        @if($incomeStatement['has_unposted_entries'] ?? false)
+        <div class="bg-blue-50 border-l-4 border-blue-400 p-4 mb-4 rounded">
             <div class="flex">
                 <div class="flex-shrink-0">
                     <i class="fas fa-info-circle text-blue-400"></i>
                 </div>
                 <div class="ml-3">
-                    <p class="text-sm text-blue-700">
-                        There are unposted Journal Entries prior or included in this period.
+                    <p class="text-sm text-gray-700">
+                        <strong>There are unposted Journal Entries prior or included in this period.</strong>
                     </p>
                 </div>
             </div>
         </div>
+        @endif
+        
+        <!-- Header -->
+        <div class="mb-6 flex items-center justify-between">
+            <div>
+                <h1 class="text-3xl font-bold">📊 Profit and Loss (US)</h1>
+                <p class="text-gray-600 mt-1">
+                    Period: {{ \Carbon\Carbon::parse($incomeStatement['start_date'])->format('F d, Y') }} 
+                    to {{ \Carbon\Carbon::parse($incomeStatement['end_date'])->format('F d, Y') }}
+                </p>
+            </div>
+            <div class="flex gap-3">
+                <a href="{{ route('accounting.dashboard') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
+                    <i class="fas fa-arrow-left mr-2"></i>Back
+                </a>
+            </div>
+        </div>
 
         <!-- Date Filter -->
-        <div class="bg-white rounded-lg shadow p-4 mb-4">
+        <div class="bg-white rounded-lg shadow p-4 mb-6">
             <form method="GET" action="{{ route('accounting.income-statement') }}" class="flex items-end gap-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Period</label>
-                    <select name="period" class="px-4 py-2 border border-gray-300 rounded-md">
-                        <option value="daily" {{ $incomeStatement['period'] === 'daily' ? 'selected' : '' }}>Daily</option>
-                        <option value="monthly" {{ $incomeStatement['period'] === 'monthly' ? 'selected' : '' }}>Monthly</option>
-                        <option value="yearly" {{ $incomeStatement['period'] === 'yearly' ? 'selected' : '' }}>Yearly</option>
-                        <option value="custom" {{ $incomeStatement['period'] === 'custom' ? 'selected' : '' }}>Custom Range</option>
-                    </select>
-                </div>
-                <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-                    <input type="date" name="start_date" value="{{ $incomeStatement['start_date'] }}" class="px-4 py-2 border border-gray-300 rounded-md">
+                    <input type="date" name="start_date" value="{{ $incomeStatement['start_date'] }}" 
+                           class="px-4 py-2 border border-gray-300 rounded-md">
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-                    <input type="date" name="end_date" value="{{ $incomeStatement['end_date'] }}" class="px-4 py-2 border border-gray-300 rounded-md">
+                    <input type="date" name="end_date" value="{{ $incomeStatement['end_date'] }}" 
+                           class="px-4 py-2 border border-gray-300 rounded-md">
                 </div>
                 <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
                     <i class="fas fa-sync mr-2"></i>Update
                 </button>
-                <a href="{{ route('accounting.income-statement.pdf', request()->all()) }}" 
-                   class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
-                    <i class="fas fa-file-pdf mr-2"></i>Export PDF
-                </a>
             </form>
         </div>
 
-        <!-- Income Statement Report -->
+        <!-- Income Statement -->
         <div class="bg-white rounded-lg shadow overflow-hidden">
-            <!-- Report Header -->
             <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
                 <div class="flex justify-between items-center">
-                    <div>
-                        <h2 class="text-xl font-bold text-gray-800">Profit and Loss Statement</h2>
-                        <p class="text-sm text-gray-600">
-                            Period: {{ \Carbon\Carbon::parse($incomeStatement['start_date'])->format('M d, Y') }} 
-                            to {{ \Carbon\Carbon::parse($incomeStatement['end_date'])->format('M d, Y') }}
-                        </p>
-                    </div>
-                    <div class="text-right">
-                        <div class="text-sm text-gray-600">{{ date('Y') }}</div>
-                        <div class="text-xs text-gray-500">Balance</div>
+                    <h2 class="text-xl font-bold text-gray-800">Profit and Loss (US)</h2>
+                    <div class="text-sm text-gray-600">
+                        {{ \Carbon\Carbon::parse($incomeStatement['start_date'])->format('Y') }} | Balance
                     </div>
                 </div>
             </div>
-
-            <!-- Report Body -->
+            
             <div class="p-6">
-                <!-- Income Section -->
+                <!-- INCOME SECTION (Collapsible) -->
                 <div class="mb-4">
-                    <div class="flex items-center cursor-pointer" onclick="toggleSection('income')">
-                        <span id="income-arrow" class="text-gray-600 mr-2">►</span>
-                        <span class="font-semibold text-gray-800">Income</span>
-                    </div>
-                    <div id="income-content" class="hidden ml-6 mt-2 space-y-1">
-                        @php
-                            $revenueLabels = [
-                                'appointments' => 'Appointments',
-                                'lab_requests' => 'Lab Requests',
-                                'radiology' => 'Radiology Requests',
-                                'surgery' => 'Surgeries',
-                                'admissions' => 'Admissions',
-                                'pharmacy' => 'Pharmacy Sales',
-                                'emergency' => 'Emergency Services',
-                            ];
-                            $revenueSourceTypes = [
-                                'appointments' => 'App\\Models\\Appointment',
-                                'lab_requests' => 'App\\Models\\LabRequest',
-                                'radiology' => 'App\\Models\\RadiologyRequest',
-                                'surgery' => 'App\\Models\\Surgery',
-                                'admissions' => 'App\\Models\\Admission',
-                                'pharmacy' => ['App\\Models\\PharmacySale', 'App\\Models\\PharmacyInvoice'],
-                                'emergency' => 'App\\Models\\EmergencyBilling',
-                            ];
-                        @endphp
-                        @foreach($incomeStatement['revenue']['breakdown'] as $key => $amount)
-                            <div class="flex justify-between text-sm text-gray-700 py-1 hover:bg-gray-50 rounded px-2">
-                                <a href="{{ route('accounting.income-statement.journals', array_merge(request()->all(), ['source_type' => $key, 'transaction_type' => 'income'])) }}" 
-                                   class="ml-4 flex items-center text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
-                                    {{ $revenueLabels[$key] ?? ucwords(str_replace('_', ' ', $key)) }}
-                                    <i class="fas fa-external-link-alt ml-2 text-xs"></i>
-                                </a>
-                                <span class="font-mono">{{ number_format($amount ?? 0, 2) }}</span>
-                            </div>
-                        @endforeach
-                    </div>
-                </div>
-
-                <!-- Cost of Sales -->
-                <div class="flex justify-between text-sm text-gray-700 py-2 border-b border-gray-200">
-                    <a href="{{ route('accounting.income-statement.journals', array_merge(request()->all(), ['expense_category' => 'cost_of_sales', 'transaction_type' => 'expense'])) }}" 
-                       class="flex items-center text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
-                        <span>Cost of Sales</span>
-                        <i class="fas fa-external-link-alt ml-2 text-xs"></i>
-                    </a>
-                    <span class="font-mono">${{ number_format($incomeStatement['cost_of_sales'] ?? 0, 2) }}</span>
-                </div>
-
-                <!-- Gross Profit -->
-                <div class="flex justify-between font-semibold text-gray-800 py-2 bg-gray-100 border-b border-gray-200">
-                    <span>Gross Profit</span>
-                    <span class="font-mono">${{ number_format($incomeStatement['gross_profit'] ?? $incomeStatement['revenue']['total'], 2) }}</span>
-                </div>
-
-                <!-- Expense Section -->
-                <div class="mb-4 mt-4">
-                    <div class="flex items-center cursor-pointer" onclick="toggleSection('expense')">
-                        <span id="expense-arrow" class="text-gray-600 mr-2">▼</span>
-                        <span class="font-semibold text-gray-800">Expense</span>
-                    </div>
-                    <div id="expense-content" class="ml-6 mt-2 space-y-1">
-                        @php
-                            $expenseCategories = [
-                                'asset_depreciation' => 'Asset Depreciation',
-                                'salaries' => 'Salaries',
-                                'operating_expenses' => 'Miscellaneous Expenses',
-                            ];
-                            $expenseLinks = [
-                                'asset_depreciation' => route('accounting.assets.index'),
-                                'salaries' => route('accounting.income-statement.journals', array_merge(request()->all(), ['expense_category' => 'salary', 'transaction_type' => 'expense'])),
-                                'operating_expenses' => route('accounting.income-statement.journals', array_merge(request()->all(), ['expense_category' => 'operating', 'transaction_type' => 'expense'])),
-                            ];
-                        @endphp
-                        @foreach($incomeStatement['expenses']['breakdown'] as $key => $amount)
-                            @if(in_array($key, ['asset_depreciation', 'salaries', 'operating_expenses']))
-                            <div class="flex justify-between items-center text-sm text-gray-700 py-2 hover:bg-gray-50 rounded px-3">
-                                <a href="{{ $expenseLinks[$key] ?? '#' }}" 
-                                   class="ml-4 flex items-center text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
-                                    <span>{{ $expenseCategories[$key] ?? ucwords(str_replace('_', ' ', $key)) }}</span>
-                                    <i class="fas fa-external-link-alt ml-2 text-xs"></i>
-                                </a>
-                                <span class="font-mono font-semibold text-gray-800">{{ number_format($amount ?? 0, 2) }}</span>
-                            </div>
-                            @endif
-                        @endforeach
-                        
-                        <!-- Individual Expense Types (like Rent: 20) -->
-                        <!-- Exclude expense types that are already shown in breakdown (Salaries, Asset Depreciation, etc.) -->
-                        @if(isset($incomeStatement['expenses']['list']) && $incomeStatement['expenses']['list']->count() > 0)
-                            @php
-                                // Exclude expense types that match breakdown categories to avoid duplicates
-                                $excludedTypes = ['Salaries', 'Salary', 'Payroll', 'Wage', 'Asset Depreciation', 'Depreciation'];
-                                $groupedExpenses = $incomeStatement['expenses']['list']
-                                    ->filter(function($expense) use ($excludedTypes) {
-                                        $expenseType = $expense['expense_type'] ?? '';
-                                        // Check if expense type matches any excluded type (case-insensitive)
-                                        foreach ($excludedTypes as $excluded) {
-                                            if (stripos($expenseType, $excluded) !== false) {
-                                                return false; // Exclude this expense
-                                            }
-                                        }
-                                        return true; // Include this expense
-                                    })
-                                    ->groupBy('expense_type');
-                            @endphp
-                            @foreach($groupedExpenses as $expenseType => $expenses)
-                            <div class="flex justify-between items-center text-sm text-gray-700 py-2 hover:bg-gray-50 rounded px-3">
-                                <a href="{{ route('accounting.income-statement.journals', array_merge(request()->all(), ['expense_type' => $expenseType, 'transaction_type' => 'expense'])) }}" 
-                                   class="ml-4 flex items-center text-blue-600 hover:text-blue-800 hover:underline cursor-pointer font-medium">
-                                    <span>{{ $expenseType }}</span>
-                                    <i class="fas fa-external-link-alt ml-2 text-xs"></i>
-                                </a>
-                                <span class="font-mono font-semibold text-gray-800">{{ number_format($expenses->sum('amount'), 2) }}</span>
-                            </div>
-                            @endforeach
+                    <button onclick="toggleSection('income')" class="w-full flex items-center justify-between text-left py-2 hover:bg-gray-50 rounded px-2">
+                        <span class="font-semibold text-gray-800">
+                            <span id="income-arrow">►</span> Income
+                        </span>
+                        <span class="text-gray-600"></span>
+                    </button>
+                    
+                    <div id="income-section" class="hidden ml-6 mt-2 space-y-2">
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer" 
+                             onclick="showAccountDetails('Revenue', 'Surgeries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Surgeries</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['surgeries'], 2) }}</span>
+                        </div>
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Revenue', 'Lab Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Lab Services</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['lab'], 2) }}</span>
+                        </div>
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Revenue', 'Radiology Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Radiology Services</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['radiology'], 2) }}</span>
+                        </div>
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Revenue', 'Appointments', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Appointments</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['appointments'], 2) }}</span>
+                        </div>
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Revenue', 'Admissions', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Admissions</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['admissions'], 2) }}</span>
+                        </div>
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Revenue', 'Pharmacy Sales', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Pharmacy Sales</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['pharmacy'], 2) }}</span>
+                        </div>
+                        @if($incomeStatement['revenue']['breakdown']['emergency'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Revenue', 'Emergency Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Emergency Services</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['emergency'], 2) }}</span>
+                        </div>
                         @endif
-                        
+                    </div>
+                    
+                    <!-- Income Total -->
+                    <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mt-2">
+                        <span>Income</span>
+                        <span class="font-mono">${{ number_format($incomeStatement['revenue']['total'], 2) }}</span>
+                    </div>
+                    
+                    <!-- Cost of Sales -->
+                    <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer mt-2"
+                         onclick="showAccountDetails('Cost of Sales', 'Cost of Goods Sold', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        <span>Cost of Sales</span>
+                        <span class="font-mono">${{ number_format($incomeStatement['cost_of_sales'], 2) }}</span>
+                    </div>
+                    
+                    <!-- Gross Profit -->
+                    <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mt-2">
+                        <span>Gross Profit</span>
+                        <span class="font-mono">${{ number_format($incomeStatement['gross_profit'], 2) }}</span>
                     </div>
                 </div>
-
-                <!-- Total Expense -->
-                <!-- CRITICAL: Only show approved expenses in Income Statement (accounting rule) -->
-                <div class="flex justify-between font-semibold text-gray-800 py-2 bg-gray-100 border-b border-gray-200">
-                    <span>Total Expense</span>
-                    <span class="font-mono">${{ number_format($incomeStatement['expenses']['total'], 2) }}</span>
+                
+                <!-- EXPENSE SECTION (Collapsible) -->
+                <div class="mb-4">
+                    <button onclick="toggleSection('expense')" class="w-full flex items-center justify-between text-left py-2 hover:bg-gray-50 rounded px-2">
+                        <span class="font-semibold text-gray-800">
+                            <span id="expense-arrow">▼</span> Expense
+                        </span>
+                        <span class="text-gray-600"></span>
+                    </button>
+                    
+                    <div id="expense-section" class="ml-6 mt-2 space-y-2">
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'General Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>General Expenses</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['expenses'], 2) }}</span>
+                        </div>
+                        @if($incomeStatement['operating_expenses']['breakdown']['salaries'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'Salaries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Salaries & Wages</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['salaries'], 2) }}</span>
+                        </div>
+                        @endif
+                        @if($incomeStatement['operating_expenses']['breakdown']['supplier_payments'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'Supplier Payments', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Supplier Payments</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['supplier_payments'], 2) }}</span>
+                        </div>
+                        @endif
+                        @if($incomeStatement['operating_expenses']['depreciation'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'Depreciation', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Depreciation</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['depreciation'], 2) }}</span>
+                        </div>
+                        @endif
+                        @if($incomeStatement['operating_expenses']['breakdown']['other'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'Other Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Other Expenses</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['other'], 2) }}</span>
+                        </div>
+                        @endif
+                    </div>
+                    
+                    <!-- Total Expense -->
+                    <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mt-2">
+                        <span>Total Expense</span>
+                        <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['total'], 2) }}</span>
+                    </div>
                 </div>
-                @if(isset($incomeStatement['expenses']['total_all']) && $incomeStatement['expenses']['total_all'] != $incomeStatement['expenses']['total'])
-                <div class="flex justify-between text-xs text-gray-500 py-1 px-4 bg-gray-50 border-b border-gray-200">
-                    <span><i class="fas fa-info-circle mr-1"></i>Total Expenses (All Status): ${{ number_format($incomeStatement['expenses']['total_all'], 2) }} | Only approved expenses affect Income Statement</span>
-                </div>
-                @endif
-
-                <!-- Net Operating Income -->
-                @php
-                    // CRITICAL: Net Operating Income = Gross Profit - Total Expenses (approved expenses only for accounting)
-                    // Gross Profit = Total Revenue - Cost of Sales
-                    $grossProfit = $incomeStatement['gross_profit'] ?? ($incomeStatement['revenue']['total'] - ($incomeStatement['cost_of_sales'] ?? 0));
-                    $netOperatingIncome = $grossProfit - $incomeStatement['expenses']['total']; // Use approved expenses only
-                @endphp
-                <div class="flex justify-between font-semibold py-2 bg-gray-100 border-b border-gray-200">
+                
+                <!-- NET OPERATING INCOME -->
+                <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mb-4 {{ $incomeStatement['net_income'] < 0 ? 'text-red-600' : '' }}">
                     <span>Net Operating Income</span>
-                    <span class="font-mono {{ $netOperatingIncome < 0 ? 'text-red-600' : 'text-gray-800' }}">
-                        ${{ number_format($netOperatingIncome, 2) }}
-                    </span>
+                    <span class="font-mono">${{ number_format($incomeStatement['net_income'], 2) }}</span>
                 </div>
-
-                <!-- Other Income Section -->
-                <div class="mt-4 space-y-1">
-                    <div class="flex justify-between text-sm text-gray-700 py-1">
+                
+                <!-- OTHER INCOME/EXPENSE -->
+                <div class="mb-4">
+                    <div class="flex justify-between text-gray-700 px-2 py-1">
                         <span>Other Income</span>
-                        <span class="font-mono">0.00</span>
+                        <span class="font-mono">$0.00</span>
                     </div>
-                    <div class="flex justify-between text-sm text-gray-700 py-1">
+                    <div class="flex justify-between text-gray-700 px-2 py-1">
                         <span>Other Expense</span>
-                        <span class="font-mono">0.00</span>
+                        <span class="font-mono">$0.00</span>
                     </div>
-                    <div class="flex justify-between font-semibold text-gray-800 py-2 bg-gray-100 border-b border-gray-200">
+                    <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mt-2">
                         <span>Net Other Income</span>
-                        <span class="font-mono">0.00</span>
+                        <span class="font-mono">$0.00</span>
                     </div>
                 </div>
-
-                <!-- Net Income -->
-                @php
-                    // CRITICAL: Net Income = Gross Profit - Total Expenses (approved expenses for accounting)
-                    // This matches the controller calculation: netProfit = grossProfit - totalExpenses
-                    $netIncome = ($incomeStatement['gross_profit'] ?? ($incomeStatement['revenue']['total'] - ($incomeStatement['cost_of_sales'] ?? 0))) - $incomeStatement['expenses']['total'];
-                @endphp
-                <div class="flex justify-between font-bold text-lg py-3 bg-gray-100 mt-4">
+                
+                <!-- NET INCOME -->
+                <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded {{ $incomeStatement['net_income'] < 0 ? 'text-red-600' : '' }}">
                     <span>Net Income</span>
-                    <span class="font-mono {{ $netIncome < 0 ? 'text-red-600' : 'text-green-600' }}">
-                        ${{ number_format($netIncome, 2) }}
-                    </span>
+                    <span class="font-mono">${{ number_format($incomeStatement['net_income'], 2) }}</span>
                 </div>
             </div>
         </div>
     </div>
 </div>
 
+<!-- Modal for Account Details -->
+<div id="accountDetailsModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
+    <div class="relative top-20 mx-auto p-5 border w-11/12 md:w-3/4 lg:w-2/3 shadow-lg rounded-md bg-white">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-bold text-gray-900" id="modalTitle">Account Details</h3>
+            <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
+                    </tr>
+                </thead>
+                <tbody id="transactionsTableBody" class="bg-white divide-y divide-gray-200">
+                    <!-- Transactions will be loaded here -->
+                </tbody>
+                <tfoot class="bg-gray-50">
+                    <tr>
+                        <td colspan="3" class="px-6 py-3 text-right font-bold">Total:</td>
+                        <td id="totalDebit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                        <td id="totalCredit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        <div class="mt-4 flex justify-end">
+            <button onclick="closeModal()" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
+                Close
+            </button>
+        </div>
+    </div>
+</div>
+
 <script>
 function toggleSection(section) {
-    const content = document.getElementById(section + '-content');
+    const sectionDiv = document.getElementById(section + '-section');
     const arrow = document.getElementById(section + '-arrow');
     
-    if (content.classList.contains('hidden')) {
-        content.classList.remove('hidden');
+    if (sectionDiv.classList.contains('hidden')) {
+        sectionDiv.classList.remove('hidden');
         arrow.textContent = '▼';
     } else {
-        content.classList.add('hidden');
+        sectionDiv.classList.add('hidden');
         arrow.textContent = '►';
     }
 }
 
-// Initialize: Expense section expanded by default
-document.addEventListener('DOMContentLoaded', function() {
-    // Income section collapsed by default
-    document.getElementById('income-content').classList.add('hidden');
-    document.getElementById('income-arrow').textContent = '►';
+function showAccountDetails(accountType, accountName, startDate, endDate) {
+    const modal = document.getElementById('accountDetailsModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const tbody = document.getElementById('transactionsTableBody');
+    const totalDebit = document.getElementById('totalDebit');
+    const totalCredit = document.getElementById('totalCredit');
     
-    // Expense section expanded by default
-    document.getElementById('expense-content').classList.remove('hidden');
-    document.getElementById('expense-arrow').textContent = '▼';
-});
+    modalTitle.textContent = accountName + ' - Details';
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4">Loading...</td></tr>';
+    modal.classList.remove('hidden');
+    
+    // Fetch account details via AJAX
+    fetch('{{ route("accounting.account-details") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({
+            account_type: accountType,
+            account_name: accountName,
+            start_date: startDate,
+            end_date: endDate
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            tbody.innerHTML = '';
+            let totalDebitAmount = 0;
+            let totalCreditAmount = 0;
+            
+            if (data.transactions.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
+            } else {
+                data.transactions.forEach(transaction => {
+                    totalDebitAmount += parseFloat(transaction.debit || 0);
+                    totalCreditAmount += parseFloat(transaction.credit || 0);
+                    
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.date}</td>
+                        <td class="px-6 py-4 text-sm text-gray-900">${transaction.description}</td>
+                        <td class="px-6 py-4 text-sm text-gray-500">${transaction.reference}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.debit > 0 ? 'text-red-600' : ''}">${transaction.debit > 0 ? '$' + parseFloat(transaction.debit).toFixed(2) : '-'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.credit > 0 ? 'text-green-600' : ''}">${transaction.credit > 0 ? '$' + parseFloat(transaction.credit).toFixed(2) : '-'}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            }
+            
+            totalDebit.textContent = '$' + totalDebitAmount.toFixed(2);
+            totalCredit.textContent = '$' + totalCreditAmount.toFixed(2);
+        } else {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+    });
+}
+
+function closeModal() {
+    document.getElementById('accountDetailsModal').classList.add('hidden');
+}
 </script>
 @endsection
