@@ -318,8 +318,11 @@ class AppointmentController extends Controller
             $validated['amount_paid'] = 0;
             $validated['is_free'] = true;
         } elseif ($paymentStatus === 'Unpaid') {
-            // For unpaid, consultation_fee should be 0 so it doesn't count in revenue
-            $validated['consultation_fee'] = 0;
+            // ACCRUAL BASIS: Revenue is recognized when service is provided, not when payment is received
+            // For unpaid, consultation_fee should be the doctor's fee (revenue earned)
+            // amount_paid = 0 (no payment received yet)
+            // The difference (consultation_fee - amount_paid) = Accounts Receivable
+            $validated['consultation_fee'] = $doctorFee;
             $validated['amount_paid'] = 0;
             $validated['is_free'] = false;
         } elseif ($paymentStatus === 'Partial') {
@@ -717,8 +720,12 @@ class AppointmentController extends Controller
         } else {
             $appointment->payment_status = 'Unpaid';
             $appointment->amount_paid = 0;
-            // Set consultation_fee back to 0 when unpaid
-            $appointment->consultation_fee = 0;
+            // ACCRUAL BASIS: Keep consultation_fee as doctor's fee (revenue earned)
+            // Don't set consultation_fee to 0 - revenue is recognized when service is provided
+            // The difference (consultation_fee - amount_paid) = Accounts Receivable
+            if ($appointment->consultation_fee == 0) {
+                $appointment->consultation_fee = $actualDoctorFee;
+            }
         }
 
         // Get financial account
@@ -797,8 +804,12 @@ class AppointmentController extends Controller
             $appointment->amount_paid = 0;
             $appointment->is_free = true;
         } elseif ($paymentStatus === 'Unpaid') {
-            // For unpaid, consultation_fee should be 0 so it doesn't count in revenue
-            $appointment->consultation_fee = 0;
+            // ACCRUAL BASIS: Revenue is recognized when service is provided, not when payment is received
+            // For unpaid, consultation_fee should be the doctor's fee (revenue earned)
+            // amount_paid = 0 (no payment received yet)
+            // The difference (consultation_fee - amount_paid) = Accounts Receivable
+            $doctorFee = $appointment->doctor->consultation_fee ?? 0;
+            $appointment->consultation_fee = $doctorFee;
             $appointment->amount_paid = 0;
             $appointment->is_free = false;
         } elseif ($paymentStatus === 'Partial') {

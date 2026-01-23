@@ -335,9 +335,9 @@ function showAccountsReceivable(asOfDate) {
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-blue-600">$${parseFloat(item.debit || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-purple-600">$${parseFloat(item.credit || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
                     `;
                     tbody.appendChild(row);
                 });

@@ -772,16 +772,113 @@ class AccountingController extends Controller
         $startDateTime = Carbon::parse($startDate)->startOfDay();
         $endDateTime = Carbon::parse($endDate)->endOfDay();
         
-        // ===== REVENUE =====
+        // ===== REVENUE (ACCRUAL BASIS) =====
+        // ACCRUAL BASIS RULE: Revenue is recognized when service is PROVIDED, not when payment is received
+        // This means we calculate revenue from ALL services in the period, regardless of payment status
+        // Accounts Receivable = Earned Revenue - Cash Collected
         
-        // Total Revenue from FinancialTransaction
-        // CRITICAL: Exclude transactions from cancelled services
-        // Use whereNotExists to exclude transactions where the source is cancelled
-        $totalRevenue = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+        // 1. APPOINTMENTS REVENUE (Accrual Basis)
+        // Revenue from all appointments in the period, excluding cancelled unpaid ones
+        $appointments = \App\Models\Appointment::whereBetween('appointment_date', [$startDateTime, $endDateTime])
+            ->where(function($q) {
+                // Exclude cancelled unpaid appointments
+                $q->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+                  ->orWhere(function($subQ) {
+                      // Only include cancelled if payment_status is NOT unpaid/partial
+                      $subQ->where('status', \App\Models\Appointment::STATUS_CANCELLED)
+                           ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
+                  });
+            })
+            ->get();
+        
+        $appointmentRevenue = 0;
+        foreach ($appointments as $appointment) {
+            if (!$appointment->is_free && ($appointment->consultation_fee ?? 0) > 0) {
+                $appointmentRevenue += floatval($appointment->consultation_fee ?? 0);
+            }
+        }
+        
+        // 2. LAB REQUESTS REVENUE (Accrual Basis)
+        $labRequests = \App\Models\LabRequest::whereBetween('created_at', [$startDateTime, $endDateTime])
+            ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
+            ->get();
+        
+        $labRevenue = 0;
+        foreach ($labRequests as $labRequest) {
+            $totalAmount = floatval($labRequest->total_amount ?? 0);
+            $discount = floatval($labRequest->discount ?? 0);
+            $labRevenue += ($totalAmount - $discount);
+        }
+        
+        // 3. RADIOLOGY REQUESTS REVENUE (Accrual Basis)
+        $radiologyRequests = \App\Models\RadiologyRequest::whereBetween('created_at', [$startDateTime, $endDateTime])
+            ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
+            ->get();
+        
+        $radiologyRevenue = 0;
+        foreach ($radiologyRequests as $radiologyRequest) {
+            $totalAmount = floatval($radiologyRequest->total_amount ?? 0);
+            $discount = floatval($radiologyRequest->discount ?? 0);
+            $radiologyRevenue += ($totalAmount - $discount);
+        }
+        
+        // 4. SURGERIES REVENUE (Accrual Basis)
+        $surgeries = \App\Models\Surgery::whereBetween('surgery_date', [$startDateTime, $endDateTime])
+            ->whereNotIn('status', ['Cancelled', 'cancelled'])
+            ->get();
+        
+        $surgeryRevenue = 0;
+        foreach ($surgeries as $surgery) {
+            $surgeryCost = floatval($surgery->surgery_cost ?? $surgery->price ?? 0);
+            $discount = floatval($surgery->discount ?? 0);
+            $surgeryRevenue += ($surgeryCost - $discount);
+        }
+        
+        // 5. ADMISSIONS REVENUE (Accrual Basis)
+        $admissions = \App\Models\Admission::whereBetween('admission_date', [$startDateTime, $endDateTime])
+            ->get();
+        
+        $admissionRevenue = 0;
+        $billingService = app(\App\Services\AdmissionBillingService::class);
+        foreach ($admissions as $admission) {
+            $billing = $billingService->calculateBill($admission);
+            $admissionRevenue += floatval($billing['total_amount'] ?? 0);
+        }
+        
+        // 6. PHARMACY SALES REVENUE (Accrual Basis - already based on sale date)
+        $pharmacySales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
+            ->get();
+        
+        $pharmacyRevenue = $pharmacySales->sum('total_amount');
+        
+        // Also include Pharmacy Invoices
+        if (\Schema::hasTable('pharmacy_invoices')) {
+            $pharmacyInvoices = \App\Models\PharmacyInvoice::whereBetween('invoice_date', [$startDateTime, $endDateTime])
+                ->get();
+            $pharmacyRevenue += $pharmacyInvoices->sum('grand_total');
+        }
+        
+        // 7. EMERGENCY BILLINGS REVENUE (Accrual Basis)
+        // Use created_at for accrual basis (when service was provided), not payment_date (when payment was received)
+        $emergencyRevenue = 0;
+        if (\Schema::hasTable('emergency_billings')) {
+            $emergencyBillings = \App\Models\EmergencyBilling::whereBetween('created_at', [$startDateTime, $endDateTime])
+                ->get();
+            foreach ($emergencyBillings as $billing) {
+                $emergencyRevenue += floatval($billing->total_amount ?? 0);
+            }
+        }
+        
+        // TOTAL EARNED REVENUE (Accrual Basis)
+        $totalRevenue = $appointmentRevenue + $labRevenue + $radiologyRevenue + $surgeryRevenue + 
+                       $admissionRevenue + $pharmacyRevenue + $emergencyRevenue;
+        
+        // CASH COLLECTED (Cash Basis - for comparison)
+        // This is what was actually received in cash during the period
+        $cashCollected = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->whereIn('transaction_type', ['income', 'transfer_in'])
             ->where('status', 'completed')
             ->whereNotExists(function($query) {
-                // Exclude if source is a cancelled lab request
                 $query->select(\DB::raw(1))
                     ->from('lab_requests')
                     ->whereColumn('lab_requests.id', 'financial_transactions.source_id')
@@ -789,7 +886,6 @@ class AccountingController extends Controller
                     ->where('lab_requests.status', \App\Models\LabRequest::STATUS_CANCELLED);
             })
             ->whereNotExists(function($query) {
-                // Exclude if source is a cancelled radiology request
                 $query->select(\DB::raw(1))
                     ->from('radiology_requests')
                     ->whereColumn('radiology_requests.id', 'financial_transactions.source_id')
@@ -797,7 +893,6 @@ class AccountingController extends Controller
                     ->where('radiology_requests.status', \App\Models\RadiologyRequest::STATUS_CANCELLED);
             })
             ->whereNotExists(function($query) {
-                // Exclude if source is a cancelled surgery
                 $query->select(\DB::raw(1))
                     ->from('surgeries')
                     ->whereColumn('surgeries.id', 'financial_transactions.source_id')
@@ -806,53 +901,30 @@ class AccountingController extends Controller
             })
             ->sum('amount');
         
-        // Revenue breakdown by source
-        // CRITICAL: Exclude transactions from cancelled services
-        $incomeTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
-            ->whereIn('transaction_type', ['income', 'transfer_in'])
-            ->where('status', 'completed')
-            ->whereNotExists(function($query) {
-                // Exclude if source is a cancelled lab request
-                $query->select(\DB::raw(1))
-                    ->from('lab_requests')
-                    ->whereColumn('lab_requests.id', 'financial_transactions.source_id')
-                    ->where('financial_transactions.source_type', 'App\\Models\\LabRequest')
-                    ->where('lab_requests.status', \App\Models\LabRequest::STATUS_CANCELLED);
-            })
-            ->whereNotExists(function($query) {
-                // Exclude if source is a cancelled radiology request
-                $query->select(\DB::raw(1))
-                    ->from('radiology_requests')
-                    ->whereColumn('radiology_requests.id', 'financial_transactions.source_id')
-                    ->where('financial_transactions.source_type', 'App\\Models\\RadiologyRequest')
-                    ->where('radiology_requests.status', \App\Models\RadiologyRequest::STATUS_CANCELLED);
-            })
-            ->whereNotExists(function($query) {
-                // Exclude if source is a cancelled surgery
-                $query->select(\DB::raw(1))
-                    ->from('surgeries')
-                    ->whereColumn('surgeries.id', 'financial_transactions.source_id')
-                    ->where('financial_transactions.source_type', 'App\\Models\\Surgery')
-                    ->whereIn('surgeries.status', ['Cancelled', 'cancelled']);
-            })
-            ->get();
+        // ACCOUNTS RECEIVABLE (for this period)
+        // Get individual accounts receivable items to display in income statement
+        $debtService = new \App\Services\PatientDebtService();
+        $accountsReceivableItems = $debtService->getAllDebts([
+            'date_from' => $startDate,
+            'date_to' => $endDate,
+        ])->filter(function($debt) {
+            // Only include debts with outstanding balance
+            return ($debt['balance'] ?? 0) > 0;
+        })->map(function($debt) {
+            return [
+                'type' => $debt['type'] ?? 'Unknown',
+                'service_type' => $debt['service_type'] ?? 'Unknown',
+                'reference_id' => $debt['reference_id'] ?? 'N/A',
+                'patient_name' => $debt['patient_name'] ?? 'N/A',
+                'total_amount' => floatval($debt['total_amount'] ?? 0),
+                'paid_amount' => floatval($debt['paid_amount'] ?? 0),
+                'balance' => floatval($debt['balance'] ?? 0),
+                'date' => $debt['date'] ?? now(),
+            ];
+        })->sortBy('date')->values();
         
-        $surgeryRevenue = $incomeTransactions->where('source_type', 'App\\Models\\Surgery')->sum('amount');
-        $labRevenue = $incomeTransactions->where('source_type', 'App\\Models\\LabRequest')->sum('amount');
-        $radiologyRevenue = $incomeTransactions->where('source_type', 'App\\Models\\RadiologyRequest')->sum('amount');
-        $appointmentRevenue = $incomeTransactions->where('source_type', 'App\\Models\\Appointment')->sum('amount');
-        $admissionRevenue = $incomeTransactions->where('source_type', 'App\\Models\\Admission')->sum('amount');
-        $pharmacyRevenue = $incomeTransactions->whereIn('source_type', [
-            'App\\Models\\PharmacySale', 
-            'App\\Models\\PharmacyInvoice', 
-            'App\\Models\\Prescription'
-        ])->sum('amount');
-        
-        // Emergency billing revenue
-        $emergencyRevenue = 0;
-        if (\Schema::hasTable('emergency_billings')) {
-            $emergencyRevenue = $incomeTransactions->where('source_type', 'App\\Models\\EmergencyBilling')->sum('amount');
-        }
+        // Total accounts receivable amount
+        $accountsReceivable = $accountsReceivableItems->sum('balance');
         
         // ===== COST OF SALES =====
         // Calculate cost of goods sold for sales in this period
@@ -1030,6 +1102,8 @@ class AccountingController extends Controller
                     'pharmacy' => $pharmacyRevenue,
                     'emergency' => $emergencyRevenue,
                 ],
+                'accounts_receivable_items' => $accountsReceivableItems,
+                'accounts_receivable_total' => $accountsReceivable,
             ],
             'cost_of_sales' => $costOfSales,
             'gross_profit' => $grossProfit,
@@ -1050,112 +1124,287 @@ class AccountingController extends Controller
      */
     public function getAccountDetails(Request $request)
     {
-        $accountType = $request->input('account_type'); // Revenue, Expense, etc.
-        $accountName = $request->input('account_name'); // Surgeries, Lab, etc.
-        $startDate = $request->input('start_date');
-        $endDate = $request->input('end_date');
-        
-        $startDateTime = Carbon::parse($startDate)->startOfDay();
-        $endDateTime = Carbon::parse($endDate)->endOfDay();
-        
-        $transactions = [];
+        try {
+            $accountType = $request->input('account_type'); // Revenue, Expense, etc.
+            $accountName = $request->input('account_name'); // Surgeries, Lab, etc.
+            $startDate = $request->input('start_date');
+            $endDate = $request->input('end_date');
+            
+            if (!$startDate || !$endDate) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Start date and end date are required',
+                    'transactions' => [],
+                ], 400);
+            }
+            
+            try {
+                $startDateTime = Carbon::parse($startDate)->startOfDay();
+                $endDateTime = Carbon::parse($endDate)->endOfDay();
+            } catch (\Exception $e) {
+                \Log::error('Invalid date format in getAccountDetails', [
+                    'start_date' => $startDate,
+                    'end_date' => $endDate,
+                    'error' => $e->getMessage(),
+                ]);
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Invalid date format: ' . $e->getMessage(),
+                    'transactions' => [],
+                ], 400);
+            }
+            
+            $transactions = [];
         
         // Get transactions from FinancialTransaction based on account type and name
         if ($accountType === 'Revenue') {
-            $sourceTypeMap = [
-                'Surgeries' => 'App\\Models\\Surgery',
-                'Lab Services' => 'App\\Models\\LabRequest',
-                'Radiology Services' => 'App\\Models\\RadiologyRequest',
-                'Appointments' => 'App\\Models\\Appointment',
-                'Admissions' => 'App\\Models\\Admission',
-                'Pharmacy Sales' => ['App\\Models\\PharmacySale', 'App\\Models\\PharmacyInvoice', 'App\\Models\\Prescription'],
-                'Emergency Services' => 'App\\Models\\EmergencyBilling',
+            // For Revenue, we need to show ALL services (Paid + Unpaid) with breakdown
+            // This follows ACCRUAL BASIS: Revenue = Total Services (regardless of payment status)
+            
+            $breakdown = [
+                'total_revenue' => 0,
+                'total_paid' => 0,
+                'total_unpaid' => 0,
+                'details' => [],
             ];
             
-            $sourceType = $sourceTypeMap[$accountName] ?? null;
-            if ($sourceType) {
-                $query = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
-                    ->whereIn('transaction_type', ['income', 'transfer_in'])
-                    ->where('status', 'completed');
+            // Handle each service type
+            if ($accountName === 'Appointments') {
+                $appointments = \App\Models\Appointment::whereBetween('appointment_date', [$startDateTime, $endDateTime])
+                    ->where(function($q) {
+                        $q->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+                          ->orWhere(function($subQ) {
+                              $subQ->where('status', \App\Models\Appointment::STATUS_CANCELLED)
+                                   ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
+                          });
+                    })
+                    ->with('patient')
+                    ->get();
                 
-                if (is_array($sourceType)) {
-                    $query->whereIn('source_type', $sourceType);
-                } else {
-                    $query->where('source_type', $sourceType);
+                foreach ($appointments as $appointment) {
+                    if ($appointment->is_free || ($appointment->consultation_fee ?? 0) <= 0) {
+                        continue;
+                    }
+                    
+                    $totalAmount = floatval($appointment->consultation_fee ?? 0);
+                    $paidAmount = floatval($appointment->amount_paid ?? 0);
+                    $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                    
+                    $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_unpaid'] += $unpaidAmount;
+                    
+                    $breakdown['details'][] = [
+                        'patient_name' => $appointment->patient ? ($appointment->patient->first_name . ' ' . $appointment->patient->last_name) : 'N/A',
+                        'service_code' => $appointment->global_appointment_code ?? 'APT-' . $appointment->id,
+                        'total' => $totalAmount,
+                        'paid' => $paidAmount,
+                        'balance' => $unpaidAmount,
+                        'date' => $appointment->appointment_date ? $appointment->appointment_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    ];
+                }
+            } elseif ($accountName === 'Lab Services') {
+                $labRequests = \App\Models\LabRequest::whereBetween('created_at', [$startDateTime, $endDateTime])
+                    ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
+                    ->with('patient')
+                    ->get();
+                
+                foreach ($labRequests as $labRequest) {
+                    $totalAmount = floatval($labRequest->total_amount ?? 0);
+                    $discount = floatval($labRequest->discount ?? 0);
+                    $amountAfterDiscount = max(0, $totalAmount - $discount);
+                    // LabRequest uses 'paid_amount' field
+                    $paidAmount = floatval($labRequest->paid_amount ?? $labRequest->amount_paid ?? 0);
+                    $unpaidAmount = max(0, $amountAfterDiscount - $paidAmount);
+                    
+                    $breakdown['total_revenue'] += $amountAfterDiscount;
+                    $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_unpaid'] += $unpaidAmount;
+                    
+                    $breakdown['details'][] = [
+                        'patient_name' => $labRequest->patient ? ($labRequest->patient->first_name . ' ' . $labRequest->patient->last_name) : 'N/A',
+                        'service_code' => 'LAB-' . $labRequest->id,
+                        'total' => $amountAfterDiscount,
+                        'paid' => $paidAmount,
+                        'balance' => $unpaidAmount,
+                        'date' => $labRequest->created_at ? $labRequest->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                    ];
+                }
+            } elseif ($accountName === 'Radiology Services') {
+                $radiologyRequests = \App\Models\RadiologyRequest::whereBetween('created_at', [$startDateTime, $endDateTime])
+                    ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
+                    ->with('patient')
+                    ->get();
+                
+                foreach ($radiologyRequests as $radiologyRequest) {
+                    $totalAmount = floatval($radiologyRequest->total_amount ?? 0);
+                    $discount = floatval($radiologyRequest->discount ?? 0);
+                    $amountAfterDiscount = max(0, $totalAmount - $discount);
+                    $paidAmount = floatval($radiologyRequest->amount_paid ?? 0);
+                    $unpaidAmount = max(0, $amountAfterDiscount - $paidAmount);
+                    
+                    $breakdown['total_revenue'] += $amountAfterDiscount;
+                    $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_unpaid'] += $unpaidAmount;
+                    
+                    $breakdown['details'][] = [
+                        'patient_name' => $radiologyRequest->patient ? ($radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name) : 'N/A',
+                        'service_code' => $radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id,
+                        'total' => $amountAfterDiscount,
+                        'paid' => $paidAmount,
+                        'balance' => $unpaidAmount,
+                        'date' => $radiologyRequest->created_at ? $radiologyRequest->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                    ];
+                }
+            } elseif ($accountName === 'Surgeries') {
+                $surgeries = \App\Models\Surgery::whereBetween('surgery_date', [$startDateTime, $endDateTime])
+                    ->whereNotIn('status', ['Cancelled', 'cancelled'])
+                    ->with('patient')
+                    ->get();
+                
+                foreach ($surgeries as $surgery) {
+                    $surgeryCost = floatval($surgery->surgery_cost ?? $surgery->price ?? 0);
+                    $discount = floatval($surgery->discount ?? 0);
+                    $totalAmount = max(0, $surgeryCost - $discount);
+                    $paidAmount = floatval($surgery->amount_paid ?? 0);
+                    $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                    
+                    $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_unpaid'] += $unpaidAmount;
+                    
+                    $breakdown['details'][] = [
+                        'patient_name' => $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'N/A',
+                        'service_code' => $surgery->global_appointment_code ?? 'SUR-' . $surgery->id,
+                        'total' => $totalAmount,
+                        'paid' => $paidAmount,
+                        'balance' => $unpaidAmount,
+                        'date' => $surgery->surgery_date ? $surgery->surgery_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    ];
+                }
+            } elseif ($accountName === 'Admissions') {
+                $admissions = \App\Models\Admission::whereBetween('admission_date', [$startDateTime, $endDateTime])
+                    ->with('patient')
+                    ->get();
+                
+                $billingService = app(\App\Services\AdmissionBillingService::class);
+                foreach ($admissions as $admission) {
+                    $billing = $billingService->calculateBill($admission);
+                    $totalAmount = floatval($billing['total_amount'] ?? 0);
+                    $paidAmount = floatval($billing['amount_paid'] ?? 0);
+                    $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                    
+                    $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_unpaid'] += $unpaidAmount;
+                    
+                    $breakdown['details'][] = [
+                        'patient_name' => $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A',
+                        'service_code' => $admission->admission_number ?? 'ADM-' . $admission->id,
+                        'total' => $totalAmount,
+                        'paid' => $paidAmount,
+                        'balance' => $unpaidAmount,
+                        'date' => $admission->admission_date ? $admission->admission_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    ];
+                }
+            } elseif ($accountName === 'Emergency Services') {
+                if (\Schema::hasTable('emergency_billings')) {
+                    $emergencyBillings = \App\Models\EmergencyBilling::whereBetween('created_at', [$startDateTime, $endDateTime])
+                        ->with('patient')
+                        ->get();
+                    
+                    foreach ($emergencyBillings as $billing) {
+                        $totalAmount = floatval($billing->total_amount ?? 0);
+                        $paidAmount = floatval($billing->amount_paid ?? 0);
+                        $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                        
+                        $breakdown['total_revenue'] += $totalAmount;
+                        $breakdown['total_paid'] += $paidAmount;
+                        $breakdown['total_unpaid'] += $unpaidAmount;
+                        
+                        $breakdown['details'][] = [
+                            'patient_name' => $billing->patient ? ($billing->patient->first_name . ' ' . $billing->patient->last_name) : 'N/A',
+                            'service_code' => 'EMR-' . $billing->id,
+                            'total' => $totalAmount,
+                            'paid' => $paidAmount,
+                            'balance' => $unpaidAmount,
+                            'date' => $billing->created_at ? $billing->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        ];
+                    }
+                }
+            } elseif ($accountName === 'Pharmacy Sales') {
+                $pharmacySales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
+                    ->with('customer')
+                    ->get();
+                
+                foreach ($pharmacySales as $sale) {
+                    $totalAmount = floatval($sale->total_amount ?? 0);
+                    // For pharmacy sales, payment is typically immediate, but check if there's a payment_status
+                    $paidAmount = $totalAmount; // Assume paid unless there's a payment_status field
+                    if (isset($sale->payment_status) && in_array($sale->payment_status, ['Unpaid', 'Partial'])) {
+                        $paidAmount = floatval($sale->amount_paid ?? 0);
+                    }
+                    $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                    
+                    $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_unpaid'] += $unpaidAmount;
+                    
+                    $customerName = 'Walk-in';
+                    if ($sale->customer) {
+                        $customerName = $sale->customer->name ?? 'Walk-in';
+                    }
+                    
+                    $breakdown['details'][] = [
+                        'patient_name' => $customerName,
+                        'service_code' => 'SALE-' . $sale->id,
+                        'total' => $totalAmount,
+                        'paid' => $paidAmount,
+                        'balance' => $unpaidAmount,
+                        'date' => $sale->sold_at ? $sale->sold_at->format('Y-m-d') : now()->format('Y-m-d'),
+                    ];
                 }
                 
-                // CRITICAL: Exclude transactions from cancelled services
-                $query->whereNotExists(function($subQuery) {
-                    $subQuery->select(\DB::raw(1))
-                        ->from('lab_requests')
-                        ->whereColumn('lab_requests.id', 'financial_transactions.source_id')
-                        ->where('financial_transactions.source_type', 'App\\Models\\LabRequest')
-                        ->where('lab_requests.status', \App\Models\LabRequest::STATUS_CANCELLED);
-                })
-                ->whereNotExists(function($subQuery) {
-                    $subQuery->select(\DB::raw(1))
-                        ->from('radiology_requests')
-                        ->whereColumn('radiology_requests.id', 'financial_transactions.source_id')
-                        ->where('financial_transactions.source_type', 'App\\Models\\RadiologyRequest')
-                        ->where('radiology_requests.status', \App\Models\RadiologyRequest::STATUS_CANCELLED);
-                })
-                ->whereNotExists(function($subQuery) {
-                    $subQuery->select(\DB::raw(1))
-                        ->from('surgeries')
-                        ->whereColumn('surgeries.id', 'financial_transactions.source_id')
-                        ->where('financial_transactions.source_type', 'App\\Models\\Surgery')
-                        ->whereIn('surgeries.status', ['Cancelled', 'cancelled']);
-                })
-                ->whereNotExists(function($subQuery) {
-                    $subQuery->select(\DB::raw(1))
-                        ->from('appointments')
-                        ->whereColumn('appointments.id', 'financial_transactions.source_id')
-                        ->where('financial_transactions.source_type', 'App\\Models\\Appointment')
-                        ->where('appointments.status', \App\Models\Appointment::STATUS_CANCELLED)
-                        ->whereIn('appointments.payment_status', ['Unpaid', 'Partial']);
-                });
-                
-                $transactions = $query->with(['financialAccount', 'source'])
-                    ->orderBy('transaction_date', 'desc')
-                    ->orderBy('id', 'desc')
-                    ->get()
-                    ->map(function($transaction) {
-                        // Generate better reference numbers
-                        $reference = $transaction->transaction_number ?? 'TXN-' . $transaction->id;
-                        if ($transaction->source) {
-                            if (method_exists($transaction->source, 'getReferenceNumber')) {
-                                $reference = $transaction->source->getReferenceNumber();
-                            } elseif (isset($transaction->source->id)) {
-                                $sourceType = class_basename($transaction->source_type);
-                                if ($sourceType === 'Appointment') {
-                                    $reference = 'APT-' . ($transaction->source->global_appointment_code ?? $transaction->source->id);
-                                } elseif ($sourceType === 'LabRequest') {
-                                    $reference = 'LAB-' . $transaction->source->id;
-                                } elseif ($sourceType === 'RadiologyRequest') {
-                                    $reference = $transaction->source->request_number ?? 'RAD-' . $transaction->source->id;
-                                } elseif ($sourceType === 'Surgery') {
-                                    $reference = $transaction->source->global_appointment_code ?? 'SUR-' . $transaction->source->id;
-                                } elseif ($sourceType === 'Admission') {
-                                    $reference = $transaction->source->admission_number ?? 'ADM-' . $transaction->source->id;
-                                } elseif ($sourceType === 'PharmacySale') {
-                                    $reference = 'SALE-' . $transaction->source->id;
-                                } elseif ($sourceType === 'PharmacyInvoice') {
-                                    $reference = $transaction->source->invoice_number ?? 'PHARM-' . $transaction->source->id;
-                                } else {
-                                    $reference = $sourceType . '-' . $transaction->source->id;
-                                }
-                            }
+                // Also include Pharmacy Invoices
+                if (\Schema::hasTable('pharmacy_invoices')) {
+                    $pharmacyInvoices = \App\Models\PharmacyInvoice::whereBetween('invoice_date', [$startDateTime, $endDateTime])
+                        ->with('customer')
+                        ->get();
+                    
+                    foreach ($pharmacyInvoices as $invoice) {
+                        $totalAmount = floatval($invoice->grand_total ?? $invoice->total_amount ?? 0);
+                        $paidAmount = floatval($invoice->amount_paid ?? 0);
+                        $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                        
+                        $breakdown['total_revenue'] += $totalAmount;
+                        $breakdown['total_paid'] += $paidAmount;
+                        $breakdown['total_unpaid'] += $unpaidAmount;
+                        
+                        $customerName = 'Walk-in';
+                        if ($invoice->customer) {
+                            $customerName = $invoice->customer->name ?? 'Walk-in';
                         }
                         
-                        return [
-                            'date' => $transaction->transaction_date->format('Y-m-d'),
-                            'description' => $transaction->description ?? 'Revenue Transaction',
-                            'debit' => 0,
-                            'credit' => $transaction->amount, // Revenue increases equity (credit)
-                            'reference' => $reference,
+                        $breakdown['details'][] = [
+                            'patient_name' => $customerName,
+                            'service_code' => $invoice->invoice_number ?? 'PHARM-' . $invoice->id,
+                            'total' => $totalAmount,
+                            'paid' => $paidAmount,
+                            'balance' => $unpaidAmount,
+                            'date' => $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : now()->format('Y-m-d'),
                         ];
-                    });
+                    }
+                }
             }
+            
+            // Return breakdown data
+            return response()->json([
+                'success' => true,
+                'breakdown' => $breakdown,
+                'transactions' => [], // Keep for backward compatibility
+                'total_debit' => 0,
+                'total_credit' => $breakdown['total_revenue'],
+            ]);
         } elseif ($accountType === 'Expense') {
             $expenseMap = [
                 'General Expenses' => 'App\\Models\\Expense',
@@ -1330,6 +1579,20 @@ class AccountingController extends Controller
             'total_debit' => collect($transactions)->sum('debit'),
             'total_credit' => collect($transactions)->sum('credit'),
         ]);
+        } catch (\Exception $e) {
+            \Log::error('Error in getAccountDetails: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+                'request' => $request->all(),
+            ]);
+            
+            return response()->json([
+                'success' => false,
+                'message' => 'Error loading transactions: ' . $e->getMessage(),
+                'transactions' => [],
+                'total_debit' => 0,
+                'total_credit' => 0,
+            ], 500);
+        }
     }
 
     /**

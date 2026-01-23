@@ -18,9 +18,9 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Total Amount</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Paid</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Balance</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Balance</th>
                     </tr>
                 </thead>
                 <tbody id="accountsReceivableTableBody" class="bg-white divide-y divide-gray-200">
@@ -33,9 +33,9 @@
                         <td colspan="5" class="px-6 py-3 text-right font-bold">Total:</td>
                         <td id="arTotalAmount" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                         <td id="arTotalPaid" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
-                        <td id="arTotalBalance" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                         <td id="arTotalDebit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                         <td id="arTotalCredit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                        <td id="arTotalBalance" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                     </tr>
                 </tfoot>
             </table>

@@ -243,7 +243,7 @@
                 <tbody id="transactionsTableBody" class="bg-white divide-y divide-gray-200">
                     <!-- Transactions will be loaded here -->
                 </tbody>
-                <tfoot class="bg-gray-50">
+                <tfoot class="bg-gray-50" id="tableFooter">
                     <tr>
                         <td colspan="3" class="px-6 py-3 text-right font-bold">Total:</td>
                         <td id="totalDebit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
@@ -299,42 +299,135 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
             end_date: endDate
         })
     })
-    .then(response => response.json())
+    .then(response => {
+        if (!response.ok) {
+            throw new Error('HTTP error! status: ' + response.status);
+        }
+        return response.json();
+    })
     .then(data => {
         if (data.success) {
             tbody.innerHTML = '';
             let totalDebitAmount = 0;
             let totalCreditAmount = 0;
             
-            if (data.transactions.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
-            } else {
-                data.transactions.forEach(transaction => {
-                    totalDebitAmount += parseFloat(transaction.debit || 0);
-                    totalCreditAmount += parseFloat(transaction.credit || 0);
-                    
-                    const row = document.createElement('tr');
-                    row.className = 'hover:bg-gray-50';
-                    row.innerHTML = `
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.date}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900">${transaction.description}</td>
-                        <td class="px-6 py-4 text-sm text-gray-500">${transaction.reference}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.debit > 0 ? 'text-red-600' : ''}">${transaction.debit > 0 ? '$' + parseFloat(transaction.debit).toFixed(2) : '-'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.credit > 0 ? 'text-green-600' : ''}">${transaction.credit > 0 ? '$' + parseFloat(transaction.credit).toFixed(2) : '-'}</td>
+            // Check if this is a Revenue breakdown (new format)
+            if (data.breakdown && data.breakdown.total_revenue !== undefined) {
+                // Display Paid/Unpaid breakdown for Revenue accounts
+                const breakdown = data.breakdown;
+                
+                // Update table header for Revenue breakdown
+                const tableHeader = document.getElementById('tableHeader');
+                if (tableHeader) {
+                    tableHeader.innerHTML = `
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Patient</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Service Code</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Total</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Paid</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Balance</th>
+                        </tr>
                     `;
-                    tbody.appendChild(row);
+                }
+                
+                // Summary row
+                const summaryRow = document.createElement('tr');
+                summaryRow.className = 'bg-blue-50 font-semibold border-b-2 border-blue-300';
+                summaryRow.innerHTML = `
+                    <td colspan="3" class="px-6 py-3 text-sm text-blue-800 font-bold">${accountName} Revenue Breakdown:</td>
+                    <td class="px-6 py-3 text-sm text-right font-mono text-blue-800 font-bold">$${parseFloat(breakdown.total_revenue || 0).toFixed(2)}</td>
+                    <td class="px-6 py-3 text-sm text-right font-mono text-green-600 font-bold">$${parseFloat(breakdown.total_paid || 0).toFixed(2)}</td>
+                    <td class="px-6 py-3 text-sm text-right font-mono text-red-600 font-bold">$${parseFloat(breakdown.total_unpaid || 0).toFixed(2)}</td>
+                `;
+                tbody.appendChild(summaryRow);
+                
+                // Details rows
+                if (breakdown.details && breakdown.details.length > 0) {
+                    breakdown.details.forEach(detail => {
+                        const row = document.createElement('tr');
+                        row.className = 'hover:bg-gray-50 border-b border-gray-200';
+                        row.innerHTML = `
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-900">${detail.date || 'N/A'}</td>
+                            <td class="px-6 py-3 text-sm text-gray-900">${detail.patient_name || 'N/A'}</td>
+                            <td class="px-6 py-3 text-sm text-gray-500">${detail.service_code || 'N/A'}</td>
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(detail.total || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(detail.paid || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(detail.balance || 0).toFixed(2)}</td>
+                        `;
+                        tbody.appendChild(row);
+                    });
+                } else {
+                    const noDataRow = document.createElement('tr');
+                    noDataRow.innerHTML = '<td colspan="6" class="px-6 py-4 text-center text-sm text-gray-500">No records found</td>';
+                    tbody.appendChild(noDataRow);
+                }
+                
+                // Reset header for next time (non-Revenue accounts)
+                setTimeout(() => {
+                    const tableHeader = document.getElementById('tableHeader');
+                    if (tableHeader) {
+                        tableHeader.innerHTML = `
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
+                            </tr>
+                        `;
+                    }
+                }, 100);
+                
+                // Update totals - for Revenue breakdown, show different footer
+                const footer = document.getElementById('tableFooter');
+                if (footer) {
+                    footer.innerHTML = `
+                        <tr>
+                            <td colspan="3" class="px-6 py-3 text-right font-bold">Totals:</td>
+                            <td class="px-6 py-3 text-right font-bold font-mono">$${parseFloat(breakdown.total_revenue || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 text-right font-bold font-mono text-green-600">$${parseFloat(breakdown.total_paid || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 text-right font-bold font-mono text-red-600">$${parseFloat(breakdown.total_unpaid || 0).toFixed(2)}</td>
+                        </tr>
+                    `;
+                } else {
+                    totalDebit.textContent = '$' + parseFloat(breakdown.total_unpaid || 0).toFixed(2);
+                    totalCredit.textContent = '$' + parseFloat(breakdown.total_revenue || 0).toFixed(2);
+                }
+            } else if (data.transactions && data.transactions.length > 0) {
+                // Old format - show transactions
+                data.transactions.forEach(transaction => {
+                    if (transaction) {
+                        totalDebitAmount += parseFloat(transaction.debit || 0);
+                        totalCreditAmount += parseFloat(transaction.credit || 0);
+                        
+                        const row = document.createElement('tr');
+                        row.className = 'hover:bg-gray-50';
+                        row.innerHTML = `
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.date || 'N/A'}</td>
+                            <td class="px-6 py-4 text-sm text-gray-900">${transaction.description || 'N/A'}</td>
+                            <td class="px-6 py-4 text-sm text-gray-500">${transaction.reference || 'N/A'}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.debit > 0 ? 'text-red-600' : ''}">${transaction.debit > 0 ? '$' + parseFloat(transaction.debit).toFixed(2) : '-'}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.credit > 0 ? 'text-green-600' : ''}">${transaction.credit > 0 ? '$' + parseFloat(transaction.credit).toFixed(2) : '-'}</td>
+                        `;
+                        tbody.appendChild(row);
+                    }
                 });
+                
+                totalDebit.textContent = '$' + totalDebitAmount.toFixed(2);
+                totalCredit.textContent = '$' + totalCreditAmount.toFixed(2);
+            } else {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
             }
-            
-            totalDebit.textContent = '$' + totalDebitAmount.toFixed(2);
-            totalCredit.textContent = '$' + totalCreditAmount.toFixed(2);
         } else {
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+            const errorMsg = data.message || 'Error loading transactions';
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">' + errorMsg + '</td></tr>';
+            console.error('Error response:', data);
         }
     })
     .catch(error => {
-        console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+        console.error('Error loading account details:', error);
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading transactions: ' + error.message + '</td></tr>';
     });
 }
 
