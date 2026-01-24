@@ -278,11 +278,9 @@
                     <textarea name="cancellation_reason" 
                               rows="4" 
                               required
-                              minlength="10"
                               maxlength="1000"
                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500"
-                              placeholder="Please provide a detailed reason for cancellation (minimum 10 characters)..."></textarea>
-                    <p class="mt-1 text-xs text-gray-500">Minimum 10 characters required</p>
+                              placeholder="Please provide a reason for cancellation..."></textarea>
                 </div>
                 
                 <div class="bg-yellow-50 border-l-4 border-yellow-400 p-3 mb-4">

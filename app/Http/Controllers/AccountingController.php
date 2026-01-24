@@ -129,33 +129,98 @@ class AccountingController extends Controller
         // ===== EQUITY =====
         
         // Calculate Retained Earnings (cumulative as of date)
-        // Use FinancialTransaction for accurate calculation
-        // CRITICAL: Exclude transactions from cancelled services
-        $totalRevenue = \App\Models\FinancialTransaction::where('transaction_type', 'income')
-            ->where('status', 'completed')
-            ->whereDate('transaction_date', '<=', $asOfDateTime)
-            ->whereNotExists(function($query) {
-                $query->select(\DB::raw(1))
-                    ->from('lab_requests')
-                    ->whereColumn('lab_requests.id', 'financial_transactions.source_id')
-                    ->where('financial_transactions.source_type', 'App\\Models\\LabRequest')
-                    ->where('lab_requests.status', \App\Models\LabRequest::STATUS_CANCELLED);
+        // ACCRUAL BASIS: Revenue is recognized when services are provided, not when payment is received
+        // Calculate revenue directly from service models, not from FinancialTransaction records
+        
+        // 1. APPOINTMENTS REVENUE (Accrual Basis)
+        $appointments = \App\Models\Appointment::whereDate('appointment_date', '<=', $asOfDateTime)
+            ->where(function($q) {
+                // Exclude cancelled unpaid appointments
+                $q->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+                  ->orWhere(function($subQ) {
+                      $subQ->where('status', \App\Models\Appointment::STATUS_CANCELLED)
+                           ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
+                  });
             })
-            ->whereNotExists(function($query) {
-                $query->select(\DB::raw(1))
-                    ->from('radiology_requests')
-                    ->whereColumn('radiology_requests.id', 'financial_transactions.source_id')
-                    ->where('financial_transactions.source_type', 'App\\Models\\RadiologyRequest')
-                    ->where('radiology_requests.status', \App\Models\RadiologyRequest::STATUS_CANCELLED);
-            })
-            ->whereNotExists(function($query) {
-                $query->select(\DB::raw(1))
-                    ->from('surgeries')
-                    ->whereColumn('surgeries.id', 'financial_transactions.source_id')
-                    ->where('financial_transactions.source_type', 'App\\Models\\Surgery')
-                    ->whereIn('surgeries.status', ['Cancelled', 'cancelled']);
-            })
-            ->sum('amount');
+            ->get();
+        $appointmentRevenue = $appointments->sum(function($appointment) {
+            if ($appointment->is_free) {
+                return 0; // Skip free appointments
+            }
+            
+            // ACCRUAL BASIS: Use consultation_fee if set, otherwise use doctor's fee
+            // This ensures unpaid appointments (which may have consultation_fee = 0 from old code) are still counted
+            $fee = floatval($appointment->consultation_fee ?? 0);
+            if ($fee <= 0) {
+                // If consultation_fee is 0 or null, use doctor's fee (accrual basis)
+                // Load doctor relationship if not already loaded
+                if (!$appointment->relationLoaded('doctor')) {
+                    $appointment->load('doctor');
+                }
+                $fee = floatval($appointment->doctor->consultation_fee ?? 0);
+            }
+            
+            return $fee > 0 ? $fee : 0;
+        });
+        
+        // 2. LAB REQUESTS REVENUE (Accrual Basis)
+        $labRequests = \App\Models\LabRequest::whereDate('created_at', '<=', $asOfDateTime)
+            ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
+            ->get();
+        $labRevenue = $labRequests->sum(function($labRequest) {
+            return max(0, floatval($labRequest->total_amount ?? 0) - floatval($labRequest->discount ?? 0));
+        });
+        
+        // 3. RADIOLOGY REQUESTS REVENUE (Accrual Basis)
+        $radiologyRequests = \App\Models\RadiologyRequest::whereDate('created_at', '<=', $asOfDateTime)
+            ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
+            ->get();
+        $radiologyRevenue = $radiologyRequests->sum(function($radiologyRequest) {
+            return max(0, floatval($radiologyRequest->total_amount ?? 0) - floatval($radiologyRequest->discount ?? 0));
+        });
+        
+        // 4. SURGERIES REVENUE (Accrual Basis)
+        $surgeries = \App\Models\Surgery::whereDate('surgery_date', '<=', $asOfDateTime)
+            ->whereNotIn('status', ['Cancelled', 'cancelled'])
+            ->get();
+        $surgeryRevenue = $surgeries->sum(function($surgery) {
+            return max(0, floatval($surgery->surgery_cost ?? $surgery->price ?? 0) - floatval($surgery->discount ?? 0));
+        });
+        
+        // 5. ADMISSIONS REVENUE (Accrual Basis)
+        $admissions = \App\Models\Admission::whereDate('admission_date', '<=', $asOfDateTime)
+            ->get();
+        $admissionRevenue = 0;
+        $billingService = app(\App\Services\AdmissionBillingService::class);
+        foreach ($admissions as $admission) {
+            $billing = $billingService->calculateBill($admission);
+            $admissionRevenue += floatval($billing['total_amount'] ?? 0);
+        }
+        
+        // 6. PHARMACY SALES REVENUE (Accrual Basis)
+        $pharmacySales = \App\Models\PharmacySale::whereDate('sold_at', '<=', $asOfDateTime)
+            ->get();
+        $pharmacyRevenue = $pharmacySales->sum('total_amount');
+        
+        if (\Schema::hasTable('pharmacy_invoices')) {
+            $pharmacyInvoices = \App\Models\PharmacyInvoice::whereDate('invoice_date', '<=', $asOfDateTime)
+                ->get();
+            $pharmacyRevenue += $pharmacyInvoices->sum('grand_total');
+        }
+        
+        // 7. EMERGENCY BILLINGS REVENUE (Accrual Basis)
+        $emergencyRevenue = 0;
+        if (\Schema::hasTable('emergency_billings')) {
+            $emergencyBillings = \App\Models\EmergencyBilling::whereDate('created_at', '<=', $asOfDateTime)
+                ->get();
+            foreach ($emergencyBillings as $billing) {
+                $emergencyRevenue += floatval($billing->total_amount ?? 0);
+            }
+        }
+        
+        // TOTAL REVENUE (Accrual Basis)
+        $totalRevenue = $appointmentRevenue + $labRevenue + $radiologyRevenue + $surgeryRevenue +
+                       $admissionRevenue + $pharmacyRevenue + $emergencyRevenue;
         
         $totalExpenses = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
             ->where('status', 'completed')
@@ -228,33 +293,83 @@ class AccountingController extends Controller
         $currentYear = Carbon::parse($asOfDate)->year;
         $currentYearStart = Carbon::create($currentYear, 1, 1)->startOfDay();
         
-        // Current year revenue and expenses
-        // CRITICAL: Exclude transactions from cancelled services
-        $currentYearRevenue = \App\Models\FinancialTransaction::where('transaction_type', 'income')
-            ->where('status', 'completed')
-            ->whereBetween('transaction_date', [$currentYearStart, $asOfDateTime])
-            ->whereNotExists(function($query) {
-                $query->select(\DB::raw(1))
-                    ->from('lab_requests')
-                    ->whereColumn('lab_requests.id', 'financial_transactions.source_id')
-                    ->where('financial_transactions.source_type', 'App\\Models\\LabRequest')
-                    ->where('lab_requests.status', \App\Models\LabRequest::STATUS_CANCELLED);
+        // Current year revenue (Accrual Basis)
+        $currentYearAppointments = \App\Models\Appointment::whereBetween('appointment_date', [$currentYearStart, $asOfDateTime])
+            ->where(function($q) {
+                $q->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+                  ->orWhere(function($subQ) {
+                      $subQ->where('status', \App\Models\Appointment::STATUS_CANCELLED)
+                           ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
+                  });
             })
-            ->whereNotExists(function($query) {
-                $query->select(\DB::raw(1))
-                    ->from('radiology_requests')
-                    ->whereColumn('radiology_requests.id', 'financial_transactions.source_id')
-                    ->where('financial_transactions.source_type', 'App\\Models\\RadiologyRequest')
-                    ->where('radiology_requests.status', \App\Models\RadiologyRequest::STATUS_CANCELLED);
-            })
-            ->whereNotExists(function($query) {
-                $query->select(\DB::raw(1))
-                    ->from('surgeries')
-                    ->whereColumn('surgeries.id', 'financial_transactions.source_id')
-                    ->where('financial_transactions.source_type', 'App\\Models\\Surgery')
-                    ->whereIn('surgeries.status', ['Cancelled', 'cancelled']);
-            })
-            ->sum('amount');
+            ->get();
+        $currentYearAppointmentRevenue = $currentYearAppointments->sum(function($appointment) {
+            if ($appointment->is_free) {
+                return 0; // Skip free appointments
+            }
+            
+            // ACCRUAL BASIS: Use consultation_fee if set, otherwise use doctor's fee
+            // This ensures unpaid appointments (which may have consultation_fee = 0 from old code) are still counted
+            $fee = floatval($appointment->consultation_fee ?? 0);
+            if ($fee <= 0) {
+                // If consultation_fee is 0 or null, use doctor's fee (accrual basis)
+                // Load doctor relationship if not already loaded
+                if (!$appointment->relationLoaded('doctor')) {
+                    $appointment->load('doctor');
+                }
+                $fee = floatval($appointment->doctor->consultation_fee ?? 0);
+            }
+            
+            return $fee > 0 ? $fee : 0;
+        });
+        
+        $currentYearLabRevenue = \App\Models\LabRequest::whereBetween('created_at', [$currentYearStart, $asOfDateTime])
+            ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
+            ->get()
+            ->sum(function($labRequest) {
+                return max(0, floatval($labRequest->total_amount ?? 0) - floatval($labRequest->discount ?? 0));
+            });
+        
+        $currentYearRadiologyRevenue = \App\Models\RadiologyRequest::whereBetween('created_at', [$currentYearStart, $asOfDateTime])
+            ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
+            ->get()
+            ->sum(function($radiologyRequest) {
+                return max(0, floatval($radiologyRequest->total_amount ?? 0) - floatval($radiologyRequest->discount ?? 0));
+            });
+        
+        $currentYearSurgeryRevenue = \App\Models\Surgery::whereBetween('surgery_date', [$currentYearStart, $asOfDateTime])
+            ->whereNotIn('status', ['Cancelled', 'cancelled'])
+            ->get()
+            ->sum(function($surgery) {
+                return max(0, floatval($surgery->surgery_cost ?? $surgery->price ?? 0) - floatval($surgery->discount ?? 0));
+            });
+        
+        $currentYearAdmissionRevenue = 0;
+        $currentYearAdmissions = \App\Models\Admission::whereBetween('admission_date', [$currentYearStart, $asOfDateTime])->get();
+        foreach ($currentYearAdmissions as $admission) {
+            $billing = $billingService->calculateBill($admission);
+            $currentYearAdmissionRevenue += floatval($billing['total_amount'] ?? 0);
+        }
+        
+        $currentYearPharmacyRevenue = \App\Models\PharmacySale::whereBetween('sold_at', [$currentYearStart, $asOfDateTime])
+            ->sum('total_amount');
+        
+        if (\Schema::hasTable('pharmacy_invoices')) {
+            $currentYearPharmacyRevenue += \App\Models\PharmacyInvoice::whereBetween('invoice_date', [$currentYearStart, $asOfDateTime])
+                ->sum('grand_total');
+        }
+        
+        $currentYearEmergencyRevenue = 0;
+        if (\Schema::hasTable('emergency_billings')) {
+            $currentYearEmergencyRevenue = \App\Models\EmergencyBilling::whereBetween('created_at', [$currentYearStart, $asOfDateTime])
+                ->get()
+                ->sum(function($billing) {
+                    return floatval($billing->total_amount ?? 0);
+                });
+        }
+        
+        $currentYearRevenue = $currentYearAppointmentRevenue + $currentYearLabRevenue + $currentYearRadiologyRevenue +
+                              $currentYearSurgeryRevenue + $currentYearAdmissionRevenue + $currentYearPharmacyRevenue + $currentYearEmergencyRevenue;
         
         $currentYearExpenses = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
             ->where('status', 'completed')
@@ -793,8 +908,24 @@ class AccountingController extends Controller
         
         $appointmentRevenue = 0;
         foreach ($appointments as $appointment) {
-            if (!$appointment->is_free && ($appointment->consultation_fee ?? 0) > 0) {
-                $appointmentRevenue += floatval($appointment->consultation_fee ?? 0);
+            if ($appointment->is_free) {
+                continue; // Skip free appointments
+            }
+            
+            // ACCRUAL BASIS: Use consultation_fee if set, otherwise use doctor's fee
+            // This ensures unpaid appointments (which may have consultation_fee = 0 from old code) are still counted
+            $fee = floatval($appointment->consultation_fee ?? 0);
+            if ($fee <= 0) {
+                // If consultation_fee is 0 or null, use doctor's fee (accrual basis)
+                // Load doctor relationship if not already loaded
+                if (!$appointment->relationLoaded('doctor')) {
+                    $appointment->load('doctor');
+                }
+                $fee = floatval($appointment->doctor->consultation_fee ?? 0);
+            }
+            
+            if ($fee > 0) {
+                $appointmentRevenue += $fee;
             }
         }
         
@@ -1182,11 +1313,26 @@ class AccountingController extends Controller
                     ->get();
                 
                 foreach ($appointments as $appointment) {
-                    if ($appointment->is_free || ($appointment->consultation_fee ?? 0) <= 0) {
-                        continue;
+                    if ($appointment->is_free) {
+                        continue; // Skip free appointments
                     }
                     
+                    // ACCRUAL BASIS: Use consultation_fee if set, otherwise use doctor's fee
+                    // This ensures unpaid appointments (which may have consultation_fee = 0 from old code) are still counted
                     $totalAmount = floatval($appointment->consultation_fee ?? 0);
+                    if ($totalAmount <= 0) {
+                        // If consultation_fee is 0 or null, use doctor's fee (accrual basis)
+                        // Load doctor relationship if not already loaded
+                        if (!$appointment->relationLoaded('doctor')) {
+                            $appointment->load('doctor');
+                        }
+                        $totalAmount = floatval($appointment->doctor->consultation_fee ?? 0);
+                    }
+                    
+                    if ($totalAmount <= 0) {
+                        continue; // Skip if no fee
+                    }
+                    
                     $paidAmount = floatval($appointment->amount_paid ?? 0);
                     $unpaidAmount = max(0, $totalAmount - $paidAmount);
                     
@@ -1449,33 +1595,105 @@ class AccountingController extends Controller
                         ];
                     });
             } else {
-                $transactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
-                    ->whereIn('transaction_type', ['expense', 'transfer_out'])
-                    ->where('status', 'completed')
-                    ->where('source_type', 'App\\Models\\Expense')
-                    ->with(['financialAccount', 'source'])
-                    ->orderBy('transaction_date', 'desc')
-                    ->orderBy('id', 'desc')
-                    ->get()
-                    ->map(function($transaction) {
-                        // Generate better reference numbers
-                        $reference = $transaction->transaction_number ?? 'TXN-' . $transaction->id;
-                        if ($transaction->source) {
-                            if (isset($transaction->source->expense_number)) {
-                                $reference = $transaction->source->expense_number;
-                            } elseif (isset($transaction->source->id)) {
-                                $reference = 'EXP-' . $transaction->source->id;
+                // Get expense transactions
+                try {
+                    $transactionsQuery = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                        ->whereIn('transaction_type', ['expense', 'transfer_out'])
+                        ->where('status', 'completed')
+                        ->where('source_type', 'App\\Models\\Expense')
+                        ->orderBy('transaction_date', 'desc')
+                        ->orderBy('id', 'desc');
+                    
+                    $transactions = $transactionsQuery->get();
+                    
+                    $mappedTransactions = [];
+                    foreach ($transactions as $transaction) {
+                        try {
+                            // Generate reference number
+                            $reference = $transaction->transaction_number ?? 'TXN-' . $transaction->id;
+                            $description = $transaction->description ?? 'Expense';
+                            
+                            // Try to load source expense
+                            if ($transaction->source_type && $transaction->source_id) {
+                                try {
+                                    $expense = \App\Models\Expense::find($transaction->source_id);
+                                    if ($expense) {
+                                        // Use expense number if available
+                                        if (!empty($expense->expense_number)) {
+                                            $reference = $expense->expense_number;
+                                        }
+                                        
+                                        // Build description from expense
+                                        $expenseTypeName = 'Expense';
+                                        
+                                        // Try to get expense type name
+                                        if ($expense->expense_type_id) {
+                                            try {
+                                                $expenseType = \App\Models\ExpenseType::find($expense->expense_type_id);
+                                                if ($expenseType && !empty($expenseType->expense_name)) {
+                                                    $expenseTypeName = $expenseType->expense_name;
+                                                }
+                                            } catch (\Exception $e) {
+                                                // Fallback to expense_type field
+                                                if (!empty($expense->expense_type)) {
+                                                    $expenseTypeName = ucfirst(str_replace('_', ' ', $expense->expense_type));
+                                                }
+                                            }
+                                        } elseif (!empty($expense->expense_type)) {
+                                            $expenseTypeName = ucfirst(str_replace('_', ' ', $expense->expense_type));
+                                        }
+                                        
+                                        // Build full description
+                                        if (!empty($expense->description)) {
+                                            $description = $expenseTypeName . ': ' . $expense->description;
+                                        } else {
+                                            $description = $expenseTypeName;
+                                        }
+                                    }
+                                } catch (\Exception $e) {
+                                    \Log::warning('Could not load expense for transaction', [
+                                        'transaction_id' => $transaction->id,
+                                        'source_id' => $transaction->source_id,
+                                        'error' => $e->getMessage(),
+                                    ]);
+                                }
                             }
+                            
+                            $mappedTransactions[] = [
+                                'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                                'description' => $description,
+                                'debit' => floatval($transaction->amount ?? 0),
+                                'credit' => 0,
+                                'reference' => $reference,
+                            ];
+                        } catch (\Exception $e) {
+                            \Log::error('Error processing expense transaction', [
+                                'transaction_id' => $transaction->id ?? 'N/A',
+                                'error' => $e->getMessage(),
+                                'trace' => $e->getTraceAsString(),
+                            ]);
+                            
+                            // Add a safe default entry
+                            $mappedTransactions[] = [
+                                'date' => now()->format('Y-m-d'),
+                                'description' => 'Expense (Error loading details)',
+                                'debit' => floatval($transaction->amount ?? 0),
+                                'credit' => 0,
+                                'reference' => $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
+                            ];
                         }
-                        
-                        return [
-                            'date' => $transaction->transaction_date->format('Y-m-d'),
-                            'description' => $transaction->description ?? ($transaction->source->expense_type ?? 'Expense') . ($transaction->source->description ? ': ' . $transaction->source->description : ''),
-                            'debit' => $transaction->amount, // Expenses decrease equity (debit)
-                            'credit' => 0,
-                            'reference' => $reference,
-                        ];
-                    });
+                    }
+                    
+                    $transactions = $mappedTransactions;
+                } catch (\Exception $e) {
+                    \Log::error('Error fetching expense transactions', [
+                        'error' => $e->getMessage(),
+                        'trace' => $e->getTraceAsString(),
+                        'start_date' => $startDateTime,
+                        'end_date' => $endDateTime,
+                    ]);
+                    $transactions = [];
+                }
             }
         } elseif ($accountType === 'Cost of Sales') {
             // Get pharmacy sales and returns

@@ -62,7 +62,6 @@
             <!-- Edit Payment Form -->
             <form action="{{ route('payments.update-admission', $admission) }}" method="POST" class="space-y-6">
                 @csrf
-                @method('PUT')
 
                 <div>
                     <label for="amount_paid" class="block text-sm font-medium text-gray-700 mb-2">

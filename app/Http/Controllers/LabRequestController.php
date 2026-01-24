@@ -1448,7 +1448,7 @@ class LabRequestController extends Controller
         }
 
         $validated = $request->validate([
-            'cancellation_reason' => 'required|string|min:10|max:1000',
+            'cancellation_reason' => 'required|string|max:1000',
         ]);
 
         // CRITICAL: Use ServiceCancellationAccountingService to handle all accounting reversals

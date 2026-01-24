@@ -14,6 +14,7 @@ class FinancialAccount extends Model
         'account_name',
         'account_number',
         'account_type',
+        'account_category', // Asset, Liability, Equity, Income, Expense
         'current_balance',
         'opening_balance',
         'currency',
@@ -54,6 +55,51 @@ class FinancialAccount extends Model
     public function transfersTo()
     {
         return $this->hasMany(AccountTransfer::class, 'to_account_id');
+    }
+
+    public function transactionLines()
+    {
+        return $this->hasMany(\App\Models\AccountingTransactionLine::class, 'account_id');
+    }
+
+    /**
+     * Check if account is an Asset
+     */
+    public function isAsset(): bool
+    {
+        return $this->account_category === 'Asset';
+    }
+
+    /**
+     * Check if account is a Liability
+     */
+    public function isLiability(): bool
+    {
+        return $this->account_category === 'Liability';
+    }
+
+    /**
+     * Check if account is Equity
+     */
+    public function isEquity(): bool
+    {
+        return $this->account_category === 'Equity';
+    }
+
+    /**
+     * Check if account is Income
+     */
+    public function isIncome(): bool
+    {
+        return $this->account_category === 'Income';
+    }
+
+    /**
+     * Check if account is Expense
+     */
+    public function isExpense(): bool
+    {
+        return $this->account_category === 'Expense';
     }
 
     // Helper Methods
@@ -110,12 +156,47 @@ class FinancialAccount extends Model
     }
 
     /**
-     * Recalculate account balance from all transactions
-     * This is the source of truth - balance MUST equal sum of transactions
+     * Recalculate account balance from all transaction lines (Double-Entry Accounting)
+     * This is the source of truth - balance MUST equal sum of transaction lines
      * 
-     * Note: If opening balance was recorded as a transaction, we don't add it again
+     * ASSET & EXPENSE: Balance = Opening Balance + Debits - Credits
+     * LIABILITY, EQUITY & INCOME: Balance = Opening Balance + Credits - Debits
      */
     public function recalculateBalance(): float
+    {
+        $category = $this->account_category ?? 'Asset'; // Default to Asset for backward compatibility
+        
+        // Get all transaction lines for this account from posted transactions
+        $lines = \App\Models\AccountingTransactionLine::where('account_id', $this->id)
+            ->whereHas('transaction', function($query) {
+                $query->where('status', 'posted');
+            })
+            ->get();
+
+        $totalDebit = (float) $lines->sum('debit');
+        $totalCredit = (float) $lines->sum('credit');
+        $openingBalance = (float) ($this->opening_balance ?? 0);
+
+        // Calculate balance based on account category
+        if ($category === 'Asset' || $category === 'Expense') {
+            // Debit increases, Credit decreases
+            $calculatedBalance = $openingBalance + $totalDebit - $totalCredit;
+        } else {
+            // Liability, Equity, Income: Credit increases, Debit decreases
+            $calculatedBalance = $openingBalance + $totalCredit - $totalDebit;
+        }
+
+        // Update the stored balance
+        $this->update(['current_balance' => $calculatedBalance]);
+
+        return $calculatedBalance;
+    }
+
+    /**
+     * Recalculate balance from old FinancialTransaction records (for backward compatibility)
+     * This method is used when transaction lines don't exist yet
+     */
+    public function recalculateBalanceFromTransactions(): float
     {
         // Check if opening balance was recorded as a transaction
         $openingBalanceTransaction = $this->transactions()

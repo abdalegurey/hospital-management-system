@@ -68,6 +68,25 @@
                         @enderror
                     </div>
 
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Destination Account (Asset - Where Money Goes) *</label>
+                        <select name="destination_account_id" required
+                            class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
+                            <option value="">-- Select asset account --</option>
+                            @forelse($assetAccounts as $account)
+                            <option value="{{ $account->id }}" {{ old('destination_account_id') == $account->id ? 'selected' : '' }}>
+                                {{ $account->account_name }} ({{ $account->account_category ?? 'Asset' }} - Balance: ₹{{ number_format($account->current_balance, 2) }})
+                            </option>
+                            @empty
+                            <option value="" disabled>No asset accounts found. Please create one first.</option>
+                            @endforelse
+                        </select>
+                        @error('destination_account_id')
+                            <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                        @enderror
+                        <p class="text-xs text-gray-500 mt-1">The account where the money is deposited (Cash/Bank - Asset)</p>
+                    </div>
+
                     <div class="md:col-span-2">
                         <label class="block text-sm font-medium text-gray-700 mb-2">Notes</label>
                         <textarea name="notes" rows="2"

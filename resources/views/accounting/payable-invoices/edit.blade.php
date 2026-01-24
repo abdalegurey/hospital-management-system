@@ -66,7 +66,7 @@
                         @error('total_amount')
                             <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
                         @enderror
-                        <p class="text-xs text-gray-500 mt-1">Note: Changing total amount will recalculate remaining balance</p>
+                        <p class="text-xs text-gray-500 mt-1">Note: Changing total amount will update the selected financial account balance</p>
                     </div>
 
                     <div>
@@ -85,7 +85,7 @@
                             class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
                             <option value="">Select an account</option>
                             @foreach($accounts as $account)
-                            <option value="{{ $account->id }}" {{ old('financial_account_id') == $account->id ? 'selected' : '' }}>
+                            <option value="{{ $account->id }}" {{ old('financial_account_id', $payableInvoice->payments()->latest()->first()?->financial_account_id) == $account->id ? 'selected' : '' }}>
                                 {{ $account->account_name }} (Balance: ₹{{ number_format($account->current_balance, 2) }})
                             </option>
                             @endforeach
@@ -93,7 +93,7 @@
                         @error('financial_account_id')
                             <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
                         @enderror
-                        <p class="text-xs text-gray-500 mt-1">Account balance will be updated based on payment difference</p>
+                        <p class="text-xs text-gray-500 mt-1">Account balance will be updated based on total amount and payment changes</p>
                     </div>
 
                     <div class="md:col-span-2">

@@ -60,7 +60,6 @@
             <!-- Edit Payment Form -->
             <form action="{{ route('payments.update-lab-request', $labRequest) }}" method="POST" class="space-y-6">
                 @csrf
-                @method('PUT')
 
                 <div>
                     <label for="paid_amount" class="block text-sm font-medium text-gray-700 mb-2">

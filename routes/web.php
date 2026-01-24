@@ -182,6 +182,22 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         });
     });
 
+    // Payment Edit Routes
+    Route::prefix('payments')->name('payments.')->group(function () {
+        Route::get('edit-appointment/{appointment}', [App\Http\Controllers\PaymentEditController::class, 'editAppointment'])->name('edit-appointment');
+        Route::post('update-appointment/{appointment}', [App\Http\Controllers\PaymentEditController::class, 'updateAppointment'])->name('update-appointment');
+        Route::get('edit-lab-request/{labRequest}', [App\Http\Controllers\PaymentEditController::class, 'editLabRequest'])->name('edit-lab-request');
+        Route::post('update-lab-request/{labRequest}', [App\Http\Controllers\PaymentEditController::class, 'updateLabRequest'])->name('update-lab-request');
+        Route::get('edit-radiology-request/{radiologyRequest}', [App\Http\Controllers\PaymentEditController::class, 'editRadiologyRequest'])->name('edit-radiology-request');
+        Route::post('update-radiology-request/{radiologyRequest}', [App\Http\Controllers\PaymentEditController::class, 'updateRadiologyRequest'])->name('update-radiology-request');
+        Route::get('edit-surgery/{surgery}', [App\Http\Controllers\PaymentEditController::class, 'editSurgery'])->name('edit-surgery');
+        Route::post('update-surgery/{surgery}', [App\Http\Controllers\PaymentEditController::class, 'updateSurgery'])->name('update-surgery');
+        Route::get('edit-admission/{admission}', [App\Http\Controllers\PaymentEditController::class, 'editAdmission'])->name('edit-admission');
+        Route::post('update-admission/{admission}', [App\Http\Controllers\PaymentEditController::class, 'updateAdmission'])->name('update-admission');
+        Route::get('edit-emergency-billing/{emergencyBilling}', [App\Http\Controllers\PaymentEditController::class, 'editEmergencyBilling'])->name('edit-emergency-billing');
+        Route::post('update-emergency-billing/{emergencyBilling}', [App\Http\Controllers\PaymentEditController::class, 'updateEmergencyBilling'])->name('update-emergency-billing');
+    });
+
     // Billing Routes
     Route::get('billing', [App\Http\Controllers\BillingController::class, 'index'])->name('billing.index');
     Route::get('billing/create', [App\Http\Controllers\InvoiceController::class, 'create'])->name('billing.create');

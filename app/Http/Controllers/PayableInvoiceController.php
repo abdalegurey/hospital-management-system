@@ -7,6 +7,7 @@ use App\Models\PayablePayment;
 use App\Models\PayableAuditLog;
 use App\Models\FinancialAccount;
 use App\Services\PayablePaymentService;
+use App\Services\DoubleEntryAccountingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -175,7 +176,21 @@ class PayableInvoiceController extends Controller
      */
     public function create()
     {
-        return view('accounting.payable-invoices.create');
+        // Get asset accounts for destination (where money goes)
+        $assetAccounts = FinancialAccount::active()
+            ->where(function($query) {
+                $query->where('account_category', 'Asset')
+                      ->orWhere(function($subQuery) {
+                          // For backward compatibility, include accounts without category as Assets
+                          $subQuery->whereNull('account_category')
+                                   ->whereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money']);
+                      });
+            })
+            ->orderBy('account_name')
+            ->distinct()
+            ->get();
+        
+        return view('accounting.payable-invoices.create', compact('assetAccounts'));
     }
 
     /**
@@ -190,10 +205,68 @@ class PayableInvoiceController extends Controller
             'due_date' => 'required|date|after_or_equal:invoice_date',
             'service_description' => 'required|string',
             'total_amount' => 'required|numeric|min:0.01',
+            'destination_account_id' => 'required|exists:financial_accounts,id', // Asset account (where money goes)
             'notes' => 'nullable|string',
         ]);
 
+        DB::beginTransaction();
         try {
+            // Get or create liability account based on company/supplier name
+            $companyName = $validated['company_supplier_name'];
+            $sourceAccount = FinancialAccount::firstOrCreate(
+                [
+                    'account_name' => $companyName . ' (Payable)',
+                ],
+                [
+                    'account_type' => 'Other',
+                    'account_category' => 'Liability',
+                    'current_balance' => 0.00,
+                    'opening_balance' => 0.00,
+                    'currency' => 'USD',
+                    'status' => 'active',
+                    'description' => 'Accounts Payable - ' . $companyName,
+                    'created_by' => auth()->id(),
+                ]
+            );
+
+            // Get destination account
+            $destinationAccount = FinancialAccount::findOrFail($validated['destination_account_id']); // Asset
+
+            if (!$sourceAccount->isActive() || !$destinationAccount->isActive()) {
+                return back()->withInput()->with('error', 'Selected accounts must be active.');
+            }
+
+            // Validate account categories (with backward compatibility)
+            $sourceCategory = $sourceAccount->account_category;
+            $destinationCategory = $destinationAccount->account_category;
+            
+            // For backward compatibility: if category is null, check account type
+            if (!$sourceCategory) {
+                if ($sourceAccount->account_type === 'Credit Card') {
+                    $sourceCategory = 'Liability';
+                } else {
+                    $sourceCategory = 'Liability'; // Default for payable accounts
+                }
+            }
+            
+            if (!$destinationCategory) {
+                if (in_array($destinationAccount->account_type, ['Cash', 'Bank Account', 'Mobile Money'])) {
+                    $destinationCategory = 'Asset';
+                } else {
+                    $destinationCategory = 'Asset'; // Default
+                }
+            }
+
+            if ($sourceCategory !== 'Liability') {
+                // Update account category if it's not set correctly
+                $sourceAccount->update(['account_category' => 'Liability']);
+            }
+
+            if ($destinationCategory !== 'Asset') {
+                return back()->withInput()->with('error', 'Destination account must be an Asset account (Cash/Bank).');
+            }
+
+            // Create invoice
             $invoice = PayableInvoice::create([
                 'company_supplier_name' => $validated['company_supplier_name'],
                 'invoice_number' => $validated['invoice_number'] ?? null,
@@ -208,9 +281,29 @@ class PayableInvoiceController extends Controller
                 'created_by' => auth()->id(),
             ]);
 
+            // Create double-entry journal entry using DoubleEntryAccountingService
+            $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
+            
+            $transaction = $accountingService->createPayableInvoiceEntry(
+                destinationAccount: $destinationAccount,
+                sourceAccount: $sourceAccount,
+                amount: $validated['total_amount'],
+                description: "Payable Invoice: {$invoice->company_supplier_name} - {$validated['service_description']}",
+                reference: $invoice->invoice_number ?? 'PAY-INV-' . $invoice->id,
+                transactionDate: $validated['invoice_date']
+            );
+
+            // Update transaction source_id to link to invoice
+            $transaction->update([
+                'source_id' => $invoice->id,
+            ]);
+
+            DB::commit();
+
             return redirect()->route('payable-invoices.show', $invoice)
-                ->with('success', 'Payable invoice created successfully.');
+                ->with('success', 'Payable invoice created successfully. Double-entry journal entry recorded.');
         } catch (\Exception $e) {
+            DB::rollBack();
             return back()->withInput()->with('error', 'Failed to create invoice: ' . $e->getMessage());
         }
     }
@@ -270,7 +363,66 @@ class PayableInvoiceController extends Controller
                 return back()->withInput()->with('error', 'Selected account is not active.');
             }
 
-            // Update financial account based on amount difference
+            // Handle total_amount change - update account if total amount changed
+            $oldTotalAmount = $payableInvoice->total_amount;
+            $newTotalAmount = $validated['total_amount'];
+            $totalAmountDifference = $newTotalAmount - $oldTotalAmount;
+
+            // If total amount changed, update the account
+            if ($totalAmountDifference != 0) {
+                $balanceBefore = $account->current_balance;
+                
+                if ($totalAmountDifference > 0) {
+                    // Total amount increased - deduct additional amount from account
+                    if ($balanceBefore < $totalAmountDifference) {
+                        return back()->withInput()->with('error', 'Insufficient balance in selected account for the increased amount.');
+                    }
+                    
+                    if (!$account->debit($totalAmountDifference)) {
+                        return back()->withInput()->with('error', 'Failed to deduct from account.');
+                    }
+                    
+                    // Create transaction for total amount change
+                    $account->refresh();
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $account->id,
+                        'transaction_type' => 'expense',
+                        'amount' => $totalAmountDifference,
+                        'previous_balance' => $balanceBefore,
+                        'new_balance' => $account->current_balance,
+                        'description' => 'Payable Invoice Amount Increased: ' . $payableInvoice->invoice_number,
+                        'notes' => 'Total amount increased by ₹' . number_format($totalAmountDifference, 2) . ' | Ref: PAY-INV-' . $payableInvoice->invoice_number,
+                        'source_type' => PayableInvoice::class,
+                        'source_id' => (string) $payableInvoice->id,
+                        'created_by' => auth()->id(),
+                        'transaction_date' => now(),
+                        'status' => 'completed',
+                    ]);
+                } else {
+                    // Total amount decreased - credit back the difference
+                    $creditAmount = abs($totalAmountDifference);
+                    $account->credit($creditAmount);
+                    
+                    // Create transaction for total amount decrease
+                    $account->refresh();
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $account->id,
+                        'transaction_type' => 'income',
+                        'amount' => $creditAmount,
+                        'previous_balance' => $balanceBefore,
+                        'new_balance' => $account->current_balance,
+                        'description' => 'Payable Invoice Amount Decreased: ' . $payableInvoice->invoice_number,
+                        'notes' => 'Total amount decreased by ₹' . number_format($creditAmount, 2) . ' | Ref: PAY-INV-' . $payableInvoice->invoice_number,
+                        'source_type' => PayableInvoice::class,
+                        'source_id' => (string) $payableInvoice->id,
+                        'created_by' => auth()->id(),
+                        'transaction_date' => now(),
+                        'status' => 'completed',
+                    ]);
+                }
+            }
+
+            // Update financial account based on payment amount difference
             if ($amountDifference != 0) {
                 $balanceBefore = $account->current_balance;
                 
