@@ -169,7 +169,18 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-700">{{ $sale->medicine_name }}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">{{ $sale->quantity }}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">
+                                @php
+                                    $returnedQty = $sale->returned_quantity ?? 0;
+                                    $netQty = $sale->net_quantity ?? $sale->quantity;
+                                @endphp
+                                @if($returnedQty > 0)
+                                    <div class="font-bold text-gray-700">{{ $netQty }}</div>
+                                    <div class="text-xs text-gray-400 line-through">{{ $sale->quantity }}</div>
+                                @else
+                                    {{ $sale->quantity }}
+                                @endif
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">
                                 @php
                                     // CRITICAL: Use STORED values from database (calculated at sale time using FIFO/LIFO)
@@ -189,14 +200,29 @@
                                 ${{ number_format($purchasePrice, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">${{ number_format($sale->unit_price, 2) }}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-green-600 font-semibold">${{ number_format($sale->total_amount, 2) }}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-green-600 font-semibold">
+                                @php
+                                    $netAmount = $sale->net_amount ?? $sale->total_amount;
+                                @endphp
+                                @if($returnedQty > 0)
+                                    <div class="font-bold">${{ number_format($netAmount, 2) }}</div>
+                                    <div class="text-xs text-gray-400 line-through">${{ number_format($sale->total_amount, 2) }}</div>
+                                @else
+                                    ${{ number_format($sale->total_amount, 2) }}
+                                @endif
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-blue-600 font-bold">
                                 @php
-                                    // Use stored profit value (calculated at sale time)
-                                    // This ensures accuracy and consistency with accounting records
-                                    $saleProfit = $sale->profit ?? ($sale->total_amount - $totalCost);
+                                    // Use net profit if returns exist
+                                    $netProfit = $sale->net_profit ?? $sale->profit ?? ($sale->total_amount - $totalCost);
+                                    $grossProfit = $sale->profit ?? ($sale->total_amount - $totalCost);
                                 @endphp
-                                ${{ number_format($saleProfit, 2) }}
+                                @if($returnedQty > 0)
+                                    <div class="font-bold">${{ number_format($netProfit, 2) }}</div>
+                                    <div class="text-xs text-gray-400 line-through">${{ number_format($grossProfit, 2) }}</div>
+                                @else
+                                    ${{ number_format($grossProfit, 2) }}
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm">
                                 <span class="px-2 py-1 rounded text-xs font-bold bg-green-100 text-green-800">Paid</span>

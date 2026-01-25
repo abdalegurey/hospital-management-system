@@ -95,7 +95,7 @@
             </div>
         </div>
 
-        <!-- Print Multiple Invoices -->
+        {{-- Print Multiple Invoices - Feature not yet implemented
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
             <!-- Print by Date Range -->
             <div class="bg-blue-50 border-l-4 border-blue-500 rounded-lg shadow p-6">
@@ -153,6 +153,7 @@
                 </form>
             </div>
         </div>
+        --}}
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">

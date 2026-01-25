@@ -1,25 +1,189 @@
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hospital Management System</title>
+    @vite('resources/css/app.css')
+</head>
+<body class="bg-slate-50 text-slate-800">
 
-        <title>Laravel</title>
+{{-- ================= HEADER ================= --}}
+<header class="fixed top-0 inset-x-0 z-50 bg-white/80 backdrop-blur-xl shadow-sm">
+    <div class="max-w-7xl mx-auto px-6">
+        <div class="flex items-center justify-between h-16">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white font-extrabold">
+                    H
+                </div>
+                <span class="font-extrabold text-lg">
+                    Hospital<span class="text-blue-600">Sys</span>
+                </span>
+            </div>
 
-        
-        <!-- Fonts -->
-        <link rel="preconnect" href="https://fonts.bunny.net">
-           @vite('resources/css/app.css')
-        <link href="https://fonts.bunny.net/css?family=figtree:400,600&display=swap" rel="stylesheet" />
+            <nav class="hidden md:flex gap-8 font-medium text-slate-600">
+                <a href="#" class="hover:text-blue-600">Home</a>
+                <a href="#features" class="hover:text-blue-600">Features</a>
+                <a href="#modules" class="hover:text-blue-600">Modules</a>
+                <a href="#contact" class="hover:text-blue-600">Contact</a>
+            </nav>
 
-        <!-- Styles -->
-        <style>
-            /* ! tailwindcss v3.2.4 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:Figtree, sans-serif;font-feature-settings:normal}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-size:100%;font-weight:inherit;line-height:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}[type=button],[type=reset],[type=submit],button{-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]{display:none}*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: }::-webkit-backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: }.relative{position:relative}.mx-auto{margin-left:auto;margin-right:auto}.mx-6{margin-left:1.5rem;margin-right:1.5rem}.ml-4{margin-left:1rem}.mt-16{margin-top:4rem}.mt-6{margin-top:1.5rem}.mt-4{margin-top:1rem}.-mt-px{margin-top:-1px}.mr-1{margin-right:0.25rem}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.h-16{height:4rem}.h-7{height:1.75rem}.h-6{height:1.5rem}.h-5{height:1.25rem}.min-h-screen{min-height:100vh}.w-auto{width:auto}.w-16{width:4rem}.w-7{width:1.75rem}.w-6{width:1.5rem}.w-5{width:1.25rem}.max-w-7xl{max-width:80rem}.shrink-0{flex-shrink:0}.scale-100{--tw-scale-x:1;--tw-scale-y:1;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.items-center{align-items:center}.justify-center{justify-content:center}.gap-6{gap:1.5rem}.gap-4{gap:1rem}.self-center{align-self:center}.rounded-lg{border-radius:0.5rem}.rounded-full{border-radius:9999px}.bg-gray-100{--tw-bg-opacity:1;background-color:rgb(243 244 246 / var(--tw-bg-opacity))}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity))}.bg-red-50{--tw-bg-opacity:1;background-color:rgb(254 242 242 / var(--tw-bg-opacity))}.bg-dots-darker{background-image:url("data:image/svg+xml,%3Csvg width='30' height='30' viewBox='0 0 30 30' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1.22676 0C1.91374 0 2.45351 0.539773 2.45351 1.22676C2.45351 1.91374 1.91374 2.45351 1.22676 2.45351C0.539773 2.45351 0 1.91374 0 1.22676C0 0.539773 0.539773 0 1.22676 0Z' fill='rgba(0,0,0,0.07)'/%3E%3C/svg%3E")}.from-gray-700\/50{--tw-gradient-from:rgb(55 65 81 / 0.5);--tw-gradient-to:rgb(55 65 81 / 0);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.via-transparent{--tw-gradient-to:rgb(0 0 0 / 0);--tw-gradient-stops:var(--tw-gradient-from), transparent, var(--tw-gradient-to)}.bg-center{background-position:center}.stroke-red-500{stroke:#ef4444}.stroke-gray-400{stroke:#9ca3af}.p-6{padding:1.5rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.text-center{text-align:center}.text-right{text-align:right}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.font-semibold{font-weight:600}.leading-relaxed{line-height:1.625}.text-gray-600{--tw-text-opacity:1;color:rgb(75 85 99 / var(--tw-text-opacity))}.text-gray-900{--tw-text-opacity:1;color:rgb(17 24 39 / var(--tw-text-opacity))}.text-gray-500{--tw-text-opacity:1;color:rgb(107 114 128 / var(--tw-text-opacity))}.underline{-webkit-text-decoration-line:underline;text-decoration-line:underline}.antialiased{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-gray-500\/20{--tw-shadow-color:rgb(107 114 128 / 0.2);--tw-shadow:var(--tw-shadow-colored)}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.selection\:bg-red-500 *::selection{--tw-bg-opacity:1;background-color:rgb(239 68 68 / var(--tw-bg-opacity))}.selection\:text-white *::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity))}.selection\:bg-red-500::selection{--tw-bg-opacity:1;background-color:rgb(239 68 68 / var(--tw-bg-opacity))}.selection\:text-white::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity))}.hover\:text-gray-900:hover{--tw-text-opacity:1;color:rgb(17 24 39 / var(--tw-text-opacity))}.hover\:text-gray-700:hover{--tw-text-opacity:1;color:rgb(55 65 81 / var(--tw-text-opacity))}.focus\:rounded-sm:focus{border-radius:0.125rem}.focus\:outline:focus{outline-style:solid}.focus\:outline-2:focus{outline-width:2px}.focus\:outline-red-500:focus{outline-color:#ef4444}.group:hover .group-hover\:stroke-gray-600{stroke:#4b5563}.z-10{z-index: 10}@media (prefers-reduced-motion: no-preference){.motion-safe\:hover\:scale-\[1\.01\]:hover{--tw-scale-x:1.01;--tw-scale-y:1.01;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}}@media (prefers-color-scheme: dark){.dark\:bg-gray-900{--tw-bg-opacity:1;background-color:rgb(17 24 39 / var(--tw-bg-opacity))}.dark\:bg-gray-800\/50{background-color:rgb(31 41 55 / 0.5)}.dark\:bg-red-800\/20{background-color:rgb(153 27 27 / 0.2)}.dark\:bg-dots-lighter{background-image:url("data:image/svg+xml,%3Csvg width='30' height='30' viewBox='0 0 30 30' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1.22676 0C1.91374 0 2.45351 0.539773 2.45351 1.22676C2.45351 1.91374 1.91374 2.45351 1.22676 2.45351C0.539773 2.45351 0 1.91374 0 1.22676C0 0.539773 0.539773 0 1.22676 0Z' fill='rgba(255,255,255,0.07)'/%3E%3C/svg%3E")}.dark\:bg-gradient-to-bl{background-image:linear-gradient(to bottom left, var(--tw-gradient-stops))}.dark\:stroke-gray-600{stroke:#4b5563}.dark\:text-gray-400{--tw-text-opacity:1;color:rgb(156 163 175 / var(--tw-text-opacity))}.dark\:text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity))}.dark\:shadow-none{--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.dark\:ring-1{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.dark\:ring-inset{--tw-ring-inset:inset}.dark\:ring-white\/5{--tw-ring-color:rgb(255 255 255 / 0.05)}.dark\:hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity))}.group:hover .dark\:group-hover\:stroke-gray-400{stroke:#9ca3af}}@media (min-width: 640px){.sm\:fixed{position:fixed}.sm\:top-0{top:0px}.sm\:right-0{right:0px}.sm\:ml-0{margin-left:0px}.sm\:flex{display:flex}.sm\:items-center{align-items:center}.sm\:justify-center{justify-content:center}.sm\:justify-between{justify-content:space-between}.sm\:text-left{text-align:left}.sm\:text-right{text-align:right}}@media (min-width: 768px){.md\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}}@media (min-width: 1024px){.lg\:gap-8{gap:2rem}.lg\:p-8{padding:2rem}}
-        </style>
-    </head>
-    <body class="antialiased">
-        <h1 class="bg-green-600">Welcome to Laravel</h1>
+            <div class="flex gap-3">
+                <a href="#" class="hidden sm:block text-slate-600 hover:text-blue-600 font-medium">Login</a>
+                <a href="#" class="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-semibold shadow hover:scale-105 transition">
+                    Get Started
+                </a>
+            </div>
+        </div>
+    </div>
+</header>
+<div class="h-16"></div>
 
+{{-- ================= HERO ================= --}}
+<section class="relative bg-gradient-to-br from-blue-800 via-indigo-700 to-purple-700 text-white overflow-hidden">
+    {{-- Decorative blurred shapes --}}
+    <div class="absolute top-0 left-0 w-96 h-96 bg-purple-400/30 rounded-full filter blur-3xl animate-pulse-slow"></div>
+    <div class="absolute bottom-0 right-0 w-96 h-96 bg-emerald-400/30 rounded-full filter blur-3xl animate-pulse-slow"></div>
 
-   </body>
+    <div class="relative max-w-7xl mx-auto px-6 py-32 md:py-40 flex flex-col items-center gap-12 text-center">
+        {{-- Main heading --}}
+        <h1 class="text-5xl md:text-6xl font-extrabold leading-tight tracking-tight md:tracking-normal bg-clip-text text-transparent bg-gradient-to-r from-emerald-300 to-blue-400">
+            Smart <span class="text-white">Hospital Management System</span>
+        </h1>
+        <p class="mt-6 text-lg md:text-xl max-w-2xl opacity-90">
+            Manage <span class="font-semibold">patients, doctors, pharmacy, billing, labs</span> and <span class="font-semibold">reports</span> securely and efficiently.
+        </p>
+
+        {{-- Action buttons --}}
+        <div class="mt-10 flex justify-center gap-6 flex-wrap">
+            <a href="#"
+               class="px-10 py-4 rounded-2xl bg-white text-blue-700 font-semibold shadow-xl transform hover:scale-105 hover:shadow-2xl transition duration-300">
+                Start Free Trial
+            </a>
+            <a href="#"
+               class="px-10 py-4 rounded-2xl border border-white/40 hover:bg-white/10 transition duration-300">
+                View Demo
+            </a>
+        </div>
+
+        {{-- Features cards inside hero --}}
+        <div class="mt-16 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6 w-full max-w-5xl">
+            @foreach ([
+                ['💊','Pharmacy','Manage medicine stock easily'],
+                ['📋','Appointments','Smart doctor scheduling'],
+                ['🧑‍⚕️','Doctors','Manage staff and roles'],
+                ['📈','Reports','Real-time analytics & billing'],
+            ] as $f)
+            <div class="p-6 rounded-3xl bg-white/20 backdrop-blur-md shadow-lg hover:scale-105 transition text-center">
+                <div class="text-4xl mb-4">{{ $f[0] }}</div>
+                <h3 class="font-bold text-lg">{{ $f[1] }}</h3>
+                <p class="mt-2 text-sm opacity-90">{{ $f[2] }}</p>
+            </div>
+            @endforeach
+        </div>
+    </div>
+
+    {{-- Scroll down arrow --}}
+    <div class="absolute bottom-10 left-1/2 -translate-x-1/2">
+        <svg class="w-6 h-6 animate-bounce text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+        </svg>
+    </div>
+</section>
+
+{{-- ================= TRUST ================= --}}
+<section class="py-14 bg-white">
+    <div class="max-w-7xl mx-auto px-6 grid grid-cols-2 md:grid-cols-4 gap-6 text-center font-semibold">
+        <div class="p-6 rounded-2xl bg-slate-50 shadow hover:scale-105 transition">24/7 Support</div>
+        <div class="p-6 rounded-2xl bg-slate-50 shadow hover:scale-105 transition">Secure Records</div>
+        <div class="p-6 rounded-2xl bg-slate-50 shadow hover:scale-105 transition">Fast Billing</div>
+        <div class="p-6 rounded-2xl bg-slate-50 shadow hover:scale-105 transition">Real-time Reports</div>
+    </div>
+</section>
+
+{{-- ================= FEATURES ================= --}}
+<section id="features" class="py-24">
+    <div class="max-w-7xl mx-auto px-6">
+        <h2 class="text-4xl font-bold text-center">
+            Powerful <span class="text-blue-600">Features</span>
+        </h2>
+        <p class="text-center mt-4 text-slate-600 max-w-2xl mx-auto">
+            Everything your hospital needs — simple, fast and secure.
+        </p>
+
+        <div class="mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+            @foreach ([
+                ['Patient Management','Complete patient records'],
+                ['Appointments','Smart doctor scheduling'],
+                ['Doctors & Staff','Roles & departments'],
+                ['Electronic Records','Centralized EMR'],
+                ['Lab & Radiology','Lab workflow'],
+                ['Billing & Payments','Invoices & insurance'],
+                ['Pharmacy','Stock & FIFO'],
+                ['Security','Role based access'],
+            ] as $f)
+                <div class="p-8 rounded-3xl bg-white shadow-lg hover:shadow-2xl hover:-translate-y-2 transition">
+                    <div class="w-14 h-14 rounded-2xl bg-blue-100 flex items-center justify-center">
+                        <span class="text-blue-600 font-bold text-xl">✓</span>
+                    </div>
+                    <h3 class="mt-6 font-bold text-lg">{{ $f[0] }}</h3>
+                    <p class="mt-2 text-slate-600 text-sm">{{ $f[1] }}</p>
+                </div>
+            @endforeach
+        </div>
+    </div>
+</section>
+
+{{-- ================= HOW IT WORKS ================= --}}
+<section class="py-24 bg-white">
+    <div class="max-w-7xl mx-auto px-6">
+        <h2 class="text-4xl font-bold text-center">How It Works</h2>
+        <div class="mt-16 grid grid-cols-1 md:grid-cols-3 gap-10 text-center">
+            <div class="p-8 rounded-3xl bg-slate-50 shadow hover:-translate-y-1 transition">
+                <div class="text-5xl font-extrabold text-blue-600">01</div>
+                <h3 class="mt-4 font-bold">Register Patient</h3>
+                <p class="text-slate-600 text-sm">Create patient profile</p>
+            </div>
+            <div class="p-8 rounded-3xl bg-slate-50 shadow hover:-translate-y-1 transition">
+                <div class="text-5xl font-extrabold text-blue-600">02</div>
+                <h3 class="mt-4 font-bold">Provide Services</h3>
+                <p class="text-slate-600 text-sm">Consultation, lab, pharmacy</p>
+            </div>
+            <div class="p-8 rounded-3xl bg-slate-50 shadow hover:-translate-y-1 transition">
+                <div class="text-5xl font-extrabold text-blue-600">03</div>
+                <h3 class="mt-4 font-bold">Billing & Reports</h3>
+                <p class="text-slate-600 text-sm">Invoices & analytics</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+{{-- ================= STATS ================= --}}
+<section class="py-20 bg-gradient-to-r from-blue-600 to-indigo-600 text-white">
+    <div class="max-w-7xl mx-auto px-6 grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
+        <div><div class="text-4xl font-extrabold">10K+</div>Patients</div>
+        <div><div class="text-4xl font-extrabold">250+</div>Doctors</div>
+        <div><div class="text-4xl font-extrabold">1M+</div>Records</div>
+        <div><div class="text-4xl font-extrabold">99.9%</div>Uptime</div>
+    </div>
+</section>
+
+{{-- ================= CTA ================= --}}
+<section class="py-24 text-center">
+    <h2 class="text-4xl font-extrabold">Upgrade Your Hospital Today</h2>
+    <p class="mt-4 text-slate-600 max-w-xl mx-auto">
+        Modern, secure and scalable hospital management system.
+    </p>
+    <a href="#" class="inline-block mt-8 px-10 py-4 rounded-2xl bg-blue-600 text-white font-semibold shadow-lg hover:scale-105 transition">
+        Get Started Now
+    </a>
+</section>
+
+{{-- ================= FOOTER ================= --}}
+<footer class="bg-slate-900 text-slate-300 py-12 text-center">
+    <p class="font-semibold text-white">Hospital Management System</p>
+    <p class="mt-2 text-sm">© {{ date('Y') }} All rights reserved</p>
+</footer>
+
+</body>
 </html>

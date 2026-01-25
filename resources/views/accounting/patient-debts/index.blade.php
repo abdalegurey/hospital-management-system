@@ -167,6 +167,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Service Type</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Reference ID</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Phone</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Paid Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Balance</th>
@@ -191,6 +192,15 @@
                                     </a>
                                 @else
                                     {{ $debt['patient_name'] }}
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 text-gray-600">
+                                @if(isset($debt['patient_phone']) && $debt['patient_phone'] !== 'N/A')
+                                    <a href="tel:{{ $debt['patient_phone'] }}" class="hover:text-blue-600">
+                                        <i class="fas fa-phone mr-1"></i>{{ $debt['patient_phone'] }}
+                                    </a>
+                                @else
+                                    <span class="text-gray-400">N/A</span>
                                 @endif
                             </td>
                             <td class="px-6 py-4">₹{{ number_format($debt['total_amount'], 2) }}</td>
@@ -234,7 +244,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="10" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-4"></i>
                                 <p>No debts found</p>
                             </td>

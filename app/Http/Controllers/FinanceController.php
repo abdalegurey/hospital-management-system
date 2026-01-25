@@ -543,6 +543,7 @@ class FinanceController extends Controller
         // NO manual typing, NO text input - ONLY SELECT from users table
         $employees = \App\Models\User::where('status', 'active')
             ->whereNotNull('role') // Only users with a role
+            ->with('hrStaff') // Load HRStaff relationship to get salary
             ->orderBy('name')
             ->get()
             ->map(function ($user) {
@@ -550,6 +551,7 @@ class FinanceController extends Controller
                     'id' => $user->id, // users.id for employee_id
                     'name' => $user->name, // Full Name from users table (e.g. Ahmed Mohamed)
                     'role' => $user->role ?? 'N/A', // Role from users table (e.g. Receptionist, Doctor, Nurse)
+                    'salary' => $user->hrStaff ? ($user->hrStaff->salary ?? 0) : 0, // Get salary from HRStaff
                 ];
             });
         
@@ -785,6 +787,7 @@ class FinanceController extends Controller
         // NO manual typing, NO text input - ONLY SELECT from users table
         $employees = \App\Models\User::where('status', 'active')
             ->whereNotNull('role') // Only users with a role
+            ->with('hrStaff') // Load HRStaff relationship to get salary
             ->orderBy('name')
             ->get()
             ->map(function ($user) {
@@ -792,6 +795,7 @@ class FinanceController extends Controller
                     'id' => $user->id, // users.id for employee_id
                     'name' => $user->name, // Full Name from users table (e.g. Ahmed Mohamed)
                     'role' => $user->role ?? 'N/A', // Role from users table (e.g. Receptionist, Doctor, Nurse)
+                    'salary' => $user->hrStaff ? ($user->hrStaff->salary ?? 0) : 0, // Get salary from HRStaff
                 ];
             });
         

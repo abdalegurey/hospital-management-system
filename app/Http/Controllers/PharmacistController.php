@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Prescription;
 use App\Models\PharmacySale;
+use App\Models\PharmacyReturn;
 use App\Models\PharmacyTransaction;
 use App\Models\PharmacyInvoice;
 use App\Models\Medicine;
@@ -628,13 +629,22 @@ class PharmacistController extends Controller
         // Paginate sales for display in table
         $sales = $baseQuery->orderBy('sold_at', 'desc')->paginate(50);
         
-        // Calculate total revenue (sum of all sale amounts)
-        $totalRevenue = $allSales->sum('total_amount');
+        // Calculate NET revenue and cost after returns
+        $grossRevenue = $allSales->sum('total_amount');
+        
+        // Get returns for the sales in date range
+        $saleIds = $allSales->pluck('id');
+        $returns = PharmacyReturn::whereIn('pharmacy_sale_id', $saleIds)->get();
+        $returnsAmount = $returns->sum('total_amount');
+        $returnsCost = $returns->sum('cost'); // Cost of returned items
+        
+        // Calculate NET values
+        $totalRevenue = $grossRevenue - $returnsAmount;
 
         // CRITICAL: Use STORED total_cost from sales (calculated at sale time using FIFO/LIFO)
         // DO NOT recalculate - this ensures consistency with accounting records
         // COGS was already calculated and stored when the sale occurred
-        $totalCost = $allSales->sum(function($sale) {
+        $grossCost = $allSales->sum(function($sale) {
             // Priority 1: Use stored total_cost (most accurate, calculated at sale time)
             if ($sale->total_cost !== null && $sale->total_cost > 0) {
                 return floatval($sale->total_cost);
@@ -650,8 +660,11 @@ class PharmacistController extends Controller
             }
             return 0;
         });
+        
+        // Subtract cost of returns
+        $totalCost = $grossCost - $returnsCost;
 
-        // Calculate profit from stored COGS
+        // Calculate profit from NET COGS and NET revenue
         $totalProfit = $totalRevenue - $totalCost;
         
         // Also calculate profit margin
@@ -659,23 +672,52 @@ class PharmacistController extends Controller
 
         // Daily profit (today) - Use stored total_cost ONLY (NO recalculation)
         $todaySales = PharmacySale::whereDate('sold_at', Carbon::today())->get();
-        $todayRevenue = $todaySales->sum('total_amount');
-        $todayCost = $todaySales->sum('total_cost'); // Use stored total_cost (calculated at sale time)
+        $todayGrossRevenue = $todaySales->sum('total_amount');
+        $todayGrossCost = $todaySales->sum('total_cost'); // Use stored total_cost (calculated at sale time)
+        
+        // Subtract today's returns
+        $todayReturns = PharmacyReturn::whereIn('pharmacy_sale_id', $todaySales->pluck('id'))->get();
+        $todayRevenue = $todayGrossRevenue - $todayReturns->sum('total_amount');
+        $todayCost = $todayGrossCost - $todayReturns->sum('cost');
         $dailyProfit = $todayRevenue - $todayCost;
 
         // Monthly profit (this month) - Use stored total_cost ONLY (NO recalculation)
         $monthlySales = PharmacySale::whereMonth('sold_at', Carbon::now()->month)
             ->whereYear('sold_at', Carbon::now()->year)
             ->get();
-        $monthlyRevenue = $monthlySales->sum('total_amount');
-        $monthlyCost = $monthlySales->sum('total_cost'); // Use stored total_cost (calculated at sale time)
+        $monthlyGrossRevenue = $monthlySales->sum('total_amount');
+        $monthlyGrossCost = $monthlySales->sum('total_cost'); // Use stored total_cost (calculated at sale time)
+        
+        // Subtract monthly returns
+        $monthlyReturns = PharmacyReturn::whereIn('pharmacy_sale_id', $monthlySales->pluck('id'))->get();
+        $monthlyRevenue = $monthlyGrossRevenue - $monthlyReturns->sum('total_amount');
+        $monthlyCost = $monthlyGrossCost - $monthlyReturns->sum('cost');
         $monthlyProfit = $monthlyRevenue - $monthlyCost;
 
         // Yearly profit (this year) - Use stored total_cost ONLY (NO recalculation)
         $yearlySales = PharmacySale::whereYear('sold_at', Carbon::now()->year)->get();
-        $yearlyRevenue = $yearlySales->sum('total_amount');
-        $yearlyCost = $yearlySales->sum('total_cost'); // Use stored total_cost (calculated at sale time)
+        $yearlyGrossRevenue = $yearlySales->sum('total_amount');
+        $yearlyGrossCost = $yearlySales->sum('total_cost'); // Use stored total_cost (calculated at sale time)
+        
+        // Subtract yearly returns
+        $yearlyReturns = PharmacyReturn::whereIn('pharmacy_sale_id', $yearlySales->pluck('id'))->get();
+        $yearlyRevenue = $yearlyGrossRevenue - $yearlyReturns->sum('total_amount');
+        $yearlyCost = $yearlyGrossCost - $yearlyReturns->sum('cost');
         $yearlyProfit = $yearlyRevenue - $yearlyCost;
+        
+        // Add net data to each sale for display
+        foreach ($sales as $sale) {
+            $saleReturns = PharmacyReturn::where('pharmacy_sale_id', $sale->id)->get();
+            $returnedQty = $saleReturns->sum('quantity');
+            $returnedAmount = $saleReturns->sum('total_amount');
+            $returnedCost = $saleReturns->sum('cost');
+            
+            $sale->returned_quantity = $returnedQty;
+            $sale->net_quantity = $sale->quantity - $returnedQty;
+            $sale->net_amount = $sale->total_amount - $returnedAmount;
+            $sale->net_cost = ($sale->total_cost ?? 0) - $returnedCost;
+            $sale->net_profit = $sale->net_amount - $sale->net_cost;
+        }
 
         return view('pharmacist.profit-report', compact(
             'totalRevenue',
@@ -707,17 +749,45 @@ class PharmacistController extends Controller
             ->with('medicine')
             ->get();
 
-        $totalRevenue = $sales->sum('total_amount');
-        $totalCost = 0;
+        // Calculate NET revenue and cost after returns
+        $grossRevenue = $sales->sum('total_amount');
+        
+        // Get returns for the sales
+        $saleIds = $sales->pluck('id');
+        $returns = PharmacyReturn::whereIn('pharmacy_sale_id', $saleIds)->get();
+        $returnsAmount = $returns->sum('total_amount');
+        $returnsCost = $returns->sum('cost');
+        
+        $totalRevenue = $grossRevenue - $returnsAmount;
+        
+        $grossCost = 0;
         foreach ($sales as $sale) {
-            if ($sale->medicine) {
+            if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                $grossCost += $sale->total_cost;
+            } elseif ($sale->medicine) {
                 $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
-                $totalCost += $purchasePrice * $sale->quantity;
+                $grossCost += $purchasePrice * $sale->quantity;
             }
         }
+        
+        $totalCost = $grossCost - $returnsCost;
 
         $totalProfit = $totalRevenue - $totalCost;
         $profitMargin = $totalRevenue > 0 ? ($totalProfit / $totalRevenue) * 100 : 0;
+        
+        // Add net data to each sale for PDF display
+        foreach ($sales as $sale) {
+            $saleReturns = PharmacyReturn::where('pharmacy_sale_id', $sale->id)->get();
+            $returnedQty = $saleReturns->sum('quantity');
+            $returnedAmount = $saleReturns->sum('total_amount');
+            $returnedCost = $saleReturns->sum('cost');
+            
+            $sale->returned_quantity = $returnedQty;
+            $sale->net_quantity = $sale->quantity - $returnedQty;
+            $sale->net_amount = $sale->total_amount - $returnedAmount;
+            $sale->net_cost = ($sale->total_cost ?? 0) - $returnedCost;
+            $sale->net_profit = $sale->net_amount - $sale->net_cost;
+        }
 
         $pdf = PDF::loadView('pharmacist.profit-report-pdf', compact(
             'totalRevenue',
@@ -777,7 +847,7 @@ class PharmacistController extends Controller
     {
         $query = PharmacyInvoice::with(['pharmacist'])
             ->where('sale_type', 'invoice')
-            ->where('payment_status', 'unpaid');
+            ->whereIn('payment_status', ['unpaid', 'partial']);
 
         // Search filter
         if ($request->filled('search')) {
@@ -797,27 +867,27 @@ class PharmacistController extends Controller
 
         // Statistics
         $totalUnpaid = PharmacyInvoice::where('sale_type', 'invoice')
-            ->where('payment_status', 'unpaid')
-            ->sum('grand_total');
+            ->whereIn('payment_status', ['unpaid', 'partial'])
+            ->sum('balance'); // Use balance instead of grand_total
         
         $unpaidCount = PharmacyInvoice::where('sale_type', 'invoice')
-            ->where('payment_status', 'unpaid')
+            ->whereIn('payment_status', ['unpaid', 'partial'])
             ->count();
         
         $monthlyUnpaid = PharmacyInvoice::where('sale_type', 'invoice')
-            ->where('payment_status', 'unpaid')
+            ->whereIn('payment_status', ['unpaid', 'partial'])
             ->whereMonth('invoice_date', Carbon::now()->month)
             ->whereYear('invoice_date', Carbon::now()->year)
-            ->sum('grand_total');
+            ->sum('balance'); // Use balance instead of grand_total
         
         $monthlyCount = PharmacyInvoice::where('sale_type', 'invoice')
-            ->where('payment_status', 'unpaid')
+            ->whereIn('payment_status', ['unpaid', 'partial'])
             ->whereMonth('invoice_date', Carbon::now()->month)
             ->whereYear('invoice_date', Carbon::now()->year)
             ->count();
         
         $oldestInvoice = PharmacyInvoice::where('sale_type', 'invoice')
-            ->where('payment_status', 'unpaid')
+            ->whereIn('payment_status', ['unpaid', 'partial'])
             ->orderBy('invoice_date', 'asc')
             ->first();
         
@@ -1189,6 +1259,264 @@ class PharmacistController extends Controller
     }
 
     /**
+     * Get invoice items for return modal (AJAX)
+     */
+    public function getInvoiceItems(PharmacyInvoice $invoice)
+    {
+        try {
+            // Get all sales associated with this invoice
+            $sales = PharmacySale::where('invoice_id', $invoice->id)
+                ->with(['medicine', 'returns'])
+                ->get();
+            
+            $items = [];
+            foreach ($sales as $sale) {
+                // Calculate already returned quantity
+                $returnedQty = $sale->returns->sum('quantity');
+                $availableQty = $sale->quantity - $returnedQty;
+                
+                // Only include items that can still be returned
+                if ($availableQty > 0) {
+                    $items[] = [
+                        'id' => $sale->id,
+                        'medicine_name' => $sale->medicine_name,
+                        'quantity' => $availableQty, // Available quantity for return
+                        'original_quantity' => $sale->quantity,
+                        'returned_quantity' => $returnedQty,
+                        'unit_price' => $sale->unit_price,
+                        'total' => $availableQty * $sale->unit_price,
+                    ];
+                }
+            }
+            
+            return response()->json([
+                'success' => true,
+                'items' => $items
+            ]);
+            
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Show invoice return page (like walk-in sales return)
+     */
+    public function showInvoiceReturn(PharmacyInvoice $invoice)
+    {
+        // Load sales with returns
+        $sales = PharmacySale::where('invoice_id', $invoice->id)
+            ->with(['medicine', 'returns'])
+            ->get();
+        
+        return view('pharmacist.invoice-return', compact('invoice', 'sales'));
+    }
+
+    /**
+     * Process invoice return
+     * Updates: Inventory (+), Accounts Receivable (-), Revenue (-), Cost of Sales (-)
+     */
+    public function processInvoiceReturn(Request $request)
+    {
+        $validated = $request->validate([
+            'invoice_id' => 'required|exists:pharmacy_invoices,id',
+            'items' => 'required|array',
+            'items.*.selected' => 'nullable',
+            'items.*.quantity' => 'required_if:items.*.selected,1|integer|min:1',
+            'items.*.sale_id' => 'required|exists:pharmacy_sales,id',
+            'reason' => 'required|string|max:500',
+            'notes' => 'nullable|string|max:1000',
+        ]);
+
+        DB::beginTransaction();
+        
+        try {
+            $invoice = PharmacyInvoice::findOrFail($validated['invoice_id']);
+            $returnedItems = [];
+            $totalReturnAmount = 0;
+            $totalReturnCost = 0;
+            
+            // Process each selected item for return
+            foreach ($validated['items'] as $saleId => $itemData) {
+                // Skip if not selected
+                if (!isset($itemData['selected']) || !$itemData['selected']) {
+                    continue;
+                }
+                
+                $sale = PharmacySale::findOrFail($itemData['sale_id']);
+                $returnQty = (int) $itemData['quantity'];
+                
+                // Validate quantity
+                $alreadyReturned = PharmacyReturn::where('pharmacy_sale_id', $sale->id)->sum('quantity');
+                $availableQty = $sale->quantity - $alreadyReturned;
+                
+                if ($returnQty > $availableQty) {
+                    throw new \Exception("Cannot return {$returnQty} units of {$sale->medicine_name}. Only {$availableQty} available.");
+                }
+                
+                // Calculate return amounts
+                $returnAmount = $returnQty * $sale->unit_price;
+                $returnCost = 0;
+                
+                // Calculate COGS for the returned quantity using valuation service
+                $valuationService = new \App\Services\InventoryValuationService();
+                $medicine = Medicine::find($sale->medicine_id);
+                
+                if ($medicine) {
+                    // Get COGS breakdown for this return
+                    $cogsResult = $valuationService->calculateReturnCostWithBreakdown(
+                        $medicine->id,
+                        $returnQty,
+                        $sale->cogs_breakdown ?? [],
+                        now()
+                    );
+                    $returnCost = $cogsResult['total_cost'];
+                    $cogsBreakdown = $cogsResult['breakdown'];
+                } else {
+                    // Fallback: proportional cost from original sale
+                    $returnCost = ($sale->total_cost / $sale->quantity) * $returnQty;
+                    $cogsBreakdown = [];
+                }
+                
+                // Create return record
+                $return = PharmacyReturn::create([
+                    'return_number' => PharmacyReturn::generateReturnNumber(),
+                    'pharmacy_sale_id' => $sale->id,
+                    'pharmacy_invoice_id' => $invoice->id,
+                    'patient_id' => $sale->patient_id,
+                    'medicine_id' => $sale->medicine_id,
+                    'type_of_medicine_id' => $sale->type_of_medicine_id,
+                    'medicine_name' => $sale->medicine_name,
+                    'quantity' => $returnQty,
+                    'unit_price' => $sale->unit_price,
+                    'purchase_price' => $sale->purchase_price,
+                    'total_amount' => $returnAmount,
+                    'total_cost' => $returnCost,
+                    'cost' => $returnCost, // Alias for compatibility
+                    'profit' => $returnAmount - $returnCost,
+                    'cogs_breakdown' => $cogsBreakdown,
+                    'financial_account_id' => $sale->financial_account_id,
+                    'reason' => $validated['reason'],
+                    'notes' => $validated['notes'] ?? null,
+                    'processed_by' => Auth::id(),
+                    'returned_at' => now(),
+                ]);
+                
+                // Update medicine stock (add back to inventory)
+                if ($medicine) {
+                    $medicine->updateStock($returnQty, 'IN');
+                    
+                    // Create IN transaction
+                    PharmacyTransaction::create([
+                        'medicine_id' => $medicine->id,
+                        'transaction_type' => 'IN',
+                        'batch_number' => $medicine->batch_no ?? null,
+                        'quantity' => $returnQty,
+                        'unit_price' => $sale->unit_price,
+                        'total_amount' => $returnAmount,
+                        'created_by' => Auth::id(),
+                        'transaction_date' => now(),
+                        'notes' => "Return from Invoice #{$invoice->invoice_number} - {$validated['reason']}",
+                    ]);
+                }
+                
+                // Update sale return status
+                $totalReturned = PharmacyReturn::where('pharmacy_sale_id', $sale->id)->sum('quantity');
+                if ($totalReturned >= $sale->quantity) {
+                    $sale->update(['return_status' => 'returned']);
+                } elseif ($totalReturned > 0) {
+                    $sale->update(['return_status' => 'partially_returned']);
+                }
+                
+                $returnedItems[] = $sale->medicine_name;
+                $totalReturnAmount += $returnAmount;
+                $totalReturnCost += $returnCost;
+            }
+            
+            if (empty($returnedItems)) {
+                throw new \Exception('No items selected for return.');
+            }
+            
+            // Update invoice totals and accounts receivable
+            $invoice->grand_total -= $totalReturnAmount;
+            $invoice->balance -= $totalReturnAmount;
+            
+            // If invoice was partially or fully paid, we need to handle the refund
+            if ($invoice->amount_paid > 0) {
+                $refundAmount = min($totalReturnAmount, $invoice->amount_paid);
+                $invoice->amount_paid -= $refundAmount;
+                
+                // Create refund financial transaction (reduces receivables)
+                if ($refundAmount > 0) {
+                    FinancialTransaction::create([
+                        'transaction_type' => 'refund',
+                        'source_type' => 'App\\Models\\PharmacyReturn',
+                        'source_id' => $return->id,
+                        'financial_account_id' => $sale->financial_account_id ?? null,
+                        'amount' => $refundAmount,
+                        'description' => "Return refund for Invoice #{$invoice->invoice_number}",
+                        'transaction_date' => now(),
+                        'status' => 'completed',
+                        'created_by' => Auth::id(),
+                    ]);
+                }
+            }
+            
+            // Update payment status
+            if ($invoice->grand_total <= 0) {
+                $invoice->payment_status = 'paid'; // Fully returned
+            } elseif ($invoice->amount_paid >= $invoice->grand_total) {
+                $invoice->payment_status = 'paid';
+            } elseif ($invoice->amount_paid > 0) {
+                $invoice->payment_status = 'partial';
+            } else {
+                $invoice->payment_status = 'unpaid';
+            }
+            
+            $invoice->save();
+            
+            DB::commit();
+            
+            // Calculate total returned quantity
+            $totalReturnedQty = 0;
+            foreach ($validated['items'] as $itemData) {
+                if (isset($itemData['selected']) && $itemData['selected']) {
+                    $totalReturnedQty += (int) $itemData['quantity'];
+                }
+            }
+            
+            $itemCount = count($returnedItems);
+            $itemsList = implode(', ', $returnedItems);
+            
+            // Build detailed success message
+            $successMessage = "✅ <strong>Return Processed Successfully!</strong><br><br>";
+            $successMessage .= "📋 <strong>Invoice:</strong> {$invoice->invoice_number}<br>";
+            $successMessage .= "📦 <strong>Items Returned:</strong> {$itemCount} item(s) ({$itemsList})<br>";
+            $successMessage .= "🔢 <strong>Total Quantity:</strong> {$totalReturnedQty} units<br>";
+            $successMessage .= "💰 <strong>Return Amount:</strong> $" . number_format($totalReturnAmount, 2) . "<br><br>";
+            $successMessage .= "✅ <strong>Updates Applied:</strong><br>";
+            $successMessage .= "&nbsp;&nbsp;&nbsp;&nbsp;• Inventory increased by {$totalReturnedQty} units<br>";
+            $successMessage .= "&nbsp;&nbsp;&nbsp;&nbsp;• Accounts Receivable decreased by $" . number_format($totalReturnAmount, 2) . "<br>";
+            $successMessage .= "&nbsp;&nbsp;&nbsp;&nbsp;• Revenue (Pharmacy Sales) reduced<br>";
+            $successMessage .= "&nbsp;&nbsp;&nbsp;&nbsp;• Cost of Sales reduced<br>";
+            
+            if ($invoice->payment_status === 'paid' && $invoice->grand_total <= 0) {
+                $successMessage .= "<br>🎉 <strong>Invoice fully returned and removed from unpaid list!</strong>";
+            }
+            
+            return redirect()->route('pharmacist.invoice-sale')
+                ->with('success', $successMessage);
+                
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withErrors(['error' => 'Failed to process return: ' . $e->getMessage()])->withInput();
+        }
+    }
+
+    /**
      * List all walk-in sales
      */
     public function walkInSalesList(Request $request)
@@ -1207,27 +1535,73 @@ class PharmacistController extends Controller
         }
 
         $sales = $query->orderBy('sold_at', 'desc')->paginate(20);
+        
+        // Add returned quantity and net amounts for each sale
+        foreach ($sales as $sale) {
+            $returnedQty = $sale->returns->sum('quantity');
+            $returnedAmount = $sale->returns->sum('total_amount');
+            $returnedCost = $sale->returns->sum('total_cost');
+            
+            $sale->returned_quantity = $returnedQty;
+            $sale->net_quantity = $sale->quantity - $returnedQty;
+            $sale->net_amount = $sale->total_amount - $returnedAmount;
+            $sale->net_cost = $sale->total_cost - $returnedCost;
+            $sale->net_profit = $sale->profit - ($returnedAmount - $returnedCost);
+        }
 
-        // Statistics
-        $dailyTotal = PharmacySale::walkInSales()
+        // Statistics - NET sales (after returns)
+        // Get gross sales
+        $dailyGrossSales = PharmacySale::walkInSales()
             ->whereDate('sold_at', Carbon::today())
             ->sum('total_amount');
+        
+        // Get returns for today
+        $dailyReturns = \App\Models\PharmacyReturn::whereDate('returned_at', Carbon::today())
+            ->whereHas('sale', function($q) {
+                $q->where('sale_type', 'walk-in');
+            })
+            ->sum('total_amount');
+        
+        // Net daily total (REAL data after returns)
+        $dailyTotal = $dailyGrossSales - $dailyReturns;
         
         $dailyCount = PharmacySale::walkInSales()
             ->whereDate('sold_at', Carbon::today())
             ->count();
         
-        $monthlyTotal = PharmacySale::walkInSales()
+        // Monthly statistics - NET sales (after returns)
+        $monthlyGrossSales = PharmacySale::walkInSales()
             ->whereMonth('sold_at', Carbon::now()->month)
             ->whereYear('sold_at', Carbon::now()->year)
             ->sum('total_amount');
+        
+        // Get returns for this month
+        $monthlyReturns = \App\Models\PharmacyReturn::whereMonth('returned_at', Carbon::now()->month)
+            ->whereYear('returned_at', Carbon::now()->year)
+            ->whereHas('sale', function($q) {
+                $q->where('sale_type', 'walk-in');
+            })
+            ->sum('total_amount');
+        
+        // Net monthly total (REAL data after returns)
+        $monthlyTotal = $monthlyGrossSales - $monthlyReturns;
         
         $monthlyCount = PharmacySale::walkInSales()
             ->whereMonth('sold_at', Carbon::now()->month)
             ->whereYear('sold_at', Carbon::now()->year)
             ->count();
         
-        $totalSales = PharmacySale::walkInSales()->sum('total_amount');
+        // Total statistics - NET sales (after returns)
+        $totalGrossSales = PharmacySale::walkInSales()->sum('total_amount');
+        
+        // Get all walk-in returns
+        $totalReturns = \App\Models\PharmacyReturn::whereHas('sale', function($q) {
+                $q->where('sale_type', 'walk-in');
+            })
+            ->sum('total_amount');
+        
+        // Net total sales (REAL data after returns)
+        $totalSales = $totalGrossSales - $totalReturns;
 
         return view('pharmacist.walk-in-sales-list', compact(
             'sales',
@@ -2742,10 +3116,12 @@ class PharmacistController extends Controller
                 'current_balance' => $newBalance,
             ]);
 
-            // Create financial transaction (expense/refund)
+            // Create financial transaction (refund - NOT expense!)
+            // CRITICAL: Returns are NOT expenses - they're refunds that reduce revenue
+            // This transaction tracks cash movement only (for financial account balance tracking)
             \App\Models\FinancialTransaction::create([
                 'financial_account_id' => $financialAccount->id,
-                'transaction_type' => 'expense',
+                'transaction_type' => 'refund', // Changed from 'expense' to 'refund'
                 'source_type' => 'App\\Models\\PharmacyReturn',
                 'source_id' => $return->id,
                 'amount' => $refundAmount,

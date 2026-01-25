@@ -44,13 +44,64 @@
                         <label class="block text-sm font-medium text-gray-700 mb-2">Account Type *</label>
                         <select name="account_type" required
                             class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <option value="Cash" @selected(old('account_type', $account->account_type) === 'Cash')>Cash</option>
-                            <option value="Mobile Money" @selected(old('account_type', $account->account_type) === 'Mobile Money')>Mobile Money</option>
-                            <option value="Bank Account" @selected(old('account_type', $account->account_type) === 'Bank Account')>Bank Account</option>
-                            <option value="Credit Card" @selected(old('account_type', $account->account_type) === 'Credit Card')>Credit Card</option>
-                            <option value="Other" @selected(old('account_type', $account->account_type) === 'Other')>Other</option>
+                            <option value="">Select Type</option>
+                            
+                            <optgroup label="Balance Sheet">
+                                <optgroup label="Assets">
+                                    <option value="Receivable" @selected(old('account_type', $account->account_type) === 'Receivable')>Receivable</option>
+                                    <option value="Bank and Cash" @selected(old('account_type', $account->account_type) === 'Bank and Cash')>Bank and Cash</option>
+                                    <option value="Current Assets" @selected(old('account_type', $account->account_type) === 'Current Assets')>Current Assets</option>
+                                    <option value="Non-current Assets" @selected(old('account_type', $account->account_type) === 'Non-current Assets')>Non-current Assets</option>
+                                    <option value="Prepayments" @selected(old('account_type', $account->account_type) === 'Prepayments')>Prepayments</option>
+                                    <option value="Fixed Assets" @selected(old('account_type', $account->account_type) === 'Fixed Assets')>Fixed Assets</option>
+                                </optgroup>
+                                <optgroup label="Liabilities">
+                                    <option value="Payable" @selected(old('account_type', $account->account_type) === 'Payable')>Payable</option>
+                                    <option value="Credit Card" @selected(old('account_type', $account->account_type) === 'Credit Card')>Credit Card</option>
+                                    <option value="Current Liability" @selected(old('account_type', $account->account_type) === 'Current Liability')>Current Liability</option>
+                                    <option value="Non-current Liability" @selected(old('account_type', $account->account_type) === 'Non-current Liability')>Non-current Liability</option>
+                                </optgroup>
+                            </optgroup>
+                            
+                            <optgroup label="Equity">
+                                <option value="Equity" @selected(old('account_type', $account->account_type) === 'Equity')>Equity</option>
+                                <option value="Current Year Earnings" @selected(old('account_type', $account->account_type) === 'Current Year Earnings')>Current Year Earnings</option>
+                            </optgroup>
+                            
+                            <optgroup label="Profit & Loss">
+                                <optgroup label="Income">
+                                    <option value="Income" @selected(old('account_type', $account->account_type) === 'Income')>Income</option>
+                                    <option value="Other Income" @selected(old('account_type', $account->account_type) === 'Other Income')>Other Income</option>
+                                </optgroup>
+                                <optgroup label="Expense">
+                                    <option value="Expenses" @selected(old('account_type', $account->account_type) === 'Expenses')>Expenses</option>
+                                    <option value="Other Expenses" @selected(old('account_type', $account->account_type) === 'Other Expenses')>Other Expenses</option>
+                                    <option value="Depreciation" @selected(old('account_type', $account->account_type) === 'Depreciation')>Depreciation</option>
+                                    <option value="Cost of Revenue" @selected(old('account_type', $account->account_type) === 'Cost of Revenue')>Cost of Revenue</option>
+                                </optgroup>
+                            </optgroup>
+                            
+                            <optgroup label="Other">
+                                <option value="Off-Balance Sheet" @selected(old('account_type', $account->account_type) === 'Off-Balance Sheet')>Off-Balance Sheet</option>
+                            </optgroup>
                         </select>
                         @error('account_type')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <!-- Account Category -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Account Category *</label>
+                        <select name="account_category" required
+                            class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
+                            <option value="Asset" @selected(old('account_category', $account->account_category) === 'Asset')>Asset</option>
+                            <option value="Liability" @selected(old('account_category', $account->account_category) === 'Liability')>Liability</option>
+                            <option value="Equity" @selected(old('account_category', $account->account_category) === 'Equity')>Equity</option>
+                            <option value="Income" @selected(old('account_category', $account->account_category) === 'Income')>Income</option>
+                            <option value="Expense" @selected(old('account_category', $account->account_category) === 'Expense')>Expense</option>
+                        </select>
+                        @error('account_category')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
                     </div>

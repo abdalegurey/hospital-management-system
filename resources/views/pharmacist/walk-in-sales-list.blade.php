@@ -201,9 +201,14 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
                                 @php
+                                    // Calculate net paid amount first (needed for profit calculation)
+                                    $netPaidAmount = isset($sale->net_amount) ? $sale->net_amount : ($sale->total_amount - ($sale->discount ?? 0));
+                                    $originalPaidAmount = $sale->total_amount - ($sale->discount ?? 0);
+                                    
+                                    // Calculate profit
                                     $profit = $sale->profit ?? ($sale->total_amount - $totalCost);
-                                    $netProfit = $profit;
-                                    if ($returnedQty > 0) {
+                                    $netProfit = isset($sale->net_profit) ? $sale->net_profit : $profit;
+                                    if ($returnedQty > 0 && $netCost > 0) {
                                         $netProfit = $netPaidAmount - $netCost;
                                     }
                                 @endphp
@@ -222,11 +227,6 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                @php
-                                    $netPaidAmount = isset($sale->net_amount) ? $sale->net_amount : ($sale->total_amount - ($sale->discount ?? 0));
-                                    $originalPaidAmount = $sale->total_amount - ($sale->discount ?? 0);
-                                    $returnedQty = isset($sale->returned_quantity) ? $sale->returned_quantity : 0;
-                                @endphp
                                 @if($returnedQty > 0)
                                     <div class="font-bold text-green-600">${{ number_format($netPaidAmount, 2) }}</div>
                                     <div class="text-xs text-gray-400 line-through">${{ number_format($originalPaidAmount, 2) }}</div>

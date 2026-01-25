@@ -6,7 +6,7 @@
         <!-- Success/Error Messages -->
         @if(session('success'))
             <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
-                <span class="block sm:inline">{{ session('success') }}</span>
+                <span class="block sm:inline">{!! session('success') !!}</span>
             </div>
         @endif
         @if(session('error'))
@@ -172,10 +172,14 @@
                                        class="text-red-600 hover:text-red-900" title="PDF">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
-                                                       <button onclick="openPaymentModal({{ $invoice->id }}, '{{ $invoice->invoice_number }}', {{ $invoice->grand_total }}, {{ $invoice->amount_paid ?? 0 }}, {{ $invoice->balance ?? $invoice->grand_total }})"
-                           class="text-purple-600 hover:text-purple-900" title="Make Payment">
-                       <i class="fas fa-money-bill-wave"></i>
-                   </button>
+                                    <button onclick="openPaymentModal({{ $invoice->id }}, '{{ $invoice->invoice_number }}', {{ $invoice->grand_total }}, {{ $invoice->amount_paid ?? 0 }}, {{ $invoice->balance ?? $invoice->grand_total }})"
+                                           class="text-purple-600 hover:text-purple-900" title="Make Payment">
+                                       <i class="fas fa-money-bill-wave"></i>
+                                   </button>
+                                    <a href="{{ route('pharmacist.invoice.return', $invoice->id) }}"
+                                            class="text-orange-600 hover:text-orange-900" title="Process Return">
+                                        <i class="fas fa-undo"></i>
+                                    </a>
                                     <button onclick="confirmDelete({{ $invoice->id }})"
                                             class="text-red-600 hover:text-red-900" title="Delete">
                                         <i class="fas fa-trash"></i>
@@ -627,7 +631,312 @@ document.getElementById('paymentModal').addEventListener('click', function(e) {
         closePaymentModal();
     }
 });
+
+// Return Modal Functions
+function openReturnModal(invoiceId, invoiceNumber) {
+    document.getElementById('returnInvoiceId').value = invoiceId;
+    document.getElementById('returnInvoiceNumber').textContent = invoiceNumber;
+    document.getElementById('returnModal').classList.remove('hidden');
+    document.getElementById('returnError').classList.add('hidden');
+    document.getElementById('returnError').textContent = '';
+    
+    // Show loading state
+    document.getElementById('returnItemsContainer').innerHTML = `
+        <div class="text-center py-8 text-gray-500">
+            <i class="fas fa-spinner fa-spin text-2xl mb-2"></i>
+            <p>Loading invoice items...</p>
+        </div>
+    `;
+    
+    // Load invoice items
+    fetch(`/pharmacy/invoice/${invoiceId}/items`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data.success) {
+                displayInvoiceItems(data.items);
+            } else {
+                showReturnError(data.message || 'Failed to load invoice items');
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            showReturnError('Error loading invoice items: ' + error.message);
+        });
+}
+
+function showReturnError(message) {
+    const errorDiv = document.getElementById('returnError');
+    const errorText = document.getElementById('returnErrorText');
+    errorText.textContent = message;
+    errorDiv.classList.remove('hidden');
+    
+    const container = document.getElementById('returnItemsContainer');
+    container.innerHTML = `
+        <div class="text-center py-8 text-red-500">
+            <i class="fas fa-exclamation-triangle text-2xl mb-2"></i>
+            <p>${message}</p>
+        </div>
+    `;
+}
+
+function validateReturnForm(event) {
+    console.log('🔍 validateReturnForm called');
+    
+    // Check if at least one item is selected
+    const checkboxes = document.querySelectorAll('input[name*="[selected]"]:checked');
+    console.log('✅ Checked boxes found:', checkboxes.length);
+    
+    if (checkboxes.length === 0) {
+        event.preventDefault();
+        const errorMsg = '⚠️ Please CHECK the checkbox "Return this item" first!';
+        showReturnError(errorMsg);
+        alert(errorMsg); // Also show browser alert for visibility
+        console.error('❌ No items selected');
+        
+        // Highlight the checkbox area
+        const checkboxInputs = document.querySelectorAll('input[name*="[selected]"]');
+        checkboxInputs.forEach(cb => {
+            cb.parentElement.style.backgroundColor = '#fee';
+            cb.parentElement.style.padding = '8px';
+            cb.parentElement.style.borderRadius = '4px';
+            setTimeout(() => {
+                cb.parentElement.style.backgroundColor = '';
+                cb.parentElement.style.padding = '';
+            }, 3000);
+        });
+        
+        return false;
+    }
+    
+    // Validate quantities for selected items
+    for (let checkbox of checkboxes) {
+        const itemId = checkbox.name.match(/\[(\d+)\]/)[1];
+        const quantityInput = document.getElementById('quantity_' + itemId);
+        const quantity = parseInt(quantityInput.value);
+        const max = parseInt(quantityInput.max);
+        
+        console.log(`Validating item ${itemId}: quantity=${quantity}, max=${max}`);
+        
+        if (quantity < 1) {
+            event.preventDefault();
+            const errorMsg = 'Return quantity must be at least 1.';
+            showReturnError(errorMsg);
+            alert(errorMsg);
+            quantityInput.focus();
+            console.error('❌ Quantity < 1');
+            return false;
+        }
+        
+        if (quantity > max) {
+            event.preventDefault();
+            const errorMsg = `Return quantity cannot exceed ${max} for this item.`;
+            showReturnError(errorMsg);
+            alert(errorMsg);
+            quantityInput.focus();
+            console.error('❌ Quantity > max');
+            return false;
+        }
+    }
+    
+    // Confirm before processing
+    const itemCount = checkboxes.length;
+    const totalQty = Array.from(checkboxes).reduce((sum, cb) => {
+        const itemId = cb.name.match(/\[(\d+)\]/)[1];
+        const qty = parseInt(document.getElementById('quantity_' + itemId).value);
+        return sum + qty;
+    }, 0);
+    
+    console.log(`✅ Validation passed. Items: ${itemCount}, Total qty: ${totalQty}`);
+    
+    const confirmed = confirm(`Process return for ${itemCount} item(s) with total ${totalQty} units?`);
+    console.log('User confirmation:', confirmed);
+    
+    if (!confirmed) {
+        event.preventDefault();
+        console.log('❌ User cancelled');
+        return false;
+    }
+    
+    // Show loading state on submit button
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Processing...';
+        console.log('✅ Submit button disabled, showing loading state');
+    }
+    
+    console.log('✅ Form will submit now');
+    
+    // FORCE form submission - don't rely on return true
+    setTimeout(() => {
+        console.log('🚀 Submitting form...');
+        event.target.submit();
+    }, 100);
+    
+    return false; // Prevent default, use manual submit instead
+}
+
+function displayInvoiceItems(items) {
+    const container = document.getElementById('returnItemsContainer');
+    container.innerHTML = '';
+    
+    if (items.length === 0) {
+        container.innerHTML = '<div class="text-center py-8 text-gray-500"><i class="fas fa-info-circle text-2xl mb-2"></i><p>No items available for return. All items may have been fully returned.</p></div>';
+        return;
+    }
+    
+    // Add helpful instruction at the top
+    const instructionDiv = document.createElement('div');
+    instructionDiv.className = 'bg-yellow-50 border-l-4 border-yellow-500 p-3 mb-3';
+    instructionDiv.innerHTML = `
+        <p class="text-sm text-yellow-800">
+            <i class="fas fa-hand-pointer mr-2"></i>
+            <strong>Important:</strong> You must CHECK the box "☐ Return this item" to select items for return!
+        </p>
+    `;
+    container.appendChild(instructionDiv);
+    
+    items.forEach((item, index) => {
+        const div = document.createElement('div');
+        div.className = 'border-2 border-gray-300 rounded-lg p-4 bg-white hover:border-orange-500 transition';
+        div.innerHTML = `
+            <div class="flex items-start justify-between mb-3">
+                <div class="flex-1">
+                    <h4 class="font-semibold text-gray-900 text-lg">${item.medicine_name}</h4>
+                    <p class="text-sm text-gray-600 mt-1">
+                        <span class="inline-block mr-3">💊 Available: <strong>${item.quantity}</strong> units</span>
+                        <span class="inline-block">💵 Price: <strong>$${parseFloat(item.unit_price).toFixed(2)}</strong> per unit</span>
+                    </p>
+                </div>
+                <div class="text-right">
+                    <p class="text-sm font-bold text-gray-900">Total: $${parseFloat(item.total).toFixed(2)}</p>
+                    ${item.returned_quantity > 0 ? '<p class="text-xs text-red-600">Previously returned: ' + item.returned_quantity + '</p>' : ''}
+                </div>
+            </div>
+            <div class="flex gap-4 items-center bg-gradient-to-r from-orange-50 to-yellow-50 p-4 rounded-lg border-2 border-orange-300">
+                <label class="flex items-center cursor-pointer bg-white px-4 py-3 rounded-lg shadow hover:shadow-md transition border-2 border-orange-400">
+                    <input type="checkbox" name="return_items[${item.id}][selected]" value="1" 
+                           onchange="toggleReturnQuantity(this, ${item.id}, ${item.quantity})"
+                           class="mr-3 h-6 w-6 text-orange-600 rounded focus:ring-orange-500 cursor-pointer">
+                    <span class="text-base font-bold text-gray-800">☑ Return this item</span>
+                </label>
+                <div class="flex items-center gap-2 flex-1">
+                    <label for="quantity_${item.id}" class="text-sm font-medium text-gray-700 whitespace-nowrap">
+                        Return Quantity:
+                    </label>
+                    <input type="number" name="return_items[${item.id}][quantity]" 
+                           min="1" max="${item.quantity}" value="${item.quantity}"
+                           disabled id="quantity_${item.id}"
+                           class="flex-1 px-3 py-2 border-2 border-gray-300 rounded-md text-base font-medium disabled:bg-gray-100 disabled:text-gray-500 enabled:border-orange-500 enabled:ring-2 enabled:ring-orange-200 enabled:bg-white">
+                    <span class="text-xs text-gray-500 whitespace-nowrap">max: ${item.quantity}</span>
+                </div>
+                <input type="hidden" name="return_items[${item.id}][sale_id]" value="${item.id}">
+            </div>
+        `;
+        container.appendChild(div);
+    });
+}
+
+function toggleReturnQuantity(checkbox, itemId, maxQty) {
+    const quantityInput = document.getElementById('quantity_' + itemId);
+    quantityInput.disabled = !checkbox.checked;
+    if (checkbox.checked) {
+        quantityInput.focus();
+        quantityInput.select();
+    } else {
+        quantityInput.value = maxQty;
+    }
+}
+
+function closeReturnModal() {
+    document.getElementById('returnModal').classList.add('hidden');
+    document.getElementById('returnForm').reset();
+    document.getElementById('returnItemsContainer').innerHTML = '';
+}
+
+// Close return modal on outside click
+document.getElementById('returnModal').addEventListener('click', function(e) {
+    if (e.target === this) {
+        closeReturnModal();
+    }
+});
 </script>
+
+<!-- Return Modal -->
+<div id="returnModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
+    <div class="relative top-20 mx-auto p-5 border w-11/12 md:w-3/4 lg:w-2/3 shadow-lg rounded-md bg-white">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-bold text-gray-900">
+                <i class="fas fa-undo text-orange-600 mr-2"></i>Process Invoice Return
+            </h3>
+            <button onclick="closeReturnModal()" class="text-gray-400 hover:text-gray-600">
+                <i class="fas fa-times text-xl"></i>
+            </button>
+        </div>
+        
+        <div class="mb-4 bg-blue-50 border-l-4 border-blue-500 p-4">
+            <p class="text-sm text-blue-700">
+                <i class="fas fa-info-circle mr-2"></i>
+                <strong>Invoice:</strong> <span id="returnInvoiceNumber"></span>
+            </p>
+            <p class="text-xs text-blue-600 mt-1">
+                Returns will update: Inventory (+), Accounts Receivable (-), Revenue (-), Cost of Sales (-)
+            </p>
+        </div>
+        
+        <div id="returnError" class="hidden mb-4 bg-red-50 border-l-4 border-red-500 p-4">
+            <p class="text-sm text-red-700">
+                <i class="fas fa-exclamation-triangle mr-2"></i>
+                <span id="returnErrorText"></span>
+            </p>
+        </div>
+        
+        <form id="returnForm" method="POST" action="{{ route('pharmacist.invoice.return.process') }}" onsubmit="return validateReturnForm(event)">
+            @csrf
+            <input type="hidden" name="invoice_id" id="returnInvoiceId">
+            
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Select Items to Return:</label>
+                <div id="returnItemsContainer" class="space-y-3 max-h-96 overflow-y-auto">
+                    <div class="text-center py-8 text-gray-500">
+                        <i class="fas fa-spinner fa-spin text-2xl mb-2"></i>
+                        <p>Loading invoice items...</p>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-1">Reason for Return <span class="text-red-500">*</span></label>
+                <textarea name="reason" required rows="3" 
+                          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-orange-500"
+                          placeholder="e.g., Wrong medication, Damaged product, Customer request..."></textarea>
+            </div>
+            
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-1">Additional Notes</label>
+                <textarea name="notes" rows="2" 
+                          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-orange-500"
+                          placeholder="Optional additional information..."></textarea>
+            </div>
+            
+            <div class="flex justify-end gap-3">
+                <button type="button" onclick="closeReturnModal()" 
+                        class="px-4 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400">
+                    Cancel
+                </button>
+                <button type="submit" 
+                        class="px-4 py-2 bg-orange-600 text-white rounded hover:bg-orange-700">
+                    <i class="fas fa-undo mr-2"></i>Process Return
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
 @endsection
 
 

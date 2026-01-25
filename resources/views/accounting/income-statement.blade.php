@@ -231,7 +231,7 @@
         </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
-                <thead class="bg-gray-50">
+                <thead class="bg-gray-50" id="tableHeader">
                     <tr>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
@@ -306,6 +306,8 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
         return response.json();
     })
     .then(data => {
+        console.log('Account details response:', data); // Debug log
+        
         if (data.success) {
             tbody.innerHTML = '';
             let totalDebitAmount = 0;
@@ -379,7 +381,7 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                     }
                 }, 100);
                 
-                // Update totals - for Revenue breakdown, show different footer
+                // Update totals - for Revenue breakdown, show different footer with 6 columns
                 const footer = document.getElementById('tableFooter');
                 if (footer) {
                     footer.innerHTML = `
@@ -390,12 +392,24 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                             <td class="px-6 py-3 text-right font-bold font-mono text-red-600">$${parseFloat(breakdown.total_unpaid || 0).toFixed(2)}</td>
                         </tr>
                     `;
-                } else {
-                    totalDebit.textContent = '$' + parseFloat(breakdown.total_unpaid || 0).toFixed(2);
-                    totalCredit.textContent = '$' + parseFloat(breakdown.total_revenue || 0).toFixed(2);
                 }
+                // Note: Don't fall back to totalDebit/totalCredit as they no longer exist after innerHTML replacement
             } else if (data.transactions && data.transactions.length > 0) {
-                // Old format - show transactions
+                // Standard transaction format - ensure header is correct (5 columns)
+                const tableHeader = document.getElementById('tableHeader');
+                if (tableHeader) {
+                    tableHeader.innerHTML = `
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
+                        </tr>
+                    `;
+                }
+                
+                // Show transactions
                 data.transactions.forEach(transaction => {
                     if (transaction) {
                         totalDebitAmount += parseFloat(transaction.debit || 0);
@@ -414,10 +428,39 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                     }
                 });
                 
-                totalDebit.textContent = '$' + totalDebitAmount.toFixed(2);
-                totalCredit.textContent = '$' + totalCreditAmount.toFixed(2);
+                // Ensure footer has correct 5-column structure for transactions
+                const footer = document.getElementById('tableFooter');
+                if (footer && !document.getElementById('totalDebit')) {
+                    // Footer was replaced by previous revenue breakdown, restore it
+                    footer.innerHTML = `
+                        <tr>
+                            <td colspan="3" class="px-6 py-3 text-right font-bold">Total:</td>
+                            <td id="totalDebit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                            <td id="totalCredit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                        </tr>
+                    `;
+                }
+                
+                // Get fresh references to footer elements
+                const footerDebit = document.getElementById('totalDebit');
+                const footerCredit = document.getElementById('totalCredit');
+                
+                if (footerDebit) footerDebit.textContent = '$' + totalDebitAmount.toFixed(2);
+                if (footerCredit) footerCredit.textContent = '$' + totalCreditAmount.toFixed(2);
             } else {
                 tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
+                
+                // Ensure footer has correct structure even for empty results
+                const footer = document.getElementById('tableFooter');
+                if (footer && !document.getElementById('totalDebit')) {
+                    footer.innerHTML = `
+                        <tr>
+                            <td colspan="3" class="px-6 py-3 text-right font-bold">Total:</td>
+                            <td id="totalDebit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                            <td id="totalCredit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                        </tr>
+                    `;
+                }
             }
         } else {
             const errorMsg = data.message || 'Error loading transactions';

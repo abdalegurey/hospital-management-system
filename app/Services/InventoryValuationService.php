@@ -767,6 +767,98 @@ class InventoryValuationService
             'breakdown_entries' => count($breakdown),
         ];
     }
+    
+    /**
+     * Calculate return cost with breakdown for invoice returns
+     * Uses the original sale's COGS breakdown to determine the cost of returned items
+     * 
+     * @param int $medicineId
+     * @param int $returnQuantity
+     * @param array $originalCogsBreakdown Original sale's COGS breakdown
+     * @param Carbon|string $returnDate
+     * @return array ['total_cost' => float, 'breakdown' => array]
+     */
+    public function calculateReturnCostWithBreakdown(int $medicineId, int $returnQuantity, array $originalCogsBreakdown, $returnDate): array
+    {
+        // If we have the original COGS breakdown, use it to calculate proportional return cost
+        if (!empty($originalCogsBreakdown)) {
+            $totalOriginalQty = array_sum(array_column($originalCogsBreakdown, 'quantity'));
+            
+            if ($totalOriginalQty > 0) {
+                $returnBreakdown = [];
+                $totalReturnCost = 0;
+                $remainingReturnQty = $returnQuantity;
+                
+                // Proportionally allocate the return across the original purchases
+                foreach ($originalCogsBreakdown as $entry) {
+                    if ($remainingReturnQty <= 0) break;
+                    
+                    // Calculate how many units from this purchase should be returned
+                    $proportion = $entry['quantity'] / $totalOriginalQty;
+                    $returnFromThisPurchase = min(
+                        round($returnQuantity * $proportion),
+                        $remainingReturnQty,
+                        $entry['quantity']
+                    );
+                    
+                    if ($returnFromThisPurchase > 0) {
+                        $costForThisReturn = $returnFromThisPurchase * $entry['unit_cost'];
+                        
+                        $returnBreakdown[] = [
+                            'purchase_id' => $entry['purchase_id'] ?? null,
+                            'purchase_date' => $entry['purchase_date'] ?? null,
+                            'quantity' => $returnFromThisPurchase,
+                            'unit_cost' => $entry['unit_cost'],
+                            'total_cost' => $costForThisReturn,
+                            'batch_number' => $entry['batch_number'] ?? null,
+                        ];
+                        
+                        $totalReturnCost += $costForThisReturn;
+                        $remainingReturnQty -= $returnFromThisPurchase;
+                    }
+                }
+                
+                // If there's still remaining quantity (due to rounding), add it proportionally
+                if ($remainingReturnQty > 0 && !empty($returnBreakdown)) {
+                    $lastEntry = &$returnBreakdown[count($returnBreakdown) - 1];
+                    $lastEntry['quantity'] += $remainingReturnQty;
+                    $lastEntry['total_cost'] = $lastEntry['quantity'] * $lastEntry['unit_cost'];
+                    $totalReturnCost = array_sum(array_column($returnBreakdown, 'total_cost'));
+                }
+                
+                return [
+                    'total_cost' => round($totalReturnCost, 2),
+                    'breakdown' => $returnBreakdown,
+                ];
+            }
+        }
+        
+        // Fallback: use weighted average or medicine cost
+        $medicine = Medicine::find($medicineId);
+        if ($medicine) {
+            $avgCost = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+            $totalCost = $returnQuantity * $avgCost;
+            
+            return [
+                'total_cost' => round($totalCost, 2),
+                'breakdown' => [[
+                    'purchase_id' => null,
+                    'purchase_date' => null,
+                    'quantity' => $returnQuantity,
+                    'unit_cost' => $avgCost,
+                    'total_cost' => $totalCost,
+                    'batch_number' => null,
+                    'note' => 'Fallback: using average purchase price',
+                ]],
+            ];
+        }
+        
+        // Last resort: zero cost
+        return [
+            'total_cost' => 0.00,
+            'breakdown' => [],
+        ];
+    }
 }
 
 

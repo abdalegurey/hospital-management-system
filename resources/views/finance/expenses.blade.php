@@ -87,7 +87,7 @@
                 </div>
                 
                 <!-- Dynamic Fields Based on Expense Type -->
-                <div id="salary_fields" style="display: none;" class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 border-t pt-4">
+                <div id="salary_fields" style="display: none;" class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4 border-t pt-4">
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">
                             Select Employee <span class="text-red-500">*</span>
@@ -96,7 +96,9 @@
                             <option value="">-- Select Employee --</option>
                             @if(isset($employees) && $employees->count() > 0)
                                 @foreach($employees as $employee)
-                                    <option value="{{ $employee['id'] }}" {{ old('employee_id') == $employee['id'] ? 'selected' : '' }}>
+                                    <option value="{{ $employee['id'] }}" 
+                                            data-salary="{{ $employee['salary'] ?? 0 }}"
+                                            {{ old('employee_id') == $employee['id'] ? 'selected' : '' }}>
                                         {{ $employee['name'] }} - {{ $employee['role'] }}
                                     </option>
                                 @endforeach
@@ -110,6 +112,27 @@
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Salary Amount <span class="text-gray-500">(Auto-filled)</span>
+                        </label>
+                        <input type="number" id="salary_amount" step="0.01" min="0" readonly
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100" 
+                               placeholder="0.00">
+                        <p class="text-xs text-gray-500 mt-1">Auto-filled from employee record</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Decrease (Punishment/Deduction) <span class="text-gray-500">(Optional)</span>
+                        </label>
+                        <input type="number" id="salary_decrease" name="salary_decrease" step="0.01" min="0" 
+                               value="{{ old('salary_decrease', 0) }}"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md" 
+                               placeholder="0.00">
+                        <p class="text-xs text-gray-500 mt-1">Enter deduction amount (e.g., 20)</p>
+                    </div>
+                </div>
+                <div id="salary_fields_row2" style="display: none;" class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
                             Salary Month (Optional)
                         </label>
                         <input type="month" name="salary_month" id="salary_month" value="{{ old('salary_month', date('Y-m')) }}" 
@@ -118,6 +141,15 @@
                         @error('salary_month')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Calculated Amount <span class="text-green-600">(Final)</span>
+                        </label>
+                        <input type="number" id="calculated_amount" step="0.01" min="0" readonly
+                               class="w-full px-4 py-2 border-2 border-green-500 rounded-md bg-green-50 font-bold text-green-700" 
+                               placeholder="0.00">
+                        <p class="text-xs text-gray-500 mt-1">Salary - Decrease = Final Amount</p>
                     </div>
                 </div>
                 
@@ -155,9 +187,13 @@
             document.addEventListener('DOMContentLoaded', function() {
                 const expenseTypeSelect = document.getElementById('expense_type_id');
                 const salaryFields = document.getElementById('salary_fields');
+                const salaryFieldsRow2 = document.getElementById('salary_fields_row2');
                 const professionalFields = document.getElementById('professional_fields');
                 const employeeSelect = document.getElementById('employee_id');
-                const salaryMonthInput = document.getElementById('salary_month');
+                const salaryAmountInput = document.getElementById('salary_amount');
+                const salaryDecreaseInput = document.getElementById('salary_decrease');
+                const calculatedAmountInput = document.getElementById('calculated_amount');
+                const amountInput = document.querySelector('input[name="amount"]');
                 
                 function toggleDynamicFields() {
                     const selectedOption = expenseTypeSelect.options[expenseTypeSelect.selectedIndex];
@@ -165,15 +201,50 @@
                     
                     // Hide all dynamic fields first
                     salaryFields.style.display = 'none';
+                    salaryFieldsRow2.style.display = 'none';
                     professionalFields.style.display = 'none';
                     employeeSelect.removeAttribute('required');
                     
+                    // Reset salary fields
+                    salaryAmountInput.value = '';
+                    salaryDecreaseInput.value = '0';
+                    calculatedAmountInput.value = '';
+                    
                     // Show fields based on category
                     if (category === 'salary') {
-                        salaryFields.style.display = 'block';
+                        salaryFields.style.display = 'grid';
+                        salaryFieldsRow2.style.display = 'grid';
                         employeeSelect.setAttribute('required', 'required');
                     } else if (category === 'professional_fees') {
                         professionalFields.style.display = 'block';
+                    }
+                }
+                
+                // Auto-fill salary when employee is selected
+                employeeSelect.addEventListener('change', function() {
+                    const selectedOption = this.options[this.selectedIndex];
+                    const salary = selectedOption ? parseFloat(selectedOption.getAttribute('data-salary') || 0) : 0;
+                    
+                    salaryAmountInput.value = salary.toFixed(2);
+                    calculateFinalAmount();
+                });
+                
+                // Calculate final amount when decrease changes
+                salaryDecreaseInput.addEventListener('input', function() {
+                    calculateFinalAmount();
+                });
+                
+                // Function to calculate final amount
+                function calculateFinalAmount() {
+                    const salary = parseFloat(salaryAmountInput.value || 0);
+                    const decrease = parseFloat(salaryDecreaseInput.value || 0);
+                    const finalAmount = Math.max(0, salary - decrease);
+                    
+                    calculatedAmountInput.value = finalAmount.toFixed(2);
+                    
+                    // Auto-update the main amount field
+                    if (amountInput) {
+                        amountInput.value = finalAmount.toFixed(2);
                     }
                 }
                 
@@ -181,6 +252,11 @@
                 
                 // Initialize on page load
                 toggleDynamicFields();
+                
+                // If employee is already selected (from old form data), trigger calculation
+                if (employeeSelect.value) {
+                    employeeSelect.dispatchEvent(new Event('change'));
+                }
             });
         </script>
 

@@ -167,9 +167,11 @@ class InventoryReturnController extends Controller
             $newAccountBalance = $account->balance;
 
             // Create financial transaction for refund
+            // CRITICAL: Returns are NOT expenses - they're refunds that reduce revenue
+            // This transaction tracks cash movement only (for financial account balance tracking)
             FinancialTransaction::create([
                 'financial_account_id' => $account->id,
-                'transaction_type' => 'expense',
+                'transaction_type' => 'refund', // Changed from 'expense' to 'refund'
                 'amount' => $returnAmount,
                 'source_type' => PharmacyReturn::class,
                 'source_id' => (string) $return->id,
@@ -177,6 +179,7 @@ class InventoryReturnController extends Controller
                 'reference_number' => $return->return_number,
                 'performed_by' => Auth::id(),
                 'transaction_date' => now(),
+                'status' => 'completed',
             ]);
 
             // Update sale return status

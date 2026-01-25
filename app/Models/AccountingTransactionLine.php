@@ -51,3 +51,6 @@ class AccountingTransactionLine extends Model
 }
 
 
+
+
+

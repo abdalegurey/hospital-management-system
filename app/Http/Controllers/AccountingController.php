@@ -46,6 +46,43 @@ class AccountingController extends Controller
     }
 
     /**
+     * Display Chart of Accounts
+     * Shows all financial accounts organized by account type
+     */
+    public function chartOfAccounts(Request $request)
+    {
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+
+        // Get all active financial accounts grouped by account type
+        $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_type')
+            ->orderBy('account_name')
+            ->get()
+            ->groupBy('account_type');
+
+        // Calculate totals for each account type
+        $accountTypeTotals = [];
+        foreach ($accounts as $type => $typeAccounts) {
+            $accountTypeTotals[$type] = $typeAccounts->sum('current_balance');
+        }
+
+        // Get account transactions for the selected date
+        $transactions = FinancialTransaction::where('transaction_date', '<=', $asOfDateTime)
+            ->with(['account', 'creator'])
+            ->orderByDesc('transaction_date')
+            ->orderByDesc('id')
+            ->get();
+
+        return view('accounting.chart-of-accounts', compact(
+            'accounts',
+            'accountTypeTotals',
+            'transactions',
+            'asOfDate'
+        ));
+    }
+
+    /**
      * Display professional balance sheet
      */
     public function balanceSheet(Request $request)
@@ -55,9 +92,13 @@ class AccountingController extends Controller
 
         // ===== ASSETS =====
         
-        // Current Assets - Cash and Cash Equivalents (ALL Financial Account Types)
+        // Current Assets - Cash and Cash Equivalents
+        // Include accounts with account_type that are cash-related (Bank and Cash, or old types for backward compatibility)
         $allCashAccounts = \App\Models\FinancialAccount::where('status', 'active')
-            ->whereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other'])
+            ->where(function($query) {
+                $query->where('account_type', 'Bank and Cash')
+                      ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other', 'Current Assets']);
+            })
             ->get();
         
         $totalCash = $allCashAccounts->sum('current_balance');
@@ -202,11 +243,15 @@ class AccountingController extends Controller
             ->get();
         $pharmacyRevenue = $pharmacySales->sum('total_amount');
         
-        if (\Schema::hasTable('pharmacy_invoices')) {
-            $pharmacyInvoices = \App\Models\PharmacyInvoice::whereDate('invoice_date', '<=', $asOfDateTime)
+        // Subtract pharmacy returns from revenue
+        if (\Schema::hasTable('pharmacy_returns')) {
+            $pharmacyReturns = \App\Models\PharmacyReturn::whereDate('returned_at', '<=', $asOfDateTime)
                 ->get();
-            $pharmacyRevenue += $pharmacyInvoices->sum('grand_total');
+            $pharmacyRevenue -= $pharmacyReturns->sum('total_amount');
         }
+        
+        // NOTE: Do NOT add pharmacy_invoices here - invoice sales are already in pharmacy_sales table
+        // with sale_type='invoice' and linked via invoice_id. Adding both would double-count revenue.
         
         // 7. EMERGENCY BILLINGS REVENUE (Accrual Basis)
         $emergencyRevenue = 0;
@@ -354,10 +399,14 @@ class AccountingController extends Controller
         $currentYearPharmacyRevenue = \App\Models\PharmacySale::whereBetween('sold_at', [$currentYearStart, $asOfDateTime])
             ->sum('total_amount');
         
-        if (\Schema::hasTable('pharmacy_invoices')) {
-            $currentYearPharmacyRevenue += \App\Models\PharmacyInvoice::whereBetween('invoice_date', [$currentYearStart, $asOfDateTime])
-                ->sum('grand_total');
+        // Subtract current year pharmacy returns from revenue
+        if (\Schema::hasTable('pharmacy_returns')) {
+            $currentYearPharmacyReturns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$currentYearStart, $asOfDateTime])
+                ->get();
+            $currentYearPharmacyRevenue -= $currentYearPharmacyReturns->sum('total_amount');
         }
+        
+        // NOTE: Do NOT add pharmacy_invoices here - invoice sales are already in pharmacy_sales table
         
         $currentYearEmergencyRevenue = 0;
         if (\Schema::hasTable('emergency_billings')) {
@@ -384,6 +433,34 @@ class AccountingController extends Controller
             foreach ($currentYearSales as $sale) {
                 if ($sale->total_cost && $sale->total_cost > 0) {
                     $currentYearCostOfSales += $sale->total_cost;
+                }
+            }
+            
+            // Subtract current year returns cost
+            if (\Schema::hasTable('pharmacy_returns')) {
+                $currentYearReturns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$currentYearStart, $asOfDateTime])
+                    ->with('sale.medicine')
+                    ->get();
+                foreach ($currentYearReturns as $return) {
+                    $returnCost = 0;
+                    
+                    // Use same priority logic as total returns calculation
+                    if ($return->total_cost && $return->total_cost > 0) {
+                        $returnCost = floatval($return->total_cost);
+                    } elseif ($return->purchase_price && $return->purchase_price > 0 && $return->quantity > 0) {
+                        $returnCost = floatval($return->purchase_price) * floatval($return->quantity);
+                    } elseif ($return->sale && $return->sale->total_cost && $return->sale->total_cost > 0 && $return->sale->quantity > 0) {
+                        $returnCost = (floatval($return->sale->total_cost) / floatval($return->sale->quantity)) * floatval($return->quantity);
+                    } elseif ($return->sale && $return->sale->purchase_price && $return->sale->purchase_price > 0) {
+                        $returnCost = floatval($return->sale->purchase_price) * floatval($return->quantity);
+                    } elseif ($return->sale && $return->sale->medicine) {
+                        $purchasePrice = floatval($return->sale->medicine->cost ?? $return->sale->medicine->average_purchase_price ?? 0);
+                        $returnCost = $purchasePrice * floatval($return->quantity);
+                    }
+                    
+                    if ($returnCost > 0) {
+                        $currentYearCostOfSales -= $returnCost;
+                    }
                 }
             }
         }
@@ -982,12 +1059,15 @@ class AccountingController extends Controller
         
         $pharmacyRevenue = $pharmacySales->sum('total_amount');
         
-        // Also include Pharmacy Invoices
-        if (\Schema::hasTable('pharmacy_invoices')) {
-            $pharmacyInvoices = \App\Models\PharmacyInvoice::whereBetween('invoice_date', [$startDateTime, $endDateTime])
+        // Subtract pharmacy returns from revenue
+        if (\Schema::hasTable('pharmacy_returns')) {
+            $pharmacyReturns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$startDateTime, $endDateTime])
                 ->get();
-            $pharmacyRevenue += $pharmacyInvoices->sum('grand_total');
+            $pharmacyRevenue -= $pharmacyReturns->sum('total_amount');
         }
+        
+        // NOTE: Do NOT add pharmacy_invoices here - invoice sales are already in pharmacy_sales table
+        // with sale_type='invoice' and linked via invoice_id. Adding both would double-count revenue.
         
         // 7. EMERGENCY BILLINGS REVENUE (Accrual Basis)
         // Use created_at for accrual basis (when service was provided), not payment_date (when payment was received)
@@ -1134,21 +1214,20 @@ class AccountingController extends Controller
             }
         }
         
-        // GROSS Cost of Sales = Total COGS from all sales (before returns)
-        // The Income Statement displays GROSS Cost of Sales ($0.80) as per user requirement
-        // Returns ($0.30) are shown as Credits in the modal breakdown only
-        // The main Cost of Sales line shows the gross amount ($0.80) based on inventory valuation (FIFO/LIFO)
-        // Note: Returns are NOT subtracted from the displayed Cost of Sales
-        // They are shown separately in the modal for transparency
-        // $costOfSales already contains the gross amount ($0.80) - do NOT subtract returns
+        // NET Cost of Sales = Total COGS from sales minus returns
+        // This properly reflects the actual cost of goods sold after accounting for returns
+        // The modal breakdown shows both sales (debits) and returns (credits) for transparency
+        $costOfSales = $costOfSales - $returnCosts;
         
         $grossProfit = $totalRevenue - $costOfSales;
         
         // ===== OPERATING EXPENSES =====
         
         // Expenses from FinancialTransaction
+        // NOTE: Only include 'expense' transactions, NOT 'transfer_out'
+        // Transfers between accounts are NOT expenses - they don't reduce net income
         $expenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
-            ->whereIn('transaction_type', ['expense', 'transfer_out'])
+            ->where('transaction_type', 'expense')
             ->where('status', 'completed')
             ->get();
         
@@ -1480,7 +1559,7 @@ class AccountingController extends Controller
                 }
             } elseif ($accountName === 'Pharmacy Sales') {
                 $pharmacySales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
-                    ->with('customer')
+                    ->with('patient')
                     ->get();
                 
                 foreach ($pharmacySales as $sale) {
@@ -1496,9 +1575,12 @@ class AccountingController extends Controller
                     $breakdown['total_paid'] += $paidAmount;
                     $breakdown['total_unpaid'] += $unpaidAmount;
                     
+                    // Get customer name from patient or walk-in customer name
                     $customerName = 'Walk-in';
-                    if ($sale->customer) {
-                        $customerName = $sale->customer->name ?? 'Walk-in';
+                    if ($sale->patient) {
+                        $customerName = $sale->patient->first_name . ' ' . $sale->patient->last_name;
+                    } elseif (!empty($sale->customer_name)) {
+                        $customerName = $sale->customer_name;
                     }
                     
                     $breakdown['details'][] = [
@@ -1510,6 +1592,45 @@ class AccountingController extends Controller
                         'date' => $sale->sold_at ? $sale->sold_at->format('Y-m-d') : now()->format('Y-m-d'),
                     ];
                 }
+                
+                // Add pharmacy returns (subtract from revenue)
+                if (\Schema::hasTable('pharmacy_returns')) {
+                    $pharmacyReturns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$startDateTime, $endDateTime])
+                        ->with(['sale.patient'])
+                        ->get();
+                    
+                    foreach ($pharmacyReturns as $return) {
+                        $returnAmount = floatval($return->total_amount ?? 0);
+                        
+                        // Subtract return from total revenue
+                        $breakdown['total_revenue'] -= $returnAmount;
+                        $breakdown['total_paid'] -= $returnAmount; // Returns are refunded
+                        
+                        // Get customer name
+                        $customerName = 'Walk-in';
+                        if ($return->sale && $return->sale->patient) {
+                            $customerName = $return->sale->patient->first_name . ' ' . $return->sale->patient->last_name;
+                        } elseif ($return->sale && !empty($return->sale->customer_name)) {
+                            $customerName = $return->sale->customer_name;
+                        } elseif (!empty($return->customer_name)) {
+                            $customerName = $return->customer_name;
+                        }
+                        
+                        $breakdown['details'][] = [
+                            'patient_name' => $customerName,
+                            'service_code' => 'RETURN-' . $return->id,
+                            'total' => -$returnAmount, // Negative to show it's a return
+                            'paid' => -$returnAmount,
+                            'balance' => 0,
+                            'date' => $return->returned_at ? $return->returned_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        ];
+                    }
+                }
+                
+                // Sort details by date
+                usort($breakdown['details'], function($a, $b) {
+                    return strcmp($a['date'], $b['date']);
+                });
                 
                 // Also include Pharmacy Invoices
                 if (\Schema::hasTable('pharmacy_invoices')) {
@@ -1594,11 +1715,48 @@ class AccountingController extends Controller
                             'reference' => $payment->payment_number ?? 'SUP-PAY-' . ($payment->id ?? 'N/A'),
                         ];
                     });
+            } elseif ($accountName === 'Other Expenses') {
+                // Get all expense transactions that are NOT General Expenses, Salaries, or Supplier Payments
+                try {
+                    // Get all expense transactions
+                    $allExpenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                        ->where('transaction_type', 'expense')
+                        ->where('status', 'completed')
+                        ->get();
+                    
+                    // Exclude General Expenses (source_type = 'App\Models\Expense')
+                    $otherExpenses = $allExpenseTransactions->where('source_type', '!=', 'App\\Models\\Expense');
+                    
+                    // Also exclude Salaries and Supplier Payments by checking description or source
+                    $otherExpenses = $otherExpenses->filter(function($transaction) {
+                        // You can add more specific filters here if needed
+                        return true;
+                    });
+                    
+                    $mappedTransactions = [];
+                    foreach ($otherExpenses as $transaction) {
+                        $mappedTransactions[] = [
+                            'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                            'description' => $transaction->description ?? 'Other Expense',
+                            'debit' => floatval($transaction->amount ?? 0),
+                            'credit' => 0,
+                            'reference' => $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
+                        ];
+                    }
+                    
+                    $transactions = $mappedTransactions;
+                } catch (\Exception $e) {
+                    \Log::error('Error fetching other expenses', [
+                        'error' => $e->getMessage(),
+                        'trace' => $e->getTraceAsString(),
+                    ]);
+                    $transactions = [];
+                }
             } else {
-                // Get expense transactions
+                // Get expense transactions (General Expenses is the default)
                 try {
                     $transactionsQuery = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
-                        ->whereIn('transaction_type', ['expense', 'transfer_out'])
+                        ->where('transaction_type', 'expense')
                         ->where('status', 'completed')
                         ->where('source_type', 'App\\Models\\Expense')
                         ->orderBy('transaction_date', 'desc')
@@ -2035,26 +2193,47 @@ class AccountingController extends Controller
             ->orderBy('id', 'desc')
             ->get()
             ->map(function($transaction) use ($account) {
-                // PROPER ACCOUNTING RULES for Asset Accounts (Cash/Bank):
-                // - When money comes IN (income, transfer_in): DEBIT the asset (increases asset)
-                // - When money goes OUT (expense, transfer_out, liability_payment): CREDIT the asset (decreases asset)
-                
                 $debit = 0;
                 $credit = 0;
+                $reference = $transaction->transaction_number ?? 'N/A';
+                $description = $transaction->description ?? 'Transaction';
                 
-                if (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
-                    // Money coming IN: Debit the asset account
-                    $debit = $transaction->amount;
-                } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment'])) {
-                    // Money going OUT: Credit the asset account
-                    $credit = $transaction->amount;
+                // Check if this transaction is from a Journal Entry
+                if ($transaction->source_type === \App\Models\JournalEntry::class && $transaction->source_id) {
+                    // Get the journal entry and find the corresponding item
+                    $journalEntry = \App\Models\JournalEntry::with('items')->find($transaction->source_id);
+                    if ($journalEntry) {
+                        // Find the journal entry item for this account
+                        $journalItem = $journalEntry->items->firstWhere('financial_account_id', $account->id);
+                        if ($journalItem) {
+                            // Use the actual debit/credit from the journal entry item
+                            $debit = $journalItem->debit;
+                            $credit = $journalItem->credit;
+                            $reference = $journalEntry->entry_number;
+                            $description = $journalItem->label . ($journalItem->partner ? ' - ' . $journalItem->partner : '') . ' (Journal Entry)';
+                        }
+                    }
+                } else {
+                    // For non-journal entries, use transaction_type to determine debit/credit
+                    // PROPER ACCOUNTING RULES for Asset Accounts (Cash/Bank):
+                    // - When money comes IN (income, transfer_in): DEBIT the asset (increases asset)
+                    // - When money goes OUT (expense, transfer_out, liability_payment, refund): CREDIT the asset (decreases asset)
+                    
+                    if (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
+                        // Money coming IN: Debit the asset account
+                        $debit = $transaction->amount;
+                    } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment', 'refund'])) {
+                        // Money going OUT: Credit the asset account
+                        // CRITICAL: Refunds are money going out (like expenses), so they CREDIT the cash account
+                        $credit = $transaction->amount;
+                    }
                 }
                 
                 return [
                     'date' => $transaction->transaction_date->format('Y-m-d'),
-                    'type' => $transaction->transaction_type,
-                    'description' => $transaction->description ?? 'Transaction',
-                    'reference' => $transaction->transaction_number ?? 'N/A',
+                    'type' => $transaction->source_type === \App\Models\JournalEntry::class ? 'Journal Entry' : $transaction->transaction_type,
+                    'description' => $description,
+                    'reference' => $reference,
                     'debit' => $debit,
                     'credit' => $credit,
                     'balance' => $transaction->new_balance ?? 0,

@@ -129,6 +129,7 @@ class PatientDebtService
                 'reference_id' => 'LAB-' . $labRequest->id,
                 'patient_id' => $labRequest->patient_id,
                 'patient_name' => $labRequest->patient ? $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name : 'N/A',
+                'patient_phone' => $labRequest->patient ? ($labRequest->patient->phone ?? $labRequest->patient->mobile ?? 'N/A') : 'N/A',
                 'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                 'paid_amount' => $paidAmount,
                 'balance' => $balance,
@@ -193,6 +194,7 @@ class PatientDebtService
                 'invoice_number' => $radiologyRequest->invoice ? $radiologyRequest->invoice->invoice_number : ($radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id),
                 'patient_id' => $radiologyRequest->patient_id,
                 'patient_name' => $radiologyRequest->patient ? $radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name : 'N/A',
+                'patient_phone' => $radiologyRequest->patient ? ($radiologyRequest->patient->phone ?? $radiologyRequest->patient->mobile ?? 'N/A') : 'N/A',
                 'total_amount' => $amountAfterDiscount, // Show amount after discount as total
                 'paid_amount' => $paidAmount,
                 'remaining_amount' => $balance, // Alias for balance
@@ -255,6 +257,7 @@ class PatientDebtService
                 'reference_id' => 'SURG-' . $surgery->id,
                 'patient_id' => $surgery->patient_id,
                 'patient_name' => $surgery->patient ? $surgery->patient->first_name . ' ' . $surgery->patient->last_name : 'N/A',
+                'patient_phone' => $surgery->patient ? ($surgery->patient->phone ?? $surgery->patient->mobile ?? 'N/A') : 'N/A',
                 'total_amount' => $totalAmount,
                 'paid_amount' => $paidAmount,
                 'balance' => max(0, $balance),
@@ -339,6 +342,7 @@ class PatientDebtService
                 'reference_id' => 'ADM-' . $admission->id,
                 'patient_id' => $admission->patient_id,
                 'patient_name' => $admission->patient ? $admission->patient->first_name . ' ' . $admission->patient->last_name : 'N/A',
+                'patient_phone' => $admission->patient ? ($admission->patient->phone ?? $admission->patient->mobile ?? 'N/A') : 'N/A',
                 'total_amount' => $totalAmount,
                 'paid_amount' => $paidAmount,
                 'balance' => max(0, $balance),
@@ -394,6 +398,9 @@ class PatientDebtService
                 'patient_name' => $pharmacyInvoice->patient 
                     ? $pharmacyInvoice->patient->first_name . ' ' . $pharmacyInvoice->patient->last_name 
                     : ($pharmacyInvoice->customer_name ?? 'Walk-in Customer'),
+                'patient_phone' => $pharmacyInvoice->patient 
+                    ? ($pharmacyInvoice->patient->phone ?? $pharmacyInvoice->patient->mobile ?? $pharmacyInvoice->customer_phone ?? 'N/A') 
+                    : ($pharmacyInvoice->customer_phone ?? 'N/A'),
                 'total_amount' => $totalAmount,
                 'paid_amount' => $paidAmount,
                 'balance' => max(0, $balance),
@@ -479,6 +486,7 @@ class PatientDebtService
                 'reference_id' => 'APT-' . $appointment->id,
                 'patient_id' => $appointment->patient_id,
                 'patient_name' => $appointment->patient ? $appointment->patient->first_name . ' ' . $appointment->patient->last_name : 'N/A',
+                'patient_phone' => $appointment->patient ? ($appointment->patient->phone ?? $appointment->patient->mobile ?? 'N/A') : 'N/A',
                 'total_amount' => $totalAmount,
                 'paid_amount' => $paidAmount,
                 'balance' => $balance,
@@ -535,6 +543,7 @@ class PatientDebtService
                 'reference_id' => 'EMG-' . $emergencyBilling->id,
                 'patient_id' => $emergencyBilling->patient_id,
                 'patient_name' => $emergencyBilling->patient ? $emergencyBilling->patient->first_name . ' ' . $emergencyBilling->patient->last_name : 'N/A',
+                'patient_phone' => $emergencyBilling->patient ? ($emergencyBilling->patient->phone ?? $emergencyBilling->patient->mobile ?? 'N/A') : 'N/A',
                 'total_amount' => $totalAmount,
                 'paid_amount' => $paidAmount,
                 'balance' => max(0, $balance),

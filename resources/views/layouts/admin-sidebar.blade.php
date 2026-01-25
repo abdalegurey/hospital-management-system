@@ -191,6 +191,22 @@
           </a>
         </li>
 
+        <!-- Chart of Accounts -->
+        <li class="relative">
+          <a href="{{ route('accounting.chart-of-accounts') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('accounting.chart-of-accounts*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-sitemap text-xl mr-4"></i>
+            <span>Chart of Accounts</span>
+          </a>
+        </li>
+
+        <!-- Account Categories -->
+        <li class="relative">
+          <a href="{{ route('account-categories.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('account-categories*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-tags text-xl mr-4"></i>
+            <span>Account Categories</span>
+          </a>
+        </li>
+
         <!-- Account Transfers -->
         <li class="relative">
           <a href="{{ route('account-transfers.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -268,6 +284,14 @@
           <a href="{{ route('accounting.transactions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-exchange-alt text-xl mr-4"></i>
             <span>Transactions</span>
+          </a>
+        </li>
+
+        <!-- Journal Entries -->
+        <li class="relative">
+          <a href="{{ route('accounting.journal-entries.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('accounting.journal-entries*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-book text-xl mr-4"></i>
+            <span>Journal Entries</span>
           </a>
         </li>
 

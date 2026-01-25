@@ -1,0 +1,199 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="py-6">
+    <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <div class="mb-6 flex items-center justify-between">
+            <div>
+                <h1 class="text-3xl font-bold">Draft</h1>
+                <p class="text-gray-600 mt-1">Create a new journal entry</p>
+            </div>
+            <a href="{{ route('accounting.journal-entries.index') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
+                <i class="fas fa-arrow-left mr-2"></i>Back
+            </a>
+        </div>
+
+        @if($errors->any())
+            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+                <ul class="list-disc list-inside">
+                    @foreach($errors->all() as $error)
+                        <li>{{ $error }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
+        <form method="POST" action="{{ route('accounting.journal-entries.store') }}" id="journalEntryForm">
+            @csrf
+
+            <!-- Header Information -->
+            <div class="bg-white rounded-lg shadow p-6 mb-6">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Reference</label>
+                        <input type="text" name="reference" value="{{ old('reference') }}" 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Accounting Date *</label>
+                        <input type="date" name="accounting_date" value="{{ old('accounting_date', date('Y-m-d')) }}" required
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Journal *</label>
+                        <select name="journal_type" required
+                                class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                            <option value="Miscellaneous Operations" @selected(old('journal_type') === 'Miscellaneous Operations')>Miscellaneous Operations</option>
+                            <option value="Sales" @selected(old('journal_type') === 'Sales')>Sales</option>
+                            <option value="Purchases" @selected(old('journal_type') === 'Purchases')>Purchases</option>
+                            <option value="Point of Sale" @selected(old('journal_type') === 'Point of Sale')>Point of Sale</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mt-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Notes</label>
+                    <textarea name="notes" rows="2" 
+                              class="w-full px-4 py-2 border border-gray-300 rounded-md">{{ old('notes') }}</textarea>
+                </div>
+            </div>
+
+            <!-- Journal Items -->
+            <div class="bg-white rounded-lg shadow p-6 mb-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-xl font-bold">Journal Items</h2>
+                    <button type="button" onclick="addItem()" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                        <i class="fas fa-plus mr-2"></i>Add a line
+                    </button>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Account</th>
+                                <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Partner</th>
+                                <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Label</th>
+                                <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Debit</th>
+                                <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Credit</th>
+                                <th class="px-4 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="itemsContainer">
+                            <!-- Items will be added here dynamically -->
+                        </tbody>
+                        <tfoot class="bg-gray-50">
+                            <tr>
+                                <td colspan="3" class="px-4 py-3 text-right font-bold">Total:</td>
+                                <td class="px-4 py-3 text-right font-bold" id="totalDebit">$0.00</td>
+                                <td class="px-4 py-3 text-right font-bold" id="totalCredit">$0.00</td>
+                                <td class="px-4 py-3"></td>
+                            </tr>
+                            <tr>
+                                <td colspan="5" class="px-4 py-3 text-center">
+                                    <span id="balanceStatus" class="text-sm"></span>
+                                </td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <div class="flex gap-3">
+                <button type="submit" class="px-6 py-2 bg-purple-600 text-white rounded hover:bg-purple-700">
+                    <i class="fas fa-save mr-2"></i>Save Draft
+                </button>
+                <a href="{{ route('accounting.journal-entries.index') }}" class="px-6 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400">
+                    Cancel
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+let itemCount = 0;
+const accounts = @json($accounts);
+
+function addItem() {
+    itemCount++;
+    const container = document.getElementById('itemsContainer');
+    const row = document.createElement('tr');
+    row.id = `item-${itemCount}`;
+    row.innerHTML = `
+        <td class="px-4 py-3">
+            <select name="items[${itemCount}][financial_account_id]" required
+                    class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                <option value="">Select Account</option>
+                ${accounts.map(acc => `<option value="${acc.id}">${acc.account_name}</option>`).join('')}
+            </select>
+        </td>
+        <td class="px-4 py-3">
+            <input type="text" name="items[${itemCount}][partner]" 
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md" placeholder="Partner">
+        </td>
+        <td class="px-4 py-3">
+            <input type="text" name="items[${itemCount}][label]" required
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md" placeholder="Label">
+        </td>
+        <td class="px-4 py-3">
+            <input type="number" name="items[${itemCount}][debit]" step="0.01" min="0" value="0"
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md text-right" 
+                   onchange="updateTotals()" oninput="updateTotals()">
+        </td>
+        <td class="px-4 py-3">
+            <input type="number" name="items[${itemCount}][credit]" step="0.01" min="0" value="0"
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md text-right"
+                   onchange="updateTotals()" oninput="updateTotals()">
+        </td>
+        <td class="px-4 py-3 text-center">
+            <button type="button" onclick="removeItem(${itemCount})" 
+                    class="text-red-600 hover:text-red-800">
+                <i class="fas fa-trash"></i>
+            </button>
+        </td>
+    `;
+    container.appendChild(row);
+    updateTotals();
+}
+
+function removeItem(id) {
+    const row = document.getElementById(`item-${id}`);
+    if (row) {
+        row.remove();
+        updateTotals();
+    }
+}
+
+function updateTotals() {
+    let totalDebit = 0;
+    let totalCredit = 0;
+
+    document.querySelectorAll('[name*="[debit]"]').forEach(input => {
+        totalDebit += parseFloat(input.value || 0);
+    });
+
+    document.querySelectorAll('[name*="[credit]"]').forEach(input => {
+        totalCredit += parseFloat(input.value || 0);
+    });
+
+    document.getElementById('totalDebit').textContent = '$' + totalDebit.toFixed(2);
+    document.getElementById('totalCredit').textContent = '$' + totalCredit.toFixed(2);
+
+    const difference = Math.abs(totalDebit - totalCredit);
+    const statusEl = document.getElementById('balanceStatus');
+    
+    if (difference < 0.01) {
+        statusEl.innerHTML = '<span class="text-green-600 font-semibold">✓ Balanced</span>';
+    } else {
+        statusEl.innerHTML = '<span class="text-red-600 font-semibold">⚠ Not Balanced (Difference: $' + difference.toFixed(2) + ')</span>';
+    }
+}
+
+// Add initial items
+document.addEventListener('DOMContentLoaded', function() {
+    addItem();
+    addItem();
+});
+</script>
+@endsection
+
