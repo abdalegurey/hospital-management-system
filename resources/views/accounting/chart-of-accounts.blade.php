@@ -171,7 +171,8 @@ function showAccountDetails(accountId, accountName) {
     .then(data => {
         if (data.success) {
             let html = '<div class="mb-4">';
-            html += '<p class="text-sm text-gray-600">Current Balance: <span class="font-bold text-lg ' + (data.balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + Math.abs(data.balance).toFixed(2) + '</span></p>';
+            const balance = data.current_balance || data.balance || 0;
+            html += '<p class="text-sm text-gray-600">Current Balance: <span class="font-bold text-lg ' + (balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + Math.abs(balance).toFixed(2) + '</span></p>';
             html += '</div>';
             
             if (data.transactions && data.transactions.length > 0) {
@@ -185,12 +186,18 @@ function showAccountDetails(accountId, accountName) {
                 html += '</tr></thead><tbody class="bg-white divide-y divide-gray-200">';
                 
                 data.transactions.forEach(transaction => {
+                    const debit = parseFloat(transaction.debit || 0);
+                    const credit = parseFloat(transaction.credit || 0);
+                    const balance = parseFloat(transaction.balance || 0);
+                    const date = transaction.date || 'N/A';
+                    const description = transaction.description || 'N/A';
+                    
                     html += '<tr class="hover:bg-gray-50">';
-                    html += '<td class="px-4 py-3 text-sm text-gray-600">' + transaction.date + '</td>';
-                    html += '<td class="px-4 py-3 text-sm text-gray-900">' + transaction.description + '</td>';
-                    html += '<td class="px-4 py-3 text-sm text-right ' + (transaction.debit > 0 ? 'text-blue-600 font-semibold' : 'text-gray-400') + '">' + (transaction.debit > 0 ? '$' + transaction.debit.toFixed(2) : '$0.00') + '</td>';
-                    html += '<td class="px-4 py-3 text-sm text-right ' + (transaction.credit > 0 ? 'text-red-600 font-semibold' : 'text-gray-400') + '">' + (transaction.credit > 0 ? '$' + transaction.credit.toFixed(2) : '$0.00') + '</td>';
-                    html += '<td class="px-4 py-3 text-sm text-right font-semibold ' + (transaction.balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + Math.abs(transaction.balance).toFixed(2) + '</td>';
+                    html += '<td class="px-4 py-3 text-sm text-gray-600">' + date + '</td>';
+                    html += '<td class="px-4 py-3 text-sm text-gray-900">' + description + '</td>';
+                    html += '<td class="px-4 py-3 text-sm text-right ' + (debit > 0 ? 'text-blue-600 font-semibold' : 'text-gray-400') + '">' + (debit > 0 ? '$' + debit.toFixed(2) : '$0.00') + '</td>';
+                    html += '<td class="px-4 py-3 text-sm text-right ' + (credit > 0 ? 'text-red-600 font-semibold' : 'text-gray-400') + '">' + (credit > 0 ? '$' + credit.toFixed(2) : '$0.00') + '</td>';
+                    html += '<td class="px-4 py-3 text-sm text-right font-semibold ' + (balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + Math.abs(balance).toFixed(2) + '</td>';
                     html += '</tr>';
                 });
                 
@@ -201,12 +208,13 @@ function showAccountDetails(accountId, accountName) {
             
             document.getElementById('accountDetailsContent').innerHTML = html;
         } else {
-            document.getElementById('accountDetailsContent').innerHTML = '<p class="text-center text-red-500 py-8">Error loading account details.</p>';
+            const errorMsg = data.message || 'Error loading account details.';
+            document.getElementById('accountDetailsContent').innerHTML = '<p class="text-center text-red-500 py-8">' + errorMsg + '</p>';
         }
     })
     .catch(error => {
         console.error('Error:', error);
-        document.getElementById('accountDetailsContent').innerHTML = '<p class="text-center text-red-500 py-8">Error loading account details.</p>';
+        document.getElementById('accountDetailsContent').innerHTML = '<p class="text-center text-red-500 py-8">Error loading account details: ' + error.message + '</p>';
     });
 }
 

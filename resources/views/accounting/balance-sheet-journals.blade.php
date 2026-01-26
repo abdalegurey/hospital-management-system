@@ -16,6 +16,7 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Source Type</label>
                     <select name="source_type" class="px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All</option>
+                        <option value="App\Models\JournalEntry" {{ ($filterInfo['source_type'] ?? '') === 'App\Models\JournalEntry' ? 'selected' : '' }}>Journal Entries</option>
                         <option value="App\Models\Invoice" {{ ($filterInfo['source_type'] ?? '') === 'App\Models\Invoice' ? 'selected' : '' }}>Invoices</option>
                         <option value="App\Models\Expense" {{ ($filterInfo['source_type'] ?? '') === 'App\Models\Expense' ? 'selected' : '' }}>Expenses</option>
                     </select>
@@ -32,6 +33,66 @@
                     <i class="fas fa-sync mr-2"></i>Update
                 </button>
             </form>
+        </div>
+
+        <!-- Journal Entries -->
+        <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+            <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
+                <h2 class="text-xl font-bold text-gray-800">Journal Entries</h2>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Entry Number</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Account</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Partner</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Label</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @forelse($journalEntries ?? [] as $entry)
+                            @foreach($entry->items as $item)
+                            <tr>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{{ $entry->accounting_date->format('Y-m-d') }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                    <a href="{{ route('accounting.journal-entries.show', $entry->id) }}" class="text-blue-600 hover:text-blue-800">
+                                        {{ $entry->entry_number }}
+                                    </a>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ $entry->reference ?? '—' }}</td>
+                                <td class="px-6 py-4 text-sm text-gray-900">{{ $item->account->account_name ?? 'N/A' }}</td>
+                                <td class="px-6 py-4 text-sm text-gray-500">{{ $item->partner ?? '—' }}</td>
+                                <td class="px-6 py-4 text-sm text-gray-900">{{ $item->label ?? 'N/A' }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono {{ $item->debit > 0 ? 'text-blue-600' : 'text-gray-500' }}">
+                                    {{ $item->debit > 0 ? '$' . number_format($item->debit, 2) : '—' }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono {{ $item->credit > 0 ? 'text-red-600' : 'text-gray-500' }}">
+                                    {{ $item->credit > 0 ? '$' . number_format($item->credit, 2) : '—' }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    <span class="px-2 py-1 text-xs rounded-full bg-green-100 text-green-800">
+                                        {{ ucfirst($entry->status) }}
+                                    </span>
+                                </td>
+                            </tr>
+                            @endforeach
+                        @empty
+                        <tr>
+                            <td colspan="9" class="px-6 py-4 text-center text-sm text-gray-500">No journal entries found</td>
+                        </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            <div class="bg-gray-50 px-6 py-4 border-t border-gray-200">
+                {{ ($journalEntries ?? collect())->links() }}
+            </div>
         </div>
 
         <!-- Financial Transactions -->

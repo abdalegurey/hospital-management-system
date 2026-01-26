@@ -116,6 +116,16 @@
                         @enderror
                     </div>
 
+                    <!-- Opening Balance -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Opening Balance</label>
+                        <input type="number" name="opening_balance" value="{{ old('opening_balance', $account->opening_balance ?? 0) }}" step="0.01"
+                            class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
+                        @error('opening_balance')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+
                     <!-- Status -->
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Status *</label>

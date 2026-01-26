@@ -71,7 +71,7 @@ class FinancialAccountController extends Controller
             'account_number' => $validated['account_number'] ?? null,
             'account_type' => $validated['account_type'],
             'account_category' => $validated['account_category'],
-            'current_balance' => $validated['opening_balance'],
+            'current_balance' => 0, // Start at 0, transaction will set it correctly
             'opening_balance' => $validated['opening_balance'],
             'currency' => $validated['currency'],
             'description' => $validated['description'] ?? null,
@@ -80,15 +80,28 @@ class FinancialAccountController extends Controller
         ]);
 
         // Record opening balance as initial transaction if > 0
+        // For opening balance, we need to set the balance directly, not increment it
         if ($validated['opening_balance'] > 0) {
-            $this->transactionService->recordIncome(
-                account: $account,
-                amount: $validated['opening_balance'],
-                sourceType: 'App\\Models\\FinancialAccount',
-                sourceId: $account->id,
-                description: 'Opening Balance',
-                notes: 'Initial account balance'
-            );
+            // Create the transaction record
+            $transaction = \App\Models\FinancialTransaction::create([
+                'financial_account_id' => $account->id,
+                'transaction_type' => 'income',
+                'source_type' => 'App\\Models\\FinancialAccount',
+                'source_id' => $account->id,
+                'amount' => $validated['opening_balance'],
+                'previous_balance' => 0,
+                'new_balance' => $validated['opening_balance'],
+                'transaction_date' => now(),
+                'description' => 'Opening Balance',
+                'status' => 'completed',
+                'created_by' => Auth::id(),
+            ]);
+            
+            // Set the balance directly to opening_balance (don't increment)
+            $account->update(['current_balance' => $validated['opening_balance']]);
+        } else {
+            // If opening balance is 0, ensure current_balance is also 0
+            $account->update(['current_balance' => 0]);
         }
 
         return redirect()->route('financial-accounts.show', $account)
@@ -103,6 +116,32 @@ class FinancialAccountController extends Controller
         $this->authorize('view', $account);
 
         $account->load(['creator', 'updater']);
+
+        // Fix double-counted opening balance issue
+        $openingBalance = floatval($account->opening_balance ?? 0);
+        $currentBalance = floatval($account->current_balance ?? 0);
+        $hasTransactions = $account->transactions()->exists();
+        
+        if ($openingBalance > 0) {
+            // Check if balance is double-counted (exactly 2x opening balance with only opening balance transaction)
+            $openingBalanceTransactions = $account->transactions()
+                ->where('description', 'like', '%Opening Balance%')
+                ->where('source_type', 'App\\Models\\FinancialAccount')
+                ->count();
+            
+            $totalTransactions = $account->transactions()->count();
+            
+            // If current_balance is exactly 2x opening_balance and we have opening balance transaction(s)
+            if (abs($currentBalance - ($openingBalance * 2)) < 0.01 && $openingBalanceTransactions > 0) {
+                // Fix: set current_balance to opening_balance (the transaction already recorded it)
+                $account->update(['current_balance' => $openingBalance]);
+                $account->refresh();
+            } elseif (!$hasTransactions && $currentBalance == 0 && $openingBalance > 0) {
+                // No transactions but has opening balance - set current_balance to opening_balance
+                $account->update(['current_balance' => $openingBalance]);
+                $account->refresh();
+            }
+        }
 
         // Get transactions with filters
         $startDate = $request->get('start_date');
@@ -155,20 +194,43 @@ class FinancialAccountController extends Controller
             'account_type' => 'required|in:Receivable,Bank and Cash,Current Assets,Non-current Assets,Prepayments,Fixed Assets,Payable,Credit Card,Current Liability,Non-current Liability,Equity,Current Year Earnings,Income,Other Income,Expenses,Other Expenses,Depreciation,Cost of Revenue,Off-Balance Sheet',
             'account_category' => 'required|in:Asset,Liability,Equity,Income,Expense',
             'currency' => 'required|string|max:10',
+            'opening_balance' => 'nullable|numeric',
             'description' => 'nullable|string',
             'status' => 'required|in:active,inactive,closed',
         ]);
 
+        $oldOpeningBalance = $account->opening_balance ?? 0;
+        $newOpeningBalance = $validated['opening_balance'] ?? $account->opening_balance ?? 0;
+        
+        // Check if account has any transactions before updating
+        $hasTransactions = $account->transactions()->exists();
+        
         $account->update([
             'account_name' => $validated['account_name'],
             'account_number' => $validated['account_number'] ?? null,
             'account_type' => $validated['account_type'],
             'account_category' => $validated['account_category'],
             'currency' => $validated['currency'],
+            'opening_balance' => $newOpeningBalance,
             'description' => $validated['description'] ?? null,
             'status' => $validated['status'],
             'updated_by' => Auth::id(),
         ]);
+        
+        // If opening balance changed, recalculate current balance
+        if ($oldOpeningBalance != $newOpeningBalance) {
+            if (!$hasTransactions) {
+                // No transactions yet, so current_balance = opening_balance
+                $account->update(['current_balance' => $newOpeningBalance]);
+            } else {
+                // Has transactions, recalculate balance from opening_balance + transactions
+                $account->refresh(); // Refresh to get updated opening_balance
+                $account->recalculateBalance();
+            }
+        } elseif (!$hasTransactions && $account->current_balance == 0) {
+            // If no transactions and current balance is 0, set it to opening balance
+            $account->update(['current_balance' => $newOpeningBalance]);
+        }
 
         return redirect()->route('financial-accounts.show', $account)
             ->with('success', '✅ Account updated successfully!');

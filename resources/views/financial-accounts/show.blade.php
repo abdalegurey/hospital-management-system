@@ -152,51 +152,37 @@
                             $sortedTransactions = $transactions->sortBy('transaction_date');
                         @endphp
                         @forelse($sortedTransactions as $transaction)
-                        <tr class="hover:bg-gray-50 cursor-pointer" onclick="window.location='{{ route('financial-accounts.transaction.show', $transaction) }}'">
-                            <td class="px-6 py-4 text-sm">
-                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
-                                    {{ $transaction->transaction_date ? $transaction->transaction_date->format('M d, Y H:i') : 'N/A' }}
-                                </a>
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-6 py-4 text-sm text-gray-900">
+                                {{ $transaction->transaction_date ? $transaction->transaction_date->format('M d, Y H:i') : 'N/A' }}
                             </td>
                             <td class="px-6 py-4">
-                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="hover:underline">
-                                    <span class="px-2 py-1 rounded text-xs font-bold 
-                                        {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
-                                        {{ ucfirst(str_replace('_', ' ', $transaction->transaction_type)) }}
-                                    </span>
-                                </a>
+                                <span class="px-2 py-1 rounded text-xs font-bold 
+                                    {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
+                                    {{ ucfirst(str_replace('_', ' ', $transaction->transaction_type)) }}
+                                </span>
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
-                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
-                                    @if($transaction->source_type === 'App\\Models\\FinancialAccount' && (str_contains($transaction->description ?? '', 'Opening Balance') || str_contains($transaction->description ?? '', 'Initial account balance')))
-                                        <span class="font-semibold text-blue-600">Opening Balance</span>
-                                    @else
-                                        {{ $transaction->source_name ?? 'N/A' }}
-                                        @if($transaction->source_id && $transaction->source_type !== 'App\\Models\\FinancialAccount')
-                                        <span class="text-gray-400">#{{ $transaction->source_id }}</span>
-                                        @endif
+                                @if($transaction->source_type === 'App\\Models\\FinancialAccount' && (str_contains($transaction->description ?? '', 'Opening Balance') || str_contains($transaction->description ?? '', 'Initial account balance')))
+                                    <span class="font-semibold text-blue-600">Opening Balance</span>
+                                @else
+                                    {{ $transaction->source_name ?? 'N/A' }}
+                                    @if($transaction->source_id && $transaction->source_type !== 'App\\Models\\FinancialAccount')
+                                    <span class="text-gray-400">#{{ $transaction->source_id }}</span>
                                     @endif
-                                </a>
+                                @endif
                             </td>
                             <td class="px-6 py-4 text-sm font-semibold {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? 'text-green-600' : 'text-red-600' }}">
-                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="hover:underline">
-                                    {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? '+' : '-' }}${{ number_format($transaction->amount, 2) }}
-                                </a>
+                                {{ in_array($transaction->transaction_type, ['income', 'transfer_in']) ? '+' : '-' }}${{ number_format($transaction->amount, 2) }}
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
-                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
-                                    ${{ number_format($transaction->new_balance ?? ($transaction->previous_balance ?? 0) + (in_array($transaction->transaction_type, ['income', 'transfer_in']) ? $transaction->amount : -$transaction->amount), 2) }}
-                                </a>
+                                ${{ number_format($transaction->new_balance ?? ($transaction->previous_balance ?? 0) + (in_array($transaction->transaction_type, ['income', 'transfer_in']) ? $transaction->amount : -$transaction->amount), 2) }}
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
-                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
-                                    {{ $transaction->creator->name ?? 'System' }}
-                                </a>
+                                {{ $transaction->creator->name ?? 'System' }}
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">
-                                <a href="{{ route('financial-accounts.transaction.show', $transaction) }}" class="text-blue-600 hover:text-blue-800 hover:underline">
-                                    {{ Str::limit($transaction->description ?? 'N/A', 50) }}
-                                </a>
+                                {{ Str::limit($transaction->description ?? 'N/A', 50) }}
                             </td>
                         </tr>
                         @empty

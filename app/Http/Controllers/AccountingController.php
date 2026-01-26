@@ -267,10 +267,57 @@ class AccountingController extends Controller
         $totalRevenue = $appointmentRevenue + $labRevenue + $radiologyRevenue + $surgeryRevenue +
                        $admissionRevenue + $pharmacyRevenue + $emergencyRevenue;
         
-        $totalExpenses = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+        // Calculate expenses the same way as Income Statement
+        // Expenses from FinancialTransaction (excluding journal entries)
+        $expenseTransactions = \App\Models\FinancialTransaction::whereDate('transaction_date', '<=', $asOfDateTime)
+            ->where('transaction_type', 'expense')
             ->where('status', 'completed')
-            ->whereDate('transaction_date', '<=', $asOfDateTime)
-            ->sum('amount');
+            ->where('source_type', '!=', \App\Models\JournalEntry::class) // Exclude journal entries - count them separately
+            ->with('account')
+            ->get();
+        
+        // Also include journal entries that affect expense accounts
+        $journalEntries = \App\Models\JournalEntry::where('status', 'posted')
+            ->whereDate('accounting_date', '<=', $asOfDateTime)
+            ->with(['items.account'])
+            ->get();
+        
+        $journalExpenseAmount = 0;
+        foreach ($journalEntries as $journalEntry) {
+            foreach ($journalEntry->items as $item) {
+                $account = $item->account;
+                if (!$account) {
+                    continue;
+                }
+                
+                // Check if this is an expense account
+                // Exclude equity accounts (withdrawals, capital, etc.)
+                $isEquityAccount = in_array($account->account_category, ['Equity']) 
+                    || stripos($account->account_type, 'equity') !== false
+                    || stripos($account->account_type, 'capital') !== false
+                    || stripos($account->account_type, 'withdraw') !== false
+                    || stripos($account->account_type, 'drawing') !== false;
+                
+                $isExpenseAccount = !$isEquityAccount && (
+                    in_array($account->account_category, ['Expense', 'Cost of Sales']) 
+                    || stripos($account->account_type, 'expense') !== false
+                    || stripos($account->account_type, 'cost') !== false
+                );
+                
+                if ($isExpenseAccount) {
+                    // For expense accounts: debit increases expense, credit decreases expense
+                    if ($item->debit > 0) {
+                        $journalExpenseAmount += $item->debit;
+                    } else {
+                        // Credit to expense account reduces expense (like a reversal or refund)
+                        $journalExpenseAmount -= $item->credit;
+                    }
+                }
+            }
+        }
+        
+        // Total expenses = regular expense transactions + journal entry expenses
+        $totalExpenses = $expenseTransactions->sum('amount') + $journalExpenseAmount;
         
         // Also include cost of sales (pharmacy sales cost)
         $costOfSales = 0;
@@ -329,7 +376,23 @@ class AccountingController extends Controller
         }
         
         $retainedEarnings = $totalRevenue - $totalExpenses - $costOfSales - $totalDepreciation;
-        $totalEquity = $retainedEarnings; // Owner's equity + retained earnings
+        
+        // Get Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.)
+        $equityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Equity')
+                      ->orWhere('account_type', 'Owner\'s Equity')
+                      ->orWhere('account_type', 'Capital')
+                      ->orWhere('account_type', 'Withdrawals')
+                      ->orWhere('account_type', 'Drawings')
+                      ->orWhere('account_category', 'Equity');
+            })
+            ->get();
+        
+        $totalEquityAccounts = $equityAccounts->sum('current_balance');
+        
+        // Total Equity = Retained Earnings + Equity Accounts
+        $totalEquity = $retainedEarnings + $totalEquityAccounts;
         
         // Verify: Assets = Liabilities + Equity
         $balanceCheck = $totalAssets - ($totalLiabilities + $totalEquity);
@@ -420,10 +483,56 @@ class AccountingController extends Controller
         $currentYearRevenue = $currentYearAppointmentRevenue + $currentYearLabRevenue + $currentYearRadiologyRevenue +
                               $currentYearSurgeryRevenue + $currentYearAdmissionRevenue + $currentYearPharmacyRevenue + $currentYearEmergencyRevenue;
         
-        $currentYearExpenses = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+        // Calculate current year expenses the same way as total expenses
+        $currentYearExpenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$currentYearStart, $asOfDateTime])
+            ->where('transaction_type', 'expense')
             ->where('status', 'completed')
-            ->whereBetween('transaction_date', [$currentYearStart, $asOfDateTime])
-            ->sum('amount');
+            ->where('source_type', '!=', \App\Models\JournalEntry::class) // Exclude journal entries - count them separately
+            ->with('account')
+            ->get();
+        
+        // Also include journal entries that affect expense accounts for current year
+        $currentYearJournalEntries = \App\Models\JournalEntry::where('status', 'posted')
+            ->whereBetween('accounting_date', [$currentYearStart, $asOfDateTime])
+            ->with(['items.account'])
+            ->get();
+        
+        $currentYearJournalExpenseAmount = 0;
+        foreach ($currentYearJournalEntries as $journalEntry) {
+            foreach ($journalEntry->items as $item) {
+                $account = $item->account;
+                if (!$account) {
+                    continue;
+                }
+                
+                // Check if this is an expense account
+                // Exclude equity accounts (withdrawals, capital, etc.)
+                $isEquityAccount = in_array($account->account_category, ['Equity']) 
+                    || stripos($account->account_type, 'equity') !== false
+                    || stripos($account->account_type, 'capital') !== false
+                    || stripos($account->account_type, 'withdraw') !== false
+                    || stripos($account->account_type, 'drawing') !== false;
+                
+                $isExpenseAccount = !$isEquityAccount && (
+                    in_array($account->account_category, ['Expense', 'Cost of Sales']) 
+                    || stripos($account->account_type, 'expense') !== false
+                    || stripos($account->account_type, 'cost') !== false
+                );
+                
+                if ($isExpenseAccount) {
+                    // For expense accounts: debit increases expense, credit decreases expense
+                    if ($item->debit > 0) {
+                        $currentYearJournalExpenseAmount += $item->debit;
+                    } else {
+                        // Credit to expense account reduces expense (like a reversal or refund)
+                        $currentYearJournalExpenseAmount -= $item->credit;
+                    }
+                }
+            }
+        }
+        
+        // Current year expenses = regular expense transactions + journal entry expenses
+        $currentYearExpenses = $currentYearExpenseTransactions->sum('amount') + $currentYearJournalExpenseAmount;
         
         // Current year cost of sales
         $currentYearCostOfSales = 0;
@@ -527,6 +636,10 @@ class AccountingController extends Controller
                 'previous_years_retained' => $previousYearsRetainedEarnings,
                 'current_year_unallocated' => 0, // Unallocated earnings for current year
                 'previous_years_unallocated' => 0, // Unallocated earnings for previous years
+                'equity_accounts' => [
+                    'accounts' => $equityAccounts,
+                    'total' => $totalEquityAccounts,
+                ],
                 'total_revenue' => $totalRevenue,
                 'total_expenses' => $totalExpenses,
                 'cost_of_sales' => $costOfSales,
@@ -687,7 +800,24 @@ class AccountingController extends Controller
         }
         
         $retainedEarnings = $totalRevenue - $totalExpenses - $costOfSales - $totalDepreciation;
-        $totalEquity = $retainedEarnings;
+        
+        // Get Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.)
+        $equityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Equity')
+                      ->orWhere('account_type', 'Owner\'s Equity')
+                      ->orWhere('account_type', 'Capital')
+                      ->orWhere('account_type', 'Withdrawals')
+                      ->orWhere('account_type', 'Drawings')
+                      ->orWhere('account_category', 'Equity');
+            })
+            ->get();
+        
+        $totalEquityAccounts = $equityAccounts->sum('current_balance');
+        
+        // Total Equity = Retained Earnings + Equity Accounts
+        $totalEquity = $retainedEarnings + $totalEquityAccounts;
+        
         $balanceCheck = $totalAssets - ($totalLiabilities + $totalEquity);
         
         $balanceSheet = [
@@ -712,6 +842,10 @@ class AccountingController extends Controller
             ],
             'equity' => [
                 'retained_earnings' => $retainedEarnings,
+                'equity_accounts' => [
+                    'accounts' => $equityAccounts,
+                    'total' => $totalEquityAccounts,
+                ],
                 'total_revenue' => $totalRevenue,
                 'total_expenses' => $totalExpenses,
                 'cost_of_sales' => $costOfSales,
@@ -1226,16 +1360,62 @@ class AccountingController extends Controller
         // Expenses from FinancialTransaction
         // NOTE: Only include 'expense' transactions, NOT 'transfer_out'
         // Transfers between accounts are NOT expenses - they don't reduce net income
+        // EXCLUDE journal entry transactions - we'll count those separately by checking actual account types
         $expenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->where('transaction_type', 'expense')
             ->where('status', 'completed')
+            ->where('source_type', '!=', \App\Models\JournalEntry::class) // Exclude journal entries - count them separately
+            ->with('account')
             ->get();
         
-        $totalExpenses = $expenseTransactions->sum('amount');
+        // Also include journal entries that affect expense accounts
+        // Get all posted journal entries in the period
+        $journalEntries = \App\Models\JournalEntry::where('status', 'posted')
+            ->whereBetween('accounting_date', [$startDateTime, $endDateTime])
+            ->with(['items.account'])
+            ->get();
+        
+        $journalExpenseAmount = 0;
+        foreach ($journalEntries as $journalEntry) {
+            foreach ($journalEntry->items as $item) {
+                $account = $item->account;
+                if (!$account) {
+                    continue;
+                }
+                
+                // Check if this is an expense account
+                // Exclude equity accounts (withdrawals, capital, etc.)
+                $isEquityAccount = in_array($account->account_category, ['Equity']) 
+                    || stripos($account->account_type, 'equity') !== false
+                    || stripos($account->account_type, 'capital') !== false
+                    || stripos($account->account_type, 'withdraw') !== false
+                    || stripos($account->account_type, 'drawing') !== false;
+                
+                $isExpenseAccount = !$isEquityAccount && (
+                    in_array($account->account_category, ['Expense', 'Cost of Sales']) 
+                    || stripos($account->account_type, 'expense') !== false
+                    || stripos($account->account_type, 'cost') !== false
+                );
+                
+                if ($isExpenseAccount) {
+                    // For expense accounts: debit increases expense, credit decreases expense
+                    if ($item->debit > 0) {
+                        $journalExpenseAmount += $item->debit;
+                    } else {
+                        // Credit to expense account reduces expense (like a reversal or refund)
+                        $journalExpenseAmount -= $item->credit;
+                    }
+                }
+            }
+        }
+        
+        // Combine regular expense transactions with journal entry expenses
+        $totalExpenses = $expenseTransactions->sum('amount') + $journalExpenseAmount;
         
         // Expense breakdown by source
         $expenseBreakdown = [
             'expenses' => $expenseTransactions->where('source_type', 'App\\Models\\Expense')->sum('amount'),
+            'journal_entries' => $journalExpenseAmount,
             'salaries' => 0,
             'supplier_payments' => 0,
             'other' => 0,
@@ -1255,8 +1435,10 @@ class AccountingController extends Controller
                 ->sum('amount');
         }
         
-        // Other expenses
-        $expenseBreakdown['other'] = $totalExpenses - $expenseBreakdown['expenses'] - $expenseBreakdown['salaries'] - $expenseBreakdown['supplier_payments'];
+        // Other expenses = All expense transactions (excluding General Expenses, Salaries, Supplier Payments) + Journal Entry expenses
+        // Journal entries affecting expense accounts should be included in "Other Expenses"
+        $otherExpenseTransactions = $expenseTransactions->sum('amount') - $expenseBreakdown['expenses'] - $expenseBreakdown['salaries'] - $expenseBreakdown['supplier_payments'];
+        $expenseBreakdown['other'] = $otherExpenseTransactions + $journalExpenseAmount;
         
         // ===== DEPRECIATION =====
         $depreciation = 0;
@@ -1719,9 +1901,11 @@ class AccountingController extends Controller
                 // Get all expense transactions that are NOT General Expenses, Salaries, or Supplier Payments
                 try {
                     // Get all expense transactions
+                    // EXCLUDE journal entry transactions - we'll count those separately by checking actual account types
                     $allExpenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                         ->where('transaction_type', 'expense')
                         ->where('status', 'completed')
+                        ->where('source_type', '!=', \App\Models\JournalEntry::class) // Exclude journal entries - count them separately
                         ->get();
                     
                     // Exclude General Expenses (source_type = 'App\Models\Expense')
@@ -1742,6 +1926,45 @@ class AccountingController extends Controller
                             'credit' => 0,
                             'reference' => $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
                         ];
+                    }
+                    
+                    // Also include journal entries that affect expense accounts
+                    $journalEntries = \App\Models\JournalEntry::where('status', 'posted')
+                        ->whereBetween('accounting_date', [$startDateTime, $endDateTime])
+                        ->with(['items.account'])
+                        ->get();
+                    
+                    foreach ($journalEntries as $journalEntry) {
+                        foreach ($journalEntry->items as $item) {
+                            $account = $item->account;
+                            if (!$account) {
+                                continue;
+                            }
+                            
+                            // Check if this is an expense account
+                            // Exclude equity accounts (withdrawals, capital, etc.)
+                            $isEquityAccount = in_array($account->account_category, ['Equity']) 
+                                || stripos($account->account_type, 'equity') !== false
+                                || stripos($account->account_type, 'capital') !== false
+                                || stripos($account->account_type, 'withdraw') !== false
+                                || stripos($account->account_type, 'drawing') !== false;
+                            
+                            $isExpenseAccount = !$isEquityAccount && (
+                                in_array($account->account_category, ['Expense', 'Cost of Sales']) 
+                                || stripos($account->account_type, 'expense') !== false
+                                || stripos($account->account_type, 'cost') !== false
+                            );
+                            
+                            if ($isExpenseAccount && $item->debit > 0) {
+                                $mappedTransactions[] = [
+                                    'date' => $journalEntry->accounting_date->format('Y-m-d'),
+                                    'description' => $item->label . ($item->partner ? ' - ' . $item->partner : '') . ' (Journal: ' . $journalEntry->entry_number . ')',
+                                    'debit' => floatval($item->debit),
+                                    'credit' => 0,
+                                    'reference' => $journalEntry->entry_number,
+                                ];
+                            }
+                        }
                     }
                     
                     $transactions = $mappedTransactions;
@@ -2239,13 +2462,55 @@ class AccountingController extends Controller
                     'balance' => $transaction->new_balance ?? 0,
                     'created_by' => $transaction->creator->name ?? 'System',
                 ];
-            });
+            })
+            ->toArray();
+        
+        // Check if we need to add opening balance transaction
+        $openingBalance = floatval($account->opening_balance ?? 0);
+        $hasOpeningBalanceTransaction = collect($transactions)->contains(function($t) {
+            return stripos($t['description'] ?? '', 'Opening Balance') !== false || 
+                   ($t['reference'] ?? '') === 'OPENING';
+        });
+        
+        // If opening balance exists and is not already shown as a transaction, add it
+        if ($openingBalance != 0 && !$hasOpeningBalanceTransaction) {
+            // Determine debit/credit based on account category
+            $openingDebit = 0;
+            $openingCredit = 0;
+            
+            if (in_array($account->account_category, ['Asset', 'Expense'])) {
+                // Assets and Expenses: Opening balance is a debit
+                $openingDebit = abs($openingBalance);
+            } else {
+                // Liabilities, Equity, Income: Opening balance is a credit
+                $openingCredit = abs($openingBalance);
+            }
+            
+            // Add opening balance as the first transaction (oldest)
+            array_unshift($transactions, [
+                'date' => $account->created_at ? $account->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                'type' => 'Opening Balance',
+                'description' => 'Opening Balance',
+                'reference' => 'OPENING',
+                'debit' => $openingDebit,
+                'credit' => $openingCredit,
+                'balance' => $openingBalance,
+                'created_by' => $account->creator->name ?? 'System',
+            ]);
+        }
+        
+        // Calculate totals for display
+        $totalDebit = collect($transactions)->sum('debit');
+        $totalCredit = collect($transactions)->sum('credit');
+        
+        // Use the account's current_balance (which should include opening balance + transactions)
+        $displayBalance = $account->current_balance;
         
         return response()->json([
             'success' => true,
             'account_name' => $account->account_name,
             'transactions' => $transactions,
-            'current_balance' => $account->current_balance,
+            'current_balance' => $displayBalance,
         ]);
     }
 
@@ -3317,6 +3582,15 @@ class AccountingController extends Controller
         
         $journals = $journalsQuery->orderBy('transaction_date', 'desc')->paginate(50);
         
+        // Get Journal Entries (posted entries only)
+        $journalEntriesQuery = \App\Models\JournalEntry::where('status', 'posted')
+            ->where('accounting_date', '<=', $asOfDateTime)
+            ->with(['items.account', 'creator']);
+        
+        $journalEntries = $journalEntriesQuery->orderBy('accounting_date', 'desc')
+            ->orderBy('id', 'desc')
+            ->paginate(50);
+        
         // Get accounting ledger entries
         $ledgerEntries = \App\Models\AccountingLedger::where('entry_date', '<=', $asOfDateTime)
             ->orderBy('entry_date', 'desc')
@@ -3328,7 +3602,7 @@ class AccountingController extends Controller
             'transaction_type' => $request->input('transaction_type'),
         ];
         
-        return view('accounting.balance-sheet-journals', compact('asOfDate', 'journals', 'ledgerEntries', 'filterInfo'));
+        return view('accounting.balance-sheet-journals', compact('asOfDate', 'journals', 'journalEntries', 'ledgerEntries', 'filterInfo'));
     }
 
     /**
@@ -3499,7 +3773,23 @@ class AccountingController extends Controller
         }
         
         $retainedEarnings = $totalRevenue - $totalExpenses - $costOfSales - $totalDepreciation;
-        $totalEquity = $retainedEarnings;
+        
+        // Get Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.)
+        $equityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Equity')
+                      ->orWhere('account_type', 'Owner\'s Equity')
+                      ->orWhere('account_type', 'Capital')
+                      ->orWhere('account_type', 'Withdrawals')
+                      ->orWhere('account_type', 'Drawings')
+                      ->orWhere('account_category', 'Equity');
+            })
+            ->get();
+        
+        $totalEquityAccounts = $equityAccounts->sum('current_balance');
+        
+        // Total Equity = Retained Earnings + Equity Accounts
+        $totalEquity = $retainedEarnings + $totalEquityAccounts;
         
         return [
             'as_of_date' => $asOfDateTime->format('Y-m-d'),
@@ -3528,6 +3818,10 @@ class AccountingController extends Controller
             ],
             'equity' => [
                 'retained_earnings' => $retainedEarnings,
+                'equity_accounts' => [
+                    'accounts' => $equityAccounts,
+                    'total' => $totalEquityAccounts,
+                ],
                 'total' => $totalEquity,
             ],
         ];

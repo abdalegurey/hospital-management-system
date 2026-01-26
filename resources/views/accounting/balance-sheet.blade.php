@@ -246,6 +246,35 @@
                             </div>
                         </div>
                         
+                        <!-- Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.) -->
+                        @if(isset($balanceSheet['equity']['equity_accounts']['accounts']) && $balanceSheet['equity']['equity_accounts']['accounts']->count() > 0)
+                        <div class="mb-4">
+                            <h4 class="text-md font-semibold text-gray-700 mb-2">Equity Accounts</h4>
+                            
+                            <div class="ml-6 space-y-1 mb-2">
+                                @foreach($balanceSheet['equity']['equity_accounts']['accounts'] as $account)
+                                <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded" 
+                                     onclick="showAccountTransactions({{ $account->id }}, '{{ $account->account_name }}', '{{ $balanceSheet['as_of_date'] }}')">
+                                    <span>
+                                        {{ $account->account_name }}
+                                        <span class="text-xs text-gray-400">({{ $account->account_type }})</span>
+                                    </span>
+                                    <span class="font-mono {{ $account->current_balance < 0 ? 'text-red-600' : 'text-gray-900' }}">
+                                        ${{ number_format($account->current_balance, 2) }}
+                                    </span>
+                                </div>
+                                @endforeach
+                            </div>
+                            
+                            <div class="ml-6 flex justify-between text-sm font-semibold text-gray-700 border-t pt-1 mb-2">
+                                <span>Total Equity Accounts</span>
+                                <span class="font-mono {{ ($balanceSheet['equity']['equity_accounts']['total'] ?? 0) < 0 ? 'text-red-600' : 'text-gray-900' }}">
+                                    ${{ number_format($balanceSheet['equity']['equity_accounts']['total'] ?? 0, 2) }}
+                                </span>
+                            </div>
+                        </div>
+                        @endif
+                        
                         <!-- Retained Earnings -->
                         <div class="mb-4">
                             <h4 class="text-md font-semibold text-gray-700 mb-2">Retained Earnings</h4>
