@@ -94,11 +94,17 @@ class AccountingController extends Controller
         
         // Current Assets - Cash and Cash Equivalents
         // Include accounts with account_type that are cash-related (Bank and Cash, or old types for backward compatibility)
+        // Only show accounts with non-zero balance OR accounts that have transactions
         $allCashAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->where(function($query) {
                 $query->where('account_type', 'Bank and Cash')
                       ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other', 'Current Assets']);
             })
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->withCount('transactions')
             ->get();
         
         $totalCash = $allCashAccounts->sum('current_balance');
@@ -378,6 +384,7 @@ class AccountingController extends Controller
         $retainedEarnings = $totalRevenue - $totalExpenses - $costOfSales - $totalDepreciation;
         
         // Get Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.)
+        // Only show accounts with non-zero balance OR accounts that have transactions
         $equityAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->where(function($query) {
                 $query->where('account_type', 'Equity')
@@ -387,12 +394,79 @@ class AccountingController extends Controller
                       ->orWhere('account_type', 'Drawings')
                       ->orWhere('account_category', 'Equity');
             })
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->withCount('transactions')
             ->get();
         
         $totalEquityAccounts = $equityAccounts->sum('current_balance');
         
         // Total Equity = Retained Earnings + Equity Accounts
         $totalEquity = $retainedEarnings + $totalEquityAccounts;
+        
+        // ===== CHART OF ACCOUNTS INTEGRATION =====
+        // Get all Asset Accounts from Chart of Accounts (excluding cash which is already shown)
+        $assetAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Asset')
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->whereNotIn('account_type', ['Bank and Cash', 'Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other'])
+            ->withCount('transactions')
+            ->get()
+            ->map(function($account) {
+                return [
+                    'id' => $account->id,
+                    'account_name' => $account->account_name,
+                    'account_type' => $account->account_type,
+                    'account_code' => $account->account_number,
+                    'balance' => $account->current_balance,
+                ];
+            })
+            ->filter(function($account) {
+                return $account['balance'] != 0;
+            })
+            ->groupBy('account_type')
+            ->map(function($accounts, $type) {
+                return [
+                    'type' => $type,
+                    'accounts' => $accounts->values(),
+                    'total' => $accounts->sum('balance'),
+                ];
+            });
+        
+        // Get all Liability Accounts from Chart of Accounts
+        $liabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Liability')
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->withCount('transactions')
+            ->get()
+            ->map(function($account) {
+                return [
+                    'id' => $account->id,
+                    'account_name' => $account->account_name,
+                    'account_type' => $account->account_type,
+                    'account_code' => $account->account_number,
+                    'balance' => $account->current_balance,
+                ];
+            })
+            ->filter(function($account) {
+                return $account['balance'] != 0;
+            })
+            ->groupBy('account_type')
+            ->map(function($accounts, $type) {
+                return [
+                    'type' => $type,
+                    'accounts' => $accounts->values(),
+                    'total' => $accounts->sum('balance'),
+                ];
+            });
         
         // Verify: Assets = Liabilities + Equity
         $balanceCheck = $totalAssets - ($totalLiabilities + $totalEquity);
@@ -619,6 +693,7 @@ class AccountingController extends Controller
                     'total' => $equipmentValue,
                 ],
                 'non_current_assets' => 0, // Can be added if needed
+                'chart_of_accounts_assets' => $assetAccounts, // Chart of Accounts asset accounts
                 'total' => $totalAssets,
             ],
             'liabilities' => [
@@ -628,6 +703,7 @@ class AccountingController extends Controller
                     'total' => $totalCurrentLiabilities,
                 ],
                 'non_current_liabilities' => 0, // Can be added if needed
+                'chart_of_accounts_liabilities' => $liabilityAccounts, // Chart of Accounts liability accounts
                 'total' => $totalLiabilities,
             ],
             'equity' => [
@@ -662,8 +738,14 @@ class AccountingController extends Controller
         $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
 
         // ===== ASSETS =====
+        // Only show accounts with non-zero balance OR accounts that have transactions
         $allCashAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->whereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other'])
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->withCount('transactions')
             ->get();
         $totalCash = $allCashAccounts->sum('current_balance');
         
@@ -802,6 +884,7 @@ class AccountingController extends Controller
         $retainedEarnings = $totalRevenue - $totalExpenses - $costOfSales - $totalDepreciation;
         
         // Get Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.)
+        // Only show accounts with non-zero balance OR accounts that have transactions
         $equityAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->where(function($query) {
                 $query->where('account_type', 'Equity')
@@ -811,6 +894,11 @@ class AccountingController extends Controller
                       ->orWhere('account_type', 'Drawings')
                       ->orWhere('account_category', 'Equity');
             })
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->withCount('transactions')
             ->get();
         
         $totalEquityAccounts = $equityAccounts->sum('current_balance');
@@ -1187,17 +1275,56 @@ class AccountingController extends Controller
             $admissionRevenue += floatval($billing['total_amount'] ?? 0);
         }
         
-        // 6. PHARMACY SALES REVENUE (Accrual Basis - already based on sale date)
-        $pharmacySales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
-            ->get();
+        // 6. PHARMACY SALES REVENUE (Use Chart of Accounts income account for consistency)
+        // Get from "Pharmacy Sales Income" Chart of Accounts account
+        $pharmacySalesIncomeAccount = \App\Models\FinancialAccount::where('account_category', 'Income')
+            ->where('account_name', 'Pharmacy Sales Income')
+            ->where('status', 'active')
+            ->first();
         
-        $pharmacyRevenue = $pharmacySales->sum('total_amount');
-        
-        // Subtract pharmacy returns from revenue
-        if (\Schema::hasTable('pharmacy_returns')) {
-            $pharmacyReturns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$startDateTime, $endDateTime])
+        // Calculate pharmacy revenue from Chart of Accounts "Pharmacy Sales Income" account
+        // This ensures consistency with Chart of Accounts display
+        if ($pharmacySalesIncomeAccount) {
+            // Get income transactions (sales) in the period
+            $pharmacyIncomeTransactions = $pharmacySalesIncomeAccount->transactions()
+                ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                ->where('transaction_type', 'income')
+                ->where('status', 'completed')
                 ->get();
-            $pharmacyRevenue -= $pharmacyReturns->sum('total_amount');
+            
+            // Get refund transactions (returns) in the period
+            $pharmacyRefundTransactions = $pharmacySalesIncomeAccount->transactions()
+                ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                ->where('transaction_type', 'refund')
+                ->where('status', 'completed')
+                ->get();
+            
+            $pharmacyRevenue = $pharmacyIncomeTransactions->sum('amount') - $pharmacyRefundTransactions->sum('amount');
+            
+            // Also include journal entries affecting this account
+            $pharmacyJournalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $pharmacySalesIncomeAccount->id)
+                ->whereHas('journalEntry', function($q) use ($startDateTime, $endDateTime) {
+                    $q->where('status', 'posted')
+                      ->whereBetween('accounting_date', [$startDateTime, $endDateTime]);
+                })
+                ->get();
+            
+            $pharmacyJournalCredit = $pharmacyJournalEntries->sum('credit'); // Credit increases income
+            $pharmacyJournalDebit = $pharmacyJournalEntries->sum('debit'); // Debit decreases income
+            $pharmacyRevenue += $pharmacyJournalCredit - $pharmacyJournalDebit;
+        } else {
+            // Fallback to calculating from PharmacySale records if account doesn't exist
+            $pharmacySales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
+                ->get();
+            
+            $pharmacyRevenue = $pharmacySales->sum('total_amount');
+            
+            // Subtract pharmacy returns from revenue
+            if (\Schema::hasTable('pharmacy_returns')) {
+                $pharmacyReturns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$startDateTime, $endDateTime])
+                    ->get();
+                $pharmacyRevenue -= $pharmacyReturns->sum('total_amount');
+            }
         }
         
         // NOTE: Do NOT add pharmacy_invoices here - invoice sales are already in pharmacy_sales table
@@ -1455,6 +1582,110 @@ class AccountingController extends Controller
         // ===== NET INCOME =====
         $netIncome = $grossProfit - $totalOperatingExpenses;
         
+        // ===== CHART OF ACCOUNTS INTEGRATION =====
+        // Get Income Accounts from Chart of Accounts
+        $incomeAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Income')
+            ->where(function($query) use ($startDateTime, $endDateTime) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions', function($q) use ($startDateTime, $endDateTime) {
+                          $q->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+                      });
+            })
+            ->withCount(['transactions' => function($q) use ($startDateTime, $endDateTime) {
+                $q->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+            }])
+            ->get()
+            ->map(function($account) use ($startDateTime, $endDateTime) {
+                // Calculate account balance change in period from transactions
+                $periodTransactions = $account->transactions()
+                    ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                    ->where('status', 'completed')
+                    ->get();
+                
+                $periodIncome = $periodTransactions
+                    ->whereIn('transaction_type', ['income', 'transfer_in'])
+                    ->sum('amount');
+                
+                // Also include journal entries affecting this account
+                $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                    ->whereHas('journalEntry', function($q) use ($startDateTime, $endDateTime) {
+                        $q->where('status', 'posted')
+                          ->whereBetween('accounting_date', [$startDateTime, $endDateTime]);
+                    })
+                    ->get();
+                
+                $journalCredit = $journalEntries->sum('credit'); // Credit increases income
+                $journalDebit = $journalEntries->sum('debit'); // Debit decreases income
+                
+                $accountBalance = $periodIncome + $journalCredit - $journalDebit;
+                
+                return [
+                    'id' => $account->id,
+                    'account_name' => $account->account_name,
+                    'account_type' => $account->account_type,
+                    'account_code' => $account->account_number,
+                    'balance' => $accountBalance,
+                    'current_balance' => $account->current_balance,
+                ];
+            })
+            ->filter(function($account) {
+                return $account['balance'] != 0;
+            })
+            ->sortBy('account_name')
+            ->values();
+        
+        // Get Expense Accounts from Chart of Accounts
+        $expenseAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Expense')
+            ->where(function($query) use ($startDateTime, $endDateTime) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions', function($q) use ($startDateTime, $endDateTime) {
+                          $q->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+                      });
+            })
+            ->withCount(['transactions' => function($q) use ($startDateTime, $endDateTime) {
+                $q->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+            }])
+            ->get()
+            ->map(function($account) use ($startDateTime, $endDateTime) {
+                // Calculate account balance change in period from transactions
+                $periodTransactions = $account->transactions()
+                    ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                    ->where('transaction_type', 'expense')
+                    ->where('status', 'completed')
+                    ->get();
+                
+                $periodExpense = $periodTransactions->sum('amount');
+                
+                // Also include journal entries affecting this account
+                $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                    ->whereHas('journalEntry', function($q) use ($startDateTime, $endDateTime) {
+                        $q->where('status', 'posted')
+                          ->whereBetween('accounting_date', [$startDateTime, $endDateTime]);
+                    })
+                    ->get();
+                
+                $journalDebit = $journalEntries->sum('debit'); // Debit increases expense
+                $journalCredit = $journalEntries->sum('credit'); // Credit decreases expense
+                
+                $accountBalance = $periodExpense + $journalDebit - $journalCredit;
+                
+                return [
+                    'id' => $account->id,
+                    'account_name' => $account->account_name,
+                    'account_type' => $account->account_type,
+                    'account_code' => $account->account_number,
+                    'balance' => $accountBalance,
+                    'current_balance' => $account->current_balance,
+                ];
+            })
+            ->filter(function($account) {
+                return $account['balance'] != 0;
+            })
+            ->sortBy('account_name')
+            ->values();
+        
         // Check for unposted journal entries
         $hasUnpostedEntries = false;
         if (\Schema::hasTable('accounting_ledger')) {
@@ -1496,6 +1727,7 @@ class AccountingController extends Controller
                 ],
                 'accounts_receivable_items' => $accountsReceivableItems,
                 'accounts_receivable_total' => $accountsReceivable,
+                'income_accounts' => $incomeAccounts, // Chart of Accounts income accounts
             ],
             'cost_of_sales' => $costOfSales,
             'gross_profit' => $grossProfit,
@@ -1503,6 +1735,7 @@ class AccountingController extends Controller
                 'total' => $totalOperatingExpenses,
                 'breakdown' => $expenseBreakdown,
                 'depreciation' => $depreciation,
+                'expense_accounts' => $expenseAccounts, // Chart of Accounts expense accounts
             ],
             'net_income' => $netIncome,
             'has_unposted_entries' => $hasUnpostedEntries,
@@ -2914,9 +3147,18 @@ class AccountingController extends Controller
         $startDateTime = Carbon::parse($startDate)->startOfDay();
         $endDateTime = Carbon::parse($endDate)->endOfDay();
         
-        // Get all cash accounts
+        // Get all cash accounts from Chart of Accounts
+        // Only show accounts with non-zero balance OR accounts that have transactions
         $cashAccounts = \App\Models\FinancialAccount::where('status', 'active')
-            ->whereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other'])
+            ->where(function($query) {
+                $query->where('account_type', 'Bank and Cash')
+                      ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other']);
+            })
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->withCount('transactions')
             ->get();
         
         $endingCash = $cashAccounts->sum('current_balance');
@@ -3025,6 +3267,7 @@ class AccountingController extends Controller
             'ending_cash' => $endingCash,
             'net_increase_in_cash' => $netIncreaseInCash,
             'closing_cash' => $closingCash,
+            'cash_accounts' => $cashAccounts, // Chart of Accounts cash accounts
         ];
         
         return view('accounting.cash-flow', compact('cashFlow'));
@@ -3055,9 +3298,18 @@ class AccountingController extends Controller
         $startDateTime = Carbon::parse($startDate)->startOfDay();
         $endDateTime = Carbon::parse($endDate)->endOfDay();
         
-        // Get all cash accounts
+        // Get all cash accounts from Chart of Accounts
+        // Only show accounts with non-zero balance OR accounts that have transactions
         $cashAccounts = \App\Models\FinancialAccount::where('status', 'active')
-            ->whereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other'])
+            ->where(function($query) {
+                $query->where('account_type', 'Bank and Cash')
+                      ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other']);
+            })
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->withCount('transactions')
             ->get();
         
         $endingCash = $cashAccounts->sum('current_balance');
@@ -3163,6 +3415,7 @@ class AccountingController extends Controller
             'ending_cash' => $endingCash,
             'net_increase_in_cash' => $netIncreaseInCash,
             'closing_cash' => $closingCash,
+            'cash_accounts' => $cashAccounts, // Chart of Accounts cash accounts
         ];
         
         // Check if PDF view exists, otherwise use regular view
@@ -3695,8 +3948,14 @@ class AccountingController extends Controller
     private function calculateBalanceSheetData(Carbon $asOfDateTime)
     {
         // Reuse logic from balanceSheet method
+        // Only show accounts with non-zero balance OR accounts that have transactions
         $allCashAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->whereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other'])
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->withCount('transactions')
             ->get();
         $totalCash = $allCashAccounts->sum('current_balance');
         
@@ -3775,6 +4034,7 @@ class AccountingController extends Controller
         $retainedEarnings = $totalRevenue - $totalExpenses - $costOfSales - $totalDepreciation;
         
         // Get Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.)
+        // Only show accounts with non-zero balance OR accounts that have transactions
         $equityAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->where(function($query) {
                 $query->where('account_type', 'Equity')
@@ -3784,6 +4044,11 @@ class AccountingController extends Controller
                       ->orWhere('account_type', 'Drawings')
                       ->orWhere('account_category', 'Equity');
             })
+            ->where(function($query) {
+                $query->where('current_balance', '!=', 0)
+                      ->orWhereHas('transactions');
+            })
+            ->withCount('transactions')
             ->get();
         
         $totalEquityAccounts = $equityAccounts->sum('current_balance');

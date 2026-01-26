@@ -439,6 +439,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/{account}', [App\Http\Controllers\FinancialAccountController::class, 'show'])->name('show');
         Route::get('/{account}/edit', [App\Http\Controllers\FinancialAccountController::class, 'edit'])->name('edit');
         Route::put('/{account}', [App\Http\Controllers\FinancialAccountController::class, 'update'])->name('update');
+        Route::delete('/{account}', [App\Http\Controllers\FinancialAccountController::class, 'destroy'])->name('destroy');
         Route::post('/{account}/toggle-status', [App\Http\Controllers\FinancialAccountController::class, 'toggleStatus'])->name('toggle-status');
         Route::post('/{account}/manage-balance', [App\Http\Controllers\FinancialAccountController::class, 'manageBalance'])->name('manage-balance');
         Route::get('/api/active-accounts', [App\Http\Controllers\FinancialAccountController::class, 'getActiveAccounts'])->name('api.active-accounts');

@@ -52,6 +52,50 @@ class FinancialTransactionService
                 'transaction_date' => now(),
             ]);
 
+            // ===== CHART OF ACCOUNTS INTEGRATION =====
+            // Also create transaction on the corresponding Chart of Accounts income account
+            $incomeAccountName = $this->mapSourceTypeToIncomeAccount($sourceType);
+            $incomeAccount = FinancialAccount::where('account_category', 'Income')
+                ->where('account_name', $incomeAccountName)
+                ->where('status', 'active')
+                ->first();
+            
+            // If income account doesn't exist, try to find a default "Other Service Income" account
+            if (!$incomeAccount) {
+                $incomeAccount = FinancialAccount::where('account_category', 'Income')
+                    ->where('account_name', 'Other Service Income')
+                    ->where('status', 'active')
+                    ->first();
+            }
+            
+            // If income account exists, create transaction on it (increases income)
+            if ($incomeAccount) {
+                $previousIncomeBalance = $incomeAccount->current_balance;
+                $newIncomeBalance = $previousIncomeBalance + $amount; // Income increases (credit)
+                
+                // Update income account balance (for income accounts, increasing balance = increasing income)
+                $incomeAccount->increment('current_balance', $amount);
+                
+                // Create transaction on income account
+                FinancialTransaction::create([
+                    'financial_account_id' => $incomeAccount->id,
+                    'transaction_type' => 'income',
+                    'source_type' => $sourceType,
+                    'source_id' => $sourceId,
+                    'amount' => $amount,
+                    'previous_balance' => $previousIncomeBalance,
+                    'new_balance' => $newIncomeBalance,
+                    'payment_method' => $paymentMethod,
+                    'description' => $description ?? $this->generateDescription($sourceType, $sourceId),
+                    'notes' => ($notes ?? '') . ' | Chart of Accounts: ' . $incomeAccount->account_name,
+                    'patient_id' => $patientId,
+                    'doctor_id' => $doctorId,
+                    'created_by' => Auth::id(),
+                    'status' => 'completed',
+                    'transaction_date' => $transaction->transaction_date ?? now(),
+                ]);
+            }
+
             return $transaction;
         });
     }
@@ -188,6 +232,27 @@ class FinancialTransactionService
         };
 
         return "{$sourceName} #{$sourceId}";
+    }
+
+    /**
+     * Map source type to Chart of Accounts income account name
+     */
+    private function mapSourceTypeToIncomeAccount(string $sourceType): string
+    {
+        $mapping = [
+            'App\\Models\\PharmacySale' => 'Pharmacy Sales Income',
+            'App\\Models\\PharmacyInvoice' => 'Pharmacy Sales Income',
+            'App\\Models\\Prescription' => 'Pharmacy Sales Income',
+            'App\\Models\\LabRequest' => 'Laboratory Income',
+            'App\\Models\\RadiologyRequest' => 'Radiology Income',
+            'App\\Models\\Appointment' => 'appointment income',
+            'App\\Models\\Admission' => 'admission income',
+            'App\\Models\\EmergencyBilling' => 'emergency Income',
+            'App\\Models\\Surgery' => 'Other Service Income', // Surgery income
+            'App\\Models\\Invoice' => 'Other Service Income',
+        ];
+
+        return $mapping[$sourceType] ?? 'Other Service Income';
     }
 
     /**

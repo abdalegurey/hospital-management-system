@@ -1758,6 +1758,38 @@ class PharmacistController extends Controller
                 'status' => 'completed',
                 'transaction_date' => now(),
             ]);
+            
+            // ===== CHART OF ACCOUNTS INTEGRATION =====
+            // Also create transaction on "Pharmacy Sales Income" account
+            $pharmacySalesIncomeAccount = \App\Models\FinancialAccount::where('account_category', 'Income')
+                ->where('account_name', 'Pharmacy Sales Income')
+                ->where('status', 'active')
+                ->first();
+            
+            if ($pharmacySalesIncomeAccount) {
+                $previousIncomeBalance = $pharmacySalesIncomeAccount->current_balance;
+                $newIncomeBalance = $previousIncomeBalance + $grandTotal; // Income increases (credit)
+                
+                // Update income account balance (for income accounts, increasing balance = increasing income)
+                $pharmacySalesIncomeAccount->increment('current_balance', $grandTotal);
+                
+                // Create transaction on income account
+                \App\Models\FinancialTransaction::create([
+                    'financial_account_id' => $pharmacySalesIncomeAccount->id,
+                    'transaction_type' => 'income',
+                    'source_type' => 'App\\Models\\PharmacySale',
+                    'source_id' => $sales[0]->id,
+                    'amount' => $grandTotal,
+                    'previous_balance' => $previousIncomeBalance,
+                    'new_balance' => $newIncomeBalance,
+                    'payment_method' => $validated['payment_method'],
+                    'description' => 'Walk-in sale: ' . implode(', ', array_column($items, 'medicine_name')),
+                    'notes' => ($validated['notes'] ?? 'Walk-in cash sale') . ' | Sale IDs: ' . implode(', ', array_column($sales, 'id')) . ' | Chart of Accounts: Pharmacy Sales Income | Processed by: ' . Auth::user()->name,
+                    'created_by' => Auth::id(),
+                    'status' => 'completed',
+                    'transaction_date' => now(),
+                ]);
+            }
 
             DB::commit();
 
@@ -3135,6 +3167,39 @@ class PharmacistController extends Controller
                 'status' => 'completed',
                 'transaction_date' => now(),
             ]);
+            
+            // ===== CHART OF ACCOUNTS INTEGRATION =====
+            // Also reduce the "Pharmacy Sales Income" account (returns reduce income)
+            $pharmacySalesIncomeAccount = \App\Models\FinancialAccount::where('account_category', 'Income')
+                ->where('account_name', 'Pharmacy Sales Income')
+                ->where('status', 'active')
+                ->first();
+            
+            if ($pharmacySalesIncomeAccount) {
+                $previousIncomeBalance = $pharmacySalesIncomeAccount->current_balance;
+                $newIncomeBalance = $previousIncomeBalance - $refundAmount; // Reduce income (debit to income account)
+                
+                // Decrement income account balance (returns reduce income)
+                $pharmacySalesIncomeAccount->decrement('current_balance', $refundAmount);
+                
+                // Create transaction on income account (debit reduces income)
+                \App\Models\FinancialTransaction::create([
+                    'financial_account_id' => $pharmacySalesIncomeAccount->id,
+                    'transaction_type' => 'refund', // Refund reduces income
+                    'source_type' => 'App\\Models\\PharmacyReturn',
+                    'source_id' => $return->id,
+                    'amount' => $refundAmount,
+                    'previous_balance' => $previousIncomeBalance,
+                    'new_balance' => $newIncomeBalance,
+                    'payment_method' => 'refund',
+                    'description' => "Medicine return/refund: {$sale->medicine_name} | Return #{$return->return_number}",
+                    'notes' => "Return Reason: {$validated['reason']} | Sale ID: {$sale->id} | Chart of Accounts: Pharmacy Sales Income | Processed by: " . Auth::user()->name,
+                    'patient_id' => $sale->patient_id,
+                    'created_by' => Auth::id(),
+                    'status' => 'completed',
+                    'transaction_date' => now(),
+                ]);
+            }
 
             // Restore stock if medicine_id exists
             if ($sale->medicine_id) {

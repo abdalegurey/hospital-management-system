@@ -179,6 +179,25 @@
                             <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['other'], 2) }}</span>
                         </div>
                         @endif
+                        
+                        <!-- Chart of Accounts Expense Accounts -->
+                        @if(isset($incomeStatement['operating_expenses']['expense_accounts']) && $incomeStatement['operating_expenses']['expense_accounts']->count() > 0)
+                        <div class="mt-4 pt-4 border-t border-gray-300">
+                            <div class="text-xs font-semibold text-gray-500 uppercase mb-2">Chart of Accounts - Expenses</div>
+                            @foreach($incomeStatement['operating_expenses']['expense_accounts'] as $expenseAccount)
+                            <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                                 onclick="showAccountTransactions({{ $expenseAccount['id'] }}, '{{ $expenseAccount['account_name'] }}', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                                <span>
+                                    {{ $expenseAccount['account_name'] }}
+                                    @if($expenseAccount['account_code'])
+                                    <span class="text-xs text-gray-400">({{ $expenseAccount['account_code'] }})</span>
+                                    @endif
+                                </span>
+                                <span class="font-mono text-red-600">-${{ number_format(abs($expenseAccount['balance']), 2) }}</span>
+                            </div>
+                            @endforeach
+                        </div>
+                        @endif
                     </div>
                     
                     <!-- Total Expense -->
@@ -272,6 +291,59 @@ function toggleSection(section) {
         sectionDiv.classList.add('hidden');
         arrow.textContent = '►';
     }
+}
+
+function showAccountTransactions(accountId, accountName, startDate, endDate) {
+    const modal = document.getElementById('accountDetailsModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const tbody = document.getElementById('transactionsTableBody');
+    const totalDebit = document.getElementById('totalDebit');
+    const totalCredit = document.getElementById('totalCredit');
+    
+    modalTitle.textContent = accountName + ' - Transaction Details';
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4">Loading...</td></tr>';
+    modal.classList.remove('hidden');
+    
+    // Fetch account transactions via AJAX
+    fetch(`/accounting/financial-accounts/${accountId}/transactions?start_date=${startDate}&end_date=${endDate}`, {
+        method: 'GET',
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'application/json',
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success && data.transactions) {
+            tbody.innerHTML = '';
+            let totalDebitAmount = 0;
+            let totalCreditAmount = 0;
+            
+            data.transactions.forEach(transaction => {
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50';
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.transaction_date || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.description || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${transaction.transaction_number || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${transaction.debit ? '$' + parseFloat(transaction.debit).toFixed(2) : '$0.00'}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${transaction.credit ? '$' + parseFloat(transaction.credit).toFixed(2) : '$0.00'}</td>
+                `;
+                tbody.appendChild(row);
+                totalDebitAmount += parseFloat(transaction.debit || 0);
+                totalCreditAmount += parseFloat(transaction.credit || 0);
+            });
+            
+            totalDebit.textContent = '$' + totalDebitAmount.toFixed(2);
+            totalCredit.textContent = '$' + totalCreditAmount.toFixed(2);
+        } else {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+    });
 }
 
 function showAccountDetails(accountType, accountName, startDate, endDate) {

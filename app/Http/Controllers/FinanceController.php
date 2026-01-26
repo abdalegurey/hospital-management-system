@@ -364,6 +364,7 @@ class FinanceController extends Controller
                     }
                 }
                 
+                // Record transaction on cash account (debit cash - money going out)
                 $transactionService->recordExpense(
                     account: $account,
                     amount: $expense->amount,
@@ -372,6 +373,47 @@ class FinanceController extends Controller
                     description: $description,
                     notes: $notes
                 );
+                
+                // ===== CHART OF ACCOUNTS INTEGRATION =====
+                // Find or get the corresponding Chart of Accounts expense account
+                $expenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
+                $expenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                    ->where('account_name', $expenseAccountName)
+                    ->where('status', 'active')
+                    ->first();
+                
+                // If expense account doesn't exist, try to find a default "Expenses" account
+                if (!$expenseAccount) {
+                    $expenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                        ->where('account_name', 'Expenses')
+                        ->where('status', 'active')
+                        ->first();
+                }
+                
+                // If expense account exists, create transaction on it (increases expense)
+                if ($expenseAccount) {
+                    $previousExpenseBalance = $expenseAccount->current_balance;
+                    $newExpenseBalance = $previousExpenseBalance + $expense->amount; // Expense increases (debit)
+                    
+                    // Update expense account balance (for expense accounts, increasing balance = increasing expense)
+                    $expenseAccount->increment('current_balance', $expense->amount);
+                    
+                    // Create transaction on expense account
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $expenseAccount->id,
+                        'transaction_type' => 'expense',
+                        'source_type' => 'App\\Models\\Expense',
+                        'source_id' => $expense->id,
+                        'amount' => $expense->amount,
+                        'previous_balance' => $previousExpenseBalance,
+                        'new_balance' => $newExpenseBalance,
+                        'description' => $description,
+                        'notes' => $notes . ' | Chart of Accounts: ' . $expenseAccount->account_name,
+                        'created_by' => Auth::id(),
+                        'status' => 'completed',
+                        'transaction_date' => $expense->expense_date ?? now(),
+                    ]);
+                }
             }
 
             // Update expense status with timestamp
@@ -423,15 +465,29 @@ class FinanceController extends Controller
                 return back()->with('error', 'Expense is already rejected.');
             }
 
-            // Find and reverse the existing financial transaction (only if expense was approved)
+            // Find and reverse the existing financial transactions (cash account and expense account)
+            // Find transaction on cash account
             $existingTransaction = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
                 ->where('source_id', $expense->id)
                 ->where('transaction_type', 'expense')
                 ->where('status', '!=', 'reversed') // Don't count already reversed transactions
+                ->whereHas('account', function($q) {
+                    $q->where('account_category', '!=', 'Expense'); // Cash account, not expense account
+                })
+                ->first();
+
+            // Find transaction on expense account (Chart of Accounts)
+            $existingExpenseAccountTransaction = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
+                ->where('source_id', $expense->id)
+                ->where('transaction_type', 'expense')
+                ->where('status', '!=', 'reversed')
+                ->whereHas('account', function($q) {
+                    $q->where('account_category', 'Expense'); // Expense account from Chart of Accounts
+                })
                 ->first();
 
             if ($existingTransaction) {
-                // Expense was approved before, so we need to reverse the transaction
+                // Expense was approved before, so we need to reverse the transaction on cash account
                 $account = \App\Models\FinancialAccount::find($existingTransaction->financial_account_id);
                 
                 if ($account) {
@@ -460,6 +516,43 @@ class FinanceController extends Controller
                         'new_balance' => $newBalance,
                         'description' => "Reversal: Expense rejected - {$expense->description}",
                         'notes' => "Original transaction: {$existingTransaction->transaction_number} (REJECTED)",
+                        'created_by' => Auth::id(),
+                        'status' => 'completed',
+                        'transaction_date' => now(),
+                    ]);
+                }
+            }
+
+            // Reverse transaction on expense account (Chart of Accounts)
+            if ($existingExpenseAccountTransaction) {
+                $expenseAccount = \App\Models\FinancialAccount::find($existingExpenseAccountTransaction->financial_account_id);
+                
+                if ($expenseAccount) {
+                    // Reverse the expense: decrease expense account balance (credit to expense account)
+                    $previousExpenseBalance = $expenseAccount->current_balance;
+                    $reversalAmount = $existingExpenseAccountTransaction->amount;
+                    $newExpenseBalance = $previousExpenseBalance - $reversalAmount; // Decrease expense
+
+                    // Decrement expense account balance
+                    $expenseAccount->decrement('current_balance', $reversalAmount);
+                    $expenseAccount->save();
+
+                    // Mark the original transaction as reversed
+                    $existingExpenseAccountTransaction->update([
+                        'status' => 'reversed',
+                    ]);
+
+                    // Create a reversing transaction (credit to expense account decreases expense)
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $expenseAccount->id,
+                        'transaction_type' => 'income', // Income to reverse expense (credit to expense account)
+                        'source_type' => 'App\\Models\\Expense',
+                        'source_id' => $expense->id,
+                        'amount' => $reversalAmount,
+                        'previous_balance' => $previousExpenseBalance,
+                        'new_balance' => $newExpenseBalance,
+                        'description' => "Reversal: Expense rejected - {$expense->description}",
+                        'notes' => "Original transaction: {$existingExpenseAccountTransaction->transaction_number} (REJECTED) | Chart of Accounts: {$expenseAccount->account_name}",
                         'created_by' => Auth::id(),
                         'status' => 'completed',
                         'transaction_date' => now(),
@@ -853,5 +946,69 @@ class FinanceController extends Controller
         ]);
 
         return back()->with('success', '✅ Salary payment processed successfully!');
+    }
+
+    /**
+     * Map expense type to Chart of Accounts expense account name
+     */
+    private function mapExpenseTypeToAccountName($expenseType, $expense = null): string
+    {
+        if (!$expenseType) {
+            return 'Expenses'; // Default expense account
+        }
+
+        $expenseTypeName = strtolower($expenseType->expense_name ?? '');
+        
+        // Map expense types to Chart of Accounts account names
+        $mapping = [
+            // Salary expenses
+            'salary' => 'Salaries & wages Expenses',
+            'staff salary' => 'Salaries & wages Expenses',
+            'doctor salary' => 'Salaries & wages Expenses',
+            'nurse salary' => 'Salaries & wages Expenses',
+            'admin salary' => 'Salaries & wages Expenses',
+            'basic salary' => 'Basic Salary Expenses',
+            
+            // Other expenses
+            'bank fees' => 'Bank Fees',
+            'bank fee' => 'Bank Fees',
+            'insurance' => 'Insurance Expense',
+            'rent' => 'Rent expenses',
+            'office supplies' => 'Office Supplies',
+            'utility' => 'Utility Expenses',
+            'utilities' => 'Utility Expenses',
+            'maintenance' => 'Repaires & Maintainance',
+            'repair' => 'Repaires & Maintainance',
+            'repairs' => 'Repaires & Maintainance',
+            'advertisement' => 'Advertisement Expenses',
+            'advertising' => 'Advertisement Expenses',
+            'commission' => 'Commission expenses',
+            'petty cash' => 'Petty Cah Expense',
+            'petty cash expense' => 'Petty Cah Expense',
+            'consumed products' => 'Consumed Products',
+            'rd expenses' => 'RD Expenses',
+            'research and development' => 'RD Expenses',
+            'foreign exchange loss' => 'Foreign Exchange Loss',
+            'cash difference loss' => 'Cash Difference Loss',
+            'charity' => 'charity account /sadaqa',
+            'sadaqa' => 'charity account /sadaqa',
+            'transportation' => 'Transportation',
+            'staff meals' => 'Staff meals',
+        ];
+
+        // Check exact match first
+        if (isset($mapping[$expenseTypeName])) {
+            return $mapping[$expenseTypeName];
+        }
+
+        // Check partial matches
+        foreach ($mapping as $key => $accountName) {
+            if (stripos($expenseTypeName, $key) !== false || stripos($key, $expenseTypeName) !== false) {
+                return $accountName;
+            }
+        }
+
+        // Default to generic "Expenses" account
+        return 'Expenses';
     }
 }

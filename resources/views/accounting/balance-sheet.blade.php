@@ -83,14 +83,16 @@
                                 @if(isset($balanceSheet['assets']['current_assets']['cash']['accounts']) && $balanceSheet['assets']['current_assets']['cash']['accounts']->count() > 0)
                                 <div class="ml-6 space-y-1">
                                     @foreach($balanceSheet['assets']['current_assets']['cash']['accounts'] as $account)
-                                    <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded" 
-                                         onclick="showAccountTransactions({{ $account->id }}, '{{ $account->account_name }}', '{{ $balanceSheet['as_of_date'] }}')">
-                                        <span>
-                                            {{ $account->account_name }}
-                                            <span class="text-xs text-gray-400">({{ $account->account_type }})</span>
-                                        </span>
-                                        <span class="font-mono">${{ number_format($account->current_balance, 2) }}</span>
-                                    </div>
+                                        @if($account->current_balance != 0 || $account->transactions_count > 0)
+                                        <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded" 
+                                             onclick="showAccountTransactions({{ $account->id }}, '{{ $account->account_name }}', '{{ $balanceSheet['as_of_date'] }}')">
+                                            <span>
+                                                {{ $account->account_name }}
+                                                <span class="text-xs text-gray-400">({{ $account->account_type }})</span>
+                                            </span>
+                                            <span class="font-mono">${{ number_format($account->current_balance, 2) }}</span>
+                                        </div>
+                                        @endif
                                     @endforeach
                                 </div>
                                 @endif
@@ -253,16 +255,18 @@
                             
                             <div class="ml-6 space-y-1 mb-2">
                                 @foreach($balanceSheet['equity']['equity_accounts']['accounts'] as $account)
-                                <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded" 
-                                     onclick="showAccountTransactions({{ $account->id }}, '{{ $account->account_name }}', '{{ $balanceSheet['as_of_date'] }}')">
-                                    <span>
-                                        {{ $account->account_name }}
-                                        <span class="text-xs text-gray-400">({{ $account->account_type }})</span>
-                                    </span>
-                                    <span class="font-mono {{ $account->current_balance < 0 ? 'text-red-600' : 'text-gray-900' }}">
-                                        ${{ number_format($account->current_balance, 2) }}
-                                    </span>
-                                </div>
+                                    @if($account->current_balance != 0 || $account->transactions_count > 0)
+                                    <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded" 
+                                         onclick="showAccountTransactions({{ $account->id }}, '{{ $account->account_name }}', '{{ $balanceSheet['as_of_date'] }}')">
+                                        <span>
+                                            {{ $account->account_name }}
+                                            <span class="text-xs text-gray-400">({{ $account->account_type }})</span>
+                                        </span>
+                                        <span class="font-mono {{ $account->current_balance < 0 ? 'text-red-600' : 'text-gray-900' }}">
+                                            ${{ number_format($account->current_balance, 2) }}
+                                        </span>
+                                    </div>
+                                    @endif
                                 @endforeach
                             </div>
                             

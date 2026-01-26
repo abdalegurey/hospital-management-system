@@ -3,6 +3,34 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <!-- Error Message -->
+        @if(session('error'))
+        <div class="mb-4 bg-red-50 border-l-4 border-red-500 p-4 rounded">
+            <div class="flex">
+                <div class="flex-shrink-0">
+                    <i class="fas fa-exclamation-circle text-red-500"></i>
+                </div>
+                <div class="ml-3">
+                    <p class="text-sm text-red-700">{{ session('error') }}</p>
+                </div>
+            </div>
+        </div>
+        @endif
+
+        <!-- Success Message -->
+        @if(session('success'))
+        <div class="mb-4 bg-green-50 border-l-4 border-green-500 p-4 rounded">
+            <div class="flex">
+                <div class="flex-shrink-0">
+                    <i class="fas fa-check-circle text-green-500"></i>
+                </div>
+                <div class="ml-3">
+                    <p class="text-sm text-green-700">{{ session('success') }}</p>
+                </div>
+            </div>
+        </div>
+        @endif
+
         <div class="mb-6 flex items-center justify-between">
             <div>
                 <h1 class="text-3xl font-bold">💼 Financial Accounts</h1>
@@ -93,6 +121,19 @@
                                             <i class="fas fa-{{ $account->status === 'active' ? 'pause' : 'play' }}"></i>
                                         </button>
                                     </form>
+                                    @if(($account->transactions_count ?? 0) == 0)
+                                        <button onclick="confirmDelete({{ $account->id }}, '{{ $account->account_name }}', {{ $account->transactions_count ?? 0 }})" 
+                                                class="text-red-600 hover:text-red-800" 
+                                                title="Delete">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    @else
+                                        <button disabled 
+                                                class="text-gray-400 cursor-not-allowed opacity-50" 
+                                                title="Cannot delete: Account has {{ $account->transactions_count ?? 0 }} transaction(s). Only accounts with no transactions can be deleted.">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -107,5 +148,68 @@
         </div>
     </div>
 </div>
+
+<!-- Delete Confirmation Modal -->
+<div id="deleteModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 hidden z-50">
+    <div class="flex items-center justify-center min-h-screen p-4">
+        <div class="bg-white rounded-lg shadow-xl max-w-md w-full">
+            <div class="px-6 py-4 border-b border-gray-200 bg-red-50">
+                <h3 class="text-lg font-bold text-red-800">⚠️ Confirm Deletion</h3>
+            </div>
+            <div class="p-6">
+                <p class="text-gray-700 mb-4">
+                    Are you sure you want to delete the account <strong id="deleteAccountName" class="text-red-600"></strong>?
+                </p>
+                <div class="mb-4 p-3 bg-blue-50 border border-blue-200 rounded text-sm text-blue-800">
+                    <p><strong>Note:</strong> This account has no transactions and can be safely deleted.</p>
+                    <p class="mt-2">This action will update the Balance Sheet and Income Statement.</p>
+                </div>
+                <p class="text-sm text-gray-500 mb-4">This action cannot be undone.</p>
+                <form id="deleteForm" method="POST" class="inline">
+                    @csrf
+                    @method('DELETE')
+                    <div class="flex gap-3 justify-end">
+                        <button type="button" onclick="closeDeleteModal()" class="px-4 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400">
+                            Cancel
+                        </button>
+                        <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
+                            <i class="fas fa-trash mr-2"></i>Delete Account
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function confirmDelete(accountId, accountName, transactionCount) {
+    // Prevent deletion if account has transactions
+    if (transactionCount > 0) {
+        alert('Cannot delete account with transactions. Only accounts with no transactions can be deleted.');
+        return;
+    }
+    
+    document.getElementById('deleteAccountName').textContent = accountName;
+    document.getElementById('deleteForm').action = '{{ url("financial-accounts") }}/' + accountId;
+    
+    // Hide warning since we only allow deletion of accounts with 0 transactions
+    const warningDiv = document.getElementById('deleteWarning');
+    warningDiv.classList.add('hidden');
+    
+    document.getElementById('deleteModal').classList.remove('hidden');
+}
+
+function closeDeleteModal() {
+    document.getElementById('deleteModal').classList.add('hidden');
+}
+
+// Close modal when clicking outside
+document.getElementById('deleteModal').addEventListener('click', function(e) {
+    if (e.target === this) {
+        closeDeleteModal();
+    }
+});
+</script>
 @endsection
 

@@ -340,6 +340,57 @@ class FinancialAccountController extends Controller
 
         return response()->json($accounts);
     }
+
+    /**
+     * Delete the specified account
+     */
+    public function destroy(FinancialAccount $account)
+    {
+        $this->authorize('delete', $account);
+
+        // Check if account has any transactions - DO NOT ALLOW DELETION IF TRANSACTIONS EXIST
+        $transactionCount = $account->transactions()->count();
+        if ($transactionCount > 0) {
+            return redirect()->route('financial-accounts.index')
+                ->with('error', "❌ Cannot delete account '{$account->account_name}'. This account has {$transactionCount} transaction(s). Only accounts with no transactions can be deleted.");
+        }
+
+        // Check for other related records
+        $hasTransfers = $account->transfersFrom()->count() > 0 || $account->transfersTo()->count() > 0;
+        $hasJournalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)->exists();
+        $hasAccountingLines = \App\Models\AccountingTransactionLine::where('account_id', $account->id)->exists();
+
+        DB::transaction(function () use ($account, $hasTransfers) {
+            // Soft delete related transfers (if any)
+            if ($hasTransfers) {
+                $account->transfersFrom()->delete();
+                $account->transfersTo()->delete();
+            }
+
+            // Note: JournalEntryItem and AccountingTransactionLine don't use SoftDeletes
+            // They will remain in the database but will reference a soft-deleted account
+            // This is acceptable for audit trail purposes
+
+            // Soft delete the account itself
+            $account->delete();
+        });
+
+        $warnings = [];
+        if ($hasTransfers) {
+            $warnings[] = 'All related account transfers have been deleted.';
+        }
+        if ($hasJournalEntries || $hasAccountingLines) {
+            $warnings[] = 'Related journal entries and accounting transaction lines remain for audit purposes.';
+        }
+
+        $message = '✅ Financial account deleted successfully.';
+        if (!empty($warnings)) {
+            $message .= ' ' . implode(' ', $warnings);
+        }
+
+        return redirect()->route('financial-accounts.index')
+            ->with('success', $message);
+    }
 }
 
 
