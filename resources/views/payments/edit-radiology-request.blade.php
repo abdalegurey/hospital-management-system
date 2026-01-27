@@ -92,14 +92,20 @@
                     <input type="number" 
                            step="0.01" 
                            min="0" 
-                           max="{{ max(0, $amountAfterDiscount - $otherTransactionsTotal) }}" 
                            id="amount_paid" 
                            name="amount_paid" 
                            value="{{ old('amount_paid', $transaction->amount ?? 0) }}"
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                            required>
                     <p class="text-xs text-gray-500 mt-1">
-                        Maximum: ${{ number_format(max(0, $amountAfterDiscount - $otherTransactionsTotal), 2) }} (Remaining after other payments)
+                        @php
+                            $remainingBalance = max(0, $amountAfterDiscount - $otherTransactionsTotal);
+                            $currentTransactionAmount = $transaction->amount ?? 0;
+                            $maxAllowed = max($remainingBalance, $currentTransactionAmount);
+                        @endphp
+                        Maximum recommended: ${{ number_format($amountAfterDiscount, 2) }} (Total amount after discount)
+                        <br>
+                        Current transaction: ${{ number_format($currentTransactionAmount, 2) }}
                         <br>
                         <span class="text-blue-600">Total after edit: $<span id="total_after_edit">{{ number_format($otherTransactionsTotal + ($transaction->amount ?? 0), 2) }}</span></span>
                     </p>
@@ -113,11 +119,31 @@
                     const amountInput = document.getElementById('amount_paid');
                     const totalAfterEdit = document.getElementById('total_after_edit');
                     const otherTotal = {{ $otherTransactionsTotal }};
+                    const amountAfterDiscount = {{ $amountAfterDiscount }};
+                    
+                    // Remove any existing validation message
+                    let validationMsg = document.getElementById('amount-validation-msg');
+                    if (validationMsg) {
+                        validationMsg.remove();
+                    }
                     
                     amountInput.addEventListener('input', function() {
                         const newAmount = parseFloat(this.value) || 0;
                         const newTotal = otherTotal + newAmount;
                         totalAfterEdit.textContent = newTotal.toFixed(2);
+                        
+                        // Show warning if exceeds total, but don't prevent submission
+                        if (validationMsg) {
+                            validationMsg.remove();
+                        }
+                        
+                        if (newTotal > amountAfterDiscount) {
+                            validationMsg = document.createElement('p');
+                            validationMsg.id = 'amount-validation-msg';
+                            validationMsg.className = 'text-orange-600 text-xs mt-1';
+                            validationMsg.textContent = 'Warning: Total payments will exceed the amount after discount. This may create a credit balance.';
+                            amountInput.parentElement.appendChild(validationMsg);
+                        }
                     });
                 });
                 </script>

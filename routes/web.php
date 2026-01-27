@@ -162,6 +162,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('requests/{radiologyRequest}/payment', [App\Http\Controllers\RadiologyRequestController::class, 'showPayment'])->name('requests.payment');
         Route::post('requests/{radiologyRequest}/payment', [App\Http\Controllers\RadiologyRequestController::class, 'processPayment'])->name('requests.payment.process');
         Route::get('requests/{radiologyRequest}/pdf', [App\Http\Controllers\RadiologyRequestController::class, 'generatePdf'])->name('requests.pdf');
+        Route::get('requests/{radiologyRequest}/doctor-pdf', [App\Http\Controllers\RadiologyRequestController::class, 'generateDoctorPdf'])->name('requests.doctor-pdf');
         Route::get('requests/{radiologyRequest}/result-pdf', [App\Http\Controllers\RadiologyRequestController::class, 'generateResultPdf'])->name('requests.result-pdf');
         
         // Radiology Results Routes
@@ -317,7 +318,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('walk-in-sale/create', [App\Http\Controllers\PharmacistController::class, 'createWalkInSale'])->name('walk-in-sale.create');
         Route::post('walk-in-sale', [App\Http\Controllers\PharmacistController::class, 'processWalkInSale'])->name('walk-in-sale.store');
         Route::get('walk-in-sale/receipt', [App\Http\Controllers\PharmacistController::class, 'walkInReceipt'])->name('walk-in-receipt');
-        Route::get('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'viewWalkInSale'])->name('walk-in-sale.view');
+        Route::get('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'viewWalkInSale'])->name('walk-in-sale.view')->where('sale', '[0-9]+');
         Route::get('walk-in-sale/{sale}/edit', [App\Http\Controllers\PharmacistController::class, 'editWalkInSale'])->name('walk-in-sale.edit');
         Route::put('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'updateWalkInSale'])->name('walk-in-sale.update');
         Route::delete('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'deleteWalkInSale'])->name('walk-in-sale.delete');

@@ -168,8 +168,7 @@
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Payment Status <span class="text-red-500">*</span></label>
                             <select name="payment_status" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
-                                <option value="paid">Paid</option>
-                                <option value="unpaid">Unpaid</option>
+                                <option value="unpaid" selected>Unpaid</option>
                             </select>
                         </div>
                         <div>

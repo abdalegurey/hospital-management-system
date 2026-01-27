@@ -65,7 +65,7 @@
                         @foreach($typeAccounts as $account)
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4 whitespace-nowrap">
-                                <span class="text-sm font-mono text-gray-600">{{ $account->account_code ?? 'N/A' }}</span>
+                                <span class="text-sm font-mono text-gray-600">{{ $account->account_number ?? 'N/A' }}</span>
                             </td>
                             <td class="px-6 py-4">
                                 <div class="flex items-center">
@@ -77,8 +77,11 @@
                                 <span class="text-sm text-gray-600">{{ $account->description ?? '—' }}</span>
                             </td>
                             <td class="px-6 py-4 text-right">
-                                <span class="text-sm font-bold {{ $account->current_balance >= 0 ? 'text-green-600' : 'text-red-600' }}">
-                                    ${{ number_format(abs($account->current_balance), 2) }}
+                                @php
+                                    $displayBalance = $account->calculated_balance ?? $account->current_balance;
+                                @endphp
+                                <span class="text-sm font-bold {{ $displayBalance >= 0 ? 'text-green-600' : 'text-red-600' }}">
+                                    ${{ number_format(abs($displayBalance), 2) }}
                                 </span>
                             </td>
                             <td class="px-6 py-4 text-center">

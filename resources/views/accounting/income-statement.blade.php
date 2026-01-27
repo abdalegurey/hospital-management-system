@@ -73,12 +73,12 @@
                 <div class="mb-4">
                     <button onclick="toggleSection('income')" class="w-full flex items-center justify-between text-left py-2 hover:bg-gray-50 rounded px-2">
                         <span class="font-semibold text-gray-800">
-                            <span id="income-arrow">►</span> Income
+                            <span id="income-arrow">▼</span> Income
                         </span>
                         <span class="text-gray-600"></span>
                     </button>
                     
-                    <div id="income-section" class="hidden ml-6 mt-2 space-y-2">
+                    <div id="income-section" class="ml-6 mt-2 space-y-2">
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer" 
                              onclick="showAccountDetails('Revenue', 'Surgeries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
                             <span>Surgeries</span>

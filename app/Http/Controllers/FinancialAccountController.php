@@ -22,18 +22,183 @@ class FinancialAccountController extends Controller
     /**
      * Display a listing of accounts
      */
-    public function index()
+    public function index(Request $request)
     {
         $this->authorize('viewAny', FinancialAccount::class);
 
-        $accounts = FinancialAccount::with(['creator', 'updater'])
-            ->withCount('transactions')
-            ->orderBy('account_name')
-            ->get();
+        $query = FinancialAccount::with(['creator', 'updater'])
+            ->withCount('transactions');
 
-        // Calculate totals
-        $totalBalance = $accounts->where('status', 'active')->sum('current_balance');
-        $activeAccounts = $accounts->where('status', 'active')->count();
+        // Search functionality
+        if ($request->has('search') && !empty($request->search)) {
+            $searchTerm = $request->search;
+            $query->where(function($q) use ($searchTerm) {
+                $q->where('account_name', 'like', '%' . $searchTerm . '%')
+                  ->orWhere('account_number', 'like', '%' . $searchTerm . '%')
+                  ->orWhere('account_type', 'like', '%' . $searchTerm . '%')
+                  ->orWhere('account_category', 'like', '%' . $searchTerm . '%')
+                  ->orWhere('description', 'like', '%' . $searchTerm . '%');
+            });
+        }
+
+        // Filter by status if provided
+        if ($request->has('status') && !empty($request->status)) {
+            $query->where('status', $request->status);
+        }
+
+        // Filter by account category if provided
+        if ($request->has('category') && !empty($request->category)) {
+            $query->where('account_category', $request->category);
+        }
+
+        $accounts = $query->orderBy('account_name')->get();
+        
+        // For income accounts, calculate balances from service records (same as chart of accounts)
+        // This ensures balances show real data from actual services
+        $asOfDateTime = now()->endOfDay();
+        $startOfPeriod = now()->startOfYear()->startOfDay();
+        
+        // Calculate revenue from service records (accrual basis)
+        $appointmentRevenue = 0;
+        $appointments = \App\Models\Appointment::whereBetween('appointment_date', [$startOfPeriod, $asOfDateTime])
+            ->where(function($q) {
+                $q->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+                  ->orWhere(function($subQ) {
+                      $subQ->where('status', \App\Models\Appointment::STATUS_CANCELLED)
+                           ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
+                  });
+            })
+            ->get();
+        foreach ($appointments as $appointment) {
+            if ($appointment->is_free) continue;
+            $fee = floatval($appointment->consultation_fee ?? 0);
+            if ($fee <= 0 && $appointment->relationLoaded('doctor')) {
+                $fee = floatval($appointment->doctor->consultation_fee ?? 0);
+            }
+            if ($fee > 0) $appointmentRevenue += $fee;
+        }
+        
+        $labRevenue = 0;
+        $labRequests = \App\Models\LabRequest::whereBetween('created_at', [$startOfPeriod, $asOfDateTime])
+            ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
+            ->get();
+        foreach ($labRequests as $labRequest) {
+            $labRevenue += floatval($labRequest->total_amount ?? 0) - floatval($labRequest->discount ?? 0);
+        }
+        
+        $radiologyRevenue = 0;
+        $radiologyRequests = \App\Models\RadiologyRequest::whereBetween('created_at', [$startOfPeriod, $asOfDateTime])
+            ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
+            ->get();
+        foreach ($radiologyRequests as $radiologyRequest) {
+            $radiologyRevenue += floatval($radiologyRequest->total_amount ?? 0) - floatval($radiologyRequest->discount ?? 0);
+        }
+        
+        $surgeryRevenue = 0;
+        $surgeries = \App\Models\Surgery::whereBetween('surgery_date', [$startOfPeriod, $asOfDateTime])
+            ->whereNotIn('status', ['Cancelled', 'cancelled'])
+            ->get();
+        foreach ($surgeries as $surgery) {
+            $surgeryRevenue += floatval($surgery->surgery_cost ?? $surgery->price ?? 0) - floatval($surgery->discount ?? 0);
+        }
+        
+        $admissionRevenue = 0;
+        $admissions = \App\Models\Admission::whereBetween('admission_date', [$startOfPeriod, $asOfDateTime])->get();
+        $billingService = app(\App\Services\AdmissionBillingService::class);
+        foreach ($admissions as $admission) {
+            $billing = $billingService->calculateBill($admission);
+            $admissionRevenue += floatval($billing['total_amount'] ?? 0);
+        }
+        
+        $pharmacyRevenue = 0;
+        $pharmacySales = \App\Models\PharmacySale::where(function($query) use ($startOfPeriod, $asOfDateTime) {
+            $query->whereBetween('sold_at', [$startOfPeriod, $asOfDateTime])
+                  ->orWhereBetween('created_at', [$startOfPeriod, $asOfDateTime]);
+        })->get();
+        $pharmacyRevenue = $pharmacySales->sum('total_amount');
+        if (\Schema::hasTable('pharmacy_returns')) {
+            $pharmacyReturns = \App\Models\PharmacyReturn::where(function($query) use ($startOfPeriod, $asOfDateTime) {
+                $query->whereBetween('returned_at', [$startOfPeriod, $asOfDateTime])
+                      ->orWhereBetween('created_at', [$startOfPeriod, $asOfDateTime]);
+            })->get();
+            $pharmacyRevenue -= $pharmacyReturns->sum('total_amount');
+        }
+        
+        $emergencyRevenue = 0;
+        if (\Schema::hasTable('emergency_billings')) {
+            $emergencyBillings = \App\Models\EmergencyBilling::whereBetween('created_at', [$startOfPeriod, $asOfDateTime])->get();
+            foreach ($emergencyBillings as $billing) {
+                $emergencyRevenue += floatval($billing->total_amount ?? 0);
+            }
+        }
+        
+        // Calculate balances for income accounts from service records
+        $accounts = $accounts->map(function($account) use ($appointmentRevenue, $labRevenue, $radiologyRevenue, $surgeryRevenue, $admissionRevenue, $pharmacyRevenue, $emergencyRevenue, $asOfDateTime) {
+            if ($account->account_category === 'Income') {
+                $accountName = strtolower(trim($account->account_name));
+                $calculatedBalance = 0;
+                
+                if (stripos($accountName, 'surgery') !== false) {
+                    $calculatedBalance = $surgeryRevenue;
+                } elseif (stripos($accountName, 'appointment') !== false) {
+                    $calculatedBalance = $appointmentRevenue;
+                } elseif (stripos($accountName, 'laboratory') !== false || stripos($accountName, 'lab') !== false) {
+                    $calculatedBalance = $labRevenue;
+                } elseif (stripos($accountName, 'radiology') !== false) {
+                    $calculatedBalance = $radiologyRevenue;
+                } elseif (stripos($accountName, 'admission') !== false) {
+                    $calculatedBalance = $admissionRevenue;
+                } elseif (stripos($accountName, 'pharmacy') !== false) {
+                    $calculatedBalance = $pharmacyRevenue;
+                } elseif (stripos($accountName, 'emergency') !== false) {
+                    $calculatedBalance = $emergencyRevenue;
+                } elseif (stripos($accountName, 'other service') !== false) {
+                    $calculatedBalance = 0; // Always $0.00
+                } else {
+                    // For other income accounts, use current balance
+                    $calculatedBalance = $account->current_balance;
+                }
+                
+                // Store calculated balance for display
+                $account->display_balance = $calculatedBalance;
+            } else {
+                // For non-income accounts, use stored balance
+                $account->display_balance = $account->current_balance;
+            }
+            
+            return $account;
+        });
+
+        // Calculate totals (from all accounts, not just filtered)
+        $allAccounts = FinancialAccount::where('status', 'active')->get();
+        
+        // Recalculate totals including income accounts from service records
+        $allAccountsWithBalances = $allAccounts->map(function($account) use ($appointmentRevenue, $labRevenue, $radiologyRevenue, $surgeryRevenue, $admissionRevenue, $pharmacyRevenue, $emergencyRevenue) {
+            if ($account->account_category === 'Income') {
+                $accountName = strtolower(trim($account->account_name));
+                if (stripos($accountName, 'surgery') !== false) {
+                    return $surgeryRevenue;
+                } elseif (stripos($accountName, 'appointment') !== false) {
+                    return $appointmentRevenue;
+                } elseif (stripos($accountName, 'laboratory') !== false || stripos($accountName, 'lab') !== false) {
+                    return $labRevenue;
+                } elseif (stripos($accountName, 'radiology') !== false) {
+                    return $radiologyRevenue;
+                } elseif (stripos($accountName, 'admission') !== false) {
+                    return $admissionRevenue;
+                } elseif (stripos($accountName, 'pharmacy') !== false) {
+                    return $pharmacyRevenue;
+                } elseif (stripos($accountName, 'emergency') !== false) {
+                    return $emergencyRevenue;
+                } elseif (stripos($accountName, 'other service') !== false) {
+                    return 0;
+                }
+            }
+            return $account->current_balance;
+        });
+        
+        $totalBalance = $allAccountsWithBalances->sum();
+        $activeAccounts = $allAccounts->count();
 
         return view('financial-accounts.index', compact('accounts', 'totalBalance', 'activeAccounts'));
     }

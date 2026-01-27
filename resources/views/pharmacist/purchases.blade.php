@@ -129,7 +129,7 @@
 
     <!-- Search and Filters -->
     <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-        <form method="GET" action="{{ route('pharmacist.purchases') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <form method="GET" action="{{ route('pharmacist.purchases') }}" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">Search</label>
                 <input type="text" name="search" value="{{ request('search') }}" 
@@ -170,6 +170,19 @@
                             {{ $type->type_name }}
                         </option>
                     @endforeach
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Stock Type</label>
+                <select name="stock_type" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    <option value="">All Stock Types</option>
+                    <option value="purchased" {{ request('stock_type') == 'purchased' ? 'selected' : '' }}>
+                        🛒 Purchased Stock
+                    </option>
+                    <option value="opening" {{ request('stock_type') == 'opening' ? 'selected' : '' }}>
+                        📦 Opening Stock
+                    </option>
                 </select>
             </div>
 
