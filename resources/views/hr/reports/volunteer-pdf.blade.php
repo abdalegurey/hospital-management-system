@@ -236,7 +236,7 @@
     <table>
         <thead>
         <tr>
-            <th>Employee</th>
+            <th>Employee</th>  
             <th>Period</th>
             <th class="text-right">Amount</th>
             <th>Status</th>

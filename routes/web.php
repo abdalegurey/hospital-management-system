@@ -562,6 +562,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/balance-sheet/currency', [App\Http\Controllers\AccountingController::class, 'balanceSheetCurrency'])->name('balance-sheet.currency');
         Route::post('/accounts-receivable-details', [App\Http\Controllers\AccountingController::class, 'getAccountsReceivableDetails'])->name('accounts-receivable-details');
         Route::post('/accounts-payable-details', [App\Http\Controllers\AccountingController::class, 'getAccountsPayableDetails'])->name('accounts-payable-details');
+        Route::post('/current-liabilities-details', [App\Http\Controllers\AccountingController::class, 'getCurrentLiabilitiesDetails'])->name('current-liabilities-details');
         Route::post('/account-transactions', [App\Http\Controllers\AccountingController::class, 'getAccountTransactions'])->name('account-transactions');
         Route::get('/financial-accounts/{account}/transactions', [App\Http\Controllers\AccountingController::class, 'getFinancialAccountTransactions'])->name('financial-accounts.transactions');
         Route::post('/inventory-details', [App\Http\Controllers\AccountingController::class, 'getInventoryDetails'])->name('inventory-details');
