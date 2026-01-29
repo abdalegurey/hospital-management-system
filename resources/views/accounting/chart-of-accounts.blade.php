@@ -96,11 +96,18 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-center">
-                                <button onclick="showAccountDetails({{ $account->id }}, '{{ $account->account_name }}')" 
-                                        class="text-blue-600 hover:text-blue-800" 
-                                        title="View Transactions">
-                                    <i class="fas fa-eye"></i>
-                                </button>
+                                <div class="flex items-center justify-center gap-2">
+                                    <button onclick="showAccountDetails({{ $account->id }}, '{{ $account->account_name }}')" 
+                                            class="text-blue-600 hover:text-blue-800" 
+                                            title="View Transactions">
+                                        <i class="fas fa-eye"></i>
+                                    </button>
+                                    <a href="{{ route('financial-accounts.show', $account) }}" 
+                                       class="text-green-600 hover:text-green-800" 
+                                       title="View Full Details">
+                                        <i class="fas fa-external-link-alt"></i>
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                         @endforeach

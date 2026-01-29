@@ -19,11 +19,10 @@ class JournalEntryController extends Controller
         $query = JournalEntry::with(['creator', 'poster', 'items.account']);
 
         // Filter by status
-        if ($request->filled('status')) {
+        if ($request->filled('status') && $request->status !== 'all') {
             $query->where('status', $request->status);
-        } else {
-            $query->where('status', 'posted'); // Default to posted
         }
+        // If no status filter or status is 'all', show all entries
 
         // Search
         if ($request->filled('search')) {
@@ -63,7 +62,11 @@ class JournalEntryController extends Controller
             ->orderBy('account_name')
             ->get();
 
-        return view('accounting.journal-entries.create', compact('accounts'));
+        $partners = \App\Models\Partner::where('status', 'active')
+            ->orderBy('name')
+            ->get();
+
+        return view('accounting.journal-entries.create', compact('accounts', 'partners'));
     }
 
     /**
@@ -79,10 +82,48 @@ class JournalEntryController extends Controller
             'items' => 'required|array|min:2',
             'items.*.financial_account_id' => 'required|exists:financial_accounts,id',
             'items.*.partner' => 'nullable|string|max:255',
-            'items.*.label' => 'required|string|max:255',
-            'items.*.debit' => 'required|numeric|min:0',
-            'items.*.credit' => 'required|numeric|min:0',
+            'items.*.label' => 'nullable|string|max:255',
+            'items.*.debit' => 'nullable|numeric|min:0',
+            'items.*.credit' => 'nullable|numeric|min:0',
         ]);
+
+        // Filter out empty items (no account selected or both debit and credit are 0)
+        $validated['items'] = array_filter($validated['items'], function($item) {
+            $hasAccount = !empty($item['financial_account_id']);
+            $debit = floatval($item['debit'] ?? 0);
+            $credit = floatval($item['credit'] ?? 0);
+            return $hasAccount && ($debit > 0 || $credit > 0);
+        });
+        
+        // Re-index array after filtering
+        $validated['items'] = array_values($validated['items']);
+        
+        // Validate minimum items count after filtering
+        if (count($validated['items']) < 2) {
+            return back()->withErrors([
+                'items' => 'At least 2 valid journal items are required. Each item must have an account and either a debit or credit amount.',
+            ])->withInput();
+        }
+        
+        // Custom validation: Each item must have either debit OR credit (not both, at least one)
+        foreach ($validated['items'] as $index => $item) {
+            $debit = floatval($item['debit'] ?? 0);
+            $credit = floatval($item['credit'] ?? 0);
+            
+            if ($debit == 0 && $credit == 0) {
+                return back()->withErrors([
+                    "items.{$index}.debit" => 'Either debit or credit must be provided for this line item.',
+                    "items.{$index}.credit" => 'Either debit or credit must be provided for this line item.',
+                ])->withInput();
+            }
+            
+            if ($debit > 0 && $credit > 0) {
+                return back()->withErrors([
+                    "items.{$index}.debit" => 'Each line item must have either debit OR credit, not both.',
+                    "items.{$index}.credit" => 'Each line item must have either debit OR credit, not both.',
+                ])->withInput();
+            }
+        }
 
         DB::beginTransaction();
         try {
@@ -157,16 +198,21 @@ class JournalEntryController extends Controller
      */
     public function edit(JournalEntry $journalEntry)
     {
-        if ($journalEntry->status === 'posted') {
-            return back()->with('error', 'Cannot edit posted journal entries.');
-        }
-
         $journalEntry->load('items');
         $accounts = FinancialAccount::where('status', 'active')
             ->orderBy('account_name')
             ->get();
 
-        return view('accounting.journal-entries.edit', compact('journalEntry', 'accounts'));
+        $partners = \App\Models\Partner::where('status', 'active')
+            ->orderBy('name')
+            ->get();
+
+        // Show warning if entry is posted
+        if ($journalEntry->status === 'posted') {
+            session()->flash('warning', '⚠️ This journal entry is posted. Editing will require re-posting to update the Balance Sheet and Income Statement.');
+        }
+
+        return view('accounting.journal-entries.edit', compact('journalEntry', 'accounts', 'partners'));
     }
 
     /**
@@ -174,8 +220,41 @@ class JournalEntryController extends Controller
      */
     public function update(Request $request, JournalEntry $journalEntry)
     {
-        if ($journalEntry->status === 'posted') {
-            return back()->with('error', 'Cannot update posted journal entries.');
+        // Allow updating posted entries, but change status back to draft
+        $wasPosted = $journalEntry->status === 'posted';
+        
+        if ($wasPosted) {
+            // Unpost the entry by reversing the financial transactions
+            // Reverse account balances
+            foreach ($journalEntry->items as $item) {
+                $account = $item->account;
+                
+                // Reverse the balance changes made during posting
+                if (in_array($account->account_category, ['Asset', 'Expense'])) {
+                    if ($item->debit > 0) {
+                        $account->decrement('current_balance', $item->debit);
+                    } else {
+                        $account->increment('current_balance', $item->credit);
+                    }
+                } else {
+                    // Liability, Equity, Income
+                    if ($item->credit > 0) {
+                        $account->decrement('current_balance', $item->credit);
+                    } else {
+                        $account->increment('current_balance', $item->debit);
+                    }
+                }
+            }
+            
+            // Delete financial transactions created during posting
+            \App\Models\FinancialTransaction::where('source_type', \App\Models\JournalEntry::class)
+                ->where('source_id', $journalEntry->id)
+                ->delete();
+            
+            // Change status to draft
+            $journalEntry->status = 'draft';
+            $journalEntry->posted_by = null;
+            $journalEntry->posted_at = null;
         }
 
         $validated = $request->validate([
@@ -186,10 +265,48 @@ class JournalEntryController extends Controller
             'items' => 'required|array|min:2',
             'items.*.financial_account_id' => 'required|exists:financial_accounts,id',
             'items.*.partner' => 'nullable|string|max:255',
-            'items.*.label' => 'required|string|max:255',
-            'items.*.debit' => 'required|numeric|min:0',
-            'items.*.credit' => 'required|numeric|min:0',
+            'items.*.label' => 'nullable|string|max:255',
+            'items.*.debit' => 'nullable|numeric|min:0',
+            'items.*.credit' => 'nullable|numeric|min:0',
         ]);
+
+        // Filter out empty items (no account selected or both debit and credit are 0)
+        $validated['items'] = array_filter($validated['items'], function($item) {
+            $hasAccount = !empty($item['financial_account_id']);
+            $debit = floatval($item['debit'] ?? 0);
+            $credit = floatval($item['credit'] ?? 0);
+            return $hasAccount && ($debit > 0 || $credit > 0);
+        });
+        
+        // Re-index array after filtering
+        $validated['items'] = array_values($validated['items']);
+        
+        // Validate minimum items count after filtering
+        if (count($validated['items']) < 2) {
+            return back()->withErrors([
+                'items' => 'At least 2 valid journal items are required. Each item must have an account and either a debit or credit amount.',
+            ])->withInput();
+        }
+        
+        // Custom validation: Each item must have either debit OR credit (not both, at least one)
+        foreach ($validated['items'] as $index => $item) {
+            $debit = floatval($item['debit'] ?? 0);
+            $credit = floatval($item['credit'] ?? 0);
+            
+            if ($debit == 0 && $credit == 0) {
+                return back()->withErrors([
+                    "items.{$index}.debit" => 'Either debit or credit must be provided for this line item.',
+                    "items.{$index}.credit" => 'Either debit or credit must be provided for this line item.',
+                ])->withInput();
+            }
+            
+            if ($debit > 0 && $credit > 0) {
+                return back()->withErrors([
+                    "items.{$index}.debit" => 'Each line item must have either debit OR credit, not both.',
+                    "items.{$index}.credit" => 'Each line item must have either debit OR credit, not both.',
+                ])->withInput();
+            }
+        }
 
         DB::beginTransaction();
         try {
@@ -241,8 +358,13 @@ class JournalEntryController extends Controller
 
             DB::commit();
 
+            $message = '✅ Journal entry updated successfully!';
+            if ($wasPosted) {
+                $message .= ' The entry has been unposted and needs to be re-posted to update the Balance Sheet and Income Statement.';
+            }
+
             return redirect()->route('accounting.journal-entries.show', $journalEntry)
-                ->with('success', '✅ Journal entry updated successfully!');
+                ->with('success', $message);
 
         } catch (\Exception $e) {
             DB::rollBack();

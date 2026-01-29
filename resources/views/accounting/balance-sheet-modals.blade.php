@@ -57,34 +57,31 @@
                 <i class="fas fa-times"></i>
             </button>
         </div>
+        <div class="mb-4">
+            <p class="text-sm text-gray-600">Current Balance: <span id="apCurrentBalance" class="font-bold font-mono text-green-600">$0.00</span></p>
+        </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-gray-50">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Supplier/Vendor</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Total Amount</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Paid</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Balance</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Balance</th>
                     </tr>
                 </thead>
                 <tbody id="accountsPayableTableBody" class="bg-white divide-y divide-gray-200">
                     <tr>
-                        <td colspan="9" class="text-center py-4">Loading...</td>
+                        <td colspan="5" class="text-center py-4">Loading...</td>
                     </tr>
                 </tbody>
                 <tfoot class="bg-gray-50">
                     <tr>
-                        <td colspan="4" class="px-6 py-3 text-right font-bold">Total:</td>
-                        <td id="apTotalAmount" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
-                        <td id="apTotalPaid" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
-                        <td id="apTotalBalance" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
-                        <td id="apTotalDebit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
-                        <td id="apTotalCredit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                        <td colspan="2" class="px-6 py-3 text-right font-bold">Total:</td>
+                        <td id="apTotalDebit" class="px-6 py-3 text-right font-bold font-mono text-blue-600">$0.00</td>
+                        <td id="apTotalCredit" class="px-6 py-3 text-right font-bold font-mono text-purple-600">$0.00</td>
+                        <td id="apTotalBalance" class="px-6 py-3 text-right font-bold font-mono text-green-600">$0.00</td>
                     </tr>
                 </tfoot>
             </table>

@@ -32,6 +32,19 @@
                 </p>
             </div>
             <div class="flex gap-3">
+                <a href="{{ route('accounting.income-statement', array_merge(request()->all(), ['export' => 'pdf', 'view' => 'true'])) }}" 
+                   class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+                   target="_blank">
+                    <i class="fas fa-eye mr-2"></i>View PDF
+                </a>
+                <a href="{{ route('accounting.income-statement', array_merge(request()->all(), ['export' => 'pdf'])) }}" 
+                   class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
+                    <i class="fas fa-file-pdf mr-2"></i>Export PDF
+                </a>
+                <a href="{{ route('accounting.income-statement', array_merge(request()->all(), ['export' => 'excel'])) }}" 
+                   class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                    <i class="fas fa-file-excel mr-2"></i>Export Excel
+                </a>
                 <a href="{{ route('accounting.dashboard') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
                     <i class="fas fa-arrow-left mr-2"></i>Back
                 </a>
@@ -146,44 +159,8 @@
                     </button>
                     
                     <div id="expense-section" class="ml-6 mt-2 space-y-2">
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'General Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>General Expenses</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['expenses'], 2) }}</span>
-                        </div>
-                        @if($incomeStatement['operating_expenses']['breakdown']['salaries'] > 0)
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'Salaries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Salaries & Wages</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['salaries'], 2) }}</span>
-                        </div>
-                        @endif
-                        @if($incomeStatement['operating_expenses']['breakdown']['supplier_payments'] > 0)
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'Supplier Payments', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Supplier Payments</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['supplier_payments'], 2) }}</span>
-                        </div>
-                        @endif
-                        @if($incomeStatement['operating_expenses']['depreciation'] > 0)
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'Depreciation', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Depreciation</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['depreciation'], 2) }}</span>
-                        </div>
-                        @endif
-                        @if($incomeStatement['operating_expenses']['breakdown']['other'] > 0)
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'Other Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Other Expenses</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['other'], 2) }}</span>
-                        </div>
-                        @endif
-                        
-                        <!-- Chart of Accounts Expense Accounts -->
+                        <!-- Chart of Accounts Expense Accounts Only -->
                         @if(isset($incomeStatement['operating_expenses']['expense_accounts']) && $incomeStatement['operating_expenses']['expense_accounts']->count() > 0)
-                        <div class="mt-4 pt-4 border-t border-gray-300">
-                            <div class="text-xs font-semibold text-gray-500 uppercase mb-2">Chart of Accounts - Expenses</div>
                             @foreach($incomeStatement['operating_expenses']['expense_accounts'] as $expenseAccount)
                             <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                                  onclick="showAccountTransactions({{ $expenseAccount['id'] }}, '{{ $expenseAccount['account_name'] }}', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
@@ -196,14 +173,15 @@
                                 <span class="font-mono text-red-600">-${{ number_format(abs($expenseAccount['balance']), 2) }}</span>
                             </div>
                             @endforeach
-                        </div>
+                        @else
+                            <div class="text-gray-500 text-sm py-2">No expenses recorded</div>
                         @endif
                     </div>
                     
                     <!-- Total Expense -->
                     <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mt-2">
                         <span>Total Expense</span>
-                        <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['total'], 2) }}</span>
+                        <span class="font-mono text-red-600">-${{ number_format(abs($incomeStatement['operating_expenses']['expense_accounts']->sum('balance')), 2) }}</span>
                     </div>
                 </div>
                 
@@ -322,12 +300,16 @@ function showAccountTransactions(accountId, accountName, startDate, endDate) {
             data.transactions.forEach(transaction => {
                 const row = document.createElement('tr');
                 row.className = 'hover:bg-gray-50';
+                // Use 'date' or 'transaction_date' field
+                const transactionDate = transaction.date || transaction.transaction_date || '';
+                // Use 'reference' or 'transaction_number' field
+                const reference = transaction.reference || transaction.transaction_number || '';
                 row.innerHTML = `
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.transaction_date || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transactionDate}</td>
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.description || ''}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${transaction.transaction_number || ''}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${transaction.debit ? '$' + parseFloat(transaction.debit).toFixed(2) : '$0.00'}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${transaction.credit ? '$' + parseFloat(transaction.credit).toFixed(2) : '$0.00'}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${reference}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.debit > 0 ? 'text-red-600' : ''}">${transaction.debit ? '$' + parseFloat(transaction.debit).toFixed(2) : '$0.00'}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.credit > 0 ? 'text-green-600' : ''}">${transaction.credit ? '$' + parseFloat(transaction.credit).toFixed(2) : '$0.00'}</td>
                 `;
                 tbody.appendChild(row);
                 totalDebitAmount += parseFloat(transaction.debit || 0);

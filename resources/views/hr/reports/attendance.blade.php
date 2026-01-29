@@ -42,6 +42,9 @@
                         <i class="fas fa-filter mr-2"></i>Generate Report
                     </button>
                     @if(request()->has('start_date'))
+                        <a href="{{ route('hr.reports.attendance', array_merge(request()->all(), ['export' => 'pdf', 'view' => 'pdf'])) }}" target="_blank" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                            <i class="fas fa-eye mr-2"></i>View PDF
+                        </a>
                         <a href="{{ route('hr.reports.attendance', array_merge(request()->all(), ['export' => 'pdf'])) }}" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
                             <i class="fas fa-file-pdf mr-2"></i>Export PDF
                         </a>

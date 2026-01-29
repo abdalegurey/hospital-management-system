@@ -76,7 +76,31 @@ class JournalEntry extends Model
         }
 
         \DB::transaction(function () {
+            // Generate unique transaction numbers for all items before creating them
+            // This prevents duplicate transaction numbers when creating multiple records
+            $itemCount = $this->items->count();
+            $transactionNumbers = [];
+            
+            // Get the latest transaction number for this year
+            $latestTransaction = \App\Models\FinancialTransaction::withTrashed()
+                ->where('transaction_number', 'like', 'TXN-' . date('Y') . '-%')
+                ->orderByRaw('CAST(SUBSTRING(transaction_number, -6) AS UNSIGNED) DESC')
+                ->lockForUpdate()
+                ->first();
+            
+            $startNumber = 1;
+            if ($latestTransaction && $latestTransaction->transaction_number) {
+                $lastNumber = (int) substr($latestTransaction->transaction_number, -6);
+                $startNumber = $lastNumber + 1;
+            }
+            
+            // Generate transaction numbers for all items
+            for ($i = 0; $i < $itemCount; $i++) {
+                $transactionNumbers[] = 'TXN-' . date('Y') . '-' . str_pad($startNumber + $i, 6, '0', STR_PAD_LEFT);
+            }
+            
             // Create financial transactions for each item
+            $itemIndex = 0;
             foreach ($this->items as $item) {
                 $account = $item->account;
                 $amount = $item->debit > 0 ? $item->debit : $item->credit;
@@ -107,20 +131,23 @@ class JournalEntry extends Model
                 $account->refresh();
                 $newBalance = $account->current_balance;
 
-                // Create financial transaction record
+                // Create financial transaction record with pre-generated transaction number
                 FinancialTransaction::create([
+                    'transaction_number' => $transactionNumbers[$itemIndex],
                     'financial_account_id' => $item->financial_account_id,
                     'transaction_type' => $item->debit > 0 ? 'income' : 'expense',
                     'amount' => $amount,
                     'previous_balance' => $previousBalance,
                     'new_balance' => $newBalance,
                     'transaction_date' => $this->accounting_date,
-                    'description' => $item->label . ($item->partner ? ' - ' . $item->partner : '') . ' (Journal: ' . $this->entry_number . ')',
+                    'description' => ($item->label ?? '') . ($item->partner ? ' - ' . $item->partner : '') . ' (Journal: ' . $this->entry_number . ')',
                     'source_type' => self::class,
                     'source_id' => $this->id,
                     'created_by' => auth()->id(),
                     'status' => 'completed',
                 ]);
+                
+                $itemIndex++;
             }
 
             $this->update([

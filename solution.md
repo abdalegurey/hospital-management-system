@@ -286,3 +286,4 @@ If errors persist after fixing the format:
 - ✅ Excel contains: Product/Medicine details only
 - ✅ Required: Medicine Type (Pharmacy) or Unit Type (Supermarket)
 
+

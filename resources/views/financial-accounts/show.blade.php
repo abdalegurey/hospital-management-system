@@ -128,6 +128,70 @@
             </form>
         </div>
 
+        <!-- Journal Entries Section -->
+        @if(isset($journalEntries) && $journalEntries->count() > 0)
+        <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+            <div class="p-4 border-b border-gray-200">
+                <h2 class="text-xl font-bold">Journal Entries</h2>
+                <p class="text-sm text-gray-600 mt-1">Posted journal entries that include this account</p>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Entry Number</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Reference</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Partner</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Label</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Debit</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Credit</th>
+                            <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @foreach($journalEntries as $entry)
+                            @foreach($entry->items as $item)
+                            <tr class="hover:bg-gray-50">
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                    {{ $entry->accounting_date->format('M d, Y') }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                    <a href="{{ route('accounting.journal-entries.show', $entry) }}" class="text-blue-600 hover:text-blue-800 font-semibold">
+                                        {{ $entry->entry_number }}
+                                    </a>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                    {{ $entry->reference ?? '—' }}
+                                </td>
+                                <td class="px-6 py-4 text-sm text-gray-600">
+                                    {{ $item->partner ?? '—' }}
+                                </td>
+                                <td class="px-6 py-4 text-sm text-gray-900">
+                                    {{ $item->label }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono {{ $item->debit > 0 ? 'text-blue-600 font-semibold' : 'text-gray-400' }}">
+                                    {{ $item->debit > 0 ? '$' . number_format($item->debit, 2) : '—' }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono {{ $item->credit > 0 ? 'text-red-600 font-semibold' : 'text-gray-400' }}">
+                                    {{ $item->credit > 0 ? '$' . number_format($item->credit, 2) : '—' }}
+                                </td>
+                                <td class="px-6 py-4 text-center">
+                                    <a href="{{ route('accounting.journal-entries.show', $entry) }}" 
+                                       class="text-blue-600 hover:text-blue-800" 
+                                       title="View Full Entry">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+                                </td>
+                            </tr>
+                            @endforeach
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        @endif
+
         <!-- Transactions Table -->
         <div class="bg-white rounded-lg shadow overflow-hidden">
             <div class="p-4 border-b border-gray-200">

@@ -107,6 +107,7 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Employee</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Period</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Salary</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Amount</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Approval Status</th>
@@ -143,6 +144,30 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 {{ $salary->employee->employment_type ?? 'Salary' }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right font-mono">
+                                @php
+                                    $baseSalary = null;
+                                    if ($salary->employee) {
+                                        $employmentType = $salary->employee->employment_type ?? 'Salary';
+                                        if ($employmentType === 'Salary') {
+                                            $baseSalary = $salary->employee->salary ?? $salary->employee->salary_amount ?? null;
+                                        } elseif ($employmentType === 'Volunteer') {
+                                            $baseSalary = $salary->employee->volunteer_amount ?? null;
+                                        }
+                                    }
+                                    // Fallback: check if salary_amount or volunteer_amount is set directly on the salary object
+                                    if ($baseSalary === null && isset($salary->salary_amount)) {
+                                        $baseSalary = $salary->salary_amount;
+                                    } elseif ($baseSalary === null && isset($salary->volunteer_amount)) {
+                                        $baseSalary = $salary->volunteer_amount;
+                                    }
+                                @endphp
+                                @if($baseSalary !== null && $baseSalary > 0)
+                                    ${{ number_format($baseSalary, 2) }}
+                                @else
+                                    <span class="text-gray-400">N/A</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right font-mono">
                                 @if(isset($salary->type) && $salary->type === 'missing')
@@ -254,7 +279,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-4 text-center text-gray-500">
+                            <td colspan="10" class="px-6 py-4 text-center text-gray-500">
                                 No salary records found.
                             </td>
                         </tr>

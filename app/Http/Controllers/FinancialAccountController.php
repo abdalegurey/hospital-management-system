@@ -220,57 +220,93 @@ class FinancialAccountController extends Controller
     {
         $this->authorize('create', FinancialAccount::class);
 
-        $validated = $request->validate([
-            'account_name' => 'required|string|max:255|unique:financial_accounts,account_name',
-            'account_number' => 'nullable|string|max:255|unique:financial_accounts,account_number',
-            'account_type' => 'required|in:Receivable,Bank and Cash,Current Assets,Non-current Assets,Prepayments,Fixed Assets,Payable,Credit Card,Current Liability,Non-current Liability,Equity,Current Year Earnings,Income,Other Income,Expenses,Other Expenses,Depreciation,Cost of Revenue,Off-Balance Sheet',
-            'account_category' => 'required|in:Asset,Liability,Equity,Income,Expense',
-            'opening_balance' => 'required|numeric|min:0',
-            'currency' => 'required|string|max:10',
-            'description' => 'nullable|string',
-            'status' => 'required|in:active,inactive,closed',
-        ]);
-
-        $account = FinancialAccount::create([
-            'account_name' => $validated['account_name'],
-            'account_number' => $validated['account_number'] ?? null,
-            'account_type' => $validated['account_type'],
-            'account_category' => $validated['account_category'],
-            'current_balance' => 0, // Start at 0, transaction will set it correctly
-            'opening_balance' => $validated['opening_balance'],
-            'currency' => $validated['currency'],
-            'description' => $validated['description'] ?? null,
-            'status' => $validated['status'],
-            'created_by' => Auth::id(),
-        ]);
-
-        // Record opening balance as initial transaction if > 0
-        // For opening balance, we need to set the balance directly, not increment it
-        if ($validated['opening_balance'] > 0) {
-            // Create the transaction record
-            $transaction = \App\Models\FinancialTransaction::create([
-                'financial_account_id' => $account->id,
-                'transaction_type' => 'income',
-                'source_type' => 'App\\Models\\FinancialAccount',
-                'source_id' => $account->id,
-                'amount' => $validated['opening_balance'],
-                'previous_balance' => 0,
-                'new_balance' => $validated['opening_balance'],
-                'transaction_date' => now(),
-                'description' => 'Opening Balance',
-                'status' => 'completed',
-                'created_by' => Auth::id(),
+        try {
+            $validated = $request->validate([
+                'account_name' => 'required|string|max:255|unique:financial_accounts,account_name',
+                'account_number' => 'nullable|string|max:255|unique:financial_accounts,account_number',
+                'account_type' => 'required|in:Receivable,Bank and Cash,Current Assets,Non-current Assets,Prepayments,Fixed Assets,Payable,Credit Card,Current Liability,Non-current Liability,Equity,Current Year Earnings,Income,Other Income,Expenses,Other Expenses,Depreciation,Cost of Revenue,Off-Balance Sheet',
+                'account_category' => 'required|in:Asset,Liability,Equity,Income,Expense',
+                'opening_balance' => 'required|numeric|min:0',
+                'currency' => 'required|string|max:10',
+                'description' => 'nullable|string',
+                'status' => 'required|in:active,inactive,closed',
             ]);
-            
-            // Set the balance directly to opening_balance (don't increment)
-            $account->update(['current_balance' => $validated['opening_balance']]);
-        } else {
-            // If opening balance is 0, ensure current_balance is also 0
-            $account->update(['current_balance' => 0]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            // If AJAX request, return JSON with validation errors
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => $e->errors()
+                ], 422);
+            }
+            throw $e;
         }
 
-        return redirect()->route('financial-accounts.show', $account)
-            ->with('success', '✅ Financial account created successfully!');
+        try {
+            $account = FinancialAccount::create([
+                'account_name' => $validated['account_name'],
+                'account_number' => $validated['account_number'] ?? null,
+                'account_type' => $validated['account_type'],
+                'account_category' => $validated['account_category'],
+                'current_balance' => 0, // Start at 0, transaction will set it correctly
+                'opening_balance' => $validated['opening_balance'],
+                'currency' => $validated['currency'],
+                'description' => $validated['description'] ?? null,
+                'status' => $validated['status'],
+                'created_by' => Auth::id(),
+            ]);
+
+            // Record opening balance as initial transaction if > 0
+            // For opening balance, we need to set the balance directly, not increment it
+            if ($validated['opening_balance'] > 0) {
+                // Create the transaction record
+                $transaction = \App\Models\FinancialTransaction::create([
+                    'financial_account_id' => $account->id,
+                    'transaction_type' => 'income',
+                    'source_type' => 'App\\Models\\FinancialAccount',
+                    'source_id' => $account->id,
+                    'amount' => $validated['opening_balance'],
+                    'previous_balance' => 0,
+                    'new_balance' => $validated['opening_balance'],
+                    'transaction_date' => now(),
+                    'description' => 'Opening Balance',
+                    'status' => 'completed',
+                    'created_by' => Auth::id(),
+                ]);
+                
+                // Set the balance directly to opening_balance (don't increment)
+                $account->update(['current_balance' => $validated['opening_balance']]);
+            } else {
+                // If opening balance is 0, ensure current_balance is also 0
+                $account->update(['current_balance' => 0]);
+            }
+
+            // If AJAX request, return JSON response
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Financial account created successfully!',
+                    'account' => [
+                        'id' => $account->id,
+                        'account_name' => $account->account_name,
+                        'account_number' => $account->account_number,
+                    ]
+                ]);
+            }
+
+            return redirect()->route('financial-accounts.show', $account)
+                ->with('success', '✅ Financial account created successfully!');
+        } catch (\Exception $e) {
+            // If AJAX request, return JSON error
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Failed to create account: ' . $e->getMessage()
+                ], 500);
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -322,6 +358,27 @@ class FinancialAccountController extends Controller
             $sourceType
         );
 
+        // Get journal entries that include this account
+        $journalEntriesQuery = \App\Models\JournalEntry::where('status', 'posted')
+            ->whereHas('items', function($q) use ($account) {
+                $q->where('financial_account_id', $account->id);
+            })
+            ->with(['items' => function($q) use ($account) {
+                $q->where('financial_account_id', $account->id);
+            }, 'items.account', 'creator'])
+            ->orderBy('accounting_date', 'desc')
+            ->orderBy('id', 'desc');
+
+        // Apply date filters if provided
+        if ($startDate) {
+            $journalEntriesQuery->where('accounting_date', '>=', $startDate);
+        }
+        if ($endDate) {
+            $journalEntriesQuery->where('accounting_date', '<=', $endDate);
+        }
+
+        $journalEntries = $journalEntriesQuery->get();
+
         // Calculate statistics
         $totalIncome = $account->getTotalIncome();
         $totalExpenses = $account->getTotalExpenses();
@@ -330,6 +387,7 @@ class FinancialAccountController extends Controller
         return view('financial-accounts.show', compact(
             'account',
             'transactions',
+            'journalEntries',
             'totalIncome',
             'totalExpenses',
             'netBalance'

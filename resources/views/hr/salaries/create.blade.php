@@ -88,23 +88,58 @@
         const employeeSelect = document.querySelector('select[name="employee_id"]');
         const salaryField = document.getElementById('salary-amount-field');
         const volunteerField = document.getElementById('volunteer-amount-field');
+        const salaryInput = salaryField.querySelector('input');
+        const volunteerInput = volunteerField.querySelector('input');
+        
+        // Store employee data for quick lookup
+        @php
+            $employeeDataArray = [];
+            foreach($employees as $emp) {
+                $employeeDataArray[$emp->id] = [
+                    'employment_type' => $emp->employment_type ?? 'Salary',
+                    'volunteer_amount' => $emp->volunteer_amount ?? null,
+                    'salary' => $emp->salary ?? null,
+                ];
+            }
+        @endphp
+        const employeeData = @json($employeeDataArray);
 
-        employeeSelect.addEventListener('change', function() {
-            const selectedOption = this.options[this.selectedIndex];
-            const text = selectedOption.text;
+        function updateFields(employeeId) {
+            const employee = employeeData[employeeId];
+            if (!employee) return;
             
-            if (text.includes('Salary')) {
+            if (employee.employment_type === 'Salary') {
                 salaryField.style.display = 'block';
                 volunteerField.style.display = 'none';
-                salaryField.querySelector('input').required = true;
-                volunteerField.querySelector('input').required = false;
-            } else if (text.includes('Volunteer')) {
+                salaryInput.required = true;
+                volunteerInput.required = false;
+                // Pre-populate salary if available
+                if (employee.salary && !salaryInput.value) {
+                    salaryInput.value = employee.salary;
+                }
+            } else if (employee.employment_type === 'Volunteer') {
                 salaryField.style.display = 'none';
                 volunteerField.style.display = 'block';
-                salaryField.querySelector('input').required = false;
-                volunteerField.querySelector('input').required = true;
+                salaryInput.required = false;
+                volunteerInput.required = true;
+                // Pre-populate volunteer_amount if available
+                if (employee.volunteer_amount && !volunteerInput.value) {
+                    volunteerInput.value = employee.volunteer_amount;
+                }
+            }
+        }
+
+        employeeSelect.addEventListener('change', function() {
+            const employeeId = this.value;
+            if (employeeId) {
+                updateFields(employeeId);
             }
         });
+        
+        // Initialize fields if employee is pre-selected
+        if (employeeSelect.value) {
+            updateFields(employeeSelect.value);
+        }
     });
 </script>
 @endsection

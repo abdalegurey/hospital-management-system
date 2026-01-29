@@ -133,12 +133,114 @@ class AccountingController extends Controller
             }
         }
 
+        // Calculate Accounts Receivable using PatientDebtService (same as balance sheet)
+        // This ensures Chart of Accounts Receivable matches Accounts Receivable Details modal
+        $debtService = new \App\Services\PatientDebtService();
+        $totalAccountsReceivable = $debtService->getTotalOutstandingBalance([
+            'date_to' => $asOfDate, // Filter by date up to chart of accounts date
+        ]);
+        
+        // Also include journal entries affecting Receivable accounts
+        // This ensures Chart of Accounts Receivables matches Balance Sheet Receivables
+        $receivableAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Receivable')
+            ->pluck('id');
+        
+        if ($receivableAccountIds->count() > 0) {
+            $journalEntries = \App\Models\JournalEntryItem::whereIn('financial_account_id', $receivableAccountIds)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Receivable accounts (assets): Debit increases, Credit decreases
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalBalance = $journalDebit - $journalCredit;
+            
+            // Add journal entry balance to total Accounts Receivable
+            $totalAccountsReceivable += $journalBalance;
+        }
+        
+        // Get all Receivable accounts to determine how to distribute the balance
+        $receivableAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Receivable')
+            ->get();
+        
+        // Find the main "Account Receivable" account (if exists)
+        $mainReceivableAccount = $receivableAccounts->first(function($acc) {
+            $name = strtolower(trim($acc->account_name));
+            return stripos($name, 'account receivable') !== false && stripos($name, 'bills') === false;
+        });
+        
+        // Calculate Accounts Payable using same logic as balance sheet
+        // This ensures Chart of Accounts Payable matches Balance Sheet Payables
+        $totalAccountsPayable = 0;
+        
+        // Supplier Payables (from Supplier model)
+        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
+        foreach ($suppliers as $supplier) {
+            $supplier->updateBalance(); // Ensure balance is up to date
+            $balance = (float)($supplier->balance ?? 0);
+            if ($balance > 0) {
+                $totalAccountsPayable += $balance;
+            }
+        }
+        
+        // Payable Invoices (Hospital Payable)
+        if (\Schema::hasTable('payable_invoices')) {
+            $payableInvoices = \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])
+                ->whereDate('invoice_date', '<=', $asOfDateTime)
+                ->get();
+            foreach ($payableInvoices as $invoice) {
+                $balance = (float)($invoice->remaining_balance ?? ($invoice->total_amount - $invoice->amount_paid));
+                if ($balance > 0) {
+                    $totalAccountsPayable += $balance;
+                }
+            }
+        }
+        
+        // Also include journal entries affecting Payable accounts
+        // Get all Payable accounts to calculate journal entry balances
+        $payableAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Payable')
+            ->pluck('id');
+        
+        if ($payableAccountIds->count() > 0) {
+            $journalEntries = \App\Models\JournalEntryItem::whereIn('financial_account_id', $payableAccountIds)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Payable accounts (liabilities): Credit increases, Debit decreases
+            $journalCredit = $journalEntries->sum('credit');
+            $journalDebit = $journalEntries->sum('debit');
+            $journalBalance = $journalCredit - $journalDebit;
+            
+            // Add journal entry balance to total Accounts Payable
+            $totalAccountsPayable += $journalBalance;
+        }
+        
+        // Get all Payable accounts to determine how to distribute the balance
+        $payableAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Payable')
+            ->get();
+        
+        // Find the main "Account Payable" account (if exists)
+        $mainPayableAccount = $payableAccounts->first(function($acc) {
+            $name = strtolower(trim($acc->account_name));
+            return stripos($name, 'account payable') !== false;
+        });
+        
         // Get all active financial accounts grouped by account type
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
             ->orderBy('account_type')
             ->orderBy('account_name')
             ->get()
-            ->map(function($account) use ($asOfDateTime, $appointmentRevenue, $labRevenue, $radiologyRevenue, $surgeryRevenue, $admissionRevenue, $pharmacyRevenue, $emergencyRevenue) {
+            ->map(function($account) use ($asOfDateTime, $appointmentRevenue, $labRevenue, $radiologyRevenue, $surgeryRevenue, $admissionRevenue, $pharmacyRevenue, $emergencyRevenue, $totalAccountsReceivable, $mainReceivableAccount, $totalAccountsPayable, $mainPayableAccount) {
                 // For income accounts, calculate balance from service records (same as income statement)
                 if ($account->account_category === 'Income') {
                     $accountName = strtolower(trim($account->account_name));
@@ -212,8 +314,117 @@ class AccountingController extends Controller
                     
                     // Override current_balance with calculated balance for display
                     $account->calculated_balance = $calculatedBalance;
+                } elseif ($account->account_type === 'Receivable') {
+                    // For Receivable accounts, use Accounts Receivable from PatientDebtService
+                    // Assign total Accounts Receivable to the main "Account Receivable" account
+                    // Other Receivable accounts (like "Bills to receive") show 0
+                    if ($mainReceivableAccount && $account->id === $mainReceivableAccount->id) {
+                        // Main Account Receivable gets the full balance
+                        $account->calculated_balance = $totalAccountsReceivable;
+                    } else {
+                        // Other Receivable accounts show 0 (all receivables are in main account)
+                        $account->calculated_balance = 0;
+                    }
+                } elseif ($account->account_type === 'Payable') {
+                    // For Payable accounts, use Accounts Payable from Supplier and PayableInvoice models
+                    // Assign total Accounts Payable to the main "Account Payable" account
+                    if ($mainPayableAccount && $account->id === $mainPayableAccount->id) {
+                        // Main Account Payable gets the full balance
+                        $account->calculated_balance = $totalAccountsPayable;
+                    } else {
+                        // Other Payable accounts show 0 (all payables are in main account)
+                        $account->calculated_balance = 0;
+                    }
+                } elseif ($account->account_type === 'Fixed Assets') {
+                    // For Fixed Assets, calculate balance from journal entries (same as balance sheet)
+                    // According to accounting rules: Fixed Assets are Asset accounts
+                    // Asset accounts: Debit increases, Credit decreases
+                    // Balance = Opening Balance + Debits - Credits
+                    $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                        ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                            $q->where('status', 'posted')
+                              ->where('accounting_date', '<=', $asOfDateTime);
+                        })
+                        ->get();
+                    
+                    // For Fixed Assets (Asset accounts): Debit increases, Credit decreases
+                    $journalDebit = $journalEntries->sum('debit');
+                    $journalCredit = $journalEntries->sum('credit');
+                    $journalNet = $journalDebit - $journalCredit;
+                    
+                    // Get opening balance
+                    $openingBalance = (float)($account->opening_balance ?? 0);
+                    
+                    // Calculate final balance: opening balance + journal net effect
+                    $finalBalance = $openingBalance + $journalNet;
+                    
+                    // Fixed Assets cannot be negative (accounting rule)
+                    $finalBalance = max(0, $finalBalance);
+                    
+                    $account->calculated_balance = $finalBalance;
+                } elseif (in_array($account->account_type, ['Prepayment', 'Prepayments', 'Prepaid Expenses']) || 
+                          ($account->account_category === 'Asset' && 
+                           (stripos($account->account_name, 'prepayment') !== false ||
+                            stripos($account->account_name, 'prepaid') !== false ||
+                            stripos($account->account_name, 'advance') !== false))) {
+                    // For Prepayment accounts, calculate balance from journal entries (same as balance sheet)
+                    // According to accounting rules: Prepayments are Current Asset accounts
+                    // Asset accounts: Debit increases, Credit decreases
+                    // Balance = Opening Balance + Debits - Credits
+                    $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                        ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                            $q->where('status', 'posted')
+                              ->where('accounting_date', '<=', $asOfDateTime);
+                        })
+                        ->get();
+                    
+                    // For Prepayments (Asset accounts): Debit increases, Credit decreases
+                    $journalDebit = $journalEntries->sum('debit');
+                    $journalCredit = $journalEntries->sum('credit');
+                    $journalNet = $journalDebit - $journalCredit;
+                    
+                    // Get opening balance
+                    $openingBalance = (float)($account->opening_balance ?? 0);
+                    
+                    // Calculate final balance: opening balance + journal net effect
+                    $finalBalance = $openingBalance + $journalNet;
+                    
+                    // Prepayments cannot be negative (accounting rule)
+                    $finalBalance = max(0, $finalBalance);
+                    
+                    $account->calculated_balance = $finalBalance;
+                } elseif (in_array($account->account_type, ['Current Liability', 'Current Liabilities']) || 
+                          ($account->account_category === 'Liability' && 
+                           (stripos($account->account_name, 'Unearned Revenue') !== false ||
+                            stripos($account->account_name, 'Deferred Revenue') !== false ||
+                            stripos($account->account_name, 'Tax Payable') !== false ||
+                            stripos($account->account_name, 'Employee Deduction') !== false ||
+                            stripos($account->account_name, 'Tax Received') !== false))) {
+                    // For Current Liability accounts, calculate balance from journal entries (same as balance sheet)
+                    // According to accounting rules: Current Liabilities are Liability accounts
+                    // Liability accounts: Credit increases, Debit decreases
+                    // Balance = Opening Balance + Credits - Debits
+                    $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                        ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                            $q->where('status', 'posted')
+                              ->where('accounting_date', '<=', $asOfDateTime);
+                        })
+                        ->get();
+                    
+                    // For Current Liabilities (Liability accounts): Credit increases, Debit decreases
+                    $journalDebit = $journalEntries->sum('debit');
+                    $journalCredit = $journalEntries->sum('credit');
+                    $journalNet = $journalCredit - $journalDebit;
+                    
+                    // Get opening balance
+                    $openingBalance = (float)($account->opening_balance ?? 0);
+                    
+                    // Calculate final balance: opening balance + journal net effect
+                    $finalBalance = $openingBalance + $journalNet;
+                    
+                    $account->calculated_balance = $finalBalance;
                 } else {
-                    // For non-income accounts, use stored balance
+                    // For other non-income accounts, use stored balance
                     $account->calculated_balance = $account->current_balance;
                 }
                 
@@ -276,6 +487,29 @@ class AccountingController extends Controller
             'date_to' => $asOfDate, // Filter by date up to balance sheet date
         ]);
         
+        // Also include journal entries affecting Receivable accounts (same as Chart of Accounts)
+        // This ensures Balance Sheet Receivables matches Chart of Accounts Receivables
+        $receivableAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Receivable')
+            ->pluck('id');
+        
+        if ($receivableAccountIds->count() > 0) {
+            $journalEntries = \App\Models\JournalEntryItem::whereIn('financial_account_id', $receivableAccountIds)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Receivable accounts (assets): Debit increases, Credit decreases
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalBalance = $journalDebit - $journalCredit;
+            
+            // Add journal entry balance to total Accounts Receivable
+            $accountsReceivable += $journalBalance;
+        }
+        
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
         // Use Inventory Valuation Service to calculate using selected method (FIFO/LIFO/Weighted Average)
         $valuationService = new \App\Services\InventoryValuationService();
@@ -284,8 +518,65 @@ class AccountingController extends Controller
         // Ensure inventory value is properly cast to float
         $inventoryValue = round($inventoryValue, 2);
         
+        // Prepaid Expenses (Prepayments) from Chart of Accounts
+        // According to accounting rules: Prepaid Expenses are Current Asset accounts
+        // Asset accounts: Debit increases, Credit decreases
+        // Prepaid Expenses represent payments made in advance for future expenses
+        $prepaymentAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Prepayment')
+                      ->orWhere('account_type', 'Prepayments')
+                      ->orWhere('account_type', 'Prepaid Expenses')
+                      ->orWhere(function($q) {
+                          // Also check for accounts with prepayment-related names
+                          $q->where('account_category', 'Asset')
+                            ->where(function($nameQuery) {
+                                $nameQuery->where('account_name', 'LIKE', '%prepayment%')
+                                          ->orWhere('account_name', 'LIKE', '%prepaid%')
+                                          ->orWhere('account_name', 'LIKE', '%advance%')
+                                          ->orWhere('account_name', 'LIKE', '%Rent Advance%');
+                            });
+                      });
+            })
+            ->get();
+        
+        // Calculate Prepayment balance including journal entries (same as Fixed Assets)
+        $totalPrepayments = 0;
+        $prepaymentAccountsList = collect();
+        
+        foreach ($prepaymentAccounts as $account) {
+            // Include journal entries affecting this Prepayment account
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Prepayments (Asset accounts): Debit increases, Credit decreases
+            // Balance = Opening Balance + Debits - Credits
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalNet = $journalDebit - $journalCredit;
+            
+            // Get opening balance
+            $openingBalance = (float)($account->opening_balance ?? 0);
+            
+            // Calculate final balance: opening balance + journal net effect
+            // For Prepayments: Debit increases asset, Credit decreases asset
+            $finalBalance = $openingBalance + $journalNet;
+            
+            // Prepayments cannot be negative (accounting rule)
+            $finalBalance = max(0, $finalBalance);
+            
+            // Update the account's calculated balance for display
+            $account->calculated_balance = $finalBalance;
+            $totalPrepayments += $finalBalance;
+            $prepaymentAccountsList->push($account);
+        }
+        
         // Total Current Assets
-        $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue;
+        $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue + $totalPrepayments;
         
         // Fixed Assets - Calculate from Asset model with depreciation
         $assets = \App\Models\Asset::where('status', 'active')->get();
@@ -297,8 +588,56 @@ class AccountingController extends Controller
             $totalDepreciation += $asset->getAccumulatedDepreciation($asOfDateTime);
         }
         
+        // Fixed Assets from Chart of Accounts (FinancialAccount with account_type = 'Fixed Assets')
+        // According to accounting rules: Fixed Assets are Asset accounts
+        // Asset accounts: Debit increases, Credit decreases
+        // Fixed Assets should never be negative - they represent the value of assets owned
+        $fixedAssetsAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Fixed Assets')
+            ->get();
+        
+        // Calculate Fixed Assets balance including journal entries (same as Receivables/Payables)
+        // This ensures Balance Sheet Fixed Assets matches Chart of Accounts Fixed Assets
+        $fixedAssetAccountIds = $fixedAssetsAccounts->pluck('id');
+        $fixedAssetsFromCoA = 0;
+        
+        foreach ($fixedAssetsAccounts as $account) {
+            // Include journal entries affecting this Fixed Asset account
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Fixed Assets (Asset accounts): Debit increases, Credit decreases
+            // Balance = Opening Balance + Debits - Credits
+            // Since we're using journal entries, we calculate: Debit - Credit
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalNet = $journalDebit - $journalCredit;
+            
+            // Get opening balance
+            $openingBalance = (float)($account->opening_balance ?? 0);
+            
+            // Calculate final balance: opening balance + journal net effect
+            // For Fixed Assets: Debit increases asset, Credit decreases asset
+            $finalBalance = $openingBalance + $journalNet;
+            
+            // Fixed Assets cannot be negative (accounting rule)
+            // If negative, it means there's an error - set to 0 for display
+            $finalBalance = max(0, $finalBalance);
+            
+            // Update the account's calculated balance for display
+            $account->calculated_balance = $finalBalance;
+            $fixedAssetsFromCoA += $finalBalance;
+        }
+        
+        // Total Fixed Assets = Physical Assets + Chart of Accounts Fixed Assets
+        $totalFixedAssets = $equipmentValue + $fixedAssetsFromCoA;
+        
         // Total Assets
-        $totalAssets = $totalCurrentAssets + $equipmentValue;
+        $totalAssets = $totalCurrentAssets + $totalFixedAssets;
         
         // ===== LIABILITIES =====
         
@@ -328,7 +667,87 @@ class AccountingController extends Controller
             }
         }
         
-        $totalCurrentLiabilities = $accountsPayable;
+        // Also include journal entries affecting Payable accounts (same as Chart of Accounts)
+        // This ensures Balance Sheet Payables matches Chart of Accounts Payables
+        $payableAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Payable')
+            ->pluck('id');
+        
+        if ($payableAccountIds->count() > 0) {
+            $journalEntries = \App\Models\JournalEntryItem::whereIn('financial_account_id', $payableAccountIds)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Payable accounts (liabilities): Credit increases, Debit decreases
+            $journalCredit = $journalEntries->sum('credit');
+            $journalDebit = $journalEntries->sum('debit');
+            $journalBalance = $journalCredit - $journalDebit;
+            
+            // Add journal entry balance to total Accounts Payable
+            $accountsPayable += $journalBalance;
+        }
+        
+        // Current Liability accounts from Chart of Accounts (e.g., Unearned Revenue, Tax Payable, etc.)
+        // According to accounting rules: Current Liabilities are Liability accounts
+        // Liability accounts: Credit increases, Debit decreases
+        // Balance = Opening Balance + Credits - Debits
+        $currentLiabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Current Liability')
+                      ->orWhere('account_type', 'Current Liabilities')
+                      ->orWhere(function($q) {
+                          // Also check for accounts with current liability-related names
+                          $q->where('account_category', 'Liability')
+                            ->where(function($nameQuery) {
+                                $nameQuery->where('account_name', 'LIKE', '%Unearned Revenue%')
+                                          ->orWhere('account_name', 'LIKE', '%Deferred Revenue%')
+                                          ->orWhere('account_name', 'LIKE', '%Tax Payable%')
+                                          ->orWhere('account_name', 'LIKE', '%Employee Deduction%')
+                                          ->orWhere('account_name', 'LIKE', '%Tax Received%');
+                            });
+                      });
+            })
+            ->get();
+        
+        // Calculate Current Liability balance including journal entries (same as Fixed Assets/Prepayments)
+        $totalCurrentLiabilitiesFromCoA = 0;
+        $currentLiabilityAccountsList = collect();
+        
+        foreach ($currentLiabilityAccounts as $account) {
+            // Include journal entries affecting this Current Liability account
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Current Liabilities (Liability accounts): Credit increases, Debit decreases
+            // Balance = Opening Balance + Credits - Debits
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalNet = $journalCredit - $journalDebit;
+            
+            // Get opening balance
+            $openingBalance = (float)($account->opening_balance ?? 0);
+            
+            // Calculate final balance: opening balance + journal net effect
+            // For Current Liabilities: Credit increases liability, Debit decreases liability
+            $finalBalance = $openingBalance + $journalNet;
+            
+            // Current Liabilities can be negative (if overpaid), but typically should be positive
+            // We'll allow negative for now (could indicate overpayment or error)
+            
+            // Update the account's calculated balance for display
+            $account->calculated_balance = $finalBalance;
+            $totalCurrentLiabilitiesFromCoA += $finalBalance;
+            $currentLiabilityAccountsList->push($account);
+        }
+        
+        $totalCurrentLiabilities = $accountsPayable + $totalCurrentLiabilitiesFromCoA;
         
         // Total Liabilities
         $totalLiabilities = $totalCurrentLiabilities;
@@ -545,6 +964,7 @@ class AccountingController extends Controller
         
         // Get Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.)
         // Only show accounts with non-zero balance OR accounts that have transactions
+        // EXCLUDE Fixed Assets and Asset category - they belong in Assets section, not Equity
         $equityAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->where(function($query) {
                 $query->where('account_type', 'Equity')
@@ -554,6 +974,8 @@ class AccountingController extends Controller
                       ->orWhere('account_type', 'Drawings')
                       ->orWhere('account_category', 'Equity');
             })
+            ->where('account_type', '!=', 'Fixed Assets') // Exclude Fixed Assets
+            ->where('account_category', '!=', 'Asset') // Exclude all Asset category accounts
             ->where(function($query) {
                 $query->where('current_balance', '!=', 0)
                       ->orWhereHas('transactions');
@@ -844,13 +1266,16 @@ class AccountingController extends Controller
                     'accounts_receivable' => $accountsReceivable,
                     'inventory' => $inventoryValue,
                     'outstanding_payments' => 0, // Can be calculated from specific accounts if needed
-                    'prepayments' => 0, // Can be calculated from prepayment accounts if needed
+                    'prepayments' => $totalPrepayments,
+                    'prepayment_accounts' => $prepaymentAccountsList,
                     'total' => $totalCurrentAssets,
                 ],
                 'fixed_assets' => [
                     'equipment' => $equipmentValue,
                     'assets' => $assets,
-                    'total' => $equipmentValue,
+                    'chart_of_accounts' => $fixedAssetsFromCoA,
+                    'chart_of_accounts_accounts' => $fixedAssetsAccounts,
+                    'total' => $totalFixedAssets,
                 ],
                 'non_current_assets' => 0, // Can be added if needed
                 'chart_of_accounts_assets' => $assetAccounts, // Chart of Accounts asset accounts
@@ -859,7 +1284,8 @@ class AccountingController extends Controller
             'liabilities' => [
                 'current_liabilities' => [
                     'accounts_payable' => $accountsPayable,
-                    'other' => 0, // Other current liabilities
+                    'other' => $totalCurrentLiabilitiesFromCoA, // Current Liability accounts from Chart of Accounts
+                    'current_liability_accounts' => $currentLiabilityAccountsList,
                     'total' => $totalCurrentLiabilities,
                 ],
                 'non_current_liabilities' => 0, // Can be added if needed
@@ -916,11 +1342,67 @@ class AccountingController extends Controller
             'date_to' => $asOfDate, // Filter by date up to balance sheet date
         ]);
         
+        // Also include journal entries affecting Receivable accounts (same as Chart of Accounts)
+        $receivableAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Receivable')
+            ->pluck('id');
+        
+        if ($receivableAccountIds->count() > 0) {
+            $journalEntries = \App\Models\JournalEntryItem::whereIn('financial_account_id', $receivableAccountIds)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Receivable accounts (assets): Debit increases, Credit decreases
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalBalance = $journalDebit - $journalCredit;
+            
+            // Add journal entry balance to total Accounts Receivable
+            $accountsReceivable += $journalBalance;
+        }
+        
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
         // Use Inventory Valuation Service to calculate using selected method (FIFO/LIFO/Weighted Average)
         $valuationService = new \App\Services\InventoryValuationService();
         $inventoryValue = $valuationService->calculateInventoryValue($asOfDateTime);
-        $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue;
+        
+        // Prepaid Expenses (Prepayments) from Chart of Accounts
+        $prepaymentAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Prepayment')
+                      ->orWhere('account_type', 'Prepayments')
+                      ->orWhere('account_type', 'Prepaid Expenses')
+                      ->orWhere('account_category', 'Asset')
+                      ->where(function($q) {
+                          $q->where('account_name', 'LIKE', '%prepayment%')
+                            ->orWhere('account_name', 'LIKE', '%prepaid%')
+                            ->orWhere('account_name', 'LIKE', '%advance%')
+                            ->orWhere('account_name', 'LIKE', '%Rent Advance%');
+                      });
+            })
+            ->get();
+        
+        $totalPrepayments = 0;
+        foreach ($prepaymentAccounts as $account) {
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalNet = $journalDebit - $journalCredit;
+            $openingBalance = (float)($account->opening_balance ?? 0);
+            $finalBalance = max(0, $openingBalance + $journalNet);
+            $totalPrepayments += $finalBalance;
+        }
+        
+        $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue + $totalPrepayments;
         
         $assets = \App\Models\Asset::where('status', 'active')->get();
         $equipmentValue = 0;
@@ -952,7 +1434,65 @@ class AccountingController extends Controller
                 }
             }
         }
-        $totalCurrentLiabilities = $accountsPayable;
+        
+        // Also include journal entries affecting Payable accounts (same as Chart of Accounts)
+        $payableAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Payable')
+            ->pluck('id');
+        
+        if ($payableAccountIds->count() > 0) {
+            $journalEntries = \App\Models\JournalEntryItem::whereIn('financial_account_id', $payableAccountIds)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Payable accounts (liabilities): Credit increases, Debit decreases
+            $journalCredit = $journalEntries->sum('credit');
+            $journalDebit = $journalEntries->sum('debit');
+            $journalBalance = $journalCredit - $journalDebit;
+            
+            // Add journal entry balance to total Accounts Payable
+            $accountsPayable += $journalBalance;
+        }
+        
+        // Current Liability accounts from Chart of Accounts
+        $currentLiabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Current Liability')
+                      ->orWhere('account_type', 'Current Liabilities')
+                      ->orWhere(function($q) {
+                          $q->where('account_category', 'Liability')
+                            ->where(function($nameQuery) {
+                                $nameQuery->where('account_name', 'LIKE', '%Unearned Revenue%')
+                                          ->orWhere('account_name', 'LIKE', '%Deferred Revenue%')
+                                          ->orWhere('account_name', 'LIKE', '%Tax Payable%')
+                                          ->orWhere('account_name', 'LIKE', '%Employee Deduction%')
+                                          ->orWhere('account_name', 'LIKE', '%Tax Received%');
+                            });
+                      });
+            })
+            ->get();
+        
+        $totalCurrentLiabilitiesFromCoA = 0;
+        foreach ($currentLiabilityAccounts as $account) {
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalNet = $journalCredit - $journalDebit;
+            $openingBalance = (float)($account->opening_balance ?? 0);
+            $finalBalance = $openingBalance + $journalNet;
+            $totalCurrentLiabilitiesFromCoA += $finalBalance;
+        }
+        
+        $totalCurrentLiabilities = $accountsPayable + $totalCurrentLiabilitiesFromCoA;
         $totalLiabilities = $totalCurrentLiabilities;
         
         // ===== EQUITY =====
@@ -1045,6 +1585,7 @@ class AccountingController extends Controller
         
         // Get Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.)
         // Only show accounts with non-zero balance OR accounts that have transactions
+        // EXCLUDE Fixed Assets and Asset category - they belong in Assets section, not Equity
         $equityAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->where(function($query) {
                 $query->where('account_type', 'Equity')
@@ -1054,6 +1595,8 @@ class AccountingController extends Controller
                       ->orWhere('account_type', 'Drawings')
                       ->orWhere('account_category', 'Equity');
             })
+            ->where('account_type', '!=', 'Fixed Assets') // Exclude Fixed Assets
+            ->where('account_category', '!=', 'Asset') // Exclude all Asset category accounts
             ->where(function($query) {
                 $query->where('current_balance', '!=', 0)
                       ->orWhereHas('transactions');
@@ -1085,7 +1628,11 @@ class AccountingController extends Controller
                 'total' => $totalAssets,
             ],
             'liabilities' => [
-                'current_liabilities' => ['accounts_payable' => $accountsPayable, 'total' => $totalCurrentLiabilities],
+                'current_liabilities' => [
+                    'accounts_payable' => $accountsPayable,
+                    'other' => $totalCurrentLiabilitiesFromCoA,
+                    'total' => $totalCurrentLiabilities,
+                ],
                 'total' => $totalLiabilities,
             ],
             'equity' => [
@@ -1106,7 +1653,14 @@ class AccountingController extends Controller
         $pdf = Pdf::loadView('accounting.balance-sheet-pdf', compact('balanceSheet'))
             ->setPaper('a4', 'portrait');
         
-        return $pdf->download('Balance-Sheet-' . $asOfDate . '.pdf');
+        $filename = 'Balance-Sheet-' . $asOfDate . '.pdf';
+        
+        // Check if view is requested (open in browser) or download
+        if ($request->has('view') && $request->view === 'true') {
+            return $pdf->stream($filename);
+        }
+        
+        return $pdf->download($filename);
     }
 
     public function invoices(Request $request)
@@ -1759,12 +2313,6 @@ class AccountingController extends Controller
             }
         }
         
-        // Total Operating Expenses
-        $totalOperatingExpenses = $totalExpenses + $depreciation;
-        
-        // ===== NET INCOME =====
-        $netIncome = $grossProfit - $totalOperatingExpenses;
-        
         // ===== CHART OF ACCOUNTS INTEGRATION =====
         // Get Income Accounts from Chart of Accounts
         // Calculate balances to match income statement (from actual service records, not just transactions)
@@ -1967,6 +2515,16 @@ class AccountingController extends Controller
             ->sortBy('account_name')
             ->values();
         
+        // Total Operating Expenses - Use only Chart of Accounts expense accounts
+        // Calculate total from expense accounts (Chart of Accounts)
+        $totalExpensesFromCoA = abs($expenseAccounts->sum('balance'));
+        
+        // Total Operating Expenses = Chart of Accounts expenses + depreciation
+        $totalOperatingExpenses = $totalExpensesFromCoA + $depreciation;
+        
+        // ===== NET INCOME =====
+        $netIncome = $grossProfit - $totalOperatingExpenses;
+        
         // Check for unposted journal entries
         $hasUnpostedEntries = false;
         if (\Schema::hasTable('accounting_ledger')) {
@@ -2022,7 +2580,334 @@ class AccountingController extends Controller
             'has_unposted_entries' => $hasUnpostedEntries,
         ];
         
+        // Check if PDF export is requested
+        if ($request->has('export') && $request->export === 'pdf') {
+            $pdf = Pdf::loadView('accounting.income-statement-pdf', compact('incomeStatement'))
+                ->setPaper('a4', 'portrait');
+            
+            $filename = 'Income-Statement-' . $incomeStatement['start_date'] . '-to-' . $incomeStatement['end_date'] . '.pdf';
+            
+            // Check if view is requested (open in browser) or download
+            if ($request->has('view') && $request->view === 'true') {
+                return $pdf->stream($filename);
+            }
+            
+            return $pdf->download($filename);
+        }
+        
+        // Check if Excel export is requested
+        if ($request->has('export') && $request->export === 'excel') {
+            return $this->exportIncomeStatementExcel($incomeStatement);
+        }
+        
         return view('accounting.income-statement', compact('incomeStatement'));
+    }
+
+    /**
+     * Export Income Statement as Excel
+     */
+    private function exportIncomeStatementExcel($incomeStatement)
+    {
+        // Check if PhpSpreadsheet is available
+        if (!class_exists('\PhpOffice\PhpSpreadsheet\Spreadsheet')) {
+            return back()->with('error', 'Excel export requires PhpSpreadsheet library. Please install it first.');
+        }
+
+        try {
+            $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            
+            // Set title
+            $sheet->setCellValue('A1', 'HOSPITAL MANAGEMENT SYSTEM');
+            $sheet->setCellValue('A2', 'Income Statement (Profit and Loss)');
+            $sheet->setCellValue('A3', 'Period: ' . \Carbon\Carbon::parse($incomeStatement['start_date'])->format('F d, Y') . ' to ' . \Carbon\Carbon::parse($incomeStatement['end_date'])->format('F d, Y'));
+            
+            // Style header
+            $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(16);
+            $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(14);
+            $sheet->mergeCells('A1:B1');
+            $sheet->mergeCells('A2:B2');
+            $sheet->mergeCells('A3:B3');
+            
+            $row = 5;
+            
+            // Income Section
+            $sheet->setCellValue('A' . $row, 'INCOME');
+            $sheet->getStyle('A' . $row)->getFont()->setBold(true);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Surgeries');
+            $sheet->setCellValue('B' . $row, $incomeStatement['revenue']['breakdown']['surgeries']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Lab Services');
+            $sheet->setCellValue('B' . $row, $incomeStatement['revenue']['breakdown']['lab']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Radiology Services');
+            $sheet->setCellValue('B' . $row, $incomeStatement['revenue']['breakdown']['radiology']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Appointments');
+            $sheet->setCellValue('B' . $row, $incomeStatement['revenue']['breakdown']['appointments']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Admissions');
+            $sheet->setCellValue('B' . $row, $incomeStatement['revenue']['breakdown']['admissions']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Pharmacy Sales');
+            $sheet->setCellValue('B' . $row, $incomeStatement['revenue']['breakdown']['pharmacy']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Emergency Services');
+            $sheet->setCellValue('B' . $row, $incomeStatement['revenue']['breakdown']['emergency']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Total Income');
+            $sheet->setCellValue('B' . $row, $incomeStatement['revenue']['total']);
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            $row += 2;
+            
+            // Cost of Sales
+            $sheet->setCellValue('A' . $row, 'Cost of Sales');
+            $sheet->setCellValue('B' . $row, $incomeStatement['cost_of_sales']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Gross Profit');
+            $sheet->setCellValue('B' . $row, $incomeStatement['gross_profit']);
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            $row += 2;
+            
+            // Expenses
+            $sheet->setCellValue('A' . $row, 'EXPENSES');
+            $sheet->getStyle('A' . $row)->getFont()->setBold(true);
+            $row++;
+            
+            // Check if expense accounts exist (Chart of Accounts)
+            if (isset($incomeStatement['operating_expenses']['expense_accounts']) && $incomeStatement['operating_expenses']['expense_accounts']->count() > 0) {
+                foreach ($incomeStatement['operating_expenses']['expense_accounts'] as $expenseAccount) {
+                    $accountName = $expenseAccount['account_name'] ?? 'Unknown';
+                    if (isset($expenseAccount['account_code']) && $expenseAccount['account_code'] && $expenseAccount['account_code'] !== 'N/A') {
+                        $accountName .= ' (' . $expenseAccount['account_code'] . ')';
+                    }
+                    $sheet->setCellValue('A' . $row, $accountName);
+                    $sheet->setCellValue('B' . $row, abs($expenseAccount['balance'] ?? 0));
+                    $row++;
+                }
+            } else {
+                // If no expenses, show a placeholder
+                $sheet->setCellValue('A' . $row, 'No expenses recorded');
+                $sheet->setCellValue('B' . $row, 0);
+                $row++;
+            }
+            
+            $sheet->setCellValue('A' . $row, 'Total Expenses');
+            $sheet->setCellValue('B' . $row, abs($incomeStatement['operating_expenses']['expense_accounts']->sum('balance') ?? 0));
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            $row += 2;
+            
+            // Net Income
+            $sheet->setCellValue('A' . $row, 'Net Income');
+            $sheet->setCellValue('B' . $row, $incomeStatement['net_income']);
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            $fillStyle = $sheet->getStyle('A' . $row . ':B' . $row)->getFill();
+            $fillStyle->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID);
+            $fillStyle->getStartColor()->setRGB('E3F2FD');
+            
+            // Format column B as currency
+            $sheet->getStyle('B5:B' . $row)->getNumberFormat()
+                ->setFormatCode('$#,##0.00');
+            
+            // Auto-size columns
+            $sheet->getColumnDimension('A')->setAutoSize(true);
+            $sheet->getColumnDimension('B')->setAutoSize(true);
+            
+            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+            $filename = 'Income-Statement-' . $incomeStatement['start_date'] . '-to-' . $incomeStatement['end_date'] . '.xlsx';
+            
+            $tempFile = tempnam(sys_get_temp_dir(), 'excel_');
+            $writer->save($tempFile);
+            
+            return response()->download($tempFile, $filename, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])->deleteFileAfterSend(true);
+        } catch (\Exception $e) {
+            return back()->with('error', 'Failed to generate Excel file: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Export Balance Sheet as Excel
+     */
+    public function balanceSheetExcel(Request $request)
+    {
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+        
+        // Reuse balance sheet calculation logic
+        $balanceSheet = $this->calculateBalanceSheetData($asOfDateTime);
+        
+        // Check if PhpSpreadsheet is available
+        if (!class_exists('\PhpOffice\PhpSpreadsheet\Spreadsheet')) {
+            return back()->with('error', 'Excel export requires PhpSpreadsheet library. Please install it first.');
+        }
+
+        try {
+            $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            
+            // Set title
+            $sheet->setCellValue('A1', 'HOSPITAL MANAGEMENT SYSTEM');
+            $sheet->setCellValue('A2', 'Balance Sheet');
+            $sheet->setCellValue('A3', 'As of ' . \Carbon\Carbon::parse($asOfDate)->format('F d, Y'));
+            
+            // Style header
+            $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(16);
+            $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(14);
+            $sheet->mergeCells('A1:C1');
+            $sheet->mergeCells('A2:C2');
+            $sheet->mergeCells('A3:C3');
+            
+            $row = 5;
+            
+            // Assets Section
+            $sheet->setCellValue('A' . $row, 'ASSETS');
+            $sheet->getStyle('A' . $row)->getFont()->setBold(true);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Current Assets');
+            $sheet->getStyle('A' . $row)->getFont()->setBold(true);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, '  Bank and Cash Accounts');
+            $sheet->setCellValue('B' . $row, $balanceSheet['assets']['current_assets']['cash']['total']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, '  Receivables');
+            $sheet->setCellValue('B' . $row, $balanceSheet['assets']['current_assets']['accounts_receivable']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, '  Inventory');
+            $sheet->setCellValue('B' . $row, $balanceSheet['assets']['current_assets']['inventory']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, '  Prepayments');
+            $sheet->setCellValue('B' . $row, $balanceSheet['assets']['current_assets']['prepayments'] ?? 0);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Total Current Assets');
+            $sheet->setCellValue('B' . $row, $balanceSheet['assets']['current_assets']['total']);
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            $row += 2;
+            
+            // Fixed Assets
+            $sheet->setCellValue('A' . $row, 'Fixed Assets');
+            $sheet->setCellValue('B' . $row, $balanceSheet['assets']['fixed_assets']['total']);
+            $row += 2;
+            
+            // Total Assets
+            $sheet->setCellValue('A' . $row, 'TOTAL ASSETS');
+            $sheet->setCellValue('B' . $row, $balanceSheet['assets']['total']);
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            $row += 3;
+            
+            // Liabilities Section
+            $sheet->setCellValue('A' . $row, 'LIABILITIES');
+            $sheet->getStyle('A' . $row)->getFont()->setBold(true);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Current Liabilities');
+            $sheet->getStyle('A' . $row)->getFont()->setBold(true);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, '  Payables');
+            $sheet->setCellValue('B' . $row, $balanceSheet['liabilities']['current_liabilities']['accounts_payable']);
+            $row++;
+            
+            $sheet->setCellValue('A' . $row, 'Total Current Liabilities');
+            $sheet->setCellValue('B' . $row, $balanceSheet['liabilities']['current_liabilities']['total']);
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            $row += 2;
+            
+            // Total Liabilities
+            $sheet->setCellValue('A' . $row, 'TOTAL LIABILITIES');
+            $sheet->setCellValue('B' . $row, $balanceSheet['liabilities']['total']);
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            $row += 3;
+            
+            // Equity Section
+            $sheet->setCellValue('A' . $row, 'EQUITY');
+            $sheet->getStyle('A' . $row)->getFont()->setBold(true);
+            $row++;
+            
+            // Handle retained earnings - check structure
+            // calculateBalanceSheetData returns retained_earnings as a number
+            // balanceSheet method returns current_year_retained and previous_years_retained
+            if (isset($balanceSheet['equity']['current_year_retained']) || isset($balanceSheet['equity']['previous_years_retained'])) {
+                // Structure from balanceSheet method
+                $sheet->setCellValue('A' . $row, '  Current Year Retained Earnings');
+                $sheet->setCellValue('B' . $row, $balanceSheet['equity']['current_year_retained'] ?? 0);
+                $row++;
+                
+                $sheet->setCellValue('A' . $row, '  Previous Years Retained Earnings');
+                $sheet->setCellValue('B' . $row, $balanceSheet['equity']['previous_years_retained'] ?? 0);
+                $row++;
+                
+                $totalRetained = ($balanceSheet['equity']['current_year_retained'] ?? 0) + ($balanceSheet['equity']['previous_years_retained'] ?? 0);
+                $sheet->setCellValue('A' . $row, 'Total Retained Earnings');
+                $sheet->setCellValue('B' . $row, $totalRetained);
+                $row++;
+            } elseif (isset($balanceSheet['equity']['retained_earnings'])) {
+                // Structure from calculateBalanceSheetData (returns as number)
+                $retainedEarnings = is_numeric($balanceSheet['equity']['retained_earnings']) 
+                    ? $balanceSheet['equity']['retained_earnings'] 
+                    : 0;
+                $sheet->setCellValue('A' . $row, '  Retained Earnings');
+                $sheet->setCellValue('B' . $row, $retainedEarnings);
+                $row++;
+                
+                $sheet->setCellValue('A' . $row, 'Total Retained Earnings');
+                $sheet->setCellValue('B' . $row, $retainedEarnings);
+                $row++;
+            } else {
+                // Fallback
+                $sheet->setCellValue('A' . $row, '  Retained Earnings');
+                $sheet->setCellValue('B' . $row, 0);
+                $row++;
+                
+                $sheet->setCellValue('A' . $row, 'Total Retained Earnings');
+                $sheet->setCellValue('B' . $row, 0);
+                $row++;
+            }
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            $row += 2;
+            
+            // Total Equity
+            $sheet->setCellValue('A' . $row, 'TOTAL EQUITY');
+            $sheet->setCellValue('B' . $row, $balanceSheet['equity']['total']);
+            $sheet->getStyle('A' . $row . ':B' . $row)->getFont()->setBold(true);
+            
+            // Format column B as currency
+            $sheet->getStyle('B5:B' . $row)->getNumberFormat()
+                ->setFormatCode('$#,##0.00');
+            
+            // Auto-size columns
+            $sheet->getColumnDimension('A')->setAutoSize(true);
+            $sheet->getColumnDimension('B')->setAutoSize(true);
+            
+            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+            $filename = 'Balance-Sheet-' . $asOfDate . '.xlsx';
+            
+            $tempFile = tempnam(sys_get_temp_dir(), 'excel_');
+            $writer->save($tempFile);
+            
+            return response()->download($tempFile, $filename, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])->deleteFileAfterSend(true);
+        } catch (\Exception $e) {
+            return back()->with('error', 'Failed to generate Excel file: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -2783,6 +3668,50 @@ class AccountingController extends Controller
             ];
         }
         
+        // Also include journal entries affecting Receivable accounts
+        $receivableAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Receivable')
+            ->pluck('id');
+        
+        if ($receivableAccountIds->count() > 0) {
+            $journalEntries = \App\Models\JournalEntryItem::whereIn('financial_account_id', $receivableAccountIds)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->with('journalEntry')
+                ->get();
+            
+            foreach ($journalEntries as $journalItem) {
+                $journalEntry = $journalItem->journalEntry;
+                $debit = $journalItem->debit ?? 0;
+                $credit = $journalItem->credit ?? 0;
+                
+                // For Receivable accounts: Debit increases, Credit decreases
+                // Balance = Debit - Credit (positive balance means we're owed money)
+                $balance = $debit - $credit;
+                
+                // Get partner name for display
+                $partner = $journalItem->partner ?? '';
+                $label = $journalItem->label ?? 'Journal Entry';
+                
+                $receivables[] = [
+                    'date' => $journalEntry->accounting_date ? $journalEntry->accounting_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    'type' => 'Journal Entry',
+                    'patient_name' => $partner ?: 'N/A',
+                    'customer_name' => null,
+                    'phone' => null,
+                    'reference' => $journalEntry->entry_number ?? 'N/A',
+                    'total_amount' => $debit, // For journal entries, total_amount = debit (invoice amount)
+                    'paid' => $credit, // For journal entries, paid = credit (payments)
+                    'balance' => $balance,
+                    'debit' => $debit,
+                    'credit' => $credit,
+                    'journal_entry_id' => $journalEntry->id,
+                ];
+            }
+        }
+        
         // Sort by date (newest first)
         usort($receivables, function($a, $b) {
             return strcmp($b['date'], $a['date']);
@@ -2811,99 +3740,190 @@ class AccountingController extends Controller
      */
     public function getAccountsPayableDetails(Request $request)
     {
-        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
-        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
-        
-        $payables = [];
-        
-        // Supplier Payables
-        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
-        foreach ($suppliers as $supplier) {
-            $supplier->updateBalance();
-            $balance = (float)($supplier->balance ?? 0);
+        try {
+            $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+            $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
             
-            if ($balance > 0) {
-                // Get medicines from this supplier to calculate totals
-                $medicines = $supplier->medicines()->get();
-                $totalPayable = 0;
-                $totalPaid = 0;
-                
-                foreach ($medicines as $medicine) {
-                    $totalPayable += $medicine->supplier_payable;
-                    $totalPaid += $medicine->supplier_paid;
-                }
-                
-                // Calculate debit/credit for Accounts Payable
-                // AP is a liability: Balance = Credit, Payments = Debit
-                $debit = $totalPaid; // Payments reduce AP (debit)
-                $credit = $balance; // Outstanding balance is a credit to AP
-                
-                $payables[] = [
-                    'supplier_name' => $supplier->name,
-                    'vendor_name' => $supplier->company_name,
-                    'type' => 'Supplier Payable',
-                    'reference' => 'SUP-' . $supplier->id,
-                    'date' => $supplier->created_at->format('Y-m-d'),
-                    'total_amount' => $totalPayable,
-                    'paid' => $totalPaid,
-                    'balance' => $balance,
-                    'debit' => $debit,
-                    'credit' => $credit,
-                ];
-            }
-        }
-        
-        // Payable Invoices (Hospital Payable)
-        if (\Schema::hasTable('payable_invoices')) {
-            $payableInvoices = \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])
-                ->whereDate('invoice_date', '<=', $asOfDateTime)
+            $payables = [];
+            
+            // Find the main "Account Payable" account (EXACTLY like Chart of Accounts does)
+            $payableAccounts = \App\Models\FinancialAccount::where('account_type', 'Payable')
                 ->get();
             
-            foreach ($payableInvoices as $invoice) {
-                $balance = (float)($invoice->remaining_balance ?? ($invoice->total_amount - $invoice->amount_paid));
-                if ($balance > 0) {
-                    // Calculate debit/credit for Accounts Payable
-                    // AP is a liability: Balance = Credit, Payments = Debit
-                    $debit = $invoice->amount_paid; // Payments reduce AP (debit)
-                    $credit = $balance; // Outstanding balance is a credit to AP
+            $mainPayableAccount = $payableAccounts->first(function($acc) {
+                $name = strtolower(trim($acc->account_name));
+                return stripos($name, 'account payable') !== false;
+            });
+            
+            if (!$mainPayableAccount) {
+                $mainPayableAccount = $payableAccounts->first();
+            }
+            
+            if (!$mainPayableAccount) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Account Payable account not found',
+                    'payables' => [],
+                    'total_debit' => 0,
+                    'total_credit' => 0,
+                    'total_balance' => 0,
+                ]);
+            }
+            
+            $accountId = $mainPayableAccount->id;
+            \Log::info('=== getAccountsPayableDetails: Using Account Payable ID: ' . $accountId . ' ===');
+            
+            // Use EXACT same logic as getAccountTransactions for Payable accounts
+            // Supplier Payables
+            $suppliers = \App\Models\Supplier::where('status', 'active')->get();
+            foreach ($suppliers as $supplier) {
+                try {
+                    $supplier->updateBalance();
+                    $balance = (float)($supplier->balance ?? 0);
                     
-                    $payables[] = [
-                        'supplier_name' => $invoice->company_supplier_name,
-                        'vendor_name' => $invoice->company_supplier_name,
-                        'type' => 'Hospital Payable',
-                        'reference' => $invoice->invoice_number,
-                        'date' => $invoice->invoice_date->format('Y-m-d'),
-                        'total_amount' => $invoice->total_amount,
-                        'paid' => $invoice->amount_paid,
-                        'balance' => $balance,
-                        'debit' => $debit,
-                        'credit' => $credit,
-                    ];
+                    if ($balance > 0) {
+                        // Get medicines from this supplier to calculate totals
+                        $medicines = $supplier->medicines()->get();
+                        $totalPayable = 0;
+                        $totalPaid = 0;
+                        
+                        foreach ($medicines as $medicine) {
+                            $totalPayable += (float)($medicine->supplier_payable ?? 0);
+                            $totalPaid += (float)($medicine->supplier_paid ?? 0);
+                        }
+                        
+                        // For Accounts Payable: Debit = paid (payments), Credit = balance (outstanding)
+                        $debit = $totalPaid;
+                        $credit = $balance;
+                        
+                        $payables[] = [
+                            'date' => $supplier->created_at ? $supplier->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                            'type' => 'Supplier Payable',
+                            'description' => 'Supplier Payable - ' . $supplier->name . ($supplier->company_name ? ' (' . $supplier->company_name . ')' : ''),
+                            'reference' => 'SUP-' . $supplier->id,
+                            'debit' => $debit,
+                            'credit' => $credit,
+                            'balance' => $balance,
+                            'created_by' => 'System',
+                            'supplier_name' => $supplier->name ?? 'N/A',
+                            'vendor_name' => $supplier->company_name ?? 'N/A',
+                        ];
+                    }
+                } catch (\Exception $e) {
+                    \Log::error('Error processing supplier ' . ($supplier->id ?? 'N/A') . ': ' . $e->getMessage());
+                    continue;
                 }
             }
+            
+            // Payable Invoices (Hospital Payable) - EXACT same as getAccountTransactions
+            if (\Schema::hasTable('payable_invoices')) {
+                $payableInvoices = \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])
+                    ->whereDate('invoice_date', '<=', $asOfDateTime)
+                    ->get();
+                
+                foreach ($payableInvoices as $invoice) {
+                    $balance = (float)($invoice->remaining_balance ?? ($invoice->total_amount - $invoice->amount_paid));
+                    if ($balance > 0) {
+                        // For Accounts Payable: Debit = paid (payments), Credit = balance (outstanding)
+                        $debit = $invoice->amount_paid ?? 0;
+                        $credit = $balance;
+                        
+                        $payables[] = [
+                            'date' => $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : now()->format('Y-m-d'),
+                            'type' => 'Hospital Payable',
+                            'description' => 'Hospital Payable - ' . ($invoice->company_supplier_name ?? 'N/A'),
+                            'reference' => $invoice->invoice_number ?? 'N/A',
+                            'debit' => $debit,
+                            'credit' => $credit,
+                            'balance' => $balance,
+                            'created_by' => 'System',
+                            'supplier_name' => $invoice->company_supplier_name ?? 'N/A',
+                            'vendor_name' => $invoice->company_supplier_name ?? 'N/A',
+                        ];
+                    }
+                }
+            }
+            
+            // Also include journal entries affecting this Payable account - EXACT same as getAccountTransactions
+            // Query journal entries EXACTLY like getAccountTransactions does
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $accountId)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->with('journalEntry')
+                ->get();
+            
+            \Log::info('Found ' . $journalEntries->count() . ' journal entries for Account Payable account ID: ' . $accountId);
+            
+            foreach ($journalEntries as $journalItem) {
+                $journalEntry = $journalItem->journalEntry;
+                $debit = $journalItem->debit ?? 0;
+                $credit = $journalItem->credit ?? 0;
+                
+                // For Payable accounts: Credit increases liability, Debit decreases
+                // Balance = Credit - Debit (positive balance means we owe money)
+                $balance = $credit - $debit;
+                
+                // Include all journal entries (both credit and debit affect the balance)
+                // Description: Only show partner name (not label)
+                $description = $journalItem->partner ?? 'Journal Entry';
+                
+                $payables[] = [
+                    'date' => $journalEntry->accounting_date ? $journalEntry->accounting_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    'type' => 'Journal Entry',
+                    'description' => $description,
+                    'reference' => $journalEntry->entry_number ?? 'N/A',
+                    'debit' => $debit,
+                    'credit' => $credit,
+                    'balance' => $balance,
+                    'created_by' => $journalEntry->creator->name ?? 'System',
+                    'supplier_name' => $description,
+                    'vendor_name' => $description,
+                    'journal_entry_id' => $journalEntry->id,
+                ];
+            }
+            
+            // Sort by date descending (newest first) - EXACT same as getAccountTransactions
+            usort($payables, function($a, $b) {
+                return strcmp($b['date'], $a['date']);
+            });
+            
+            // Calculate current balance (total outstanding) - EXACT same as getAccountTransactions
+            // Sum of supplier/invoice balances + journal entry net balance
+            $supplierInvoiceBalance = collect($payables)->whereIn('type', ['Supplier Payable', 'Hospital Payable'])->sum('balance');
+            $journalBalance = collect($payables)->where('type', 'Journal Entry')->sum(function($item) {
+                return $item['credit'] - $item['debit'];
+            });
+            $currentBalance = $supplierInvoiceBalance + $journalBalance;
+            
+            \Log::info('=== FINAL PAYABLES SUMMARY ===');
+            \Log::info('Total payables count: ' . count($payables));
+            \Log::info('Current Balance: ' . $currentBalance);
+            \Log::info('Total Debit: ' . collect($payables)->sum('debit'));
+            \Log::info('Total Credit: ' . collect($payables)->sum('credit'));
+            
+            return response()->json([
+                'success' => true,
+                'payables' => array_values($payables), // Ensure array is properly indexed
+                'current_balance' => $currentBalance,
+                'total_balance' => $currentBalance,
+                'total_debit' => collect($payables)->sum('debit'),
+                'total_credit' => collect($payables)->sum('credit'),
+            ]);
+        } catch (\Exception $e) {
+            \Log::error('Error in getAccountsPayableDetails: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Error loading data: ' . $e->getMessage(),
+                'payables' => [],
+                'total_amount' => 0,
+                'total_paid' => 0,
+                'total_balance' => 0,
+                'total_debit' => 0,
+                'total_credit' => 0,
+            ], 500);
         }
-        
-        // Sort by date descending
-        usort($payables, function($a, $b) {
-            return strcmp($b['date'], $a['date']);
-        });
-        
-        // Calculate totals
-        $totalAmount = collect($payables)->sum('total_amount');
-        $totalPaid = collect($payables)->sum('paid');
-        $totalBalance = collect($payables)->sum('balance');
-        $totalDebit = collect($payables)->sum('debit');
-        $totalCredit = collect($payables)->sum('credit');
-        
-        return response()->json([
-            'success' => true,
-            'payables' => $payables,
-            'total_amount' => $totalAmount,
-            'total_paid' => $totalPaid,
-            'total_balance' => $totalBalance,
-            'total_debit' => $totalDebit,
-            'total_credit' => $totalCredit,
-        ]);
     }
 
     /**
@@ -2912,8 +3932,10 @@ class AccountingController extends Controller
     public function getAccountTransactions(Request $request)
     {
         $accountId = $request->input('account_id');
-        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $asOfDate = $request->input('as_of_date') ?? $request->input('end_date', now()->format('Y-m-d'));
         $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+        $startDate = $request->input('start_date');
+        $startDateTime = $startDate ? Carbon::parse($startDate)->startOfDay() : null;
         
         $account = \App\Models\FinancialAccount::find($accountId);
         if (!$account) {
@@ -2923,23 +3945,276 @@ class AccountingController extends Controller
             ]);
         }
         
-        $transactions = \App\Models\FinancialTransaction::where('financial_account_id', $accountId)
+        // Special handling for Payable accounts - use Supplier and PayableInvoice models
+        if ($account->account_type === 'Payable') {
+            $payables = [];
+            
+            // Supplier Payables
+            $suppliers = \App\Models\Supplier::where('status', 'active')->get();
+            foreach ($suppliers as $supplier) {
+                $supplier->updateBalance();
+                $balance = (float)($supplier->balance ?? 0);
+                
+                if ($balance > 0) {
+                    // Get medicines from this supplier to calculate totals
+                    $medicines = $supplier->medicines()->get();
+                    $totalPayable = 0;
+                    $totalPaid = 0;
+                    
+                    foreach ($medicines as $medicine) {
+                        $totalPayable += $medicine->supplier_payable ?? 0;
+                        $totalPaid += $medicine->supplier_paid ?? 0;
+                    }
+                    
+                    // For Accounts Payable: Debit = paid (payments), Credit = balance (outstanding)
+                    $debit = $totalPaid;
+                    $credit = $balance;
+                    
+                    $payables[] = [
+                        'date' => $supplier->created_at ? $supplier->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        'type' => 'Supplier Payable',
+                        'description' => 'Supplier Payable - ' . $supplier->name . ($supplier->company_name ? ' (' . $supplier->company_name . ')' : ''),
+                        'reference' => 'SUP-' . $supplier->id,
+                        'debit' => $debit,
+                        'credit' => $credit,
+                        'balance' => $balance,
+                        'created_by' => 'System',
+                    ];
+                }
+            }
+            
+            // Payable Invoices (Hospital Payable)
+            if (\Schema::hasTable('payable_invoices')) {
+                $payableInvoices = \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])
+                    ->whereDate('invoice_date', '<=', $asOfDateTime)
+                    ->get();
+                
+                foreach ($payableInvoices as $invoice) {
+                    $balance = (float)($invoice->remaining_balance ?? ($invoice->total_amount - $invoice->amount_paid));
+                    if ($balance > 0) {
+                        // For Accounts Payable: Debit = paid (payments), Credit = balance (outstanding)
+                        $debit = $invoice->amount_paid ?? 0;
+                        $credit = $balance;
+                        
+                        $payables[] = [
+                            'date' => $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : now()->format('Y-m-d'),
+                            'type' => 'Hospital Payable',
+                            'description' => 'Hospital Payable - ' . ($invoice->company_supplier_name ?? 'N/A'),
+                            'reference' => $invoice->invoice_number ?? 'N/A',
+                            'debit' => $debit,
+                            'credit' => $credit,
+                            'balance' => $balance,
+                            'created_by' => 'System',
+                        ];
+                    }
+                }
+            }
+            
+            // Also include journal entries affecting this Payable account
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $accountId)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->with('journalEntry')
+                ->get();
+            
+            foreach ($journalEntries as $journalItem) {
+                $journalEntry = $journalItem->journalEntry;
+                $debit = $journalItem->debit ?? 0;
+                $credit = $journalItem->credit ?? 0;
+                
+                // For Payable accounts: Credit increases liability, Debit decreases
+                // Balance = Credit - Debit (positive balance means we owe money)
+                $balance = $credit - $debit;
+                
+                // Include all journal entries (both credit and debit affect the balance)
+                $payables[] = [
+                    'date' => $journalEntry->accounting_date ? $journalEntry->accounting_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    'type' => 'Journal Entry',
+                    'description' => ($journalItem->label ?? 'Journal Entry') . ($journalItem->partner ? ' - ' . $journalItem->partner : ''),
+                    'reference' => $journalEntry->entry_number ?? 'N/A',
+                    'debit' => $debit,
+                    'credit' => $credit,
+                    'balance' => $balance,
+                    'created_by' => $journalEntry->creator->name ?? 'System',
+                ];
+            }
+            
+            // Sort by date descending (newest first)
+            usort($payables, function($a, $b) {
+                return strcmp($b['date'], $a['date']);
+            });
+            
+            // Calculate current balance (total outstanding)
+            // Sum of supplier/invoice balances + journal entry net balance
+            $supplierInvoiceBalance = collect($payables)->whereIn('type', ['Supplier Payable', 'Hospital Payable'])->sum('balance');
+            $journalBalance = collect($payables)->where('type', 'Journal Entry')->sum(function($item) {
+                return $item['credit'] - $item['debit'];
+            });
+            $currentBalance = $supplierInvoiceBalance + $journalBalance;
+            
+            return response()->json([
+                'success' => true,
+                'transactions' => $payables,
+                'current_balance' => $currentBalance,
+                'balance' => $currentBalance,
+                'total_debit' => collect($payables)->sum('debit'),
+                'total_credit' => collect($payables)->sum('credit'),
+            ]);
+        }
+        
+        // Special handling for Receivable accounts - use PatientDebtService
+        if ($account->account_type === 'Receivable') {
+            $debtService = new \App\Services\PatientDebtService();
+            $allDebts = $debtService->getAllDebts([
+                'date_to' => $asOfDate,
+            ]);
+            
+            $transactions = [];
+            
+            // Convert debts to transactions format
+            foreach ($allDebts as $debt) {
+                $balance = floatval($debt['balance'] ?? 0);
+                $paid = floatval($debt['paid_amount'] ?? 0);
+                $totalAmount = floatval($debt['total_amount'] ?? 0);
+                
+                // Only include if there's an outstanding balance
+                if ($balance <= 0.01) {
+                    continue;
+                }
+                
+                // Get patient phone
+                $phone = null;
+                if (isset($debt['model'])) {
+                    $model = $debt['model'];
+                    if (method_exists($model, 'patient') && $model->patient) {
+                        $phone = $model->patient->phone ?? $model->patient->mobile ?? null;
+                    }
+                }
+                
+                // Format reference
+                $reference = $debt['reference_id'] ?? 'N/A';
+                if (strpos($reference, 'SURG-') === 0) {
+                    $reference = str_replace('SURG-', 'SUR-', $reference);
+                }
+                
+                // For Accounts Receivable:
+                // - Debit = total_amount (invoice created)
+                // - Credit = paid_amount (payments received)
+                // - Balance = outstanding balance
+                $debit = $totalAmount;
+                $credit = $paid;
+                
+                $transactions[] = [
+                    'date' => $debt['date'] ? (is_string($debt['date']) ? $debt['date'] : $debt['date']->format('Y-m-d')) : now()->format('Y-m-d'),
+                    'type' => $debt['type'] ?? 'Unknown',
+                    'description' => ($debt['type'] ?? 'Unknown') . ' - ' . ($debt['patient_name'] ?? 'N/A') . ($phone ? ' (' . $phone . ')' : ''),
+                    'reference' => $reference,
+                    'debit' => $debit,
+                    'credit' => $credit,
+                    'balance' => $balance, // Current outstanding balance for this transaction
+                    'created_by' => 'System',
+                ];
+            }
+            
+            // Also include journal entries affecting this Receivable account
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $accountId)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->with('journalEntry')
+                ->get();
+            
+            foreach ($journalEntries as $journalItem) {
+                $journalEntry = $journalItem->journalEntry;
+                $debit = $journalItem->debit ?? 0;
+                $credit = $journalItem->credit ?? 0;
+                
+                // For Receivable accounts: Debit increases, Credit decreases
+                // Balance = Debit - Credit (positive balance means we're owed money)
+                $balance = $debit - $credit;
+                
+                // Include all journal entries (both debit and credit affect the balance)
+                $transactions[] = [
+                    'date' => $journalEntry->accounting_date ? $journalEntry->accounting_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    'type' => 'Journal Entry',
+                    'description' => ($journalItem->label ?? 'Journal Entry') . ($journalItem->partner ? ' - ' . $journalItem->partner : ''),
+                    'reference' => $journalEntry->entry_number ?? 'N/A',
+                    'debit' => $debit,
+                    'credit' => $credit,
+                    'balance' => $balance,
+                    'created_by' => $journalEntry->creator->name ?? 'System',
+                    'journal_entry_id' => $journalEntry->id,
+                ];
+            }
+            
+            // Sort by date descending (newest first)
+            usort($transactions, function($a, $b) {
+                return strcmp($b['date'], $a['date']);
+            });
+            
+            // Calculate current balance (total outstanding)
+            // Sum of patient debts + journal entry net balance
+            $patientDebtBalance = $debtService->getTotalOutstandingBalance([
+                'date_to' => $asOfDate,
+            ]);
+            $journalBalance = collect($transactions)->where('type', 'Journal Entry')->sum(function($item) {
+                return $item['debit'] - $item['credit'];
+            });
+            $currentBalance = $patientDebtBalance + $journalBalance;
+            
+            return response()->json([
+                'success' => true,
+                'transactions' => $transactions,
+                'current_balance' => $currentBalance,
+                'balance' => $currentBalance,
+                'total_debit' => collect($transactions)->sum('debit'),
+                'total_credit' => collect($transactions)->sum('credit'),
+            ]);
+        }
+        
+        // For non-Receivable accounts (including Expense accounts), use standard transaction logic
+        // Also include journal entries for Expense accounts
+        $financialTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $accountId)
             ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->when($startDateTime, function($q) use ($startDateTime) {
+                $q->whereDate('transaction_date', '>=', $startDateTime);
+            })
             ->with(['source', 'creator'])
             ->orderBy('transaction_date', 'desc')
             ->orderBy('id', 'desc')
-            ->get()
-            ->map(function($transaction) use ($account) {
+            ->get();
+        
+        // For Expense accounts, also include journal entries
+        $journalEntries = collect();
+        if ($account->account_category === 'Expense') {
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $accountId)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime, $startDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                    if ($startDateTime) {
+                        $q->where('accounting_date', '>=', $startDateTime);
+                    }
+                })
+                ->with('journalEntry')
+                ->get();
+        }
+        
+        $transactions = $financialTransactions->map(function($transaction) use ($account) {
                 $debit = 0;
                 $credit = 0;
                 $reference = $transaction->transaction_number ?? 'N/A';
                 $description = $transaction->description ?? 'Transaction';
                 
+                $journalEntryId = null;
                 // Check if this transaction is from a Journal Entry
                 if ($transaction->source_type === \App\Models\JournalEntry::class && $transaction->source_id) {
                     // Get the journal entry and find the corresponding item
                     $journalEntry = \App\Models\JournalEntry::with('items')->find($transaction->source_id);
                     if ($journalEntry) {
+                        $journalEntryId = $journalEntry->id;
                         // Find the journal entry item for this account
                         $journalItem = $journalEntry->items->firstWhere('financial_account_id', $account->id);
                         if ($journalItem) {
@@ -2975,9 +4250,51 @@ class AccountingController extends Controller
                     'credit' => $credit,
                     'balance' => $transaction->new_balance ?? 0,
                     'created_by' => $transaction->creator->name ?? 'System',
+                    'journal_entry_id' => $journalEntryId,
+                    'source_id' => $transaction->source_id,
+                    'source_type' => $transaction->source_type,
                 ];
             })
             ->toArray();
+        
+        // Add journal entries for Expense accounts (if not already included as FinancialTransactions)
+        if ($account->account_category === 'Expense' && $journalEntries->count() > 0) {
+            foreach ($journalEntries as $journalItem) {
+                $journalEntry = $journalItem->journalEntry;
+                $debit = $journalItem->debit ?? 0;
+                $credit = $journalItem->credit ?? 0;
+                
+                // Check if this journal entry is already included as a FinancialTransaction
+                $alreadyIncluded = collect($transactions)->contains(function($t) use ($journalEntry) {
+                    return isset($t['journal_entry_id']) && $t['journal_entry_id'] == $journalEntry->id;
+                });
+                
+                if (!$alreadyIncluded) {
+                    // For Expense accounts: Debit increases expense, Credit decreases expense
+                    // Balance = Debit - Credit (positive balance means expense incurred)
+                    
+                    $transactions[] = [
+                        'date' => $journalEntry->accounting_date ? $journalEntry->accounting_date->format('Y-m-d') : now()->format('Y-m-d'),
+                        'type' => 'Journal Entry',
+                        'description' => ($journalItem->label ?? 'Journal Entry') . ($journalItem->partner ? ' - ' . $journalItem->partner : ''),
+                        'reference' => $journalEntry->entry_number ?? 'N/A',
+                        'debit' => $debit,
+                        'credit' => $credit,
+                        'balance' => $debit - $credit,
+                        'created_by' => $journalEntry->creator->name ?? 'System',
+                        'journal_entry_id' => $journalEntry->id,
+                        'transaction_date' => $journalEntry->accounting_date ? $journalEntry->accounting_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    ];
+                }
+            }
+        }
+        
+        // Sort all transactions by date descending (newest first)
+        usort($transactions, function($a, $b) {
+            $dateA = $a['date'] ?? $a['transaction_date'] ?? '';
+            $dateB = $b['date'] ?? $b['transaction_date'] ?? '';
+            return strcmp($dateB, $dateA);
+        });
         
         // Check if we need to add opening balance transaction
         $openingBalance = floatval($account->opening_balance ?? 0);
@@ -3026,6 +4343,26 @@ class AccountingController extends Controller
             'transactions' => $transactions,
             'current_balance' => $displayBalance,
         ]);
+    }
+
+    /**
+     * Get transactions for a financial account (GET endpoint for Income Statement modal)
+     */
+    public function getFinancialAccountTransactions(Request $request, $accountId)
+    {
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+        
+        // Create a request object with the account_id for getAccountTransactions
+        $internalRequest = new Request([
+            'account_id' => $accountId,
+            'as_of_date' => $endDate ?? now()->format('Y-m-d'),
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]);
+        
+        // Call the existing getAccountTransactions method
+        return $this->getAccountTransactions($internalRequest);
     }
 
     /**
@@ -3316,6 +4653,11 @@ class AccountingController extends Controller
                 
                 // Add revenue transactions (Credit to Equity)
                 foreach ($revenueTransactions as $txn) {
+                    $journalEntryId = null;
+                    if ($txn->source_type === \App\Models\JournalEntry::class && $txn->source_id) {
+                        $journalEntryId = $txn->source_id;
+                    }
+                    
                     $transactions[] = [
                         'date' => $txn->transaction_date->format('Y-m-d'),
                         'type' => 'Revenue',
@@ -3324,11 +4666,19 @@ class AccountingController extends Controller
                         'amount' => $txn->amount,
                         'debit' => 0,
                         'credit' => $txn->amount, // Revenue increases equity (credit)
+                        'journal_entry_id' => $journalEntryId,
+                        'source_id' => $txn->source_id,
+                        'source_type' => $txn->source_type,
                     ];
                 }
                 
                 // Add expense transactions (Debit to Equity)
                 foreach ($expenseTransactions as $txn) {
+                    $journalEntryId = null;
+                    if ($txn->source_type === \App\Models\JournalEntry::class && $txn->source_id) {
+                        $journalEntryId = $txn->source_id;
+                    }
+                    
                     $transactions[] = [
                         'date' => $txn->transaction_date->format('Y-m-d'),
                         'type' => 'Expense',
@@ -3337,6 +4687,9 @@ class AccountingController extends Controller
                         'amount' => $txn->amount,
                         'debit' => $txn->amount, // Expenses decrease equity (debit)
                         'credit' => 0,
+                        'journal_entry_id' => $journalEntryId,
+                        'source_id' => $txn->source_id,
+                        'source_type' => $txn->source_type,
                     ];
                 }
             } else {
@@ -3356,6 +4709,11 @@ class AccountingController extends Controller
                     ->get();
                 
                 foreach ($revenueTransactions as $txn) {
+                    $journalEntryId = null;
+                    if ($txn->source_type === \App\Models\JournalEntry::class && $txn->source_id) {
+                        $journalEntryId = $txn->source_id;
+                    }
+                    
                     $transactions[] = [
                         'date' => $txn->transaction_date->format('Y-m-d'),
                         'type' => 'Revenue',
@@ -3364,10 +4722,18 @@ class AccountingController extends Controller
                         'amount' => $txn->amount,
                         'debit' => 0,
                         'credit' => $txn->amount,
+                        'journal_entry_id' => $journalEntryId,
+                        'source_id' => $txn->source_id,
+                        'source_type' => $txn->source_type,
                     ];
                 }
                 
                 foreach ($expenseTransactions as $txn) {
+                    $journalEntryId = null;
+                    if ($txn->source_type === \App\Models\JournalEntry::class && $txn->source_id) {
+                        $journalEntryId = $txn->source_id;
+                    }
+                    
                     $transactions[] = [
                         'date' => $txn->transaction_date->format('Y-m-d'),
                         'type' => 'Expense',
@@ -3376,6 +4742,9 @@ class AccountingController extends Controller
                         'amount' => $txn->amount,
                         'debit' => $txn->amount,
                         'credit' => 0,
+                        'journal_entry_id' => $journalEntryId,
+                        'source_id' => $txn->source_id,
+                        'source_type' => $txn->source_type,
                     ];
                 }
             }
@@ -4114,12 +5483,26 @@ class AccountingController extends Controller
             $journalsQuery->where('transaction_type', $request->transaction_type);
         }
         
+        // Filter by account type (e.g., Fixed Assets)
+        if ($request->filled('account_type')) {
+            $journalsQuery->whereHas('account', function($q) use ($request) {
+                $q->where('account_type', $request->account_type);
+            });
+        }
+        
         $journals = $journalsQuery->orderBy('transaction_date', 'desc')->paginate(50);
         
         // Get Journal Entries (posted entries only)
         $journalEntriesQuery = \App\Models\JournalEntry::where('status', 'posted')
             ->where('accounting_date', '<=', $asOfDateTime)
             ->with(['items.account', 'creator']);
+        
+        // Filter journal entries by fixed assets accounts if requested
+        if ($request->filled('account_type') && $request->account_type === 'Fixed Assets') {
+            $journalEntriesQuery->whereHas('items.account', function($q) {
+                $q->where('account_type', 'Fixed Assets');
+            });
+        }
         
         $journalEntries = $journalEntriesQuery->orderBy('accounting_date', 'desc')
             ->orderBy('id', 'desc')
@@ -4134,6 +5517,7 @@ class AccountingController extends Controller
         $filterInfo = [
             'source_type' => $request->input('source_type'),
             'transaction_type' => $request->input('transaction_type'),
+            'account_type' => $request->input('account_type'),
         ];
         
         return view('accounting.balance-sheet-journals', compact('asOfDate', 'journals', 'journalEntries', 'ledgerEntries', 'filterInfo'));
@@ -4245,16 +5629,118 @@ class AccountingController extends Controller
             'date_to' => $asOfDateTime->format('Y-m-d'),
         ]);
         
+        // Also include journal entries affecting Receivable accounts (same as Chart of Accounts)
+        $receivableAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Receivable')
+            ->pluck('id');
+        
+        if ($receivableAccountIds->count() > 0) {
+            $journalEntries = \App\Models\JournalEntryItem::whereIn('financial_account_id', $receivableAccountIds)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Receivable accounts (assets): Debit increases, Credit decreases
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalBalance = $journalDebit - $journalCredit;
+            
+            // Add journal entry balance to total Accounts Receivable
+            $accountsReceivable += $journalBalance;
+        }
+        
         $valuationService = new \App\Services\InventoryValuationService();
         $inventoryValue = $valuationService->calculateInventoryValue($asOfDateTime);
-        $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue;
+        
+        // Prepaid Expenses (Prepayments) from Chart of Accounts
+        $prepaymentAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Prepayment')
+                      ->orWhere('account_type', 'Prepayments')
+                      ->orWhere('account_type', 'Prepaid Expenses')
+                      ->orWhere('account_category', 'Asset')
+                      ->where(function($q) {
+                          $q->where('account_name', 'LIKE', '%prepayment%')
+                            ->orWhere('account_name', 'LIKE', '%prepaid%')
+                            ->orWhere('account_name', 'LIKE', '%advance%')
+                            ->orWhere('account_name', 'LIKE', '%Rent Advance%');
+                      });
+            })
+            ->get();
+        
+        $totalPrepayments = 0;
+        foreach ($prepaymentAccounts as $account) {
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalNet = $journalDebit - $journalCredit;
+            $openingBalance = (float)($account->opening_balance ?? 0);
+            $finalBalance = max(0, $openingBalance + $journalNet);
+            $totalPrepayments += $finalBalance;
+        }
+        
+        $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue + $totalPrepayments;
         
         $assets = \App\Models\Asset::where('status', 'active')->get();
         $equipmentValue = 0;
         foreach ($assets as $asset) {
             $equipmentValue += $asset->getBookValue($asOfDateTime);
         }
-        $totalAssets = $totalCurrentAssets + $equipmentValue;
+        
+        // Fixed Assets from Chart of Accounts (FinancialAccount with account_type = 'Fixed Assets')
+        // According to accounting rules: Fixed Assets are Asset accounts
+        // Asset accounts: Debit increases, Credit decreases
+        // Fixed Assets should never be negative - they represent the value of assets owned
+        $fixedAssetsAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Fixed Assets')
+            ->get();
+        
+        // Calculate Fixed Assets balance including journal entries (same as Receivables/Payables)
+        // This ensures Balance Sheet Fixed Assets matches Chart of Accounts Fixed Assets
+        $fixedAssetAccountIds = $fixedAssetsAccounts->pluck('id');
+        $fixedAssetsFromCoA = 0;
+        
+        foreach ($fixedAssetsAccounts as $account) {
+            // Include journal entries affecting this Fixed Asset account
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Fixed Assets (Asset accounts): Debit increases, Credit decreases
+            // Balance = Opening Balance + Debits - Credits
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalNet = $journalDebit - $journalCredit;
+            
+            // Get opening balance
+            $openingBalance = (float)($account->opening_balance ?? 0);
+            
+            // Calculate final balance: opening balance + journal net effect
+            // For Fixed Assets: Debit increases asset, Credit decreases asset
+            $finalBalance = $openingBalance + $journalNet;
+            
+            // Fixed Assets cannot be negative (accounting rule)
+            $finalBalance = max(0, $finalBalance);
+            
+            $account->calculated_balance = $finalBalance;
+            $fixedAssetsFromCoA += $finalBalance;
+        }
+        
+        // Total Fixed Assets = Physical Assets + Chart of Accounts Fixed Assets
+        $totalFixedAssets = $equipmentValue + $fixedAssetsFromCoA;
+        
+        $totalAssets = $totalCurrentAssets + $totalFixedAssets;
         
         $accountsPayable = 0;
         $suppliers = \App\Models\Supplier::where('status', 'active')->get();
@@ -4276,7 +5762,64 @@ class AccountingController extends Controller
                 }
             }
         }
-        $totalCurrentLiabilities = $accountsPayable;
+        // Also include journal entries affecting Payable accounts (same as Chart of Accounts)
+        $payableAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Payable')
+            ->pluck('id');
+        
+        if ($payableAccountIds->count() > 0) {
+            $journalEntries = \App\Models\JournalEntryItem::whereIn('financial_account_id', $payableAccountIds)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            // For Payable accounts (liabilities): Credit increases, Debit decreases
+            $journalCredit = $journalEntries->sum('credit');
+            $journalDebit = $journalEntries->sum('debit');
+            $journalBalance = $journalCredit - $journalDebit;
+            
+            // Add journal entry balance to total Accounts Payable
+            $accountsPayable += $journalBalance;
+        }
+        
+        // Current Liability accounts from Chart of Accounts
+        $currentLiabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Current Liability')
+                      ->orWhere('account_type', 'Current Liabilities')
+                      ->orWhere(function($q) {
+                          $q->where('account_category', 'Liability')
+                            ->where(function($nameQuery) {
+                                $nameQuery->where('account_name', 'LIKE', '%Unearned Revenue%')
+                                          ->orWhere('account_name', 'LIKE', '%Deferred Revenue%')
+                                          ->orWhere('account_name', 'LIKE', '%Tax Payable%')
+                                          ->orWhere('account_name', 'LIKE', '%Employee Deduction%')
+                                          ->orWhere('account_name', 'LIKE', '%Tax Received%');
+                            });
+                      });
+            })
+            ->get();
+        
+        $totalCurrentLiabilitiesFromCoA = 0;
+        foreach ($currentLiabilityAccounts as $account) {
+            $journalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)
+                ->whereHas('journalEntry', function($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')
+                      ->where('accounting_date', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            $journalDebit = $journalEntries->sum('debit');
+            $journalCredit = $journalEntries->sum('credit');
+            $journalNet = $journalCredit - $journalDebit;
+            $openingBalance = (float)($account->opening_balance ?? 0);
+            $finalBalance = $openingBalance + $journalNet;
+            $totalCurrentLiabilitiesFromCoA += $finalBalance;
+        }
+        
+        $totalCurrentLiabilities = $accountsPayable + $totalCurrentLiabilitiesFromCoA;
         $totalLiabilities = $totalCurrentLiabilities;
         
         $totalRevenue = \App\Models\FinancialTransaction::where('transaction_type', 'income')
@@ -4316,6 +5859,7 @@ class AccountingController extends Controller
         
         // Get Equity Accounts (Owner's Equity, Capital, Withdrawals, etc.)
         // Only show accounts with non-zero balance OR accounts that have transactions
+        // EXCLUDE Fixed Assets and Asset category - they belong in Assets section, not Equity
         $equityAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->where(function($query) {
                 $query->where('account_type', 'Equity')
@@ -4325,6 +5869,8 @@ class AccountingController extends Controller
                       ->orWhere('account_type', 'Drawings')
                       ->orWhere('account_category', 'Equity');
             })
+            ->where('account_type', '!=', 'Fixed Assets') // Exclude Fixed Assets
+            ->where('account_category', '!=', 'Asset') // Exclude all Asset category accounts
             ->where(function($query) {
                 $query->where('current_balance', '!=', 0)
                       ->orWhereHas('transactions');
@@ -4351,13 +5897,16 @@ class AccountingController extends Controller
                 ],
                 'fixed_assets' => [
                     'equipment' => $equipmentValue,
-                    'total' => $equipmentValue,
+                    'chart_of_accounts' => $fixedAssetsFromCoA,
+                    'chart_of_accounts_accounts' => $fixedAssetsAccounts,
+                    'total' => $totalFixedAssets,
                 ],
                 'total' => $totalAssets,
             ],
             'liabilities' => [
                 'current_liabilities' => [
                     'accounts_payable' => $accountsPayable,
+                    'other' => $totalCurrentLiabilitiesFromCoA,
                     'total' => $totalCurrentLiabilities,
                 ],
                 'total' => $totalLiabilities,
