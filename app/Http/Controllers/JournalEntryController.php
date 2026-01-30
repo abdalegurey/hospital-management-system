@@ -63,12 +63,11 @@ class JournalEntryController extends Controller
     {
         $query = JournalEntry::with(['creator', 'poster', 'items.account']);
 
-        // Filter by status
-        if ($request->filled('status')) {
+        // Filter by status if provided, otherwise show all (both draft and posted)
+        if ($request->filled('status') && $request->status !== 'all') {
             $query->where('status', $request->status);
-        } else {
-            $query->where('status', 'posted'); // Default to posted
         }
+        // If no status filter or 'all' is selected, show both draft and posted
 
         // Search
         if ($request->filled('search')) {
@@ -126,8 +125,8 @@ class JournalEntryController extends Controller
             'items.*.financial_account_id' => 'required|exists:financial_accounts,id',
             'items.*.partner' => 'nullable|string|max:255',
             'items.*.label' => 'nullable|string|max:255',
-            'items.*.debit' => 'required|numeric|min:0',
-            'items.*.credit' => 'required|numeric|min:0',
+            'items.*.debit' => 'nullable|numeric|min:0',
+            'items.*.credit' => 'nullable|numeric|min:0',
         ]);
 
         DB::beginTransaction();
@@ -149,6 +148,10 @@ class JournalEntryController extends Controller
             foreach ($validated['items'] as $itemData) {
                 $debit = floatval($itemData['debit'] ?? 0);
                 $credit = floatval($itemData['credit'] ?? 0);
+
+                if ($debit <= 0 && $credit <= 0) {
+                    throw new \Exception('Each line item must have a debit OR credit amount.');
+                }
 
                 if ($debit > 0 && $credit > 0) {
                     throw new \Exception('Each line item must have either debit OR credit, not both.');
@@ -226,8 +229,8 @@ class JournalEntryController extends Controller
             'items.*.financial_account_id' => 'required|exists:financial_accounts,id',
             'items.*.partner' => 'nullable|string|max:255',
             'items.*.label' => 'nullable|string|max:255',
-            'items.*.debit' => 'required|numeric|min:0',
-            'items.*.credit' => 'required|numeric|min:0',
+            'items.*.debit' => 'nullable|numeric|min:0',
+            'items.*.credit' => 'nullable|numeric|min:0',
         ]);
 
         DB::beginTransaction();
@@ -256,6 +259,10 @@ class JournalEntryController extends Controller
             foreach ($validated['items'] as $itemData) {
                 $debit = floatval($itemData['debit'] ?? 0);
                 $credit = floatval($itemData['credit'] ?? 0);
+
+                if ($debit <= 0 && $credit <= 0) {
+                    throw new \Exception('Each line item must have a debit OR credit amount.');
+                }
 
                 if ($debit > 0 && $credit > 0) {
                     throw new \Exception('Each line item must have either debit OR credit, not both.');
@@ -287,8 +294,18 @@ class JournalEntryController extends Controller
 
             // If entry was posted, re-post it with new values
             if ($wasPosted) {
+                // Allow reposting by temporarily setting status to draft
+                $journalEntry->update(['status' => 'draft']);
+                $journalEntry->refresh();
                 $journalEntry->post();
             }
+
+            // Ensure account balances are recalculated from posted ledger lines
+            \App\Models\FinancialAccount::where('status', 'active')
+                ->get()
+                ->each(function ($account) {
+                    $account->recalculateBalance();
+                });
 
             DB::commit();
 
@@ -310,51 +327,43 @@ class JournalEntryController extends Controller
      */
     private function reversePostedEntry(JournalEntry $journalEntry)
     {
-        // Get all financial transactions created by this journal entry
-        $transactions = \App\Models\FinancialTransaction::where('source_type', JournalEntry::class)
+        // Reverse ledger-based accounting records for this journal entry
+        $journalEntry->load('items.account');
+
+        $accountIds = $journalEntry->items
+            ->pluck('financial_account_id')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        // Remove accounting transaction and lines
+        $accountingTransactions = \App\Models\AccountingTransaction::where('source_type', JournalEntry::class)
             ->where('source_id', $journalEntry->id)
-            ->where('status', 'completed')
             ->get();
 
-        // We need to reverse based on the actual journal entry items, not just transactions
-        // because transaction_type doesn't accurately reflect the accounting effect
-        $journalEntry->load('items.account');
-        
-        foreach ($journalEntry->items as $item) {
-            $account = $item->account;
-            if (!$account) {
-                continue;
-            }
-
-            $amount = $item->debit > 0 ? $item->debit : $item->credit;
-            
-            // Reverse the account balance change based on account category
-            // Asset accounts: Debit increases, Credit decreases
-            // Liability/Equity/Income accounts: Debit decreases, Credit increases
-            // Expense accounts: Debit increases, Credit decreases
-            if (in_array($account->account_category, ['Asset', 'Expense'])) {
-                if ($item->debit > 0) {
-                    // Original was debit (increased asset/expense), now reverse (decrease)
-                    $account->decrement('current_balance', $amount);
-                } else {
-                    // Original was credit (decreased asset/expense), now reverse (increase)
-                    $account->increment('current_balance', $amount);
-                }
-            } else {
-                // Liability, Equity, Income
-                if ($item->credit > 0) {
-                    // Original was credit (increased liability/equity/income), now reverse (decrease)
-                    $account->decrement('current_balance', $amount);
-                } else {
-                    // Original was debit (decreased liability/equity/income), now reverse (increase)
-                    $account->increment('current_balance', $amount);
-                }
-            }
+        foreach ($accountingTransactions as $transaction) {
+            $transaction->lines()->delete();
+            $transaction->delete();
         }
 
-        // Mark all related transactions as reversed
-        foreach ($transactions as $transaction) {
-            $transaction->update(['status' => 'reversed']);
+        // Remove ledger entries
+        \App\Models\AccountingLedger::where('reference_type', JournalEntry::class)
+            ->where('reference_id', $journalEntry->id)
+            ->delete();
+
+        // Mark related financial transactions as reversed (audit trail)
+        \App\Models\FinancialTransaction::where('source_type', JournalEntry::class)
+            ->where('source_id', $journalEntry->id)
+            ->where('status', 'completed')
+            ->update(['status' => 'reversed']);
+
+        // Recalculate balances from posted ledger lines
+        foreach ($accountIds as $accountId) {
+            $account = \App\Models\FinancialAccount::find($accountId);
+            if ($account) {
+                $account->recalculateBalance();
+            }
         }
     }
 

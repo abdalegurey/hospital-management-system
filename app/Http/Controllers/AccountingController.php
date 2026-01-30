@@ -275,34 +275,22 @@ class AccountingController extends Controller
                 $query->where('account_type', 'Bank and Cash')
                       ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other', 'Current Assets']);
             })
-            ->get()
-            ->filter(function($account) {
-                // Filter out accounts with zero balance (accounting rule: don't display $0.00 accounts)
-                return abs($account->current_balance) > 0.01;
-            });
+            ->get();
+        
+        // Ensure cash account balances are derived from posted ledger lines
+        foreach ($allCashAccounts as $account) {
+            $account->recalculateBalance();
+        }
+        
+        $allCashAccounts = $allCashAccounts->filter(function($account) {
+            // Filter out accounts with zero balance (accounting rule: don't display $0.00 accounts)
+            return abs($account->current_balance) > 0.01;
+        });
         
         $totalCash = $allCashAccounts->sum('current_balance');
         
-        // Accounts Receivable - COMPREHENSIVE CALCULATION
-        // ACCOUNTING RULE: Receivables = All unpaid/partial invoices from ALL sources (regardless of date filter)
-        // Include: Appointments, Lab Requests, Radiology Requests, Surgeries, Admissions, Pharmacy Invoices, Emergency Billings
-        
-        // Get ALL unpaid/partial debts (don't filter by date_to - get everything up to balance sheet date)
-        $debtService = new \App\Services\PatientDebtService();
-        
-        // Get all debts without date filter first to see total
-        $allDebts = $debtService->getAllDebts([]);
-        $totalDebtsAllTime = $allDebts->sum('balance');
-        
-        // Also get debts filtered by date (for consistency)
-        $debtsFiltered = $debtService->getAllDebts([
-            'date_to' => $asOfDate,
-        ]);
-        $totalDebtsFiltered = $debtsFiltered->sum('balance');
-        
-        // Use the comprehensive calculation - get ALL unpaid items regardless of date filter
-        // The date filter in PatientDebtService might be too restrictive
-        // Calculate manually to ensure we get everything:
+        // Accounts Receivable - ACCOUNTING RULE: Use ledger-based account balances
+        // Balance Sheet must be derived from posted ledger balances.
         
         // 1. Appointments (unpaid/partial) - Use 'amount_paid' column (not 'paid_amount')
         $appointmentReceivables = \App\Models\Appointment::whereDate('appointment_date', '<=', $asOfDateTime)
@@ -445,26 +433,26 @@ class AccountingController extends Controller
             }
         }
         
-        // 8. Journal Entries - Get AR account balances from chart of accounts
-        $arAccountBalance = \App\Models\FinancialAccount::where('status', 'active')
+        // Get AR account balances from chart of accounts (ledger-based)
+        $receivableAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->where(function($query) {
                 $query->where('account_name', 'like', '%Receivable%')
                       ->orWhere('account_name', 'like', '%Account Receivable%')
                       ->orWhere('account_type', 'Receivable')
                       ->orWhere('account_type', 'Accounts Receivable');
             })
-            ->sum('current_balance');
+            ->get();
         
-        // Total Accounts Receivable = Sum of all service receivables + AR account balances
-        // Use the maximum to ensure we capture everything (AR accounts might include journal entries)
-        $accountsReceivable = max(
-            $appointmentReceivables + $labReceivables + $radiologyReceivables + 
-            $surgeryReceivables + $admissionReceivables + $pharmacyReceivables + $emergencyReceivables,
-            $arAccountBalance
-        );
+        // Ensure balances are derived from posted ledger lines
+        foreach ($receivableAccounts as $account) {
+            $account->recalculateBalance();
+        }
         
-        // If PatientDebtService gives a different result, use the higher value
-        $accountsReceivable = max($accountsReceivable, $totalDebtsAllTime, $totalDebtsFiltered);
+        // Total Accounts Receivable = service receivables + ledger AR (both are real)
+        $serviceReceivables = $appointmentReceivables + $labReceivables + $radiologyReceivables +
+            $surgeryReceivables + $admissionReceivables + $pharmacyReceivables + $emergencyReceivables;
+        $ledgerReceivables = $receivableAccounts->sum('current_balance');
+        $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
         // Use Inventory Valuation Service to calculate using selected method (FIFO/LIFO/Weighted Average)
@@ -524,31 +512,16 @@ class AccountingController extends Controller
         
         // ===== LIABILITIES =====
         
-        // Current Liabilities - Accounts Payable
-        $accountsPayable = 0;
+        // Current Liabilities - ACCOUNTING RULE: Use ledger-based liability accounts
+        $liabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Liability')
+            ->get();
         
-        // Supplier Payables (from Supplier model)
-        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
-        foreach ($suppliers as $supplier) {
-            $supplier->updateBalance(); // Ensure balance is up to date
-            $balance = (float)($supplier->balance ?? 0);
-            if ($balance > 0) {
-                $accountsPayable += $balance;
-            }
+        foreach ($liabilityAccounts as $account) {
+            $account->recalculateBalance();
         }
         
-        // Payable Invoices (Hospital Payable)
-        if (\Schema::hasTable('payable_invoices')) {
-            $payableInvoices = \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])
-                ->whereDate('invoice_date', '<=', $asOfDateTime)
-                ->get();
-            foreach ($payableInvoices as $invoice) {
-                $balance = (float)($invoice->remaining_balance ?? ($invoice->total_amount - $invoice->amount_paid));
-                if ($balance > 0) {
-                    $accountsPayable += $balance;
-                }
-            }
-        }
+        $accountsPayable = $liabilityAccounts->sum('current_balance');
         
         $totalCurrentLiabilities = $accountsPayable;
         
@@ -787,6 +760,15 @@ class AccountingController extends Controller
             })
             ->where('account_type', '!=', 'Fixed Assets') // Exclude Fixed Assets - they're counted separately
             ->get();
+        
+        foreach ($equityAccounts as $account) {
+            $account->recalculateBalance();
+        }
+        
+        // Ensure equity balances are derived from posted ledger lines
+        foreach ($equityAccounts as $account) {
+            $account->recalculateBalance();
+        }
         
         $totalEquityAccounts = $equityAccounts->sum('current_balance');
         
@@ -1078,18 +1060,36 @@ class AccountingController extends Controller
                 $query->where('account_type', 'Bank and Cash')
                       ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other', 'Current Assets']);
             })
-            ->get()
-            ->filter(function($account) {
-                return abs($account->current_balance) > 0.01;
-            });
+            ->get();
+        
+        foreach ($allCashAccounts as $account) {
+            $account->recalculateBalance();
+        }
+        
+        $allCashAccounts = $allCashAccounts->filter(function($account) {
+            return abs($account->current_balance) > 0.01;
+        });
         $totalCash = $allCashAccounts->sum('current_balance');
         
-        // Accounts Receivable - Use PatientDebtService to ensure it matches Patient Debts page exactly
-        // This ensures consistency between Balance Sheet PDF and Patient Debts Management
-        $debtService = new \App\Services\PatientDebtService();
-        $accountsReceivable = $debtService->getTotalOutstandingBalance([
-            'date_to' => $asOfDate, // Filter by date up to balance sheet date
+        // Accounts Receivable - ACCOUNTING RULE: Use ledger-based account balances
+        $receivableAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_name', 'like', '%Receivable%')
+                      ->orWhere('account_name', 'like', '%Account Receivable%')
+                      ->orWhere('account_type', 'Receivable')
+                      ->orWhere('account_type', 'Accounts Receivable');
+            })
+            ->get();
+        
+        foreach ($receivableAccounts as $account) {
+            $account->recalculateBalance();
+        }
+        
+        $serviceReceivables = $debtService->getTotalOutstandingBalance([
+            'date_to' => $asOfDate,
         ]);
+        $ledgerReceivables = $receivableAccounts->sum('current_balance');
+        $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
         // Use Inventory Valuation Service to calculate using selected method (FIFO/LIFO/Weighted Average)
@@ -1134,26 +1134,16 @@ class AccountingController extends Controller
         $totalAssets = $totalCurrentAssets + $equipmentValue;
         
         // ===== LIABILITIES =====
-        $accountsPayable = 0;
-        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
-        foreach ($suppliers as $supplier) {
-            $supplier->updateBalance();
-            $balance = (float)($supplier->balance ?? 0);
-            if ($balance > 0) {
-                $accountsPayable += $balance;
-            }
+        // ACCOUNTING RULE: Use ledger-based liability accounts
+        $liabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Liability')
+            ->get();
+        
+        foreach ($liabilityAccounts as $account) {
+            $account->recalculateBalance();
         }
-        if (\Schema::hasTable('payable_invoices')) {
-            $payableInvoices = \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])
-                ->whereDate('invoice_date', '<=', $asOfDateTime)
-                ->get();
-            foreach ($payableInvoices as $invoice) {
-                $balance = (float)($invoice->remaining_balance ?? ($invoice->total_amount - $invoice->amount_paid));
-                if ($balance > 0) {
-                    $accountsPayable += $balance;
-                }
-            }
-        }
+        
+        $accountsPayable = $liabilityAccounts->sum('current_balance');
         $totalCurrentLiabilities = $accountsPayable;
         $totalLiabilities = $totalCurrentLiabilities;
         
@@ -3029,165 +3019,222 @@ class AccountingController extends Controller
      */
     public function getAccountsReceivableDetails(Request $request)
     {
-        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
-        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
-        
-        // CRITICAL: Use PatientDebtService to ensure consistency with Balance Sheet calculation
-        // This ensures the modal total matches the Balance Sheet total exactly
-        // IMPORTANT: Don't filter by date_to - get ALL outstanding debts regardless of creation date
-        // The Balance Sheet shows all receivables that exist as of the balance sheet date,
-        // regardless of when they were created
-        $debtService = new \App\Services\PatientDebtService();
-        $allDebts = $debtService->getAllDebts([
-            // Don't filter by date - get all outstanding receivables
-            // The service will only return items with balance > 0, which is what we want
-        ]);
-        
-        // Now filter by the appropriate date field for each service type to match Balance Sheet logic
-        $filteredDebts = collect($allDebts)->filter(function($debt) use ($asOfDateTime) {
-            if (!isset($debt['model'])) {
-                return true; // Keep if no model (shouldn't happen, but be safe)
-            }
+        try {
+            $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
             
-            $model = $debt['model'];
-            $serviceType = $debt['service_type'] ?? $debt['type'] ?? '';
-            
-            // Match the date filtering logic used in balanceSheet() method
-            switch ($serviceType) {
-                case 'Appointment':
-                    // Balance Sheet uses appointment_date
-                    $dateField = $model->appointment_date ?? $model->created_at ?? null;
-                    break;
-                case 'Surgery':
-                    // Balance Sheet uses surgery_date
-                    $dateField = $model->surgery_date ?? $model->created_at ?? null;
-                    break;
-                case 'Admission':
-                    // Balance Sheet uses admission_date
-                    $dateField = $model->admission_date ?? $model->created_at ?? null;
-                    break;
-                case 'Pharmacy':
-                    // Balance Sheet uses created_at for pharmacy invoices
-                    $dateField = $model->invoice_date ?? $model->created_at ?? null;
-                    break;
-                default:
-                    // Lab, Radiology, Emergency use created_at
-                    $dateField = $model->created_at ?? null;
-                    break;
-            }
-            
-            if (!$dateField) {
-                return true; // Keep if no date (shouldn't happen, but be safe)
-            }
-            
-            // Convert to Carbon if needed
-            if (is_string($dateField)) {
-                $dateField = Carbon::parse($dateField);
-            }
-            
-            // Include if date is <= balance sheet date
-            return $dateField <= $asOfDateTime;
-        });
-        
-        $receivables = [];
-        
-        // Convert filtered debts collection to receivables array format
-        foreach ($filteredDebts as $debt) {
-            // Get patient phone from the model if available
-            $phone = null;
-            if (isset($debt['model'])) {
-                $model = $debt['model'];
-                if (method_exists($model, 'patient') && $model->patient) {
-                    $phone = $model->patient->phone ?? $model->patient->mobile ?? null;
-                } elseif (method_exists($model, 'getPatientAttribute') && $model->patient) {
-                    $phone = $model->patient->phone ?? $model->patient->mobile ?? null;
+            // Handle different date formats (mm/dd/yyyy or yyyy-mm-dd)
+            if (strpos($asOfDate, '/') !== false) {
+                // Convert mm/dd/yyyy to yyyy-mm-dd
+                $dateParts = explode('/', $asOfDate);
+                if (count($dateParts) === 3) {
+                    $asOfDate = $dateParts[2] . '-' . $dateParts[0] . '-' . $dateParts[1];
                 }
             }
             
-            // Format reference based on type
-            $reference = $debt['reference_id'] ?? 'N/A';
-            if (strpos($reference, 'LAB-') === 0) {
-                $reference = $reference; // Already formatted
-            } elseif (strpos($reference, 'RAD-') === 0) {
-                $reference = $reference; // Already formatted
-            } elseif (strpos($reference, 'SURG-') === 0) {
-                $reference = str_replace('SURG-', 'SUR-', $reference); // Convert SURG- to SUR-
-            } elseif (strpos($reference, 'ADM-') === 0) {
-                $reference = $reference; // Already formatted
-            } elseif (strpos($reference, 'APT-') === 0) {
-                $reference = $reference; // Already formatted
-            } elseif (strpos($reference, 'EMG-') === 0) {
-                $reference = $reference; // Already formatted
-            } elseif (strpos($reference, 'PHARM-') === 0) {
-                $reference = $reference; // Already formatted
+            $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+            
+            // CRITICAL: Use PatientDebtService to ensure consistency with Balance Sheet calculation
+            // This ensures the modal total matches the Balance Sheet total exactly
+            $debtService = new \App\Services\PatientDebtService();
+            
+            // Get all debts up to the balance sheet date
+            // Note: PatientDebtService uses 'date_to' filter, but we need to ensure we get all debts
+            // The service filters by created_at/appointment_date, so we pass the as_of_date
+            $debts = $debtService->getAllDebts([
+                'date_to' => $asOfDate,
+            ]);
+            
+            // Also get all debts without date filter as fallback (for debugging and to ensure we capture everything)
+            $allDebts = $debtService->getAllDebts([]);
+            
+            // Log for debugging
+            \Log::info('Accounts Receivable Details - Debt Counts', [
+                'as_of_date' => $asOfDate,
+                'debts_with_date_filter' => $debts->count(),
+                'debts_without_date_filter' => $allDebts->count(),
+                'total_balance_with_filter' => $debts->sum('balance'),
+                'total_balance_without_filter' => $allDebts->sum('balance'),
+            ]);
+            
+            // Convert debts to receivables format for the modal
+            $receivables = [];
+
+            // If ledger AR exists, show ledger-based receivables only
+            $receivableAccounts = \App\Models\FinancialAccount::where('status', 'active')
+                ->where(function($query) {
+                    $query->where('account_name', 'like', '%Receivable%')
+                          ->orWhere('account_name', 'like', '%Account Receivable%')
+                          ->orWhere('account_type', 'Receivable')
+                          ->orWhere('account_type', 'Accounts Receivable');
+                })
+                ->get();
+
+            foreach ($receivableAccounts as $account) {
+                $account->recalculateBalance();
             }
-            
-            // Calculate debit/credit for Accounts Receivable
-            // AR is an asset: Balance = Debit, Payments = Credit
-            $balance = $debt['balance'] ?? 0;
-            $paid = $debt['paid_amount'] ?? 0;
-            $totalAmount = $debt['total_amount'] ?? 0;
-            
-            // Original invoice: Debit AR (total_amount), Credit Revenue (total_amount)
-            // Payments: Debit Cash (paid), Credit AR (paid)
-            // Current balance: Debit AR (balance), Credit Revenue (total_amount - paid)
-            $debit = $balance; // Outstanding balance is a debit to AR
-            $credit = $paid; // Payments reduce AR (credit)
-            
-            // Check if this debt is linked to a journal entry via FinancialTransaction
-            $journalEntryId = null;
-            if (isset($debt['model'])) {
-                $model = $debt['model'];
-                // Check if there's a FinancialTransaction for this model that links to a journal entry
-                $transaction = \App\Models\FinancialTransaction::where('source_type', get_class($model))
-                    ->where('source_id', $model->id)
-                    ->where('source_type', \App\Models\JournalEntry::class)
-                    ->first();
+
+            $ledgerReceivables = $receivableAccounts->sum('current_balance');
+
+            $journalEntryCache = [];
+
+            if ($ledgerReceivables > 0.01) {
+                $ledgerLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $receivableAccounts->pluck('id'))
+                    ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                        $query->where('status', 'posted')
+                              ->whereDate('transaction_date', '<=', $asOfDateTime);
+                    })
+                    ->with('transaction')
+                    ->get();
+
+                foreach ($ledgerLines as $line) {
+                    $transaction = $line->transaction;
+                    $dateStr = $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d');
+                    $debit = floatval($line->debit ?? 0);
+                    $credit = floatval($line->credit ?? 0);
+                    $balance = $debit - $credit;
+                    $customerName = null;
+                    $patientName = null;
+
+                    if ($transaction->source_type === \App\Models\JournalEntry::class && $transaction->source_id) {
+                        if (!array_key_exists($transaction->source_id, $journalEntryCache)) {
+                            $journalEntryCache[$transaction->source_id] = \App\Models\JournalEntry::with('items')
+                                ->find($transaction->source_id);
+                        }
+
+                        $journalEntry = $journalEntryCache[$transaction->source_id];
+                        if ($journalEntry) {
+                            $matchedItem = $journalEntry->items
+                                ->first(function($item) use ($line, $debit, $credit) {
+                                    $sameAccount = $item->financial_account_id == $line->account_id;
+                                    $sameDebit = abs(floatval($item->debit ?? 0) - $debit) < 0.01;
+                                    $sameCredit = abs(floatval($item->credit ?? 0) - $credit) < 0.01;
+                                    return $sameAccount && $sameDebit && $sameCredit;
+                                });
+                            if ($matchedItem) {
+                                $customerName = $matchedItem->partner ?? null;
+                            }
+                        }
+                    }
+
+                    $receivables[] = [
+                        'date' => $dateStr,
+                        'type' => $transaction->source_type === \App\Models\JournalEntry::class ? 'Journal Entry' : 'Ledger',
+                        'patient_name' => $patientName,
+                        'customer_name' => $customerName,
+                        'phone' => null,
+                        'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'N/A',
+                        'total_amount' => $debit > 0 ? $debit : $credit,
+                        'paid' => 0,
+                        'balance' => $balance,
+                        'debit' => $debit,
+                        'credit' => $credit,
+                        'journal_entry_id' => $transaction->source_type === \App\Models\JournalEntry::class ? $transaction->source_id : null,
+                    ];
+                }
+            }
+            foreach ($debts as $debt) {
+                // Skip if balance is zero or negative
+                $balance = floatval($debt['balance'] ?? 0);
+                if ($balance <= 0.01) {
+                    continue;
+                }
                 
-                if (!$transaction) {
-                    // Also check if the model itself has a journal entry relationship
-                    // For now, we'll check FinancialTransactions that might link AR accounts to journal entries
-                    // This is a simplified check - in a full implementation, we'd track journal entries for receivables
+                // Get the date - handle both Carbon and string dates
+                $date = $debt['date'] ?? now();
+                if ($date instanceof \Carbon\Carbon) {
+                    $dateStr = $date->format('Y-m-d');
+                } else {
+                    $dateStr = is_string($date) ? $date : now()->format('Y-m-d');
                 }
+                
+                // Ensure date is not after as_of_date
+                if (Carbon::parse($dateStr)->gt($asOfDateTime)) {
+                    continue;
+                }
+                
+                $totalAmount = floatval($debt['total_amount'] ?? 0);
+                $paidAmount = floatval($debt['paid_amount'] ?? 0);
+                
+                // Get patient/customer name
+                $patientName = $debt['patient_name'] ?? 'N/A';
+                $customerName = $debt['customer_name'] ?? null;
+                
+                // Get phone
+                $phone = $debt['patient_phone'] ?? $debt['phone'] ?? null;
+                if ($phone === 'N/A') {
+                    $phone = null;
+                }
+                
+                // Get reference
+                $reference = $debt['reference_id'] ?? $debt['reference'] ?? 'N/A';
+                
+                // Get type
+                $type = $debt['type'] ?? 'Unknown';
+                
+                $receivables[] = [
+                    'date' => $dateStr,
+                    'type' => $type,
+                    'patient_name' => $patientName,
+                    'customer_name' => $customerName,
+                    'phone' => $phone,
+                    'reference' => $reference,
+                    'total_amount' => $totalAmount,
+                    'paid' => $paidAmount,
+                    'balance' => $balance,
+                    'debit' => $balance,
+                    'credit' => $paidAmount,
+                    'journal_entry_id' => null,
+                ];
             }
             
-            $receivables[] = [
-                'date' => $debt['date'] ? (is_string($debt['date']) ? $debt['date'] : $debt['date']->format('Y-m-d')) : now()->format('Y-m-d'),
-                'type' => $debt['type'] ?? 'Unknown',
-                'patient_name' => $debt['patient_name'] ?? 'N/A',
-                'customer_name' => $debt['customer_name'] ?? null,
-                'phone' => $phone,
-                'reference' => $reference,
+            
+            // Sort by date (newest first)
+            usort($receivables, function($a, $b) {
+                return strcmp($b['date'], $a['date']);
+            });
+            
+            // Calculate totals
+            $totalAmount = collect($receivables)->sum('total_amount');
+            $totalPaid = collect($receivables)->sum('paid');
+            $totalBalance = collect($receivables)->sum('balance');
+            $totalDebit = collect($receivables)->sum('debit');
+            $totalCredit = collect($receivables)->sum('credit');
+            
+            // Log for debugging
+            \Log::info('Accounts Receivable Details', [
+                'as_of_date' => $asOfDate,
+                'as_of_datetime' => $asOfDateTime->format('Y-m-d H:i:s'),
+                'receivables_count' => count($receivables),
+                'total_balance' => $totalBalance,
+                'debts_count' => $debts->count(),
+            ]);
+            
+            return response()->json([
+                'success' => true,
+                'receivables' => $receivables,
                 'total_amount' => $totalAmount,
-                'paid' => $paid,
-                'balance' => $balance,
-                'debit' => $debit,
-                'credit' => $credit,
-                'journal_entry_id' => $journalEntryId, // Add journal entry ID if linked
-            ];
+                'total_paid' => $totalPaid,
+                'total_balance' => $totalBalance,
+                'total_debit' => $totalDebit,
+                'total_credit' => $totalCredit,
+            ]);
+        } catch (\Exception $e) {
+            \Log::error('Error in getAccountsReceivableDetails: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+                'request' => $request->all(),
+            ]);
+            
+            return response()->json([
+                'success' => false,
+                'message' => 'Error loading receivables: ' . $e->getMessage(),
+                'receivables' => [],
+                'total_amount' => 0,
+                'total_paid' => 0,
+                'total_balance' => 0,
+                'total_debit' => 0,
+                'total_credit' => 0,
+            ], 500);
         }
-        
-        // Sort by date (newest first)
-        usort($receivables, function($a, $b) {
-            return strcmp($b['date'], $a['date']);
-        });
-        
-        // Calculate totals
-        $totalAmount = collect($receivables)->sum('total_amount');
-        $totalPaid = collect($receivables)->sum('paid');
-        $totalBalance = collect($receivables)->sum('balance');
-        $totalDebit = collect($receivables)->sum('debit');
-        $totalCredit = collect($receivables)->sum('credit');
-        
-        return response()->json([
-            'success' => true,
-            'receivables' => $receivables,
-            'total_amount' => $totalAmount,
-            'total_paid' => $totalPaid,
-            'total_balance' => $totalBalance,
-            'total_debit' => $totalDebit,
-            'total_credit' => $totalCredit,
-        ]);
     }
 
     /**
@@ -3322,66 +3369,77 @@ class AccountingController extends Controller
             ]);
         }
         
-        $transactions = \App\Models\FinancialTransaction::where('financial_account_id', $accountId)
+        $transactions = collect();
+
+        // Use ledger lines for accurate journal entry reporting (prevents duplicates)
+        $ledgerLines = \App\Models\AccountingTransactionLine::where('account_id', $accountId)
+            ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                $query->where('status', 'posted')
+                      ->whereDate('transaction_date', '<=', $asOfDateTime);
+            })
+            ->with('transaction')
+            ->get()
+            ->map(function($line) {
+                $transaction = $line->transaction;
+                $reference = $transaction->reference ?? $transaction->transaction_number ?? 'N/A';
+                $description = $line->description ?? ($transaction->description ?? 'Transaction');
+                $journalEntryId = $transaction->source_type === \App\Models\JournalEntry::class ? $transaction->source_id : null;
+                
+                return [
+                    'date' => $transaction->transaction_date->format('Y-m-d'),
+                    'type' => $transaction->source_type === \App\Models\JournalEntry::class ? 'Journal Entry' : 'Ledger',
+                    'description' => $description,
+                    'reference' => $reference,
+                    'debit' => (float) $line->debit,
+                    'credit' => (float) $line->credit,
+                    'balance' => $transaction->total_amount ?? 0,
+                    'created_by' => $transaction->creator->name ?? 'System',
+                    'journal_entry_id' => $journalEntryId,
+                ];
+            });
+
+        $transactions = $transactions->merge($ledgerLines);
+
+        // Include non-ledger financial transactions (legacy/modules)
+        $legacyTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $accountId)
             ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->where('status', 'completed')
+            ->where(function($query) {
+                $query->whereNull('source_type')
+                      ->orWhere('source_type', '!=', \App\Models\JournalEntry::class);
+            })
             ->with(['source', 'creator'])
             ->orderBy('transaction_date', 'desc')
             ->orderBy('id', 'desc')
             ->get()
-            ->map(function($transaction) use ($account) {
+            ->map(function($transaction) {
                 $debit = 0;
                 $credit = 0;
                 $reference = $transaction->transaction_number ?? 'N/A';
                 $description = $transaction->description ?? 'Transaction';
                 
-                // Check if this transaction is from a Journal Entry
-                if ($transaction->source_type === \App\Models\JournalEntry::class && $transaction->source_id) {
-                    // Get the journal entry and find the corresponding item
-                    $journalEntry = \App\Models\JournalEntry::with('items')->find($transaction->source_id);
-                    if ($journalEntry) {
-                        // Find the journal entry item for this account
-                        $journalItem = $journalEntry->items->firstWhere('financial_account_id', $account->id);
-                        if ($journalItem) {
-                            // Use the actual debit/credit from the journal entry item
-                            $debit = $journalItem->debit;
-                            $credit = $journalItem->credit;
-                            $reference = $journalEntry->entry_number;
-                            $description = $journalItem->label . ($journalItem->partner ? ' - ' . $journalItem->partner : '') . ' (Journal Entry)';
-                        }
-                    }
-                } else {
-                    // For non-journal entries, use transaction_type to determine debit/credit
-                    // PROPER ACCOUNTING RULES for Asset Accounts (Cash/Bank):
-                    // - When money comes IN (income, transfer_in): DEBIT the asset (increases asset)
-                    // - When money goes OUT (expense, transfer_out, liability_payment, refund): CREDIT the asset (decreases asset)
-                    
-                    if (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
-                        // Money coming IN: Debit the asset account
-                        $debit = $transaction->amount;
-                    } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment', 'refund'])) {
-                        // Money going OUT: Credit the asset account
-                        // CRITICAL: Refunds are money going out (like expenses), so they CREDIT the cash account
-                        $credit = $transaction->amount;
-                    }
-                }
-                
-                $journalEntryId = null;
-                if ($transaction->source_type === \App\Models\JournalEntry::class && $transaction->source_id) {
-                    $journalEntryId = $transaction->source_id;
+                if (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
+                    $debit = $transaction->amount;
+                } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment', 'refund'])) {
+                    $credit = $transaction->amount;
                 }
                 
                 return [
                     'date' => $transaction->transaction_date->format('Y-m-d'),
-                    'type' => $transaction->source_type === \App\Models\JournalEntry::class ? 'Journal Entry' : $transaction->transaction_type,
+                    'type' => $transaction->transaction_type,
                     'description' => $description,
                     'reference' => $reference,
                     'debit' => $debit,
                     'credit' => $credit,
                     'balance' => $transaction->new_balance ?? 0,
                     'created_by' => $transaction->creator->name ?? 'System',
-                    'journal_entry_id' => $journalEntryId, // Add journal entry ID for clickable links
+                    'journal_entry_id' => null,
                 ];
-            })
+            });
+
+        $transactions = $transactions->merge($legacyTransactions)
+            ->sortByDesc('date')
+            ->values()
             ->toArray();
         
         // Check if we need to add opening balance transaction
@@ -4628,10 +4686,24 @@ class AccountingController extends Controller
             ->get();
         $totalCash = $allCashAccounts->sum('current_balance');
         
-        $debtService = new \App\Services\PatientDebtService();
-        $accountsReceivable = $debtService->getTotalOutstandingBalance([
+        $receivableAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_name', 'like', '%Receivable%')
+                      ->orWhere('account_name', 'like', '%Account Receivable%')
+                      ->orWhere('account_type', 'Receivable')
+                      ->orWhere('account_type', 'Accounts Receivable');
+            })
+            ->get();
+        
+        foreach ($receivableAccounts as $account) {
+            $account->recalculateBalance();
+        }
+        
+        $serviceReceivables = $debtService->getTotalOutstandingBalance([
             'date_to' => $asOfDateTime->format('Y-m-d'),
         ]);
+        $ledgerReceivables = $receivableAccounts->sum('current_balance');
+        $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         $valuationService = new \App\Services\InventoryValuationService();
         $inventoryValue = $valuationService->calculateInventoryValue($asOfDateTime);
@@ -4644,26 +4716,16 @@ class AccountingController extends Controller
         }
         $totalAssets = $totalCurrentAssets + $equipmentValue;
         
-        $accountsPayable = 0;
-        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
-        foreach ($suppliers as $supplier) {
-            $supplier->updateBalance();
-            $balance = (float)($supplier->balance ?? 0);
-            if ($balance > 0) {
-                $accountsPayable += $balance;
-            }
+        // ACCOUNTING RULE: Use ledger-based liability accounts
+        $liabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Liability')
+            ->get();
+        
+        foreach ($liabilityAccounts as $account) {
+            $account->recalculateBalance();
         }
-        if (\Schema::hasTable('payable_invoices')) {
-            $payableInvoices = \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial'])
-                ->whereDate('invoice_date', '<=', $asOfDateTime)
-                ->get();
-            foreach ($payableInvoices as $invoice) {
-                $balance = (float)($invoice->remaining_balance ?? ($invoice->total_amount - $invoice->amount_paid));
-                if ($balance > 0) {
-                    $accountsPayable += $balance;
-                }
-            }
-        }
+        
+        $accountsPayable = $liabilityAccounts->sum('current_balance');
         $totalCurrentLiabilities = $accountsPayable;
         $totalLiabilities = $totalCurrentLiabilities;
         

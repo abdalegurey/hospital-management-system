@@ -53,13 +53,14 @@ class AccountingTransaction extends Model
     {
         do {
             $year = date('Y');
-            $latest = static::whereYear('transaction_date', $year)
+            $latest = static::withTrashed()
+                ->whereYear('transaction_date', $year)
                 ->orderBy('id', 'desc')
                 ->first();
             
             $number = $latest ? ((int) substr($latest->transaction_number, -6)) + 1 : 1;
             $transactionNumber = 'JRN-' . $year . '-' . str_pad($number, 6, '0', STR_PAD_LEFT);
-        } while (static::where('transaction_number', $transactionNumber)->exists());
+        } while (static::withTrashed()->where('transaction_number', $transactionNumber)->exists());
 
         return $transactionNumber;
     }

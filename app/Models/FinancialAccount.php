@@ -175,7 +175,10 @@ class FinancialAccount extends Model
 
         $totalDebit = (float) $lines->sum('debit');
         $totalCredit = (float) $lines->sum('credit');
-        $openingBalance = (float) ($this->opening_balance ?? 0);
+        // If ledger lines exist, opening balance must be represented in the ledger (no double counting)
+        $openingBalance = $lines->isEmpty()
+            ? (float) ($this->opening_balance ?? 0)
+            : 0.0;
 
         // Calculate balance based on account category
         if ($category === 'Asset' || $category === 'Expense') {

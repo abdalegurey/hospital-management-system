@@ -396,6 +396,8 @@ function showAccountsReceivable(asOfDate) {
     const arTotalDebit = document.getElementById('arTotalDebit');
     const arTotalCredit = document.getElementById('arTotalCredit');
     
+    console.log('showAccountsReceivable called with date:', asOfDate);
+    
     tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4">Loading...</td></tr>';
     modal.classList.remove('hidden');
     
@@ -411,12 +413,15 @@ function showAccountsReceivable(asOfDate) {
     })
     .then(response => response.json())
     .then(data => {
+        console.log('Receivables data received:', data);
         if (data.success) {
             tbody.innerHTML = '';
             
             if (!data.receivables || data.receivables.length === 0) {
+                console.log('No receivables found. Total balance:', data.total_balance);
                 tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-gray-500">No outstanding receivables found</td></tr>';
             } else {
+                console.log('Found receivables:', data.receivables.length);
                 data.receivables.forEach(item => {
                     // Create clickable links for debit/credit if journal_entry_id exists
                     let debitLink = '$' + parseFloat(item.debit || 0).toFixed(2);

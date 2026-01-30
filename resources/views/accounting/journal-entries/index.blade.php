@@ -42,6 +42,7 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
                     <select name="status" class="px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="all" @selected(!request('status') || request('status') === 'all')>All</option>
                         <option value="posted" @selected(request('status') === 'posted')>Posted</option>
                         <option value="draft" @selected(request('status') === 'draft')>Draft</option>
                     </select>

@@ -348,149 +348,72 @@ class PayableInvoiceController extends Controller
 
         DB::beginTransaction();
         try {
-            $oldAmountPaid = $payableInvoice->amount_paid;
-            $newAmountPaid = $validated['amount_paid'];
-            $amountDifference = $newAmountPaid - $oldAmountPaid;
-
             // Validate amount_paid doesn't exceed total_amount
-            if ($newAmountPaid > $validated['total_amount']) {
+            if ($validated['amount_paid'] > $validated['total_amount']) {
                 return back()->withInput()->with('error', 'Amount paid cannot exceed total invoice amount.');
             }
 
-            // Get financial account
-            $account = FinancialAccount::findOrFail($validated['financial_account_id']);
-            if (!$account->isActive()) {
+            // Reverse old accounting effects (no stacking)
+            $oldTransactions = \App\Models\AccountingTransaction::where('source_type', PayableInvoice::class)
+                ->where('source_id', $payableInvoice->id)
+                ->get();
+
+            $affectedAccountIds = collect();
+            foreach ($oldTransactions as $transaction) {
+                $affectedAccountIds = $affectedAccountIds->merge($transaction->lines()->pluck('account_id'));
+                $transaction->lines()->delete();
+                $transaction->delete();
+            }
+
+            \App\Models\AccountingLedger::where('reference_type', PayableInvoice::class)
+                ->where('reference_id', $payableInvoice->id)
+                ->delete();
+
+            \App\Models\FinancialTransaction::where('source_type', PayableInvoice::class)
+                ->where('source_id', $payableInvoice->id)
+                ->where('status', 'completed')
+                ->update(['status' => 'reversed']);
+
+            $paymentIds = PayablePayment::where('payable_invoice_id', $payableInvoice->id)
+                ->pluck('id');
+            if ($paymentIds->isNotEmpty()) {
+                \App\Models\FinancialTransaction::where('source_type', PayablePayment::class)
+                    ->whereIn('source_id', $paymentIds)
+                    ->where('status', 'completed')
+                    ->update(['status' => 'reversed']);
+            }
+            PayablePayment::where('payable_invoice_id', $payableInvoice->id)->delete();
+
+            // Get or create liability account
+            $companyName = $validated['company_supplier_name'];
+            $sourceAccount = FinancialAccount::firstOrCreate(
+                ['account_name' => $companyName . ' (Payable)'],
+                [
+                    'account_type' => 'Other',
+                    'account_category' => 'Liability',
+                    'current_balance' => 0.00,
+                    'opening_balance' => 0.00,
+                    'currency' => 'USD',
+                    'status' => 'active',
+                    'description' => 'Accounts Payable - ' . $companyName,
+                    'created_by' => auth()->id(),
+                ]
+            );
+
+            $destinationAccount = FinancialAccount::findOrFail($validated['financial_account_id']);
+            if (!$destinationAccount->isActive()) {
                 return back()->withInput()->with('error', 'Selected account is not active.');
             }
 
-            // Handle total_amount change - update account if total amount changed
-            $oldTotalAmount = $payableInvoice->total_amount;
-            $newTotalAmount = $validated['total_amount'];
-            $totalAmountDifference = $newTotalAmount - $oldTotalAmount;
-
-            // If total amount changed, update the account
-            if ($totalAmountDifference != 0) {
-                $balanceBefore = $account->current_balance;
-                
-                if ($totalAmountDifference > 0) {
-                    // Total amount increased - deduct additional amount from account
-                    if ($balanceBefore < $totalAmountDifference) {
-                        return back()->withInput()->with('error', 'Insufficient balance in selected account for the increased amount.');
-                    }
-                    
-                    if (!$account->debit($totalAmountDifference)) {
-                        return back()->withInput()->with('error', 'Failed to deduct from account.');
-                    }
-                    
-                    // Create transaction for total amount change
-                    $account->refresh();
-                    \App\Models\FinancialTransaction::create([
-                        'financial_account_id' => $account->id,
-                        'transaction_type' => 'expense',
-                        'amount' => $totalAmountDifference,
-                        'previous_balance' => $balanceBefore,
-                        'new_balance' => $account->current_balance,
-                        'description' => 'Payable Invoice Amount Increased: ' . $payableInvoice->invoice_number,
-                        'notes' => 'Total amount increased by ₹' . number_format($totalAmountDifference, 2) . ' | Ref: PAY-INV-' . $payableInvoice->invoice_number,
-                        'source_type' => PayableInvoice::class,
-                        'source_id' => (string) $payableInvoice->id,
-                        'created_by' => auth()->id(),
-                        'transaction_date' => now(),
-                        'status' => 'completed',
-                    ]);
-                } else {
-                    // Total amount decreased - credit back the difference
-                    $creditAmount = abs($totalAmountDifference);
-                    $account->credit($creditAmount);
-                    
-                    // Create transaction for total amount decrease
-                    $account->refresh();
-                    \App\Models\FinancialTransaction::create([
-                        'financial_account_id' => $account->id,
-                        'transaction_type' => 'income',
-                        'amount' => $creditAmount,
-                        'previous_balance' => $balanceBefore,
-                        'new_balance' => $account->current_balance,
-                        'description' => 'Payable Invoice Amount Decreased: ' . $payableInvoice->invoice_number,
-                        'notes' => 'Total amount decreased by ₹' . number_format($creditAmount, 2) . ' | Ref: PAY-INV-' . $payableInvoice->invoice_number,
-                        'source_type' => PayableInvoice::class,
-                        'source_id' => (string) $payableInvoice->id,
-                        'created_by' => auth()->id(),
-                        'transaction_date' => now(),
-                        'status' => 'completed',
-                    ]);
-                }
+            if ($sourceAccount->account_category !== 'Liability') {
+                $sourceAccount->update(['account_category' => 'Liability']);
             }
 
-            // Update financial account based on payment amount difference
-            if ($amountDifference != 0) {
-                $balanceBefore = $account->current_balance;
-                
-                if ($amountDifference > 0) {
-                    // Amount paid increased - deduct from account
-                    // Check if account has sufficient balance
-                    if ($balanceBefore < $amountDifference) {
-                        return back()->withInput()->with('error', 'Insufficient balance in selected account.');
-                    }
-
-                    // Deduct from financial account
-                    if (!$account->debit($amountDifference)) {
-                        return back()->withInput()->with('error', 'Failed to deduct from account.');
-                    }
-
-                    $transactionType = 'liability_payment'; // Changed from 'expense' - this is liability reduction
-                    $transactionDescription = 'Payable Payment: ' . $payableInvoice->invoice_number . ' - ' . $payableInvoice->company_supplier_name . ' (Liability Reduction)';
-                    $paymentNotes = 'Amount increased via edit form - Liability reduction';
-                } else {
-                    // Amount paid decreased - credit back to account
-                    $creditAmount = abs($amountDifference);
-                    
-                    // Credit back to financial account
-                    $account->credit($creditAmount);
-                    
-                    $transactionType = 'income'; // This is a reversal/refund
-                    $transactionDescription = 'Payment reversal for payable invoice: ' . $payableInvoice->invoice_number . ' - ' . $payableInvoice->company_supplier_name;
-                    $paymentNotes = 'Amount decreased via edit form (refund)';
-                }
-
-                // Refresh account to get updated balance
-                $account->refresh();
-                $balanceAfter = $account->current_balance;
-
-                // Create payment record for the difference
-                $payment = PayablePayment::create([
-                    'payable_invoice_id' => $payableInvoice->id,
-                    'financial_account_id' => $account->id,
-                    'payment_amount' => abs($amountDifference),
-                    'payment_date' => now(),
-                    'balance_before' => $balanceBefore,
-                    'balance_after' => $balanceAfter,
-                    'notes' => $paymentNotes,
-                    'recorded_by' => auth()->id(),
-                ]);
-
-                // Create financial transaction
-                \App\Models\FinancialTransaction::create([
-                    'financial_account_id' => $account->id,
-                    'transaction_type' => $transactionType,
-                    'amount' => abs($amountDifference),
-                    'previous_balance' => $balanceBefore,
-                    'new_balance' => $balanceAfter,
-                    'description' => $transactionDescription,
-                    'notes' => $paymentNotes . ' | Ref: PAY-INV-' . $payableInvoice->invoice_number,
-                    'source_type' => PayablePayment::class,
-                    'source_id' => (string) $payment->id,
-                    'created_by' => auth()->id(),
-                    'transaction_date' => now(),
-                    'status' => 'completed',
-                ]);
+            if ($destinationAccount->account_category !== 'Asset') {
+                return back()->withInput()->with('error', 'Destination account must be an Asset account (Cash/Bank).');
             }
 
-            // Update invoice amounts
-            $payableInvoice->amount_paid = $newAmountPaid;
-            $payableInvoice->remaining_balance = max(0, $validated['total_amount'] - $newAmountPaid);
-            $payableInvoice->updatePaymentStatus();
-
+            // Update invoice details
             $payableInvoice->update([
                 'company_supplier_name' => $validated['company_supplier_name'],
                 'invoice_number' => $validated['invoice_number'],
@@ -498,12 +421,81 @@ class PayableInvoiceController extends Controller
                 'due_date' => $validated['due_date'],
                 'service_description' => $validated['service_description'],
                 'total_amount' => $validated['total_amount'],
-                'amount_paid' => $newAmountPaid,
-                'remaining_balance' => $payableInvoice->remaining_balance,
-                'payment_status' => $payableInvoice->payment_status,
+                'amount_paid' => 0,
+                'remaining_balance' => $validated['total_amount'],
+                'payment_status' => 'Unpaid',
                 'notes' => $validated['notes'] ?? null,
                 'updated_by' => auth()->id(),
             ]);
+
+            // Reapply updated accounting effects
+            $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
+
+            $transaction = $accountingService->createPayableInvoiceEntry(
+                destinationAccount: $destinationAccount,
+                sourceAccount: $sourceAccount,
+                amount: $validated['total_amount'],
+                description: "Payable Invoice: {$payableInvoice->company_supplier_name} - {$validated['service_description']}",
+                reference: $payableInvoice->invoice_number ?? 'PAY-INV-' . $payableInvoice->id,
+                transactionDate: $validated['invoice_date']
+            );
+
+            $transaction->update(['source_id' => $payableInvoice->id]);
+
+            $amountPaid = floatval($validated['amount_paid'] ?? 0);
+            if ($amountPaid > 0) {
+                $paymentBefore = $destinationAccount->refresh()->current_balance;
+
+                $paymentTx = $accountingService->createJournalEntry(
+                    [
+                        [
+                            'account_id' => $sourceAccount->id,
+                            'debit' => $amountPaid,
+                            'credit' => 0,
+                            'description' => 'Payable Payment - Liability Reduction',
+                        ],
+                        [
+                            'account_id' => $destinationAccount->id,
+                            'debit' => 0,
+                            'credit' => $amountPaid,
+                            'description' => 'Payable Payment - Cash/Bank',
+                        ],
+                    ],
+                    'Payable Payment: ' . $payableInvoice->invoice_number . ' - ' . $payableInvoice->company_supplier_name,
+                    'PAY-INV-' . ($payableInvoice->invoice_number ?? $payableInvoice->id),
+                    PayableInvoice::class,
+                    $payableInvoice->id,
+                    $validated['invoice_date']
+                );
+
+                $destinationAccount->refresh();
+                PayablePayment::create([
+                    'payable_invoice_id' => $payableInvoice->id,
+                    'financial_account_id' => $destinationAccount->id,
+                    'payment_amount' => $amountPaid,
+                    'payment_date' => $validated['invoice_date'],
+                    'balance_before' => $paymentBefore,
+                    'balance_after' => $destinationAccount->current_balance,
+                    'notes' => 'Reapplied payment on edit',
+                    'recorded_by' => auth()->id(),
+                ]);
+            }
+
+            $payableInvoice->amount_paid = $amountPaid;
+            $payableInvoice->remaining_balance = max(0, $validated['total_amount'] - $amountPaid);
+            $payableInvoice->updatePaymentStatus();
+            $payableInvoice->save();
+
+            $affectedAccountIds = $affectedAccountIds
+                ->merge([$sourceAccount->id, $destinationAccount->id])
+                ->unique();
+
+            foreach ($affectedAccountIds as $accountId) {
+                $account = FinancialAccount::find($accountId);
+                if ($account) {
+                    $account->recalculateBalance();
+                }
+            }
 
             DB::commit();
 
