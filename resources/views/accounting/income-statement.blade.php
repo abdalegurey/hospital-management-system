@@ -32,19 +32,6 @@
                 </p>
             </div>
             <div class="flex gap-3">
-                <a href="{{ route('accounting.income-statement', array_merge(request()->all(), ['export' => 'pdf', 'view' => 'true'])) }}" 
-                   class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-                   target="_blank">
-                    <i class="fas fa-eye mr-2"></i>View PDF
-                </a>
-                <a href="{{ route('accounting.income-statement', array_merge(request()->all(), ['export' => 'pdf'])) }}" 
-                   class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
-                    <i class="fas fa-file-pdf mr-2"></i>Export PDF
-                </a>
-                <a href="{{ route('accounting.income-statement', array_merge(request()->all(), ['export' => 'excel'])) }}" 
-                   class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
-                    <i class="fas fa-file-excel mr-2"></i>Export Excel
-                </a>
                 <a href="{{ route('accounting.dashboard') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
                     <i class="fas fa-arrow-left mr-2"></i>Back
                 </a>
@@ -86,46 +73,197 @@
                 <div class="mb-4">
                     <button onclick="toggleSection('income')" class="w-full flex items-center justify-between text-left py-2 hover:bg-gray-50 rounded px-2">
                         <span class="font-semibold text-gray-800">
-                            <span id="income-arrow">▼</span> Income
+                            <span id="income-arrow">►</span> Income
                         </span>
                         <span class="text-gray-600"></span>
                     </button>
                     
-                    <div id="income-section" class="ml-6 mt-2 space-y-2">
+                    <div id="income-section" class="hidden ml-6 mt-2 space-y-2">
+                        @php
+                            $paymentStatus = $incomeStatement['revenue']['payment_status'] ?? [];
+                        @endphp
+                        
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer" 
                              onclick="showAccountDetails('Revenue', 'Surgeries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Surgeries</span>
-                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['surgeries'], 2) }}</span>
+                            <div class="flex-1">
+                                <span>Surgeries</span>
+                                @if(isset($paymentStatus['surgeries']))
+                                @php
+                                    $surgPaid = $paymentStatus['surgeries']['paid'] ?? 0;
+                                    $surgUnpaid = $paymentStatus['surgeries']['unpaid'] ?? 0;
+                                    $surgPartial = $paymentStatus['surgeries']['partial'] ?? 0;
+                                    $surgTotal = $surgPaid + $surgUnpaid + $surgPartial;
+                                @endphp
+                                <div class="text-xs text-gray-500 mt-0.5">
+                                    Paid: ${{ number_format($surgPaid, 2) }} | 
+                                    Unpaid: ${{ number_format($surgUnpaid, 2) }} | 
+                                    Partial: ${{ number_format($surgPartial, 2) }}
+                                </div>
+                                @endif
+                            </div>
+                            <span class="font-mono">
+                                @if(isset($paymentStatus['surgeries']))
+                                    ${{ number_format($surgTotal, 2) }}
+                                @else
+                                    ${{ number_format($incomeStatement['revenue']['breakdown']['surgeries'], 2) }}
+                                @endif
+                            </span>
                         </div>
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Revenue', 'Lab Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Lab Services</span>
-                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['lab'], 2) }}</span>
+                            <div class="flex-1">
+                                <span>Lab Services</span>
+                                @if(isset($paymentStatus['lab']))
+                                @php
+                                    $labPaid = $paymentStatus['lab']['paid'] ?? 0;
+                                    $labUnpaid = $paymentStatus['lab']['unpaid'] ?? 0;
+                                    $labPartial = $paymentStatus['lab']['partial'] ?? 0;
+                                    $labTotal = $labPaid + $labUnpaid + $labPartial;
+                                @endphp
+                                <div class="text-xs text-gray-500 mt-0.5">
+                                    Paid: ${{ number_format($labPaid, 2) }} | 
+                                    Unpaid: ${{ number_format($labUnpaid, 2) }} | 
+                                    Partial: ${{ number_format($labPartial, 2) }}
+                                </div>
+                                @endif
+                            </div>
+                            <span class="font-mono">
+                                @if(isset($paymentStatus['lab']))
+                                    ${{ number_format($labTotal, 2) }}
+                                @else
+                                    ${{ number_format($incomeStatement['revenue']['breakdown']['lab'], 2) }}
+                                @endif
+                            </span>
                         </div>
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Revenue', 'Radiology Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Radiology Services</span>
-                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['radiology'], 2) }}</span>
+                            <div class="flex-1">
+                                <span>Radiology Services</span>
+                                @if(isset($paymentStatus['radiology']))
+                                @php
+                                    $radPaid = $paymentStatus['radiology']['paid'] ?? 0;
+                                    $radUnpaid = $paymentStatus['radiology']['unpaid'] ?? 0;
+                                    $radPartial = $paymentStatus['radiology']['partial'] ?? 0;
+                                    $radTotal = $radPaid + $radUnpaid + $radPartial;
+                                @endphp
+                                <div class="text-xs text-gray-500 mt-0.5">
+                                    Paid: ${{ number_format($radPaid, 2) }} | 
+                                    Unpaid: ${{ number_format($radUnpaid, 2) }} | 
+                                    Partial: ${{ number_format($radPartial, 2) }}
+                                </div>
+                                @endif
+                            </div>
+                            <span class="font-mono">
+                                @if(isset($paymentStatus['radiology']))
+                                    ${{ number_format($radTotal, 2) }}
+                                @else
+                                    ${{ number_format($incomeStatement['revenue']['breakdown']['radiology'], 2) }}
+                                @endif
+                            </span>
                         </div>
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Revenue', 'Appointments', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Appointments</span>
-                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['appointments'], 2) }}</span>
+                            <div class="flex-1">
+                                <span>Appointments</span>
+                                @if(isset($paymentStatus['appointments']))
+                                @php
+                                    $apptPaid = $paymentStatus['appointments']['paid'] ?? 0;
+                                    $apptUnpaid = $paymentStatus['appointments']['unpaid'] ?? 0;
+                                    $apptPartial = $paymentStatus['appointments']['partial'] ?? 0;
+                                    $apptTotal = $apptPaid + $apptUnpaid + $apptPartial;
+                                @endphp
+                                <div class="text-xs text-gray-500 mt-0.5">
+                                    Paid: ${{ number_format($apptPaid, 2) }} | 
+                                    Unpaid: ${{ number_format($apptUnpaid, 2) }} | 
+                                    Partial: ${{ number_format($apptPartial, 2) }}
+                                </div>
+                                @endif
+                            </div>
+                            <span class="font-mono">
+                                @if(isset($paymentStatus['appointments']))
+                                    ${{ number_format($apptTotal, 2) }}
+                                @else
+                                    ${{ number_format($incomeStatement['revenue']['breakdown']['appointments'], 2) }}
+                                @endif
+                            </span>
                         </div>
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Revenue', 'Admissions', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Admissions</span>
-                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['admissions'], 2) }}</span>
+                            <div class="flex-1">
+                                <span>Admissions</span>
+                                @if(isset($paymentStatus['admissions']))
+                                @php
+                                    $admPaid = $paymentStatus['admissions']['paid'] ?? 0;
+                                    $admUnpaid = $paymentStatus['admissions']['unpaid'] ?? 0;
+                                    $admPartial = $paymentStatus['admissions']['partial'] ?? 0;
+                                    $admTotal = $admPaid + $admUnpaid + $admPartial;
+                                @endphp
+                                <div class="text-xs text-gray-500 mt-0.5">
+                                    Paid: ${{ number_format($admPaid, 2) }} | 
+                                    Unpaid: ${{ number_format($admUnpaid, 2) }} | 
+                                    Partial: ${{ number_format($admPartial, 2) }}
+                                </div>
+                                @endif
+                            </div>
+                            <span class="font-mono">
+                                @if(isset($paymentStatus['admissions']))
+                                    ${{ number_format($admTotal, 2) }}
+                                @else
+                                    ${{ number_format($incomeStatement['revenue']['breakdown']['admissions'], 2) }}
+                                @endif
+                            </span>
                         </div>
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Revenue', 'Pharmacy Sales', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Pharmacy Sales</span>
-                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['pharmacy'], 2) }}</span>
+                            <div class="flex-1">
+                                <span>Pharmacy Sales</span>
+                                @if(isset($paymentStatus['pharmacy']))
+                                @php
+                                    $pharmPaid = $paymentStatus['pharmacy']['paid'] ?? 0;
+                                    $pharmUnpaid = $paymentStatus['pharmacy']['unpaid'] ?? 0;
+                                    $pharmPartial = $paymentStatus['pharmacy']['partial'] ?? 0;
+                                    $pharmTotal = $pharmPaid + $pharmUnpaid + $pharmPartial;
+                                @endphp
+                                <div class="text-xs text-gray-500 mt-0.5">
+                                    Paid: ${{ number_format($pharmPaid, 2) }} | 
+                                    Unpaid: ${{ number_format($pharmUnpaid, 2) }} | 
+                                    Partial: ${{ number_format($pharmPartial, 2) }}
+                                </div>
+                                @endif
+                            </div>
+                            <span class="font-mono">
+                                @if(isset($paymentStatus['pharmacy']))
+                                    ${{ number_format($pharmTotal, 2) }}
+                                @else
+                                    ${{ number_format($incomeStatement['revenue']['breakdown']['pharmacy'], 2) }}
+                                @endif
+                            </span>
                         </div>
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Revenue', 'Emergency Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Emergency Services</span>
-                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['breakdown']['emergency'] ?? 0, 2) }}</span>
+                            <div class="flex-1">
+                                <span>Emergency Services</span>
+                                @if(isset($paymentStatus['emergency']))
+                                @php
+                                    $emergPaid = $paymentStatus['emergency']['paid'] ?? 0;
+                                    $emergUnpaid = $paymentStatus['emergency']['unpaid'] ?? 0;
+                                    $emergPartial = $paymentStatus['emergency']['partial'] ?? 0;
+                                    $emergTotal = $emergPaid + $emergUnpaid + $emergPartial;
+                                @endphp
+                                <div class="text-xs text-gray-500 mt-0.5">
+                                    Paid: ${{ number_format($emergPaid, 2) }} | 
+                                    Unpaid: ${{ number_format($emergUnpaid, 2) }} | 
+                                    Partial: ${{ number_format($emergPartial, 2) }}
+                                </div>
+                                @endif
+                            </div>
+                            <span class="font-mono">
+                                @if(isset($paymentStatus['emergency']))
+                                    ${{ number_format($emergTotal, 2) }}
+                                @else
+                                    ${{ number_format($incomeStatement['revenue']['breakdown']['emergency'] ?? 0, 2) }}
+                                @endif
+                            </span>
                         </div>
                     </div>
                     
@@ -159,29 +297,45 @@
                     </button>
                     
                     <div id="expense-section" class="ml-6 mt-2 space-y-2">
-                        <!-- Chart of Accounts Expense Accounts Only -->
-                        @if(isset($incomeStatement['operating_expenses']['expense_accounts']) && $incomeStatement['operating_expenses']['expense_accounts']->count() > 0)
-                            @foreach($incomeStatement['operating_expenses']['expense_accounts'] as $expenseAccount)
-                            <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                                 onclick="showAccountTransactions({{ $expenseAccount['id'] }}, '{{ $expenseAccount['account_name'] }}', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                                <span>
-                                    {{ $expenseAccount['account_name'] }}
-                                    @if($expenseAccount['account_code'])
-                                    <span class="text-xs text-gray-400">({{ $expenseAccount['account_code'] }})</span>
-                                    @endif
-                                </span>
-                                <span class="font-mono text-red-600">-${{ number_format(abs($expenseAccount['balance']), 2) }}</span>
-                            </div>
-                            @endforeach
-                        @else
-                            <div class="text-gray-500 text-sm py-2">No expenses recorded</div>
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'General Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>General Expenses</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['expenses'], 2) }}</span>
+                        </div>
+                        @if($incomeStatement['operating_expenses']['breakdown']['salaries'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'Salaries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Salaries & Wages</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['salaries'], 2) }}</span>
+                        </div>
+                        @endif
+                        @if($incomeStatement['operating_expenses']['breakdown']['supplier_payments'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'Supplier Payments', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Supplier Payments</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['supplier_payments'], 2) }}</span>
+                        </div>
+                        @endif
+                        @if($incomeStatement['operating_expenses']['depreciation'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'Depreciation', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Depreciation</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['depreciation'], 2) }}</span>
+                        </div>
+                        @endif
+                        @if($incomeStatement['operating_expenses']['breakdown']['other'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'Other Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Other Expenses</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['other'], 2) }}</span>
+                        </div>
                         @endif
                     </div>
                     
                     <!-- Total Expense -->
                     <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mt-2">
                         <span>Total Expense</span>
-                        <span class="font-mono text-red-600">-${{ number_format(abs($incomeStatement['operating_expenses']['expense_accounts']->sum('balance')), 2) }}</span>
+                        <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['total'], 2) }}</span>
                     </div>
                 </div>
                 
@@ -271,63 +425,6 @@ function toggleSection(section) {
     }
 }
 
-function showAccountTransactions(accountId, accountName, startDate, endDate) {
-    const modal = document.getElementById('accountDetailsModal');
-    const modalTitle = document.getElementById('modalTitle');
-    const tbody = document.getElementById('transactionsTableBody');
-    const totalDebit = document.getElementById('totalDebit');
-    const totalCredit = document.getElementById('totalCredit');
-    
-    modalTitle.textContent = accountName + ' - Transaction Details';
-    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4">Loading...</td></tr>';
-    modal.classList.remove('hidden');
-    
-    // Fetch account transactions via AJAX
-    fetch(`/accounting/financial-accounts/${accountId}/transactions?start_date=${startDate}&end_date=${endDate}`, {
-        method: 'GET',
-        headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept': 'application/json',
-        }
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success && data.transactions) {
-            tbody.innerHTML = '';
-            let totalDebitAmount = 0;
-            let totalCreditAmount = 0;
-            
-            data.transactions.forEach(transaction => {
-                const row = document.createElement('tr');
-                row.className = 'hover:bg-gray-50';
-                // Use 'date' or 'transaction_date' field
-                const transactionDate = transaction.date || transaction.transaction_date || '';
-                // Use 'reference' or 'transaction_number' field
-                const reference = transaction.reference || transaction.transaction_number || '';
-                row.innerHTML = `
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transactionDate}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.description || ''}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${reference}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.debit > 0 ? 'text-red-600' : ''}">${transaction.debit ? '$' + parseFloat(transaction.debit).toFixed(2) : '$0.00'}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.credit > 0 ? 'text-green-600' : ''}">${transaction.credit ? '$' + parseFloat(transaction.credit).toFixed(2) : '$0.00'}</td>
-                `;
-                tbody.appendChild(row);
-                totalDebitAmount += parseFloat(transaction.debit || 0);
-                totalCreditAmount += parseFloat(transaction.credit || 0);
-            });
-            
-            totalDebit.textContent = '$' + totalDebitAmount.toFixed(2);
-            totalCredit.textContent = '$' + totalCreditAmount.toFixed(2);
-        } else {
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
-    });
-}
-
 function showAccountDetails(accountType, accountName, startDate, endDate) {
     const modal = document.getElementById('accountDetailsModal');
     const modalTitle = document.getElementById('modalTitle');
@@ -372,7 +469,7 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                 // Display Paid/Unpaid breakdown for Revenue accounts
                 const breakdown = data.breakdown;
                 
-                // Update table header for Revenue breakdown
+                // Update table header for Revenue breakdown with Paid/Unpaid/Partial
                 const tableHeader = document.getElementById('tableHeader');
                 if (tableHeader) {
                     tableHeader.innerHTML = `
@@ -382,7 +479,8 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Service Code</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Total</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Paid</th>
-                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Balance</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Unpaid</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Partial</th>
                         </tr>
                     `;
                 }
@@ -391,10 +489,11 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                 const summaryRow = document.createElement('tr');
                 summaryRow.className = 'bg-blue-50 font-semibold border-b-2 border-blue-300';
                 summaryRow.innerHTML = `
-                    <td colspan="3" class="px-6 py-3 text-sm text-blue-800 font-bold">${accountName} Revenue Breakdown:</td>
+                    <td colspan="3" class="px-6 py-3 text-sm text-blue-800 font-bold">${accountName} Revenue Breakdown (Accrual Basis):</td>
                     <td class="px-6 py-3 text-sm text-right font-mono text-blue-800 font-bold">$${parseFloat(breakdown.total_revenue || 0).toFixed(2)}</td>
                     <td class="px-6 py-3 text-sm text-right font-mono text-green-600 font-bold">$${parseFloat(breakdown.total_paid || 0).toFixed(2)}</td>
                     <td class="px-6 py-3 text-sm text-right font-mono text-red-600 font-bold">$${parseFloat(breakdown.total_unpaid || 0).toFixed(2)}</td>
+                    <td class="px-6 py-3 text-sm text-right font-mono text-orange-600 font-bold">$${parseFloat(breakdown.total_partial || 0).toFixed(2)}</td>
                 `;
                 tbody.appendChild(summaryRow);
                 
@@ -403,19 +502,34 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                     breakdown.details.forEach(detail => {
                         const row = document.createElement('tr');
                         row.className = 'hover:bg-gray-50 border-b border-gray-200';
+                        
+                        // Determine payment status badge
+                        let statusBadge = '';
+                        if (detail.payment_status === 'Paid') {
+                            statusBadge = '<span class="px-2 py-1 text-xs rounded-full bg-green-100 text-green-800">Paid</span>';
+                        } else if (detail.payment_status === 'Partial') {
+                            statusBadge = '<span class="px-2 py-1 text-xs rounded-full bg-orange-100 text-orange-800">Partial</span>';
+                        } else {
+                            statusBadge = '<span class="px-2 py-1 text-xs rounded-full bg-red-100 text-red-800">Unpaid</span>';
+                        }
+                        
                         row.innerHTML = `
                             <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-900">${detail.date || 'N/A'}</td>
-                            <td class="px-6 py-3 text-sm text-gray-900">${detail.patient_name || 'N/A'}</td>
+                            <td class="px-6 py-3 text-sm text-gray-900">
+                                ${detail.patient_name || 'N/A'}
+                                <div class="mt-1">${statusBadge}</div>
+                            </td>
                             <td class="px-6 py-3 text-sm text-gray-500">${detail.service_code || 'N/A'}</td>
                             <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(detail.total || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(detail.paid || 0).toFixed(2)}</td>
-                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(detail.balance || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(detail.unpaid || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-orange-600">$${parseFloat(detail.partial || 0).toFixed(2)}</td>
                         `;
                         tbody.appendChild(row);
                     });
                 } else {
                     const noDataRow = document.createElement('tr');
-                    noDataRow.innerHTML = '<td colspan="6" class="px-6 py-4 text-center text-sm text-gray-500">No records found</td>';
+                    noDataRow.innerHTML = '<td colspan="7" class="px-6 py-4 text-center text-sm text-gray-500">No records found</td>';
                     tbody.appendChild(noDataRow);
                 }
                 
@@ -435,7 +549,7 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                     }
                 }, 100);
                 
-                // Update totals - for Revenue breakdown, show different footer with 6 columns
+                // Update totals - for Revenue breakdown, show footer with 7 columns
                 const footer = document.getElementById('tableFooter');
                 if (footer) {
                     footer.innerHTML = `
@@ -444,6 +558,7 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                             <td class="px-6 py-3 text-right font-bold font-mono">$${parseFloat(breakdown.total_revenue || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 text-right font-bold font-mono text-green-600">$${parseFloat(breakdown.total_paid || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 text-right font-bold font-mono text-red-600">$${parseFloat(breakdown.total_unpaid || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 text-right font-bold font-mono text-orange-600">$${parseFloat(breakdown.total_partial || 0).toFixed(2)}</td>
                         </tr>
                     `;
                 }
@@ -475,8 +590,8 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.date || 'N/A'}</td>
                             <td class="px-6 py-4 text-sm text-gray-900">${transaction.description || 'N/A'}</td>
                             <td class="px-6 py-4 text-sm text-gray-500">${transaction.reference || 'N/A'}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.debit > 0 ? 'text-red-600' : ''}">${transaction.debit > 0 ? '$' + parseFloat(transaction.debit).toFixed(2) : '-'}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.credit > 0 ? 'text-green-600' : ''}">${transaction.credit > 0 ? '$' + parseFloat(transaction.credit).toFixed(2) : '-'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.debit > 0 ? 'text-red-600' : ''}">${transaction.journal_entry_id && transaction.debit > 0 ? createJournalEntryLink(transaction.debit, transaction.journal_entry_id, 'text-red-600 hover:text-red-800', '#dc2626') : (transaction.debit > 0 ? '$' + parseFloat(transaction.debit).toFixed(2) : '-')}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.credit > 0 ? 'text-green-600' : ''}">${transaction.journal_entry_id && transaction.credit > 0 ? createJournalEntryLink(transaction.credit, transaction.journal_entry_id, 'text-green-600 hover:text-green-800', '#16a34a') : (transaction.credit > 0 ? '$' + parseFloat(transaction.credit).toFixed(2) : '-')}</td>
                         `;
                         tbody.appendChild(row);
                     }
@@ -531,5 +646,245 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
 function closeModal() {
     document.getElementById('accountDetailsModal').classList.add('hidden');
 }
+
+// Journal Entry Details Functions (similar to Balance Sheet)
+function showJournalEntryDetails(journalEntryId) {
+    const modal = document.getElementById('journalEntryDetailsModal');
+    const content = document.getElementById('journalEntryDetailsContent');
+    
+    if (!modal || !content) {
+        console.error('Journal entry modal elements not found');
+        return;
+    }
+    
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+    content.innerHTML = '<div class="text-center py-8"><p class="text-gray-500">Loading journal entry details...</p></div>';
+    
+    // Fetch journal entry data
+    fetch(`{{ url('/accounting/journal-entries') }}/${journalEntryId}/json`, {
+        method: 'GET',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success && data.journal_entry) {
+            const entry = data.journal_entry;
+            title.textContent = entry.entry_number;
+            
+            // Render the journal entry in the same format as the show page
+            let itemsHtml = '';
+            entry.items.forEach(item => {
+                const debitBadge = item.debit > 0 
+                    ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-blue-100 text-blue-800">
+                         <i class="fas fa-arrow-up mr-1"></i>$${parseFloat(item.debit).toFixed(2)}
+                       </span>`
+                    : '<span class="text-gray-400">$0.00</span>';
+                
+                const creditBadge = item.credit > 0
+                    ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-red-100 text-red-800">
+                         <i class="fas fa-arrow-down mr-1"></i>$${parseFloat(item.credit).toFixed(2)}
+                       </span>`
+                    : '<span class="text-gray-400">$0.00</span>';
+                
+                itemsHtml += `
+                    <tr class="hover:bg-blue-50 transition-colors duration-150">
+                        <td class="px-6 py-4 whitespace-nowrap">
+                            <div class="flex items-center">
+                                <span class="font-semibold text-gray-900">${item.account_name}</span>
+                                ${item.account_code ? `<span class="ml-2 text-xs text-gray-500">(${item.account_code})</span>` : ''}
+                            </div>
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-gray-600">${item.partner || '—'}</td>
+                        <td class="px-6 py-4 text-gray-600">${item.label || '—'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-right">${debitBadge}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-right">${creditBadge}</td>
+                    </tr>
+                `;
+            });
+            
+            const balanceStatus = entry.is_balanced
+                ? '<span class="text-xs text-green-600 font-semibold"><i class="fas fa-check-circle mr-1"></i>Entry is balanced</span>'
+                : '<span class="text-xs text-red-600 font-semibold"><i class="fas fa-exclamation-triangle mr-1"></i>Entry is not balanced!</span>';
+            
+            content.innerHTML = `
+                <div class="mb-6 flex items-center justify-between">
+                    <div>
+                        <h1 class="text-3xl font-bold">${entry.entry_number}</h1>
+                        <p class="text-gray-600 mt-1">
+                            ${entry.status === 'posted' ? 'Posted' : 'Draft'} - ${entry.accounting_date}
+                        </p>
+                    </div>
+                    <div class="flex gap-3">
+                        <a href="{{ url('/accounting/journal-entries') }}/${journalEntryId}" target="_blank" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                            <i class="fas fa-external-link-alt mr-2"></i>Open in New Tab
+                        </a>
+                        <button type="button" onclick="window.closeJournalEntryDetailsModal()" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
+                            <i class="fas fa-times mr-2"></i>Close
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Entry Details -->
+                <div class="bg-white rounded-lg shadow-lg p-6 mb-6 border-l-4 border-blue-500">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-4">
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Reference</p>
+                            <p class="text-lg font-bold text-gray-900">${entry.reference || '—'}</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Journal Type</p>
+                            <p class="text-lg font-semibold text-gray-900">${entry.journal_type}</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Status</p>
+                            ${entry.status === 'posted' 
+                                ? '<span class="inline-flex items-center px-3 py-1 text-sm font-semibold rounded-full bg-green-100 text-green-800"><i class="fas fa-check-circle mr-1"></i>Posted</span>'
+                                : '<span class="inline-flex items-center px-3 py-1 text-sm font-semibold rounded-full bg-yellow-100 text-yellow-800"><i class="fas fa-clock mr-1"></i>Draft</span>'
+                            }
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Accounting Date</p>
+                            <p class="text-base font-semibold text-gray-900">
+                                <i class="fas fa-calendar mr-2 text-gray-400"></i>${entry.accounting_date}
+                            </p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Created By</p>
+                            <p class="text-base font-semibold text-gray-900">
+                                <i class="fas fa-user mr-2 text-gray-400"></i>${entry.created_by}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Journal Items -->
+                <div class="bg-white rounded-lg shadow-lg p-6 border-l-4 border-purple-500">
+                    <div class="flex items-center justify-between mb-6">
+                        <h2 class="text-2xl font-bold text-gray-800">
+                            <i class="fas fa-list-alt mr-2 text-purple-600"></i>Journal Items
+                        </h2>
+                        <div class="text-sm text-gray-600">
+                            <span class="font-semibold">${entry.items.length}</span> items
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gradient-to-r from-gray-50 to-gray-100">
+                                <tr>
+                                    <th class="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Account</th>
+                                    <th class="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Partner</th>
+                                    <th class="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Label</th>
+                                    <th class="px-6 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">Debit</th>
+                                    <th class="px-6 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">Credit</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                ${itemsHtml}
+                            </tbody>
+                            <tfoot class="bg-gradient-to-r from-gray-100 to-gray-200 border-t-2 border-gray-300">
+                                <tr>
+                                    <td colspan="3" class="px-6 py-4 text-right font-bold text-gray-800">Total:</td>
+                                    <td class="px-6 py-4 text-right">
+                                        <span class="inline-flex items-center px-3 py-1 rounded-lg text-base font-bold bg-blue-200 text-blue-900">
+                                            $${parseFloat(entry.total_debit).toFixed(2)}
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 text-right">
+                                        <span class="inline-flex items-center px-3 py-1 rounded-lg text-base font-bold bg-red-200 text-red-900">
+                                            $${parseFloat(entry.total_credit).toFixed(2)}
+                                        </span>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td colspan="5" class="px-6 py-2 text-center">
+                                        ${balanceStatus}
+                                    </td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+            `;
+        } else {
+            content.innerHTML = '<div class="text-center py-8 text-red-500"><p>Error loading journal entry details</p></div>';
+        }
+    })
+    .catch(error => {
+        console.error('Error loading journal entry:', error);
+        content.innerHTML = '<div class="text-center py-8 text-red-500"><p>Error loading journal entry details: ' + error.message + '</p></div>';
+    });
+}
+
+function closeJournalEntryDetailsModal() {
+    const modal = document.getElementById('journalEntryDetailsModal');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.style.display = 'none';
+        // Clear iframe content
+        const content = document.getElementById('journalEntryDetailsContent');
+        if (content) {
+            content.innerHTML = '<div class="text-center py-8"><p class="text-gray-500">Loading journal entry details...</p></div>';
+        }
+    }
+}
+
+function createJournalEntryLink(amount, journalEntryId, colorClass, colorStyle) {
+    if (!journalEntryId) {
+        return '$' + parseFloat(amount).toFixed(2);
+    }
+    
+    const link = document.createElement('a');
+    link.href = '#';
+    link.className = colorClass + ' underline cursor-pointer';
+    link.style.color = colorStyle;
+    link.setAttribute('data-journal-entry-id', journalEntryId);
+    link.textContent = '$' + parseFloat(amount).toFixed(2);
+    link.onclick = function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof window.showJournalEntryDetails === 'function') {
+            window.showJournalEntryDetails(parseInt(journalEntryId, 10));
+        }
+        return false;
+    };
+    
+    return link.outerHTML;
+}
+
+// Make functions globally accessible
+window.showJournalEntryDetails = showJournalEntryDetails;
+window.closeJournalEntryDetailsModal = closeJournalEntryDetailsModal;
+window.createJournalEntryLink = createJournalEntryLink;
+
+// Event delegation for journal entry links (for dynamically added content)
+document.addEventListener('click', function(e) {
+    const link = e.target.closest('[data-journal-entry-id]');
+    if (link) {
+        e.preventDefault();
+        e.stopPropagation();
+        const journalEntryId = link.getAttribute('data-journal-entry-id');
+        if (journalEntryId && typeof window.showJournalEntryDetails === 'function') {
+            window.showJournalEntryDetails(parseInt(journalEntryId, 10));
+        }
+        return false;
+    }
+}, true); // Use capture phase to catch events early
 </script>
+
+<!-- Modal for Journal Entry Details -->
+<div id="journalEntryDetailsModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full" style="z-index: 9999;">
+    <div class="relative top-10 mx-auto p-6 border w-11/12 md:w-4/5 lg:w-3/4 xl:w-2/3 shadow-lg rounded-md bg-gray-50 max-h-[90vh] overflow-y-auto">
+        <div id="journalEntryDetailsContent">
+            <div class="text-center py-8">
+                <p class="text-gray-500">Loading journal entry details...</p>
+            </div>
+        </div>
+    </div>
+</div>
 @endsection

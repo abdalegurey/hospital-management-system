@@ -327,71 +327,20 @@
 
 <script>
 function viewSale(saleId) {
-    // Validate sale ID
-    if (!saleId || saleId === 'undefined' || saleId === 'null') {
-        alert('Invalid sale ID. Please try again.');
-        console.error('Invalid sale ID:', saleId);
-        return;
-    }
-    
-    // Use the correct route - the prefix is 'pharmacy' not 'pharmacist'
-    const url = `{{ url('/pharmacy/walk-in-sale') }}/${saleId}`;
-    console.log('Fetching sale details:', {
-        saleId: saleId,
-        url: url,
-        type: typeof saleId
-    });
-    
-    // Show loading indicator
-    const modalContent = document.getElementById('modalContent');
-    if (modalContent) {
-        modalContent.innerHTML = '<div class="text-center p-8"><i class="fas fa-spinner fa-spin text-4xl text-blue-600"></i><p class="mt-4 text-gray-600">Loading sale details...</p></div>';
-        document.getElementById('viewModal').classList.remove('hidden');
-    }
-    
-    fetch(url, {
+    fetch(`{{ url('/pharmacist/walk-in-sale') }}/${saleId}`, {
         method: 'GET',
         headers: {
             'Accept': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-        },
-        credentials: 'same-origin'
+            'X-Requested-With': 'XMLHttpRequest'
+        }
     })
         .then(response => {
-            console.log('Response received:', {
-                status: response.status,
-                statusText: response.statusText,
-                ok: response.ok,
-                headers: Object.fromEntries(response.headers.entries())
-            });
-            
             if (!response.ok) {
-                // Try to get error message from response
-                return response.text().then(text => {
-                    let errorData;
-                    try {
-                        errorData = JSON.parse(text);
-                    } catch (e) {
-                        errorData = { error: text || 'Unknown error occurred' };
-                    }
-                    throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
-                });
+                throw new Error('Network response was not ok');
             }
             return response.json();
         })
         .then(data => {
-            console.log('Data received:', data);
-            
-            // Check if response contains an error
-            if (data.error) {
-                throw new Error(data.error);
-            }
-            
-            // Validate required data
-            if (!data.id) {
-                throw new Error('Invalid response: missing sale ID');
-            }
             let breakdownHtml = '';
             if (data.cogs_breakdown && data.cogs_breakdown.length > 0) {
                 breakdownHtml = `
@@ -448,22 +397,8 @@ function viewSale(saleId) {
             document.getElementById('viewModal').classList.remove('hidden');
         })
         .catch(error => {
-            console.error('Error loading sale details:', error);
-            console.error('Error details:', {
-                message: error.message,
-                stack: error.stack,
-                saleId: saleId,
-                url: url
-            });
-            
-            let errorMessage = 'Failed to load sale details. ';
-            if (error.message) {
-                errorMessage += error.message;
-            } else {
-                errorMessage += 'Please check the console for details and try again.';
-            }
-            
-            alert(errorMessage);
+            console.error('Error:', error);
+            alert('Failed to load sale details. Please try again.');
         });
 }
 
@@ -472,16 +407,12 @@ function closeModal() {
 }
 
 function showCOGSBreakdown(saleId) {
-    // Use the correct route - the prefix is 'pharmacy' not 'pharmacist'
-    const url = `{{ url('/pharmacy/walk-in-sale') }}/${saleId}`;
-    fetch(url, {
+    fetch(`{{ url('/pharmacist/walk-in-sale') }}/${saleId}`, {
         method: 'GET',
         headers: {
             'Accept': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-        },
-        credentials: 'same-origin'
+            'X-Requested-With': 'XMLHttpRequest'
+        }
     })
         .then(response => response.json())
         .then(data => {

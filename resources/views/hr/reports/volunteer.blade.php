@@ -13,9 +13,6 @@
                     <i class="fas fa-arrow-left mr-2"></i>Back to Reports
                 </a>
                 @if(request()->has('month') || request()->has('year'))
-                    <a href="{{ route('hr.reports.volunteer', array_merge(request()->all(), ['export' => 'pdf', 'view' => 'pdf'])) }}" target="_blank" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
-                        <i class="fas fa-eye mr-2"></i>View PDF
-                    </a>
                     <a href="{{ route('hr.reports.volunteer', array_merge(request()->all(), ['export' => 'pdf'])) }}" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
                         <i class="fas fa-file-pdf mr-2"></i>Export PDF
                     </a>
@@ -93,13 +90,8 @@
                         @forelse($volunteerPayments as $payment)
                             <tr>
                                 <td class="px-6 py-4 whitespace-nowrap">
-                                    <div class="text-sm font-medium text-gray-900">{{ $payment->employee->full_name ?? 'N/A' }}</div>
-                                    <div class="text-sm text-gray-500">{{ $payment->employee->role ?? 'N/A' }}</div>
-                                    @if(isset($payment->type) && $payment->type === 'expense')
-                                        <div class="text-xs text-blue-600 mt-1">
-                                            <i class="fas fa-file-invoice-dollar mr-1"></i>From Expenses
-                                        </div>
-                                    @endif
+                                    <div class="text-sm font-medium text-gray-900">{{ $payment->employee->full_name }}</div>
+                                    <div class="text-sm text-gray-500">{{ $payment->employee->role }}</div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                     {{ $payment->month_name }} {{ $payment->year }}
@@ -115,15 +107,7 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                    @if($payment->payment_date)
-                                        @if(is_object($payment->payment_date) && method_exists($payment->payment_date, 'format'))
-                                            {{ $payment->payment_date->format('M d, Y') }}
-                                        @else
-                                            {{ \Carbon\Carbon::parse($payment->payment_date)->format('M d, Y') }}
-                                        @endif
-                                    @else
-                                        N/A
-                                    @endif
+                                    {{ $payment->payment_date ? $payment->payment_date->format('M d, Y') : 'N/A' }}
                                 </td>
                             </tr>
                         @empty

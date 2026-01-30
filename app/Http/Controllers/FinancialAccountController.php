@@ -22,183 +22,18 @@ class FinancialAccountController extends Controller
     /**
      * Display a listing of accounts
      */
-    public function index(Request $request)
+    public function index()
     {
         $this->authorize('viewAny', FinancialAccount::class);
 
-        $query = FinancialAccount::with(['creator', 'updater'])
-            ->withCount('transactions');
-
-        // Search functionality
-        if ($request->has('search') && !empty($request->search)) {
-            $searchTerm = $request->search;
-            $query->where(function($q) use ($searchTerm) {
-                $q->where('account_name', 'like', '%' . $searchTerm . '%')
-                  ->orWhere('account_number', 'like', '%' . $searchTerm . '%')
-                  ->orWhere('account_type', 'like', '%' . $searchTerm . '%')
-                  ->orWhere('account_category', 'like', '%' . $searchTerm . '%')
-                  ->orWhere('description', 'like', '%' . $searchTerm . '%');
-            });
-        }
-
-        // Filter by status if provided
-        if ($request->has('status') && !empty($request->status)) {
-            $query->where('status', $request->status);
-        }
-
-        // Filter by account category if provided
-        if ($request->has('category') && !empty($request->category)) {
-            $query->where('account_category', $request->category);
-        }
-
-        $accounts = $query->orderBy('account_name')->get();
-        
-        // For income accounts, calculate balances from service records (same as chart of accounts)
-        // This ensures balances show real data from actual services
-        $asOfDateTime = now()->endOfDay();
-        $startOfPeriod = now()->startOfYear()->startOfDay();
-        
-        // Calculate revenue from service records (accrual basis)
-        $appointmentRevenue = 0;
-        $appointments = \App\Models\Appointment::whereBetween('appointment_date', [$startOfPeriod, $asOfDateTime])
-            ->where(function($q) {
-                $q->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
-                  ->orWhere(function($subQ) {
-                      $subQ->where('status', \App\Models\Appointment::STATUS_CANCELLED)
-                           ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
-                  });
-            })
+        $accounts = FinancialAccount::with(['creator', 'updater'])
+            ->withCount('transactions')
+            ->orderBy('account_name')
             ->get();
-        foreach ($appointments as $appointment) {
-            if ($appointment->is_free) continue;
-            $fee = floatval($appointment->consultation_fee ?? 0);
-            if ($fee <= 0 && $appointment->relationLoaded('doctor')) {
-                $fee = floatval($appointment->doctor->consultation_fee ?? 0);
-            }
-            if ($fee > 0) $appointmentRevenue += $fee;
-        }
-        
-        $labRevenue = 0;
-        $labRequests = \App\Models\LabRequest::whereBetween('created_at', [$startOfPeriod, $asOfDateTime])
-            ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
-            ->get();
-        foreach ($labRequests as $labRequest) {
-            $labRevenue += floatval($labRequest->total_amount ?? 0) - floatval($labRequest->discount ?? 0);
-        }
-        
-        $radiologyRevenue = 0;
-        $radiologyRequests = \App\Models\RadiologyRequest::whereBetween('created_at', [$startOfPeriod, $asOfDateTime])
-            ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
-            ->get();
-        foreach ($radiologyRequests as $radiologyRequest) {
-            $radiologyRevenue += floatval($radiologyRequest->total_amount ?? 0) - floatval($radiologyRequest->discount ?? 0);
-        }
-        
-        $surgeryRevenue = 0;
-        $surgeries = \App\Models\Surgery::whereBetween('surgery_date', [$startOfPeriod, $asOfDateTime])
-            ->whereNotIn('status', ['Cancelled', 'cancelled'])
-            ->get();
-        foreach ($surgeries as $surgery) {
-            $surgeryRevenue += floatval($surgery->surgery_cost ?? $surgery->price ?? 0) - floatval($surgery->discount ?? 0);
-        }
-        
-        $admissionRevenue = 0;
-        $admissions = \App\Models\Admission::whereBetween('admission_date', [$startOfPeriod, $asOfDateTime])->get();
-        $billingService = app(\App\Services\AdmissionBillingService::class);
-        foreach ($admissions as $admission) {
-            $billing = $billingService->calculateBill($admission);
-            $admissionRevenue += floatval($billing['total_amount'] ?? 0);
-        }
-        
-        $pharmacyRevenue = 0;
-        $pharmacySales = \App\Models\PharmacySale::where(function($query) use ($startOfPeriod, $asOfDateTime) {
-            $query->whereBetween('sold_at', [$startOfPeriod, $asOfDateTime])
-                  ->orWhereBetween('created_at', [$startOfPeriod, $asOfDateTime]);
-        })->get();
-        $pharmacyRevenue = $pharmacySales->sum('total_amount');
-        if (\Schema::hasTable('pharmacy_returns')) {
-            $pharmacyReturns = \App\Models\PharmacyReturn::where(function($query) use ($startOfPeriod, $asOfDateTime) {
-                $query->whereBetween('returned_at', [$startOfPeriod, $asOfDateTime])
-                      ->orWhereBetween('created_at', [$startOfPeriod, $asOfDateTime]);
-            })->get();
-            $pharmacyRevenue -= $pharmacyReturns->sum('total_amount');
-        }
-        
-        $emergencyRevenue = 0;
-        if (\Schema::hasTable('emergency_billings')) {
-            $emergencyBillings = \App\Models\EmergencyBilling::whereBetween('created_at', [$startOfPeriod, $asOfDateTime])->get();
-            foreach ($emergencyBillings as $billing) {
-                $emergencyRevenue += floatval($billing->total_amount ?? 0);
-            }
-        }
-        
-        // Calculate balances for income accounts from service records
-        $accounts = $accounts->map(function($account) use ($appointmentRevenue, $labRevenue, $radiologyRevenue, $surgeryRevenue, $admissionRevenue, $pharmacyRevenue, $emergencyRevenue, $asOfDateTime) {
-            if ($account->account_category === 'Income') {
-                $accountName = strtolower(trim($account->account_name));
-                $calculatedBalance = 0;
-                
-                if (stripos($accountName, 'surgery') !== false) {
-                    $calculatedBalance = $surgeryRevenue;
-                } elseif (stripos($accountName, 'appointment') !== false) {
-                    $calculatedBalance = $appointmentRevenue;
-                } elseif (stripos($accountName, 'laboratory') !== false || stripos($accountName, 'lab') !== false) {
-                    $calculatedBalance = $labRevenue;
-                } elseif (stripos($accountName, 'radiology') !== false) {
-                    $calculatedBalance = $radiologyRevenue;
-                } elseif (stripos($accountName, 'admission') !== false) {
-                    $calculatedBalance = $admissionRevenue;
-                } elseif (stripos($accountName, 'pharmacy') !== false) {
-                    $calculatedBalance = $pharmacyRevenue;
-                } elseif (stripos($accountName, 'emergency') !== false) {
-                    $calculatedBalance = $emergencyRevenue;
-                } elseif (stripos($accountName, 'other service') !== false) {
-                    $calculatedBalance = 0; // Always $0.00
-                } else {
-                    // For other income accounts, use current balance
-                    $calculatedBalance = $account->current_balance;
-                }
-                
-                // Store calculated balance for display
-                $account->display_balance = $calculatedBalance;
-            } else {
-                // For non-income accounts, use stored balance
-                $account->display_balance = $account->current_balance;
-            }
-            
-            return $account;
-        });
 
-        // Calculate totals (from all accounts, not just filtered)
-        $allAccounts = FinancialAccount::where('status', 'active')->get();
-        
-        // Recalculate totals including income accounts from service records
-        $allAccountsWithBalances = $allAccounts->map(function($account) use ($appointmentRevenue, $labRevenue, $radiologyRevenue, $surgeryRevenue, $admissionRevenue, $pharmacyRevenue, $emergencyRevenue) {
-            if ($account->account_category === 'Income') {
-                $accountName = strtolower(trim($account->account_name));
-                if (stripos($accountName, 'surgery') !== false) {
-                    return $surgeryRevenue;
-                } elseif (stripos($accountName, 'appointment') !== false) {
-                    return $appointmentRevenue;
-                } elseif (stripos($accountName, 'laboratory') !== false || stripos($accountName, 'lab') !== false) {
-                    return $labRevenue;
-                } elseif (stripos($accountName, 'radiology') !== false) {
-                    return $radiologyRevenue;
-                } elseif (stripos($accountName, 'admission') !== false) {
-                    return $admissionRevenue;
-                } elseif (stripos($accountName, 'pharmacy') !== false) {
-                    return $pharmacyRevenue;
-                } elseif (stripos($accountName, 'emergency') !== false) {
-                    return $emergencyRevenue;
-                } elseif (stripos($accountName, 'other service') !== false) {
-                    return 0;
-                }
-            }
-            return $account->current_balance;
-        });
-        
-        $totalBalance = $allAccountsWithBalances->sum();
-        $activeAccounts = $allAccounts->count();
+        // Calculate totals
+        $totalBalance = $accounts->where('status', 'active')->sum('current_balance');
+        $activeAccounts = $accounts->where('status', 'active')->count();
 
         return view('financial-accounts.index', compact('accounts', 'totalBalance', 'activeAccounts'));
     }
@@ -220,93 +55,57 @@ class FinancialAccountController extends Controller
     {
         $this->authorize('create', FinancialAccount::class);
 
-        try {
-            $validated = $request->validate([
-                'account_name' => 'required|string|max:255|unique:financial_accounts,account_name',
-                'account_number' => 'nullable|string|max:255|unique:financial_accounts,account_number',
-                'account_type' => 'required|in:Receivable,Bank and Cash,Current Assets,Non-current Assets,Prepayments,Fixed Assets,Payable,Credit Card,Current Liability,Non-current Liability,Equity,Current Year Earnings,Income,Other Income,Expenses,Other Expenses,Depreciation,Cost of Revenue,Off-Balance Sheet',
-                'account_category' => 'required|in:Asset,Liability,Equity,Income,Expense',
-                'opening_balance' => 'required|numeric|min:0',
-                'currency' => 'required|string|max:10',
-                'description' => 'nullable|string',
-                'status' => 'required|in:active,inactive,closed',
-            ]);
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            // If AJAX request, return JSON with validation errors
-            if ($request->ajax() || $request->wantsJson()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Validation failed',
-                    'errors' => $e->errors()
-                ], 422);
-            }
-            throw $e;
-        }
+        $validated = $request->validate([
+            'account_name' => 'required|string|max:255|unique:financial_accounts,account_name',
+            'account_number' => 'nullable|string|max:255|unique:financial_accounts,account_number',
+            'account_type' => 'required|in:Receivable,Bank and Cash,Current Assets,Non-current Assets,Prepayments,Fixed Assets,Payable,Credit Card,Current Liability,Non-current Liability,Equity,Current Year Earnings,Income,Other Income,Expenses,Other Expenses,Depreciation,Cost of Revenue,Off-Balance Sheet',
+            'account_category' => 'required|in:Asset,Liability,Equity,Income,Expense',
+            'opening_balance' => 'required|numeric|min:0',
+            'currency' => 'required|string|max:10',
+            'description' => 'nullable|string',
+            'status' => 'required|in:active,inactive,closed',
+        ]);
 
-        try {
-            $account = FinancialAccount::create([
-                'account_name' => $validated['account_name'],
-                'account_number' => $validated['account_number'] ?? null,
-                'account_type' => $validated['account_type'],
-                'account_category' => $validated['account_category'],
-                'current_balance' => 0, // Start at 0, transaction will set it correctly
-                'opening_balance' => $validated['opening_balance'],
-                'currency' => $validated['currency'],
-                'description' => $validated['description'] ?? null,
-                'status' => $validated['status'],
+        $account = FinancialAccount::create([
+            'account_name' => $validated['account_name'],
+            'account_number' => $validated['account_number'] ?? null,
+            'account_type' => $validated['account_type'],
+            'account_category' => $validated['account_category'],
+            'current_balance' => 0, // Start at 0, transaction will set it correctly
+            'opening_balance' => $validated['opening_balance'],
+            'currency' => $validated['currency'],
+            'description' => $validated['description'] ?? null,
+            'status' => $validated['status'],
+            'created_by' => Auth::id(),
+        ]);
+
+        // Record opening balance as initial transaction if > 0
+        // For opening balance, we need to set the balance directly, not increment it
+        if ($validated['opening_balance'] > 0) {
+            // Create the transaction record
+            $transaction = \App\Models\FinancialTransaction::create([
+                'financial_account_id' => $account->id,
+                'transaction_type' => 'income',
+                'source_type' => 'App\\Models\\FinancialAccount',
+                'source_id' => $account->id,
+                'amount' => $validated['opening_balance'],
+                'previous_balance' => 0,
+                'new_balance' => $validated['opening_balance'],
+                'transaction_date' => now(),
+                'description' => 'Opening Balance',
+                'status' => 'completed',
                 'created_by' => Auth::id(),
             ]);
-
-            // Record opening balance as initial transaction if > 0
-            // For opening balance, we need to set the balance directly, not increment it
-            if ($validated['opening_balance'] > 0) {
-                // Create the transaction record
-                $transaction = \App\Models\FinancialTransaction::create([
-                    'financial_account_id' => $account->id,
-                    'transaction_type' => 'income',
-                    'source_type' => 'App\\Models\\FinancialAccount',
-                    'source_id' => $account->id,
-                    'amount' => $validated['opening_balance'],
-                    'previous_balance' => 0,
-                    'new_balance' => $validated['opening_balance'],
-                    'transaction_date' => now(),
-                    'description' => 'Opening Balance',
-                    'status' => 'completed',
-                    'created_by' => Auth::id(),
-                ]);
-                
-                // Set the balance directly to opening_balance (don't increment)
-                $account->update(['current_balance' => $validated['opening_balance']]);
-            } else {
-                // If opening balance is 0, ensure current_balance is also 0
-                $account->update(['current_balance' => 0]);
-            }
-
-            // If AJAX request, return JSON response
-            if ($request->ajax() || $request->wantsJson()) {
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Financial account created successfully!',
-                    'account' => [
-                        'id' => $account->id,
-                        'account_name' => $account->account_name,
-                        'account_number' => $account->account_number,
-                    ]
-                ]);
-            }
-
-            return redirect()->route('financial-accounts.show', $account)
-                ->with('success', '✅ Financial account created successfully!');
-        } catch (\Exception $e) {
-            // If AJAX request, return JSON error
-            if ($request->ajax() || $request->wantsJson()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Failed to create account: ' . $e->getMessage()
-                ], 500);
-            }
-            throw $e;
+            
+            // Set the balance directly to opening_balance (don't increment)
+            $account->update(['current_balance' => $validated['opening_balance']]);
+        } else {
+            // If opening balance is 0, ensure current_balance is also 0
+            $account->update(['current_balance' => 0]);
         }
+
+        return redirect()->route('financial-accounts.show', $account)
+            ->with('success', '✅ Financial account created successfully!');
     }
 
     /**
@@ -358,27 +157,6 @@ class FinancialAccountController extends Controller
             $sourceType
         );
 
-        // Get journal entries that include this account
-        $journalEntriesQuery = \App\Models\JournalEntry::where('status', 'posted')
-            ->whereHas('items', function($q) use ($account) {
-                $q->where('financial_account_id', $account->id);
-            })
-            ->with(['items' => function($q) use ($account) {
-                $q->where('financial_account_id', $account->id);
-            }, 'items.account', 'creator'])
-            ->orderBy('accounting_date', 'desc')
-            ->orderBy('id', 'desc');
-
-        // Apply date filters if provided
-        if ($startDate) {
-            $journalEntriesQuery->where('accounting_date', '>=', $startDate);
-        }
-        if ($endDate) {
-            $journalEntriesQuery->where('accounting_date', '<=', $endDate);
-        }
-
-        $journalEntries = $journalEntriesQuery->get();
-
         // Calculate statistics
         $totalIncome = $account->getTotalIncome();
         $totalExpenses = $account->getTotalExpenses();
@@ -387,7 +165,6 @@ class FinancialAccountController extends Controller
         return view('financial-accounts.show', compact(
             'account',
             'transactions',
-            'journalEntries',
             'totalIncome',
             'totalExpenses',
             'netBalance'
@@ -562,57 +339,6 @@ class FinancialAccountController extends Controller
             ->get(['id', 'account_name', 'account_type', 'current_balance']);
 
         return response()->json($accounts);
-    }
-
-    /**
-     * Delete the specified account
-     */
-    public function destroy(FinancialAccount $account)
-    {
-        $this->authorize('delete', $account);
-
-        // Check if account has any transactions - DO NOT ALLOW DELETION IF TRANSACTIONS EXIST
-        $transactionCount = $account->transactions()->count();
-        if ($transactionCount > 0) {
-            return redirect()->route('financial-accounts.index')
-                ->with('error', "❌ Cannot delete account '{$account->account_name}'. This account has {$transactionCount} transaction(s). Only accounts with no transactions can be deleted.");
-        }
-
-        // Check for other related records
-        $hasTransfers = $account->transfersFrom()->count() > 0 || $account->transfersTo()->count() > 0;
-        $hasJournalEntries = \App\Models\JournalEntryItem::where('financial_account_id', $account->id)->exists();
-        $hasAccountingLines = \App\Models\AccountingTransactionLine::where('account_id', $account->id)->exists();
-
-        DB::transaction(function () use ($account, $hasTransfers) {
-            // Soft delete related transfers (if any)
-            if ($hasTransfers) {
-                $account->transfersFrom()->delete();
-                $account->transfersTo()->delete();
-            }
-
-            // Note: JournalEntryItem and AccountingTransactionLine don't use SoftDeletes
-            // They will remain in the database but will reference a soft-deleted account
-            // This is acceptable for audit trail purposes
-
-            // Soft delete the account itself
-            $account->delete();
-        });
-
-        $warnings = [];
-        if ($hasTransfers) {
-            $warnings[] = 'All related account transfers have been deleted.';
-        }
-        if ($hasJournalEntries || $hasAccountingLines) {
-            $warnings[] = 'Related journal entries and accounting transaction lines remain for audit purposes.';
-        }
-
-        $message = '✅ Financial account deleted successfully.';
-        if (!empty($warnings)) {
-            $message .= ' ' . implode(' ', $warnings);
-        }
-
-        return redirect()->route('financial-accounts.index')
-            ->with('success', $message);
     }
 }
 

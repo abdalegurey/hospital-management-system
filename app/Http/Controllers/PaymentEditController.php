@@ -165,7 +165,10 @@ class PaymentEditController extends Controller
         }
         
         // Calculate other transactions total (excluding the one being edited)
-        $otherTransactionsTotal = $radiologyRequest->financialTransactions
+        // Only count income transactions (same type as the one being edited)
+        $otherTransactionsTotal = \App\Models\FinancialTransaction::where('source_type', \App\Models\RadiologyRequest::class)
+            ->where('source_id', $radiologyRequest->id)
+            ->where('transaction_type', 'income')
             ->where('id', '!=', $transaction->id)
             ->sum('amount');
         

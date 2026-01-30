@@ -17,7 +17,6 @@
                     <select name="source_type" class="px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All</option>
                         <option value="App\Models\JournalEntry" {{ ($filterInfo['source_type'] ?? '') === 'App\Models\JournalEntry' ? 'selected' : '' }}>Journal Entries</option>
-                        <option value="App\Models\Asset" {{ ($filterInfo['source_type'] ?? '') === 'App\Models\Asset' ? 'selected' : '' }}>Assets</option>
                         <option value="App\Models\Invoice" {{ ($filterInfo['source_type'] ?? '') === 'App\Models\Invoice' ? 'selected' : '' }}>Invoices</option>
                         <option value="App\Models\Expense" {{ ($filterInfo['source_type'] ?? '') === 'App\Models\Expense' ? 'selected' : '' }}>Expenses</option>
                     </select>
@@ -28,18 +27,6 @@
                         <option value="">All</option>
                         <option value="income" {{ ($filterInfo['transaction_type'] ?? '') === 'income' ? 'selected' : '' }}>Income</option>
                         <option value="expense" {{ ($filterInfo['transaction_type'] ?? '') === 'expense' ? 'selected' : '' }}>Expense</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Account Type</label>
-                    <select name="account_type" class="px-4 py-2 border border-gray-300 rounded-md">
-                        <option value="">All</option>
-                        <option value="Fixed Assets" {{ ($filterInfo['account_type'] ?? '') === 'Fixed Assets' ? 'selected' : '' }}>Fixed Assets</option>
-                        <option value="Bank and Cash" {{ ($filterInfo['account_type'] ?? '') === 'Bank and Cash' ? 'selected' : '' }}>Bank and Cash</option>
-                        <option value="Receivable" {{ ($filterInfo['account_type'] ?? '') === 'Receivable' ? 'selected' : '' }}>Receivable</option>
-                        <option value="Payable" {{ ($filterInfo['account_type'] ?? '') === 'Payable' ? 'selected' : '' }}>Payable</option>
-                        <option value="Expenses" {{ ($filterInfo['account_type'] ?? '') === 'Expenses' ? 'selected' : '' }}>Expenses</option>
-                        <option value="Income" {{ ($filterInfo['account_type'] ?? '') === 'Income' ? 'selected' : '' }}>Income</option>
                     </select>
                 </div>
                 <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">

@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Partner;
 use Illuminate\Http\Request;
+use App\Models\Partner;
 
 class PartnerController extends Controller
 {
@@ -13,31 +13,26 @@ class PartnerController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'name' => 'required|string|max:255|unique:partners,name',
-            'email' => 'nullable|email|max:255', // Optional - only validates email format if provided
-            'phone' => 'nullable|string|max:255', // Optional
-            'address' => 'nullable|string', // Optional
-            'notes' => 'nullable|string', // Optional
+            'name' => 'required|string|max:255',
+            'type' => 'nullable|string|max:50',
         ]);
 
-        $partner = Partner::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'] ?? null,
-            'phone' => $validated['phone'] ?? null,
-            'address' => $validated['address'] ?? null,
-            'notes' => $validated['notes'] ?? null,
-            'status' => 'active',
-            'created_by' => auth()->id(),
-        ]);
+        try {
+            $partner = Partner::create([
+                'name' => $validated['name'],
+                'type' => $validated['type'] ?? 'other',
+            ]);
 
-        if ($request->expectsJson()) {
             return response()->json([
                 'success' => true,
                 'partner' => $partner,
-                'message' => 'Partner created successfully!'
+                'message' => 'Partner created successfully',
             ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create partner: ' . $e->getMessage(),
+            ], 500);
         }
-
-        return back()->with('success', 'Partner created successfully!');
     }
 }

@@ -23,210 +23,6 @@
             </div>
         @endif
 
-        <!-- Create Partner Modal -->
-        <div id="createPartnerModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
-            <div class="relative top-20 mx-auto p-5 border w-11/12 md:w-3/4 lg:w-2/3 shadow-lg rounded-md bg-white">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-2xl font-bold text-gray-900">Create New Partner</h3>
-                    <button type="button" onclick="closeCreatePartnerModal()" class="text-gray-400 hover:text-gray-600">
-                        <i class="fas fa-times text-2xl"></i>
-                    </button>
-                </div>
-                
-                <form id="createPartnerForm" method="POST" action="{{ route('accounting.partners.store') }}">
-                    @csrf
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <!-- Partner Name -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Partner Name *</label>
-                            <input type="text" name="name" required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <div id="name_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Email -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                            <input type="email" name="email"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <div id="email_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Phone -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Phone</label>
-                            <input type="text" name="phone"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <div id="phone_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Address -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Address</label>
-                            <input type="text" name="address"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <div id="address_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Notes -->
-                        <div class="md:col-span-2">
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Notes</label>
-                            <textarea name="notes" rows="2"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"></textarea>
-                            <div id="notes_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-                    </div>
-
-                    <div class="mt-6 flex gap-3 justify-end">
-                        <button type="button" onclick="closeCreatePartnerModal()" class="px-6 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400">
-                            Cancel
-                        </button>
-                        <button type="submit" class="px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
-                            <i class="fas fa-save mr-2"></i>Create Partner
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-
-        <!-- Create Account Modal -->
-        <div id="createAccountModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
-            <div class="relative top-20 mx-auto p-5 border w-11/12 md:w-3/4 lg:w-2/3 shadow-lg rounded-md bg-white">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-2xl font-bold text-gray-900">Create New Account</h3>
-                    <button type="button" onclick="closeCreateAccountModal()" class="text-gray-400 hover:text-gray-600">
-                        <i class="fas fa-times text-2xl"></i>
-                    </button>
-                </div>
-                
-                <form id="createAccountForm" method="POST" action="{{ route('financial-accounts.store') }}">
-                    @csrf
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <!-- Account Name -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Account Name *</label>
-                            <input type="text" name="account_name" required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <div id="account_name_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Account Number -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Account Number</label>
-                            <input type="text" name="account_number"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <div id="account_number_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Account Type -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Account Type *</label>
-                            <select name="account_type" required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                                <option value="">Select Type</option>
-                                <optgroup label="Balance Sheet">
-                                    <optgroup label="Assets">
-                                        <option value="Receivable">Receivable</option>
-                                        <option value="Bank and Cash">Bank and Cash</option>
-                                        <option value="Current Assets">Current Assets</option>
-                                        <option value="Non-current Assets">Non-current Assets</option>
-                                        <option value="Prepayments">Prepayments</option>
-                                        <option value="Fixed Assets">Fixed Assets</option>
-                                    </optgroup>
-                                    <optgroup label="Liabilities">
-                                        <option value="Payable">Payable</option>
-                                        <option value="Credit Card">Credit Card</option>
-                                        <option value="Current Liability">Current Liability</option>
-                                        <option value="Non-current Liability">Non-current Liability</option>
-                                    </optgroup>
-                                </optgroup>
-                                <optgroup label="Equity">
-                                    <option value="Equity">Equity</option>
-                                    <option value="Current Year Earnings">Current Year Earnings</option>
-                                </optgroup>
-                                <optgroup label="Profit & Loss">
-                                    <optgroup label="Income">
-                                        <option value="Income">Income</option>
-                                        <option value="Other Income">Other Income</option>
-                                    </optgroup>
-                                    <optgroup label="Expense">
-                                        <option value="Expenses">Expenses</option>
-                                        <option value="Other Expenses">Other Expenses</option>
-                                        <option value="Depreciation">Depreciation</option>
-                                        <option value="Cost of Revenue">Cost of Revenue</option>
-                                    </optgroup>
-                                </optgroup>
-                                <optgroup label="Other">
-                                    <option value="Off-Balance Sheet">Off-Balance Sheet</option>
-                                </optgroup>
-                            </select>
-                            <div id="account_type_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Account Category -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Account Category *</label>
-                            <select name="account_category" required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                                <option value="">Select Category</option>
-                                <option value="Asset">Asset</option>
-                                <option value="Liability">Liability</option>
-                                <option value="Equity">Equity</option>
-                                <option value="Income">Income</option>
-                                <option value="Expense">Expense</option>
-                            </select>
-                            <div id="account_category_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Currency -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Currency *</label>
-                            <input type="text" name="currency" value="USD" required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <div id="currency_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Opening Balance -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Opening Balance *</label>
-                            <input type="number" name="opening_balance" value="0" step="0.01" min="0" required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <div id="opening_balance_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Status -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Status *</label>
-                            <select name="status" required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                                <option value="active">Active</option>
-                                <option value="inactive">Inactive</option>
-                                <option value="closed">Closed</option>
-                            </select>
-                            <div id="status_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-
-                        <!-- Description -->
-                        <div class="md:col-span-2">
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
-                            <textarea name="description" rows="2"
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"></textarea>
-                            <div id="description_error" class="text-red-500 text-xs mt-1 hidden"></div>
-                        </div>
-                    </div>
-
-                    <div class="mt-6 flex gap-3 justify-end">
-                        <button type="button" onclick="closeCreateAccountModal()" class="px-6 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400">
-                            Cancel
-                        </button>
-                        <button type="submit" class="px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
-                            <i class="fas fa-save mr-2"></i>Create Account
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-
         <form method="POST" action="{{ route('accounting.journal-entries.store') }}" id="journalEntryForm">
             @csrf
 
@@ -314,169 +110,48 @@
     </div>
 </div>
 
+<!-- Create Partner Modal -->
+<div id="createPartnerModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
+    <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-bold text-gray-900">Create New Partner</h3>
+            <button onclick="closeCreatePartnerModal()" class="text-gray-400 hover:text-gray-600">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <form id="createPartnerForm" onsubmit="savePartner(event)">
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Partner Name *</label>
+                <input type="text" id="partnerNameInput" required
+                       class="w-full px-4 py-2 border border-gray-300 rounded-md" 
+                       placeholder="Enter partner name">
+            </div>
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">Type</label>
+                <select id="partnerTypeInput" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    <option value="customer">Customer</option>
+                    <option value="supplier">Supplier</option>
+                    <option value="vendor">Vendor</option>
+                    <option value="other">Other</option>
+                </select>
+            </div>
+            <div class="flex gap-3 justify-end">
+                <button type="button" onclick="closeCreatePartnerModal()" 
+                        class="px-4 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400">
+                    Cancel
+                </button>
+                <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                    <i class="fas fa-save mr-2"></i>Create Partner
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
 let itemCount = 0;
-let accounts = @json($accounts);
-let partners = @json($partners ?? []);
-let currentSelectElement = null; // Track which select element triggered the account modal
-let currentPartnerSelectElement = null; // Track which select element triggered the partner modal
-
-function openCreateAccountModal(selectElement) {
-    currentSelectElement = selectElement;
-    document.getElementById('createAccountModal').classList.remove('hidden');
-    document.body.style.overflow = 'hidden'; // Prevent background scrolling
-}
-
-function closeCreateAccountModal() {
-    document.getElementById('createAccountModal').classList.add('hidden');
-    document.body.style.overflow = 'auto';
-    // Reset form
-    document.getElementById('createAccountForm').reset();
-    // Clear all error messages
-    document.querySelectorAll('[id$="_error"]').forEach(el => {
-        el.classList.add('hidden');
-        el.textContent = '';
-    });
-    currentSelectElement = null;
-}
-
-function openCreatePartnerModal(selectElement) {
-    currentPartnerSelectElement = selectElement;
-    document.getElementById('createPartnerModal').classList.remove('hidden');
-    document.body.style.overflow = 'hidden'; // Prevent background scrolling
-}
-
-function closeCreatePartnerModal() {
-    document.getElementById('createPartnerModal').classList.add('hidden');
-    document.body.style.overflow = 'auto';
-    // Reset form
-    document.getElementById('createPartnerForm').reset();
-    // Clear all error messages
-    document.querySelectorAll('[id$="_error"]').forEach(el => {
-        el.classList.add('hidden');
-        el.textContent = '';
-    });
-    currentPartnerSelectElement = null;
-}
-
-// Handle account creation form submission
-document.getElementById('createAccountForm').addEventListener('submit', function(e) {
-    e.preventDefault();
-    
-    const formData = new FormData(this);
-    const submitButton = this.querySelector('button[type="submit"]');
-    const originalText = submitButton.innerHTML;
-    submitButton.disabled = true;
-    submitButton.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Creating...';
-    
-    // Clear previous errors
-    document.querySelectorAll('[id$="_error"]').forEach(el => {
-        el.classList.add('hidden');
-        el.textContent = '';
-    });
-    
-    fetch(this.action, {
-        method: 'POST',
-        body: formData,
-        headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept': 'application/json'
-        }
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            // Add new account to accounts array
-            const newAccount = {
-                id: data.account.id,
-                account_name: data.account.account_name
-            };
-            accounts.push(newAccount);
-            
-            // Update all select dropdowns
-            updateAllAccountSelects();
-            
-            // Select the new account in the current select element
-            if (currentSelectElement) {
-                currentSelectElement.value = data.account.id;
-            }
-            
-            // Close modal
-            closeCreateAccountModal();
-            
-            // Show success message
-            showNotification('Account created successfully!', 'success');
-        } else {
-            // Display validation errors
-            if (data.errors) {
-                Object.keys(data.errors).forEach(field => {
-                    const errorEl = document.getElementById(field + '_error');
-                    if (errorEl) {
-                        errorEl.textContent = data.errors[field][0];
-                        errorEl.classList.remove('hidden');
-                    }
-                });
-            } else if (data.message) {
-                showNotification(data.message, 'error');
-            }
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        showNotification('An error occurred while creating the account.', 'error');
-    })
-    .finally(() => {
-        submitButton.disabled = false;
-        submitButton.innerHTML = originalText;
-    });
-});
-
-function updateAllAccountSelects() {
-    // Update all account select dropdowns in the form
-    document.querySelectorAll('select[name*="[financial_account_id]"]').forEach(select => {
-        const currentValue = select.value;
-        select.innerHTML = `
-            <option value="">Select Account</option>
-            ${accounts.map(acc => `<option value="${acc.id}">${acc.account_name}</option>`).join('')}
-        `;
-        select.value = currentValue;
-        
-        // Ensure the create account link exists below each select
-        const parentTd = select.closest('td');
-        if (parentTd) {
-            // Remove existing create account link if any
-            const existingLink = parentTd.querySelector('a[onclick*="openCreateAccountModal"]');
-            if (existingLink) {
-                existingLink.remove();
-            }
-            
-            // Add new create account link
-            const createLink = document.createElement('a');
-            createLink.href = '#';
-            createLink.className = 'text-xs text-blue-600 hover:text-blue-800 mt-1 inline-block';
-            createLink.innerHTML = '<i class="fas fa-plus-circle mr-1"></i>Create Account';
-            createLink.onclick = function(e) {
-                e.preventDefault();
-                openCreateAccountModal(select);
-            };
-            parentTd.appendChild(createLink);
-        }
-    });
-}
-
-function showNotification(message, type) {
-    // Create a simple notification
-    const notification = document.createElement('div');
-    notification.className = `fixed top-4 right-4 px-6 py-3 rounded-md shadow-lg z-50 ${
-        type === 'success' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'
-    }`;
-    notification.textContent = message;
-    document.body.appendChild(notification);
-    
-    setTimeout(() => {
-        notification.remove();
-    }, 3000);
-}
+const accounts = @json($accounts);
+const partners = @json($partners);
 
 function addItem() {
     itemCount++;
@@ -486,29 +161,28 @@ function addItem() {
     row.innerHTML = `
         <td class="px-4 py-3">
             <select name="items[${itemCount}][financial_account_id]" required
-                    class="w-full px-3 py-2 border border-gray-300 rounded-md account-select">
+                    class="w-full px-3 py-2 border border-gray-300 rounded-md">
                 <option value="">Select Account</option>
                 ${accounts.map(acc => `<option value="${acc.id}">${acc.account_name}</option>`).join('')}
             </select>
-            <a href="#" onclick="event.preventDefault(); openCreateAccountModal(this.previousElementSibling);" 
-               class="text-xs text-blue-600 hover:text-blue-800 mt-1 inline-block">
-                <i class="fas fa-plus-circle mr-1"></i>Create Account
-            </a>
         </td>
         <td class="px-4 py-3">
-            <select name="items[${itemCount}][partner]" 
-                   class="w-full px-3 py-2 border border-gray-300 rounded-md partner-select">
-                <option value="">Select Partner</option>
-                ${partners.map(partner => `<option value="${partner.name}">${partner.name}</option>`).join('')}
-            </select>
-            <a href="#" onclick="event.preventDefault(); openCreatePartnerModal(this.previousElementSibling);" 
-               class="text-xs text-blue-600 hover:text-blue-800 mt-1 inline-block">
-                <i class="fas fa-plus-circle mr-1"></i>Create Partner
-            </a>
+            <div class="relative">
+                <select name="items[${itemCount}][partner]" 
+                       id="partner-select-${itemCount}"
+                       class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                    <option value="">Select Partner</option>
+                    ${partners.map(p => `<option value="${p.name}">${p.name}</option>`).join('')}
+                </select>
+                <a href="#" onclick="openCreatePartnerModal(${itemCount}); return false;" 
+                   class="absolute right-2 top-2 text-xs text-blue-600 hover:text-blue-800 underline">
+                    Create Partner
+                </a>
+            </div>
         </td>
         <td class="px-4 py-3">
             <input type="text" name="items[${itemCount}][label]"
-                   class="w-full px-3 py-2 border border-gray-300 rounded-md" placeholder="Label">
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md" placeholder="Label (Optional)">
         </td>
         <td class="px-4 py-3">
             <input type="number" name="items[${itemCount}][debit]" step="0.01" min="0" value="0"
@@ -564,129 +238,96 @@ function updateTotals() {
     }
 }
 
-// Add initial items
-document.addEventListener('DOMContentLoaded', function() {
-    addItem();
-    addItem();
-    
-    // Close modals when clicking outside
-    document.getElementById('createAccountModal').addEventListener('click', function(e) {
-        if (e.target === this) {
-            closeCreateAccountModal();
-        }
-    });
-    
-    document.getElementById('createPartnerModal').addEventListener('click', function(e) {
-        if (e.target === this) {
-            closeCreatePartnerModal();
-        }
-    });
-});
+// Partner Modal Functions
+let currentPartnerInputId = null;
 
-// Handle partner creation form submission
-document.getElementById('createPartnerForm').addEventListener('submit', function(e) {
-    e.preventDefault();
+function openCreatePartnerModal(itemId) {
+    currentPartnerInputId = itemId;
+    document.getElementById('createPartnerModal').classList.remove('hidden');
+    document.getElementById('partnerNameInput').value = '';
+    document.getElementById('partnerNameInput').focus();
+}
+
+function closeCreatePartnerModal() {
+    document.getElementById('createPartnerModal').classList.add('hidden');
+    currentPartnerInputId = null;
+}
+
+function savePartner(event) {
+    event.preventDefault();
+    const partnerName = document.getElementById('partnerNameInput').value.trim();
+    const partnerType = document.getElementById('partnerTypeInput').value;
     
-    const formData = new FormData(this);
-    const submitButton = this.querySelector('button[type="submit"]');
-    const originalText = submitButton.innerHTML;
-    submitButton.disabled = true;
-    submitButton.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Creating...';
+    if (!partnerName) {
+        alert('Please enter a partner name');
+        return;
+    }
     
-    // Clear previous errors
-    document.querySelectorAll('[id$="_error"]').forEach(el => {
-        el.classList.add('hidden');
-        el.textContent = '';
-    });
-    
-    fetch(this.action, {
+    // Save partner via AJAX
+    fetch('{{ route("accounting.partners.store") }}', {
         method: 'POST',
-        body: formData,
         headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept': 'application/json'
-        }
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({
+            name: partnerName,
+            type: partnerType
+        })
     })
     .then(response => response.json())
     .then(data => {
         if (data.success) {
-            // Add new partner to partners array
-            const newPartner = {
-                id: data.partner.id,
-                name: data.partner.name
-            };
-            partners.push(newPartner);
-            
-            // Update all partner select dropdowns
-            updateAllPartnerSelects();
-            
-            // Select the new partner in the current select element
-            if (currentPartnerSelectElement) {
-                currentPartnerSelectElement.value = data.partner.name;
-            }
-            
-            // Close modal
-            closeCreatePartnerModal();
-            
-            // Show success message
-            showNotification('Partner created successfully!', 'success');
-        } else {
-            // Display validation errors
-            if (data.errors) {
-                Object.keys(data.errors).forEach(field => {
-                    const errorEl = document.getElementById(field + '_error');
-                    if (errorEl) {
-                        errorEl.textContent = data.errors[field][0];
-                        errorEl.classList.remove('hidden');
+            // Add new partner to the select dropdown
+            if (currentPartnerInputId !== null) {
+                const partnerSelect = document.getElementById(`partner-select-${currentPartnerInputId}`);
+                if (partnerSelect) {
+                    // Add option if it doesn't exist
+                    const existingOption = Array.from(partnerSelect.options).find(opt => opt.value === partnerName);
+                    if (!existingOption) {
+                        const option = document.createElement('option');
+                        option.value = partnerName;
+                        option.textContent = partnerName;
+                        partnerSelect.appendChild(option);
+                    }
+                    // Select the new partner
+                    partnerSelect.value = partnerName;
+                }
+                
+                // Also add to all other partner selects on the page
+                document.querySelectorAll('[id^="partner-select-"]').forEach(select => {
+                    if (select.id !== `partner-select-${currentPartnerInputId}`) {
+                        const existingOption = Array.from(select.options).find(opt => opt.value === partnerName);
+                        if (!existingOption) {
+                            const option = document.createElement('option');
+                            option.value = partnerName;
+                            option.textContent = partnerName;
+                            select.appendChild(option);
+                        }
                     }
                 });
-            } else if (data.message) {
-                showNotification(data.message, 'error');
+                
+                // Update partners array for future additions
+                partners.push({name: partnerName, type: partnerType});
             }
+            closeCreatePartnerModal();
+            // Show success message
+            alert('Partner created successfully!');
+        } else {
+            alert('Error: ' + (data.message || 'Failed to create partner'));
         }
     })
     .catch(error => {
         console.error('Error:', error);
-        showNotification('An error occurred while creating the partner.', 'error');
-    })
-    .finally(() => {
-        submitButton.disabled = false;
-        submitButton.innerHTML = originalText;
-    });
-});
-
-function updateAllPartnerSelects() {
-    // Update all partner select dropdowns in the form
-    document.querySelectorAll('select[name*="[partner]"]').forEach(select => {
-        const currentValue = select.value;
-        select.innerHTML = `
-            <option value="">Select Partner</option>
-            ${partners.map(partner => `<option value="${partner.name}">${partner.name}</option>`).join('')}
-        `;
-        select.value = currentValue;
-        
-        // Ensure the create partner link exists below each select
-        const parentTd = select.closest('td');
-        if (parentTd) {
-            // Remove existing create partner link if any
-            const existingLink = parentTd.querySelector('a[onclick*="openCreatePartnerModal"]');
-            if (existingLink) {
-                existingLink.remove();
-            }
-            
-            // Add new create partner link
-            const createLink = document.createElement('a');
-            createLink.href = '#';
-            createLink.className = 'text-xs text-blue-600 hover:text-blue-800 mt-1 inline-block';
-            createLink.innerHTML = '<i class="fas fa-plus-circle mr-1"></i>Create Partner';
-            createLink.onclick = function(e) {
-                e.preventDefault();
-                openCreatePartnerModal(select);
-            };
-            parentTd.appendChild(createLink);
-        }
+        alert('Error creating partner: ' + error.message);
     });
 }
+
+// Add initial items
+document.addEventListener('DOMContentLoaded', function() {
+    addItem();
+    addItem();
+});
 </script>
 @endsection
 

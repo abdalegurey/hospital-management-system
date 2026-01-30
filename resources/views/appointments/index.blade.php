@@ -263,12 +263,13 @@
                                 <!-- Services Provided -->
                                 <td class="px-6 py-4 text-sm">
                                     @php
-                                        // Count services for this appointment
+                                        // Count services for THIS SPECIFIC APPOINTMENT only
                                         $prescriptionsCount = \App\Models\Prescription::where('appointment_id', $appointment->id)->count();
                                         $labRequestsCount = \App\Models\LabRequest::where('appointment_id', $appointment->id)->count();
                                         $radiologyRequestsCount = \App\Models\RadiologyRequest::where('appointment_id', $appointment->id)->count();
                                         $surgeriesCount = \App\Models\Surgery::where('appointment_id', $appointment->id)->count();
-                                        $admissionsCount = \App\Models\Admission::where('patient_id', $appointment->patient_id)->count();
+                                        // Count ONLY admissions directly linked to this specific appointment
+                                        $admissionsCount = \App\Models\Admission::where('appointment_id', $appointment->id)->count();
                                         
                                         $totalServices = $prescriptionsCount + $labRequestsCount + $radiologyRequestsCount + $surgeriesCount + $admissionsCount;
                                     @endphp

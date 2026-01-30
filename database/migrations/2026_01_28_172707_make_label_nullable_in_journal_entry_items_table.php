@@ -12,7 +12,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('journal_entry_items', function (Blueprint $table) {
-            $table->string('label')->nullable()->change();
+            //
         });
     }
 
@@ -22,7 +22,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('journal_entry_items', function (Blueprint $table) {
-            $table->string('label')->nullable(false)->change();
+            //
         });
     }
 };

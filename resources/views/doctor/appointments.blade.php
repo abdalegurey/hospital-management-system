@@ -152,12 +152,14 @@
                                 <!-- Services Provided -->
                                 <td class="px-6 py-4 text-sm">
                                     @php
-                                        // Count ALL services for this PATIENT (complete overview)
-                                        $prescriptionsCount = \App\Models\Prescription::where('patient_id', $appointment->patient_id)->count();
-                                        $labRequestsCount = \App\Models\LabRequest::where('patient_id', $appointment->patient_id)->count();
-                                        $radiologyRequestsCount = \App\Models\RadiologyRequest::where('patient_id', $appointment->patient_id)->count();
-                                        $surgeriesCount = \App\Models\Surgery::where('patient_id', $appointment->patient_id)->count();
-                                        $admissionsCount = \App\Models\Admission::where('patient_id', $appointment->patient_id)->count();
+                                        // Count services for THIS SPECIFIC APPOINTMENT only
+                                        $prescriptionsCount = \App\Models\Prescription::where('appointment_id', $appointment->id)->count();
+                                        $labRequestsCount = \App\Models\LabRequest::where('appointment_id', $appointment->id)->count();
+                                        $radiologyRequestsCount = \App\Models\RadiologyRequest::where('appointment_id', $appointment->id)->count();
+                                        $surgeriesCount = \App\Models\Surgery::where('appointment_id', $appointment->id)->count();
+                                        // Count ONLY admissions directly linked to this specific appointment
+                                        // Use appointment_id to ensure we only count admissions for THIS appointment
+                                        $admissionsCount = \App\Models\Admission::where('appointment_id', $appointment->id)->count();
                                         
                                         $totalServices = $prescriptionsCount + $labRequestsCount + $radiologyRequestsCount + $surgeriesCount + $admissionsCount;
                                     @endphp

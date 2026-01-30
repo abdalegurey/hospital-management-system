@@ -36,73 +36,107 @@
         @endif
 
         <!-- Entry Details -->
-        <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                <div>
-                    <p class="text-sm text-gray-600">Reference</p>
-                    <p class="font-semibold">{{ $journalEntry->reference ?? '—' }}</p>
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6 border-l-4 border-blue-500">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-4">
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Reference</p>
+                    <p class="text-lg font-bold text-gray-900">{{ $journalEntry->reference ?? '—' }}</p>
                 </div>
-                <div>
-                    <p class="text-sm text-gray-600">Journal Type</p>
-                    <p class="font-semibold">{{ $journalEntry->journal_type }}</p>
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Journal Type</p>
+                    <p class="text-lg font-semibold text-gray-900">{{ $journalEntry->journal_type }}</p>
                 </div>
-                <div>
-                    <p class="text-sm text-gray-600">Status</p>
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Status</p>
                     @if($journalEntry->status === 'posted')
-                        <span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">
-                            Posted
+                        <span class="inline-flex items-center px-3 py-1 text-sm font-semibold rounded-full bg-green-100 text-green-800">
+                            <i class="fas fa-check-circle mr-1"></i>Posted
                         </span>
                     @else
-                        <span class="px-2 py-1 text-xs font-semibold rounded-full bg-yellow-100 text-yellow-800">
-                            Draft
+                        <span class="inline-flex items-center px-3 py-1 text-sm font-semibold rounded-full bg-yellow-100 text-yellow-800">
+                            <i class="fas fa-clock mr-1"></i>Draft
                         </span>
                     @endif
                 </div>
             </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Accounting Date</p>
+                    <p class="text-base font-semibold text-gray-900">
+                        <i class="fas fa-calendar mr-2 text-gray-400"></i>
+                        {{ $journalEntry->accounting_date->format('F d, Y') }}
+                    </p>
+                </div>
+                @if($journalEntry->created_by)
+                <div class="bg-gray-50 p-4 rounded-lg">
+                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Created By</p>
+                    <p class="text-base font-semibold text-gray-900">
+                        <i class="fas fa-user mr-2 text-gray-400"></i>
+                        {{ $journalEntry->creator->name ?? 'System' }}
+                    </p>
+                </div>
+                @endif
+            </div>
             @if($journalEntry->notes)
-                <div class="mt-4">
-                    <p class="text-sm text-gray-600">Notes</p>
+                <div class="bg-blue-50 border-l-4 border-blue-400 p-4 rounded-lg">
+                    <p class="text-xs font-medium text-blue-700 uppercase tracking-wide mb-2">Notes</p>
                     <p class="text-gray-900">{{ $journalEntry->notes }}</p>
                 </div>
             @endif
         </div>
 
         <!-- Journal Items -->
-        <div class="bg-white rounded-lg shadow p-6">
-            <h2 class="text-xl font-bold mb-4">Journal Items</h2>
+        <div class="bg-white rounded-lg shadow-lg p-6 border-l-4 border-purple-500">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-2xl font-bold text-gray-800">
+                    <i class="fas fa-list-alt mr-2 text-purple-600"></i>Journal Items
+                </h2>
+                <div class="text-sm text-gray-600">
+                    <span class="font-semibold">{{ $journalEntry->items->count() }}</span> items
+                </div>
+            </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">
-                    <thead class="bg-gray-50">
+                    <thead class="bg-gradient-to-r from-gray-50 to-gray-100">
                         <tr>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Account</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Partner</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Label</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Debit</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Credit</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Account</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Partner</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">Label</th>
+                            <th class="px-6 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">Debit</th>
+                            <th class="px-6 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">Credit</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         @foreach($journalEntry->items as $item)
-                        <tr class="hover:bg-gray-50">
-                            <td class="px-6 py-4">
-                                <span class="font-semibold">{{ $item->account->account_name }}</span>
+                        <tr class="hover:bg-blue-50 transition-colors duration-150">
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <div class="flex items-center">
+                                    <span class="font-semibold text-gray-900">{{ $item->account->account_name }}</span>
+                                    @if($item->account->account_code)
+                                    <span class="ml-2 text-xs text-gray-500">({{ $item->account->account_code }})</span>
+                                    @endif
+                                </div>
                             </td>
-                            <td class="px-6 py-4 text-gray-600">
+                            <td class="px-6 py-4 whitespace-nowrap text-gray-600">
                                 {{ $item->partner ?? '—' }}
                             </td>
                             <td class="px-6 py-4 text-gray-600">
-                                {{ $item->label }}
+                                {{ $item->label ?? '—' }}
                             </td>
-                            <td class="px-6 py-4 text-right">
+                            <td class="px-6 py-4 whitespace-nowrap text-right">
                                 @if($item->debit > 0)
-                                    <span class="font-semibold text-blue-600">${{ number_format($item->debit, 2) }}</span>
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-blue-100 text-blue-800">
+                                        <i class="fas fa-arrow-up mr-1"></i>${{ number_format($item->debit, 2) }}
+                                    </span>
                                 @else
                                     <span class="text-gray-400">$0.00</span>
                                 @endif
                             </td>
-                            <td class="px-6 py-4 text-right">
+                            <td class="px-6 py-4 whitespace-nowrap text-right">
                                 @if($item->credit > 0)
-                                    <span class="font-semibold text-red-600">${{ number_format($item->credit, 2) }}</span>
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-red-100 text-red-800">
+                                        <i class="fas fa-arrow-down mr-1"></i>${{ number_format($item->credit, 2) }}
+                                    </span>
                                 @else
                                     <span class="text-gray-400">$0.00</span>
                                 @endif
@@ -110,16 +144,37 @@
                         </tr>
                         @endforeach
                     </tbody>
-                    <tfoot class="bg-gray-50">
+                    <tfoot class="bg-gradient-to-r from-gray-100 to-gray-200 border-t-2 border-gray-300">
                         <tr>
-                            <td colspan="3" class="px-6 py-4 text-right font-bold">Total:</td>
-                            <td class="px-6 py-4 text-right font-bold text-blue-600">
-                                ${{ number_format($journalEntry->total_debit, 2) }}
+                            <td colspan="3" class="px-6 py-4 text-right font-bold text-gray-800">Total:</td>
+                            <td class="px-6 py-4 text-right">
+                                <span class="inline-flex items-center px-3 py-1 rounded-lg text-base font-bold bg-blue-200 text-blue-900">
+                                    ${{ number_format($journalEntry->total_debit, 2) }}
+                                </span>
                             </td>
-                            <td class="px-6 py-4 text-right font-bold text-red-600">
-                                ${{ number_format($journalEntry->total_credit, 2) }}
+                            <td class="px-6 py-4 text-right">
+                                <span class="inline-flex items-center px-3 py-1 rounded-lg text-base font-bold bg-red-200 text-red-900">
+                                    ${{ number_format($journalEntry->total_credit, 2) }}
+                                </span>
                             </td>
                         </tr>
+                        @if(abs($journalEntry->total_debit - $journalEntry->total_credit) > 0.01)
+                        <tr>
+                            <td colspan="5" class="px-6 py-2 text-center">
+                                <span class="text-xs text-red-600 font-semibold">
+                                    <i class="fas fa-exclamation-triangle mr-1"></i>Entry is not balanced!
+                                </span>
+                            </td>
+                        </tr>
+                        @else
+                        <tr>
+                            <td colspan="5" class="px-6 py-2 text-center">
+                                <span class="text-xs text-green-600 font-semibold">
+                                    <i class="fas fa-check-circle mr-1"></i>Entry is balanced
+                                </span>
+                            </td>
+                        </tr>
+                        @endif
                     </tfoot>
                 </table>
             </div>

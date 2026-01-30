@@ -5,12 +5,57 @@ namespace App\Http\Controllers;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryItem;
 use App\Models\FinancialAccount;
+use App\Models\Partner;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class JournalEntryController extends Controller
 {
+    /**
+     * Get journal entry data as JSON (for modal display)
+     */
+    public function getJson(JournalEntry $journalEntry)
+    {
+        $journalEntry->load(['creator', 'poster', 'items.account']);
+        
+        // Calculate totals from items if not set
+        $totalDebit = floatval($journalEntry->total_debit ?? 0);
+        $totalCredit = floatval($journalEntry->total_credit ?? 0);
+        
+        if ($totalDebit == 0 && $totalCredit == 0) {
+            $totalDebit = $journalEntry->items->sum('debit');
+            $totalCredit = $journalEntry->items->sum('credit');
+        }
+        
+        return response()->json([
+            'success' => true,
+            'journal_entry' => [
+                'id' => $journalEntry->id,
+                'entry_number' => $journalEntry->entry_number,
+                'reference' => $journalEntry->reference,
+                'journal_type' => $journalEntry->journal_type,
+                'status' => $journalEntry->status,
+                'accounting_date' => $journalEntry->accounting_date->format('F d, Y'),
+                'created_by' => $journalEntry->creator->name ?? 'System',
+                'notes' => $journalEntry->notes,
+                'items' => $journalEntry->items->map(function($item) {
+                    return [
+                        'account_name' => $item->account->account_name,
+                        'account_code' => $item->account->account_code,
+                        'partner' => $item->partner,
+                        'label' => $item->label,
+                        'debit' => floatval($item->debit ?? 0),
+                        'credit' => floatval($item->credit ?? 0),
+                    ];
+                }),
+                'total_debit' => $totalDebit,
+                'total_credit' => $totalCredit,
+                'is_balanced' => abs($totalDebit - $totalCredit) < 0.01,
+            ]
+        ]);
+    }
+
     /**
      * Display a listing of the resource.
      */
@@ -19,10 +64,11 @@ class JournalEntryController extends Controller
         $query = JournalEntry::with(['creator', 'poster', 'items.account']);
 
         // Filter by status
-        if ($request->filled('status') && $request->status !== 'all') {
+        if ($request->filled('status')) {
             $query->where('status', $request->status);
+        } else {
+            $query->where('status', 'posted'); // Default to posted
         }
-        // If no status filter or status is 'all', show all entries
 
         // Search
         if ($request->filled('search')) {
@@ -61,10 +107,7 @@ class JournalEntryController extends Controller
         $accounts = FinancialAccount::where('status', 'active')
             ->orderBy('account_name')
             ->get();
-
-        $partners = \App\Models\Partner::where('status', 'active')
-            ->orderBy('name')
-            ->get();
+        $partners = Partner::orderBy('name')->get();
 
         return view('accounting.journal-entries.create', compact('accounts', 'partners'));
     }
@@ -83,47 +126,9 @@ class JournalEntryController extends Controller
             'items.*.financial_account_id' => 'required|exists:financial_accounts,id',
             'items.*.partner' => 'nullable|string|max:255',
             'items.*.label' => 'nullable|string|max:255',
-            'items.*.debit' => 'nullable|numeric|min:0',
-            'items.*.credit' => 'nullable|numeric|min:0',
+            'items.*.debit' => 'required|numeric|min:0',
+            'items.*.credit' => 'required|numeric|min:0',
         ]);
-
-        // Filter out empty items (no account selected or both debit and credit are 0)
-        $validated['items'] = array_filter($validated['items'], function($item) {
-            $hasAccount = !empty($item['financial_account_id']);
-            $debit = floatval($item['debit'] ?? 0);
-            $credit = floatval($item['credit'] ?? 0);
-            return $hasAccount && ($debit > 0 || $credit > 0);
-        });
-        
-        // Re-index array after filtering
-        $validated['items'] = array_values($validated['items']);
-        
-        // Validate minimum items count after filtering
-        if (count($validated['items']) < 2) {
-            return back()->withErrors([
-                'items' => 'At least 2 valid journal items are required. Each item must have an account and either a debit or credit amount.',
-            ])->withInput();
-        }
-        
-        // Custom validation: Each item must have either debit OR credit (not both, at least one)
-        foreach ($validated['items'] as $index => $item) {
-            $debit = floatval($item['debit'] ?? 0);
-            $credit = floatval($item['credit'] ?? 0);
-            
-            if ($debit == 0 && $credit == 0) {
-                return back()->withErrors([
-                    "items.{$index}.debit" => 'Either debit or credit must be provided for this line item.',
-                    "items.{$index}.credit" => 'Either debit or credit must be provided for this line item.',
-                ])->withInput();
-            }
-            
-            if ($debit > 0 && $credit > 0) {
-                return back()->withErrors([
-                    "items.{$index}.debit" => 'Each line item must have either debit OR credit, not both.',
-                    "items.{$index}.credit" => 'Each line item must have either debit OR credit, not both.',
-                ])->withInput();
-            }
-        }
 
         DB::beginTransaction();
         try {
@@ -202,15 +207,7 @@ class JournalEntryController extends Controller
         $accounts = FinancialAccount::where('status', 'active')
             ->orderBy('account_name')
             ->get();
-
-        $partners = \App\Models\Partner::where('status', 'active')
-            ->orderBy('name')
-            ->get();
-
-        // Show warning if entry is posted
-        if ($journalEntry->status === 'posted') {
-            session()->flash('warning', '⚠️ This journal entry is posted. Editing will require re-posting to update the Balance Sheet and Income Statement.');
-        }
+        $partners = Partner::orderBy('name')->get();
 
         return view('accounting.journal-entries.edit', compact('journalEntry', 'accounts', 'partners'));
     }
@@ -220,43 +217,6 @@ class JournalEntryController extends Controller
      */
     public function update(Request $request, JournalEntry $journalEntry)
     {
-        // Allow updating posted entries, but change status back to draft
-        $wasPosted = $journalEntry->status === 'posted';
-        
-        if ($wasPosted) {
-            // Unpost the entry by reversing the financial transactions
-            // Reverse account balances
-            foreach ($journalEntry->items as $item) {
-                $account = $item->account;
-                
-                // Reverse the balance changes made during posting
-                if (in_array($account->account_category, ['Asset', 'Expense'])) {
-                    if ($item->debit > 0) {
-                        $account->decrement('current_balance', $item->debit);
-                    } else {
-                        $account->increment('current_balance', $item->credit);
-                    }
-                } else {
-                    // Liability, Equity, Income
-                    if ($item->credit > 0) {
-                        $account->decrement('current_balance', $item->credit);
-                    } else {
-                        $account->increment('current_balance', $item->debit);
-                    }
-                }
-            }
-            
-            // Delete financial transactions created during posting
-            \App\Models\FinancialTransaction::where('source_type', \App\Models\JournalEntry::class)
-                ->where('source_id', $journalEntry->id)
-                ->delete();
-            
-            // Change status to draft
-            $journalEntry->status = 'draft';
-            $journalEntry->posted_by = null;
-            $journalEntry->posted_at = null;
-        }
-
         $validated = $request->validate([
             'reference' => 'nullable|string|max:255',
             'accounting_date' => 'required|date',
@@ -266,50 +226,19 @@ class JournalEntryController extends Controller
             'items.*.financial_account_id' => 'required|exists:financial_accounts,id',
             'items.*.partner' => 'nullable|string|max:255',
             'items.*.label' => 'nullable|string|max:255',
-            'items.*.debit' => 'nullable|numeric|min:0',
-            'items.*.credit' => 'nullable|numeric|min:0',
+            'items.*.debit' => 'required|numeric|min:0',
+            'items.*.credit' => 'required|numeric|min:0',
         ]);
-
-        // Filter out empty items (no account selected or both debit and credit are 0)
-        $validated['items'] = array_filter($validated['items'], function($item) {
-            $hasAccount = !empty($item['financial_account_id']);
-            $debit = floatval($item['debit'] ?? 0);
-            $credit = floatval($item['credit'] ?? 0);
-            return $hasAccount && ($debit > 0 || $credit > 0);
-        });
-        
-        // Re-index array after filtering
-        $validated['items'] = array_values($validated['items']);
-        
-        // Validate minimum items count after filtering
-        if (count($validated['items']) < 2) {
-            return back()->withErrors([
-                'items' => 'At least 2 valid journal items are required. Each item must have an account and either a debit or credit amount.',
-            ])->withInput();
-        }
-        
-        // Custom validation: Each item must have either debit OR credit (not both, at least one)
-        foreach ($validated['items'] as $index => $item) {
-            $debit = floatval($item['debit'] ?? 0);
-            $credit = floatval($item['credit'] ?? 0);
-            
-            if ($debit == 0 && $credit == 0) {
-                return back()->withErrors([
-                    "items.{$index}.debit" => 'Either debit or credit must be provided for this line item.',
-                    "items.{$index}.credit" => 'Either debit or credit must be provided for this line item.',
-                ])->withInput();
-            }
-            
-            if ($debit > 0 && $credit > 0) {
-                return back()->withErrors([
-                    "items.{$index}.debit" => 'Each line item must have either debit OR credit, not both.',
-                    "items.{$index}.credit" => 'Each line item must have either debit OR credit, not both.',
-                ])->withInput();
-            }
-        }
 
         DB::beginTransaction();
         try {
+            $wasPosted = $journalEntry->status === 'posted';
+            
+            // If entry was posted, reverse the old transactions first
+            if ($wasPosted) {
+                $this->reversePostedEntry($journalEntry);
+            }
+
             $journalEntry->update([
                 'reference' => $validated['reference'] ?? null,
                 'accounting_date' => $validated['accounting_date'],
@@ -356,12 +285,16 @@ class JournalEntryController extends Controller
                 'total_credit' => $totalCredit,
             ]);
 
+            // If entry was posted, re-post it with new values
+            if ($wasPosted) {
+                $journalEntry->post();
+            }
+
             DB::commit();
 
-            $message = '✅ Journal entry updated successfully!';
-            if ($wasPosted) {
-                $message .= ' The entry has been unposted and needs to be re-posted to update the Balance Sheet and Income Statement.';
-            }
+            $message = $wasPosted 
+                ? '✅ Journal entry updated successfully! Balance Sheet and Income Statement have been updated.'
+                : '✅ Journal entry updated successfully!';
 
             return redirect()->route('accounting.journal-entries.show', $journalEntry)
                 ->with('success', $message);
@@ -369,6 +302,59 @@ class JournalEntryController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->withErrors(['error' => $e->getMessage()])->withInput();
+        }
+    }
+
+    /**
+     * Reverse a posted journal entry (undo its effects on accounts)
+     */
+    private function reversePostedEntry(JournalEntry $journalEntry)
+    {
+        // Get all financial transactions created by this journal entry
+        $transactions = \App\Models\FinancialTransaction::where('source_type', JournalEntry::class)
+            ->where('source_id', $journalEntry->id)
+            ->where('status', 'completed')
+            ->get();
+
+        // We need to reverse based on the actual journal entry items, not just transactions
+        // because transaction_type doesn't accurately reflect the accounting effect
+        $journalEntry->load('items.account');
+        
+        foreach ($journalEntry->items as $item) {
+            $account = $item->account;
+            if (!$account) {
+                continue;
+            }
+
+            $amount = $item->debit > 0 ? $item->debit : $item->credit;
+            
+            // Reverse the account balance change based on account category
+            // Asset accounts: Debit increases, Credit decreases
+            // Liability/Equity/Income accounts: Debit decreases, Credit increases
+            // Expense accounts: Debit increases, Credit decreases
+            if (in_array($account->account_category, ['Asset', 'Expense'])) {
+                if ($item->debit > 0) {
+                    // Original was debit (increased asset/expense), now reverse (decrease)
+                    $account->decrement('current_balance', $amount);
+                } else {
+                    // Original was credit (decreased asset/expense), now reverse (increase)
+                    $account->increment('current_balance', $amount);
+                }
+            } else {
+                // Liability, Equity, Income
+                if ($item->credit > 0) {
+                    // Original was credit (increased liability/equity/income), now reverse (decrease)
+                    $account->decrement('current_balance', $amount);
+                } else {
+                    // Original was debit (decreased liability/equity/income), now reverse (increase)
+                    $account->increment('current_balance', $amount);
+                }
+            }
+        }
+
+        // Mark all related transactions as reversed
+        foreach ($transactions as $transaction) {
+            $transaction->update(['status' => 'reversed']);
         }
     }
 

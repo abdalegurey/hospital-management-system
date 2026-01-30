@@ -65,7 +65,7 @@
                         @foreach($typeAccounts as $account)
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4 whitespace-nowrap">
-                                <span class="text-sm font-mono text-gray-600">{{ $account->account_number ?? 'N/A' }}</span>
+                                <span class="text-sm font-mono text-gray-600">{{ $account->account_code ?? 'N/A' }}</span>
                             </td>
                             <td class="px-6 py-4">
                                 <div class="flex items-center">
@@ -77,12 +77,20 @@
                                 <span class="text-sm text-gray-600">{{ $account->description ?? '—' }}</span>
                             </td>
                             <td class="px-6 py-4 text-right">
-                                @php
-                                    $displayBalance = $account->calculated_balance ?? $account->current_balance;
-                                @endphp
-                                <span class="text-sm font-bold {{ $displayBalance >= 0 ? 'text-green-600' : 'text-red-600' }}">
-                                    ${{ number_format(abs($displayBalance), 2) }}
-                                </span>
+                                @if($accountType === 'Income' && isset($incomeBreakdowns[$account->id]))
+                                    @php
+                                        $breakdown = $incomeBreakdowns[$account->id];
+                                        // Total = Paid + Unpaid + Partial (accrual basis)
+                                        $totalBalance = ($breakdown['total_paid'] ?? 0) + ($breakdown['total_unpaid'] ?? 0) + ($breakdown['total_partial'] ?? 0);
+                                    @endphp
+                                    <span class="text-sm font-bold {{ $totalBalance >= 0 ? 'text-green-600' : 'text-red-600' }}">
+                                        ${{ number_format(abs($totalBalance), 2) }}
+                                    </span>
+                                @else
+                                    <span class="text-sm font-bold {{ $account->current_balance >= 0 ? 'text-green-600' : 'text-red-600' }}">
+                                        ${{ number_format(abs($account->current_balance), 2) }}
+                                    </span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 text-center">
                                 @if($account->status === 'active')
@@ -96,18 +104,11 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-center">
-                                <div class="flex items-center justify-center gap-2">
-                                    <button onclick="showAccountDetails({{ $account->id }}, '{{ $account->account_name }}')" 
-                                            class="text-blue-600 hover:text-blue-800" 
-                                            title="View Transactions">
-                                        <i class="fas fa-eye"></i>
-                                    </button>
-                                    <a href="{{ route('financial-accounts.show', $account) }}" 
-                                       class="text-green-600 hover:text-green-800" 
-                                       title="View Full Details">
-                                        <i class="fas fa-external-link-alt"></i>
-                                    </a>
-                                </div>
+                                <button onclick="showAccountDetails({{ $account->id }}, '{{ $account->account_name }}', {{ $account->account_category === 'Income' ? 'true' : 'false' }})" 
+                                        class="text-blue-600 hover:text-blue-800" 
+                                        title="View Transactions">
+                                    <i class="fas fa-eye"></i>
+                                </button>
                             </td>
                         </tr>
                         @endforeach
@@ -161,7 +162,7 @@
 </div>
 
 <script>
-function showAccountDetails(accountId, accountName) {
+function showAccountDetails(accountId, accountName, isIncome = false) {
     document.getElementById('modalAccountName').textContent = accountName + ' - Transactions';
     document.getElementById('accountModal').classList.remove('hidden');
     
@@ -183,6 +184,30 @@ function showAccountDetails(accountId, accountName) {
             let html = '<div class="mb-4">';
             const balance = data.current_balance || data.balance || 0;
             html += '<p class="text-sm text-gray-600">Current Balance: <span class="font-bold text-lg ' + (balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + Math.abs(balance).toFixed(2) + '</span></p>';
+            
+            // Show paid/unpaid/partial breakdown for income accounts
+            if (isIncome && data.breakdown) {
+                const breakdown = data.breakdown;
+                html += '<div class="mt-4 grid grid-cols-4 gap-4">';
+                html += '<div class="bg-blue-50 p-3 rounded-lg">';
+                html += '<p class="text-xs text-gray-600">Total Revenue</p>';
+                html += '<p class="text-lg font-bold text-blue-600">$' + parseFloat(breakdown.total_revenue || 0).toFixed(2) + '</p>';
+                html += '</div>';
+                html += '<div class="bg-green-50 p-3 rounded-lg">';
+                html += '<p class="text-xs text-gray-600">Paid</p>';
+                html += '<p class="text-lg font-bold text-green-600">$' + parseFloat(breakdown.total_paid || 0).toFixed(2) + '</p>';
+                html += '</div>';
+                html += '<div class="bg-red-50 p-3 rounded-lg">';
+                html += '<p class="text-xs text-gray-600">Unpaid</p>';
+                html += '<p class="text-lg font-bold text-red-600">$' + parseFloat(breakdown.total_unpaid || 0).toFixed(2) + '</p>';
+                html += '</div>';
+                html += '<div class="bg-orange-50 p-3 rounded-lg">';
+                html += '<p class="text-xs text-gray-600">Partial</p>';
+                html += '<p class="text-lg font-bold text-orange-600">$' + parseFloat(breakdown.total_partial || 0).toFixed(2) + '</p>';
+                html += '</div>';
+                html += '</div>';
+            }
+            
             html += '</div>';
             
             if (data.transactions && data.transactions.length > 0) {

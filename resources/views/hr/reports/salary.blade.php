@@ -13,9 +13,6 @@
                     <i class="fas fa-arrow-left mr-2"></i>Back to Reports
                 </a>
                 @if(request()->has('month') || request()->has('year'))
-                    <a href="{{ route('hr.reports.salary', array_merge(request()->all(), ['export' => 'pdf', 'view' => 'pdf'])) }}" target="_blank" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
-                        <i class="fas fa-eye mr-2"></i>View PDF
-                    </a>
                     <a href="{{ route('hr.reports.salary', array_merge(request()->all(), ['export' => 'pdf'])) }}" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
                         <i class="fas fa-file-pdf mr-2"></i>Export PDF
                     </a>

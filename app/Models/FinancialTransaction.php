@@ -49,22 +49,11 @@ class FinancialTransaction extends Model
 
         static::creating(function ($transaction) {
             if (empty($transaction->transaction_number)) {
-                // Get the latest transaction number for this year, including soft-deleted ones
-                // Use lockForUpdate to prevent race conditions when multiple transactions are created simultaneously
-                $latestTransaction = static::withTrashed()
-                    ->where('transaction_number', 'like', 'TXN-' . date('Y') . '-%')
-                    ->orderByRaw('CAST(SUBSTRING(transaction_number, -6) AS UNSIGNED) DESC')
-                    ->lockForUpdate()
+                $latestTransaction = static::whereYear('created_at', date('Y'))
+                    ->orderBy('id', 'desc')
                     ->first();
                 
-                if ($latestTransaction && $latestTransaction->transaction_number) {
-                    // Extract the number part and increment
-                    $lastNumber = (int) substr($latestTransaction->transaction_number, -6);
-                    $number = $lastNumber + 1;
-                } else {
-                    $number = 1;
-                }
-                
+                $number = $latestTransaction ? (int) substr($latestTransaction->transaction_number, -6) + 1 : 1;
                 $transaction->transaction_number = 'TXN-' . date('Y') . '-' . str_pad($number, 6, '0', STR_PAD_LEFT);
             }
         });

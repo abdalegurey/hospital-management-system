@@ -1758,38 +1758,6 @@ class PharmacistController extends Controller
                 'status' => 'completed',
                 'transaction_date' => now(),
             ]);
-            
-            // ===== CHART OF ACCOUNTS INTEGRATION =====
-            // Also create transaction on "Pharmacy Sales Income" account
-            $pharmacySalesIncomeAccount = \App\Models\FinancialAccount::where('account_category', 'Income')
-                ->where('account_name', 'Pharmacy Sales Income')
-                ->where('status', 'active')
-                ->first();
-            
-            if ($pharmacySalesIncomeAccount) {
-                $previousIncomeBalance = $pharmacySalesIncomeAccount->current_balance;
-                $newIncomeBalance = $previousIncomeBalance + $grandTotal; // Income increases (credit)
-                
-                // Update income account balance (for income accounts, increasing balance = increasing income)
-                $pharmacySalesIncomeAccount->increment('current_balance', $grandTotal);
-                
-                // Create transaction on income account
-                \App\Models\FinancialTransaction::create([
-                    'financial_account_id' => $pharmacySalesIncomeAccount->id,
-                    'transaction_type' => 'income',
-                    'source_type' => 'App\\Models\\PharmacySale',
-                    'source_id' => $sales[0]->id,
-                    'amount' => $grandTotal,
-                    'previous_balance' => $previousIncomeBalance,
-                    'new_balance' => $newIncomeBalance,
-                    'payment_method' => $validated['payment_method'],
-                    'description' => 'Walk-in sale: ' . implode(', ', array_column($items, 'medicine_name')),
-                    'notes' => ($validated['notes'] ?? 'Walk-in cash sale') . ' | Sale IDs: ' . implode(', ', array_column($sales, 'id')) . ' | Chart of Accounts: Pharmacy Sales Income | Processed by: ' . Auth::user()->name,
-                    'created_by' => Auth::id(),
-                    'status' => 'completed',
-                    'transaction_date' => now(),
-                ]);
-            }
 
             DB::commit();
 
@@ -1813,127 +1781,40 @@ class PharmacistController extends Controller
     /**
      * View walk-in sale details (JSON for AJAX)
      */
-    public function viewWalkInSale($sale)
+    public function viewWalkInSale(PharmacySale $sale)
     {
-        try {
-            // Get the sale ID - handle both string and integer
-            $saleId = is_numeric($sale) ? (int)$sale : (is_object($sale) && isset($sale->id) ? $sale->id : $sale);
-            
-            \Log::info('viewWalkInSale called', [
-                'sale_param' => $sale,
-                'sale_id' => $saleId,
-                'sale_type' => gettype($sale)
-            ]);
-            
-            // Find the sale by ID
-            $sale = PharmacySale::find($saleId);
-            
-            if (!$sale) {
-                \Log::warning('Walk-in sale not found', [
-                    'sale_id' => $saleId,
-                    'all_sale_ids' => PharmacySale::pluck('id')->take(10)->toArray()
-                ]);
-                return response()->json([
-                    'error' => 'Sale not found. Please check the sale ID.'
-                ], 404);
-            }
-            
-            \Log::info('Sale found', ['sale_id' => $sale->id]);
-            
-            if (!$sale || !$sale->exists) {
-                $saleId = is_object($sale) ? ($sale->id ?? 'unknown') : $sale;
-                \Log::warning('Walk-in sale does not exist', ['sale_id' => $saleId]);
-                return response()->json([
-                    'error' => 'Sale not found.'
-                ], 404);
-            }
-            
-            \Log::info('Sale found', [
-                'sale_id' => $sale->id,
-                'sale_type' => $sale->sale_type,
-                'has_pharmacist' => !is_null($sale->pharmacist_id),
-                'has_financial_account' => !is_null($sale->financial_account_id)
-            ]);
-            
-            if ($sale->sale_type !== 'walk-in') {
-                \Log::warning('Sale is not walk-in type', ['sale_id' => $sale->id, 'sale_type' => $sale->sale_type]);
-                return response()->json([
-                    'error' => 'This is not a walk-in sale.'
-                ], 404);
-            }
-
-            // Load relationships safely
-            try {
-                $sale->load(['financialAccount', 'pharmacist']);
-                \Log::info('Relationships loaded successfully', [
-                    'pharmacist' => $sale->pharmacist ? $sale->pharmacist->name : 'null',
-                    'account' => $sale->financialAccount ? $sale->financialAccount->account_name : 'null'
-                ]);
-            } catch (\Exception $e) {
-                \Log::error('Error loading relationships', [
-                    'error' => $e->getMessage(),
-                    'sale_id' => $sale->id
-                ]);
-                // Continue anyway, we'll handle null values
-            }
-            
-            \Log::info('Loading walk-in sale details', ['sale_id' => $sale->id]);
-
-            // Get valuation method
-            $valuationMethod = \App\Services\InventoryValuationService::getValuationMethod();
-            $methodLabels = [
-                'fifo' => 'FIFO',
-                'lifo' => 'LIFO',
-                'weighted_average' => 'Weighted Average',
-                'specific_identification' => 'Specific Identification',
-            ];
-            
-            // Format sold_at date safely
-            $soldAt = $sale->sold_at;
-            if ($soldAt instanceof \Carbon\Carbon) {
-                $soldAtFormatted = $soldAt->format('M d, Y h:i A');
-            } elseif ($soldAt) {
-                $soldAtFormatted = \Carbon\Carbon::parse($soldAt)->format('M d, Y h:i A');
-            } else {
-                $soldAtFormatted = 'N/A';
-            }
-            
-            return response()->json([
-                'id' => $sale->id,
-                'sold_at' => $soldAtFormatted,
-                'medicine_name' => $sale->medicine_name ?? 'N/A',
-                'quantity' => $sale->quantity ?? 0,
-                'unit_price' => floatval($sale->unit_price ?? 0),
-                'total_amount' => floatval($sale->total_amount ?? 0),
-                'purchase_price' => floatval($sale->purchase_price ?? 0),
-                'total_cost' => floatval($sale->total_cost ?? 0),
-                'profit' => floatval($sale->profit ?? 0),
-                'discount' => floatval($sale->discount ?? 0),
-                'cogs_breakdown' => $sale->cogs_breakdown ?? [],
-                'valuation_method' => $methodLabels[$valuationMethod] ?? $valuationMethod,
-                'notes' => $sale->notes ?? null,
-                'pharmacist' => $sale->pharmacist ? $sale->pharmacist->name : 'N/A',
-                'account' => $sale->financialAccount ? $sale->financialAccount->account_name : null,
-            ]);
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
-            \Log::warning('Walk-in sale model not found', ['error' => $e->getMessage()]);
-            return response()->json([
-                'error' => 'Sale not found.'
-            ], 404);
-        } catch (\Exception $e) {
-            $saleId = isset($saleId) ? $saleId : (is_object($sale) && isset($sale->id) ? $sale->id : (is_numeric($sale) ? $sale : 'unknown'));
-            \Log::error('Error loading walk-in sale details', [
-                'error' => $e->getMessage(),
-                'sale_id' => $saleId,
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-                'trace' => $e->getTraceAsString()
-            ]);
-            
-            return response()->json([
-                'error' => 'Failed to load sale details: ' . $e->getMessage()
-            ], 500);
+        if ($sale->sale_type !== 'walk-in') {
+            abort(404);
         }
+
+        $sale->load('financialAccount');
+
+        // Get valuation method
+        $valuationMethod = \App\Services\InventoryValuationService::getValuationMethod();
+        $methodLabels = [
+            'fifo' => 'FIFO',
+            'lifo' => 'LIFO',
+            'weighted_average' => 'Weighted Average',
+            'specific_identification' => 'Specific Identification',
+        ];
+        
+        return response()->json([
+            'id' => $sale->id,
+            'sold_at' => $sale->sold_at->format('M d, Y h:i A'),
+            'medicine_name' => $sale->medicine_name,
+            'quantity' => $sale->quantity,
+            'unit_price' => floatval($sale->unit_price),
+            'total_amount' => floatval($sale->total_amount),
+            'purchase_price' => floatval($sale->purchase_price ?? 0),
+            'total_cost' => floatval($sale->total_cost ?? 0),
+            'profit' => floatval($sale->profit ?? 0),
+            'discount' => floatval($sale->discount ?? 0),
+            'cogs_breakdown' => $sale->cogs_breakdown ?? [],
+            'valuation_method' => $methodLabels[$valuationMethod] ?? $valuationMethod,
+            'notes' => $sale->notes,
+            'pharmacist' => $sale->pharmacist->name,
+            'account' => $sale->financialAccount ? $sale->financialAccount->account_name : null,
+        ]);
     }
 
     /**
@@ -2557,11 +2438,9 @@ class PharmacistController extends Controller
             $newTotalCost = $oldTotalCost + $totalCost;
 
             // Create Purchase Record for tracking
-            // Restock is always purchased stock (not opening stock)
             $purchase = \App\Models\MedicinePurchase::create([
                 'medicine_id' => $medicine->id,
                 'supplier_id' => $validated['supplier_id'],
-                'stock_type' => 'purchased', // Restock is always purchased stock
                 'category' => $medicine->category ? $medicine->category->name : 'Pharmacy',
                 'quantity' => $quantity,
                 'purchase_price' => $purchasePrice,
@@ -3256,39 +3135,6 @@ class PharmacistController extends Controller
                 'status' => 'completed',
                 'transaction_date' => now(),
             ]);
-            
-            // ===== CHART OF ACCOUNTS INTEGRATION =====
-            // Also reduce the "Pharmacy Sales Income" account (returns reduce income)
-            $pharmacySalesIncomeAccount = \App\Models\FinancialAccount::where('account_category', 'Income')
-                ->where('account_name', 'Pharmacy Sales Income')
-                ->where('status', 'active')
-                ->first();
-            
-            if ($pharmacySalesIncomeAccount) {
-                $previousIncomeBalance = $pharmacySalesIncomeAccount->current_balance;
-                $newIncomeBalance = $previousIncomeBalance - $refundAmount; // Reduce income (debit to income account)
-                
-                // Decrement income account balance (returns reduce income)
-                $pharmacySalesIncomeAccount->decrement('current_balance', $refundAmount);
-                
-                // Create transaction on income account (debit reduces income)
-                \App\Models\FinancialTransaction::create([
-                    'financial_account_id' => $pharmacySalesIncomeAccount->id,
-                    'transaction_type' => 'refund', // Refund reduces income
-                    'source_type' => 'App\\Models\\PharmacyReturn',
-                    'source_id' => $return->id,
-                    'amount' => $refundAmount,
-                    'previous_balance' => $previousIncomeBalance,
-                    'new_balance' => $newIncomeBalance,
-                    'payment_method' => 'refund',
-                    'description' => "Medicine return/refund: {$sale->medicine_name} | Return #{$return->return_number}",
-                    'notes' => "Return Reason: {$validated['reason']} | Sale ID: {$sale->id} | Chart of Accounts: Pharmacy Sales Income | Processed by: " . Auth::user()->name,
-                    'patient_id' => $sale->patient_id,
-                    'created_by' => Auth::id(),
-                    'status' => 'completed',
-                    'transaction_date' => now(),
-                ]);
-            }
 
             // Restore stock if medicine_id exists
             if ($sale->medicine_id) {
@@ -3692,10 +3538,6 @@ class PharmacistController extends Controller
             $query->byDateRange($request->from_date, $request->to_date);
         }
 
-        if ($request->filled('stock_type')) {
-            $query->where('stock_type', $request->stock_type);
-        }
-
         $purchases = $query->orderBy('purchase_date', 'desc')->paginate(20);
 
         // Statistics
@@ -3738,11 +3580,6 @@ class PharmacistController extends Controller
      */
     public function storePurchase(Request $request)
     {
-        // Check if Excel file is uploaded for opening stock bulk import
-        if ($request->hasFile('excel_file') && $request->input('stock_type') === 'opening') {
-            return $this->importOpeningStockFromExcel($request);
-        }
-        
         // Check if adding new medicine or using existing
         $medicineType = $request->input('medicine_type', 'existing');
         
@@ -3798,16 +3635,7 @@ class PharmacistController extends Controller
                 $rules['expiry_date'] = 'nullable|date|after_or_equal:today';
             }
             
-            try {
-                $validated = $request->validate($rules);
-            } catch (\Illuminate\Validation\ValidationException $e) {
-                \Log::error('Purchase validation failed', [
-                    'errors' => $e->errors(),
-                    'request_data' => $request->all(),
-                    'category' => $category
-                ]);
-                return back()->withErrors($e->errors())->withInput();
-            }
+            $validated = $request->validate($rules);
         } else {
             // Validate for existing medicine
             $validated = $request->validate([
@@ -3896,11 +3724,8 @@ class PharmacistController extends Controller
                     $medicineData['manufacturer'] = !empty(trim($validated['new_manufacturer'] ?? '')) ? trim($validated['new_manufacturer']) : null;
                     $medicineData['expiry_date'] = $validated['expiry_date'] ?? null;
                 } else {
-                    // For Supermarket, store unit type in description
-                    $notes = $validated['notes'] ?? '';
-                    $unitType = $validated['new_unit_type'] ?? '';
-                    $descriptionParts = array_filter([$notes, $unitType ? 'Unit: ' . $unitType : '']);
-                    $medicineData['description'] = !empty($descriptionParts) ? implode(' | ', $descriptionParts) : null;
+                    // For Supermarket, store unit type in description or create a custom field
+                    $medicineData['description'] = ($validated['notes'] ?? '') . ($validated['new_unit_type'] ? ' | Unit: ' . $validated['new_unit_type'] : '');
                 }
                 
                 // Create new medicine/item
@@ -3941,7 +3766,6 @@ class PharmacistController extends Controller
             $purchaseData = [
                 'medicine_id' => $medicineId,
                 'supplier_id' => $validated['supplier_id'] ?? null, // Nullable for opening stock
-                'stock_type' => $stockType, // CRITICAL: Include stock_type (purchased or opening)
                 'category' => $validated['category'],
                 'quantity' => $validated['quantity'],
                 'purchase_price' => $validated['purchase_price'],
@@ -4047,288 +3871,6 @@ class PharmacistController extends Controller
             DB::rollBack();
             return back()->withErrors(['error' => 'Failed to record purchase: ' . $e->getMessage()])->withInput();
         }
-    }
-
-    /**
-     * Import opening stock from Excel file
-     */
-    private function importOpeningStockFromExcel(Request $request)
-    {
-        $request->validate([
-            'excel_file' => 'required|file|mimes:xlsx,xls,csv|max:10240', // 10MB max
-            'category' => 'required|in:Pharmacy,Supermarket',
-            'stock_type' => 'required|in:opening',
-        ]);
-
-        $category = $request->input('category');
-        $file = $request->file('excel_file');
-        $extension = $file->getClientOriginalExtension();
-
-        try {
-            DB::beginTransaction();
-
-            // Parse file based on extension
-            $rows = [];
-            if ($extension === 'csv') {
-                $rows = $this->parseCSV($file);
-            } else {
-                // For Excel files, we'll use a simple approach
-                // If PhpSpreadsheet is available, use it; otherwise convert to CSV first
-                $rows = $this->parseExcel($file);
-            }
-
-            if (empty($rows)) {
-                return back()->with('error', 'Excel file is empty or could not be parsed.')->withInput();
-            }
-
-            // Get category model
-            $categoryModel = \App\Models\MedicineCategory::where('name', $category)->first();
-            if (!$categoryModel) {
-                $categoryModel = \App\Models\MedicineCategory::create([
-                    'name' => $category,
-                    'description' => $category . ' items'
-                ]);
-            }
-
-            $successCount = 0;
-            $errorCount = 0;
-            $errors = [];
-
-            // Process each row (skip header row)
-            // Expected Excel formats:
-            // Pharmacy: Medicine Name, Quantity, Unit Price, Purchase Price, Medicine Type, Generic Name, Manufacturer, Min Stock, SKU
-            // Supermarket: Product Name, Quantity, Unit Price, Purchase Price, Unit Type, Min Stock, SKU
-            foreach ($rows as $index => $row) {
-                if ($index === 0) continue; // Skip header
-
-                try {
-                    // Parse columns based on category
-                    $medicineName = trim($row[0] ?? '');
-                    $quantity = (int)($row[1] ?? 0);
-                    $unitPrice = (float)($row[2] ?? 0);
-                    $purchasePrice = (float)($row[3] ?? 0);
-                    
-                    $medicineTypeName = '';
-                    $genericName = '';
-                    $manufacturer = '';
-                    $unitType = '';
-                    $minStock = 10;
-                    $sku = '';
-                    
-                    if ($category === 'Pharmacy') {
-                        // Pharmacy format: Medicine Name, Quantity, Unit Price, Purchase Price, Medicine Type, Generic Name, Manufacturer, Min Stock, SKU
-                        $medicineTypeName = trim($row[4] ?? '');
-                        $genericName = trim($row[5] ?? '');
-                        $manufacturer = trim($row[6] ?? '');
-                        $minStock = (int)($row[7] ?? 10);
-                        $sku = trim($row[8] ?? '');
-                    } else {
-                        // Supermarket format: Product Name, Quantity, Unit Price, Purchase Price, Unit Type, Min Stock, SKU
-                        $unitType = trim($row[4] ?? '');
-                        $minStock = (int)($row[5] ?? 10);
-                        $sku = trim($row[6] ?? '');
-                    }
-
-                    // Validate required fields
-                    if (empty($medicineName) || $quantity <= 0 || $unitPrice <= 0 || $purchasePrice <= 0) {
-                        $errorCount++;
-                        $errors[] = "Row " . ($index + 1) . ": Missing required fields (Name, Quantity, Unit Price, or Purchase Price)";
-                        continue;
-                    }
-                    
-                    // Category-specific validation
-                    if ($category === 'Pharmacy' && empty($medicineTypeName)) {
-                        $errorCount++;
-                        $errors[] = "Row " . ($index + 1) . ": Medicine Type is required for Pharmacy items";
-                        continue;
-                    }
-                    
-                    if ($category === 'Supermarket' && empty($unitType)) {
-                        $errorCount++;
-                        $errors[] = "Row " . ($index + 1) . ": Unit Type is required for Supermarket items";
-                        continue;
-                    }
-
-                    // For Pharmacy category, get medicine type
-                    $typeOfMedicineId = null;
-                    if ($category === 'Pharmacy' && !empty($medicineTypeName)) {
-                        $typeOfMedicine = \App\Models\TypeOfMedicine::where('type_name', $medicineTypeName)->first();
-                        if (!$typeOfMedicine) {
-                            // Create if doesn't exist
-                            $typeOfMedicine = \App\Models\TypeOfMedicine::create([
-                                'type_name' => $medicineTypeName
-                            ]);
-                        }
-                        $typeOfMedicineId = $typeOfMedicine->id;
-                    }
-
-                    // Generate SKU if not provided
-                    if (empty($sku)) {
-                        $baseSku = strtoupper(substr($category, 0, 3)) . '-' . strtoupper(substr(md5($medicineName . time() . $index), 0, 8));
-                        $sku = $baseSku;
-                        $counter = 1;
-                        while (\App\Models\Medicine::where('sku', $sku)->exists()) {
-                            $sku = $baseSku . '-' . $counter;
-                            $counter++;
-                        }
-                    } else {
-                        // Check if SKU already exists
-                        if (\App\Models\Medicine::where('sku', $sku)->exists()) {
-                            $errorCount++;
-                            $errors[] = "Row " . ($index + 1) . ": SKU '{$sku}' already exists";
-                            continue;
-                        }
-                    }
-
-                    // Create medicine
-                    $medicineData = [
-                        'name' => $medicineName,
-                        'category_id' => $categoryModel->id,
-                        'supplier_id' => null, // Opening stock has no supplier
-                        'unit_price' => $unitPrice,
-                        'stock_quantity' => $quantity,
-                        'description' => null,
-                        'sku' => $sku,
-                        'cost' => $purchasePrice,
-                        'min_stock_level' => $minStock,
-                        'batch_no' => null,
-                        'location' => null,
-                    ];
-
-                    if ($category === 'Pharmacy') {
-                        $medicineData['type_of_medicine_id'] = $typeOfMedicineId;
-                        $medicineData['generic_name'] = $genericName ?: null;
-                        $medicineData['manufacturer'] = $manufacturer ?: null;
-                    } else {
-                        // For Supermarket, store unit type
-                        $medicineData['unit_type'] = $unitType ?: 'piece';
-                        // Store unit type in description for reference
-                        $medicineData['description'] = 'Unit: ' . $unitType;
-                    }
-
-                    $medicine = \App\Models\Medicine::create($medicineData);
-
-                    // Create opening stock purchase record
-                    $purchaseData = [
-                        'medicine_id' => $medicine->id,
-                        'supplier_id' => null,
-                        'stock_type' => 'opening',
-                        'category' => $category,
-                        'quantity' => $quantity,
-                        'purchase_price' => $purchasePrice,
-                        'gross_total' => $quantity * $purchasePrice,
-                        'discount_type' => 'none',
-                        'discount_value' => null,
-                        'discount_amount' => 0,
-                        'net_cost' => $quantity * $purchasePrice,
-                        'total_cost' => $quantity * $purchasePrice,
-                        'purchase_date' => now(),
-                        'batch_number' => null,
-                        'expiry_date' => null,
-                        'notes' => 'Opening stock imported from Excel',
-                        'added_by' => Auth::id(),
-                    ];
-
-                    \App\Models\MedicinePurchase::create($purchaseData);
-                    $successCount++;
-
-                } catch (\Exception $e) {
-                    $errorCount++;
-                    $errors[] = "Row " . ($index + 1) . ": " . $e->getMessage();
-                }
-            }
-
-            DB::commit();
-
-            $message = "✅ Successfully imported {$successCount} products as opening stock.";
-            if ($errorCount > 0) {
-                $message .= " {$errorCount} rows had errors.";
-                if (count($errors) <= 10) {
-                    $message .= "\nErrors: " . implode(", ", array_slice($errors, 0, 10));
-                }
-            }
-
-            return redirect()->route('pharmacist.purchases')
-                ->with('success', $message)
-                ->with('import_errors', $errors);
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return back()->with('error', 'Failed to import Excel file: ' . $e->getMessage())->withInput();
-        }
-    }
-
-    /**
-     * Parse CSV file
-     */
-    private function parseCSV($file)
-    {
-        $rows = [];
-        $handle = fopen($file->getRealPath(), 'r');
-        
-        while (($data = fgetcsv($handle, 1000, ',')) !== FALSE) {
-            $rows[] = $data;
-        }
-        fclose($handle);
-        
-        return $rows;
-    }
-
-    /**
-     * Parse Excel file (basic implementation)
-     */
-    private function parseExcel($file)
-    {
-        // Try to use PhpSpreadsheet if available
-        if (class_exists('\PhpOffice\PhpSpreadsheet\IOFactory')) {
-            try {
-                $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($file->getRealPath());
-                $worksheet = $spreadsheet->getActiveSheet();
-                $rows = [];
-                
-                foreach ($worksheet->getRowIterator() as $row) {
-                    $cellIterator = $row->getCellIterator();
-                    $cellIterator->setIterateOnlyExistingCells(false);
-                    $rowData = [];
-                    
-                    foreach ($cellIterator as $cell) {
-                        $rowData[] = $cell->getValue();
-                    }
-                    
-                    $rows[] = $rowData;
-                }
-                
-                return $rows;
-            } catch (\Exception $e) {
-                throw new \Exception('Failed to parse Excel file: ' . $e->getMessage());
-            }
-        }
-        
-        // If PhpSpreadsheet is not available, try to read as CSV (works for simple Excel files)
-        // Many Excel files can be read as CSV if they're simple enough
-        try {
-            $rows = [];
-            $handle = fopen($file->getRealPath(), 'r');
-            
-            // Try to detect delimiter
-            $firstLine = fgets($handle);
-            rewind($handle);
-            $delimiter = (substr_count($firstLine, ',') > substr_count($firstLine, ';')) ? ',' : ';';
-            
-            while (($data = fgetcsv($handle, 1000, $delimiter)) !== FALSE) {
-                $rows[] = $data;
-            }
-            fclose($handle);
-            
-            if (count($rows) > 0) {
-                return $rows;
-            }
-        } catch (\Exception $e) {
-            // Continue to error message
-        }
-        
-        // If all else fails, suggest CSV format or installing PhpSpreadsheet
-        throw new \Exception('Excel file parsing failed. Please use CSV format (.csv) or install PhpSpreadsheet library: composer require phpoffice/phpspreadsheet');
     }
 
     /**

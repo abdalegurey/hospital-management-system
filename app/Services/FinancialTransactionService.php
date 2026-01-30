@@ -245,9 +245,9 @@ class FinancialTransactionService
             'App\\Models\\Prescription' => 'Pharmacy Sales Income',
             'App\\Models\\LabRequest' => 'Laboratory Income',
             'App\\Models\\RadiologyRequest' => 'Radiology Income',
-            'App\\Models\\Appointment' => 'appointment income',
-            'App\\Models\\Admission' => 'admission income',
-            'App\\Models\\EmergencyBilling' => 'emergency Income',
+            'App\\Models\\Appointment' => 'Appointment Income',
+            'App\\Models\\Admission' => 'Admission Income',
+            'App\\Models\\EmergencyBilling' => 'Emergency Income',
             'App\\Models\\Surgery' => 'Other Service Income', // Surgery income
             'App\\Models\\Invoice' => 'Other Service Income',
         ];

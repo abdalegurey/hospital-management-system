@@ -78,7 +78,7 @@
             </div>
         @endif
 
-        <form action="{{ route('pharmacist.purchases.store') }}" method="POST" id="purchaseForm" enctype="multipart/form-data">
+        <form action="{{ route('pharmacist.purchases.store') }}" method="POST" id="purchaseForm">
             @csrf
             <!-- Hidden field to indicate this is a new medicine purchase -->
             <input type="hidden" name="medicine_type" value="new">
@@ -171,65 +171,6 @@
                             <i class="fas fa-info-circle mr-1"></i>
                             <strong>Opening Stock:</strong> This is initial inventory registration. No supplier, payment, or financial transaction will be created. Only Admin and Pharmacist can add opening stock.
                         </p>
-                    </div>
-                    
-                    <!-- Excel Import Section for Opening Stock -->
-                    <div class="mt-4 bg-green-50 border border-green-200 rounded-lg p-4" id="excel_import_section" style="display: none;">
-                        <h4 class="text-sm font-semibold text-green-800 mb-3">
-                            <i class="fas fa-file-excel mr-2"></i>Bulk Import via Excel File
-                        </h4>
-                        <div class="mb-3">
-                            <label class="block text-sm font-medium text-gray-700 mb-2">
-                                Upload Excel File (.xlsx, .xls, .csv)
-                            </label>
-                            <input type="file" name="excel_file" id="excel_file" accept=".xlsx,.xls,.csv"
-                                   class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
-                            <div class="text-xs text-gray-600 mt-2 space-y-2">
-                                <div>
-                                    <i class="fas fa-info-circle mr-1"></i>
-                                    <strong>Excel Format - Required Columns:</strong>
-                                </div>
-                                <div class="ml-4 mt-1">
-                                    <div class="font-semibold text-purple-700 mb-1">For Pharmacy Category:</div>
-                                    <ol class="list-decimal list-inside space-y-1 text-gray-700">
-                                        <li><strong>Medicine Name</strong> (Required) - e.g., "Paracetamol 500mg"</li>
-                                        <li><strong>Quantity</strong> (Required) - e.g., "100"</li>
-                                        <li><strong>Unit Price</strong> (Required) - Selling price per unit, e.g., "5.00"</li>
-                                        <li><strong>Purchase Price</strong> (Required) - Cost per unit, e.g., "3.50"</li>
-                                        <li><strong>Medicine Type</strong> (Required) - e.g., "Tablet", "Syrup", "Injection"</li>
-                                        <li><strong>Generic Name</strong> (Optional) - e.g., "Paracetamol"</li>
-                                        <li><strong>Manufacturer</strong> (Optional) - e.g., "ABC Pharma"</li>
-                                        <li><strong>Min Stock Level</strong> (Optional) - Default: 10, e.g., "10"</li>
-                                        <li><strong>SKU</strong> (Optional) - Auto-generated if empty, e.g., "PAR-500"</li>
-                                    </ol>
-                                </div>
-                                <div class="ml-4 mt-2">
-                                    <div class="font-semibold text-green-700 mb-1">For Supermarket Category:</div>
-                                    <ol class="list-decimal list-inside space-y-1 text-gray-700">
-                                        <li><strong>Product Name</strong> (Required) - e.g., "Cooking Oil"</li>
-                                        <li><strong>Quantity</strong> (Required) - e.g., "50"</li>
-                                        <li><strong>Unit Price</strong> (Required) - Selling price per unit, e.g., "8.00"</li>
-                                        <li><strong>Purchase Price</strong> (Required) - Cost per unit, e.g., "6.00"</li>
-                                        <li><strong>Unit Type</strong> (Required) - e.g., "liter", "kg", "piece", "box", "pack", "bottle", "dozen", "carton"</li>
-                                        <li><strong>Min Stock Level</strong> (Optional) - Default: 10, e.g., "10"</li>
-                                        <li><strong>SKU</strong> (Optional) - Auto-generated if empty, e.g., "SUP-OIL001"</li>
-                                    </ol>
-                                </div>
-                                <div class="mt-2 p-2 bg-blue-50 rounded">
-                                    <strong class="text-blue-800">Note:</strong> 
-                                    <span class="text-blue-700">Columns 6-9 for Pharmacy and columns 6-7 for Supermarket are optional. Leave empty if not needed.</span>
-                                </div>
-                            </div>
-                            <a href="#" id="download_template" class="text-xs text-blue-600 hover:text-blue-800 underline mt-2 block">
-                                <i class="fas fa-download mr-1"></i>Download Excel Template
-                            </a>
-                        </div>
-                        <div class="bg-yellow-50 border border-yellow-200 rounded p-2">
-                            <p class="text-xs text-yellow-800">
-                                <i class="fas fa-exclamation-triangle mr-1"></i>
-                                <strong>Note:</strong> When uploading Excel file, individual form fields will be ignored. All products from Excel will be imported as opening stock.
-                            </p>
-                        </div>
                     </div>
                 </div>
 
@@ -689,104 +630,19 @@
         const supplierRequired = document.getElementById('supplier_required');
         const supplierNote = document.getElementById('supplier_note');
         const openingStockInfo = document.getElementById('opening_stock_info');
-        const excelImportSection = document.getElementById('excel_import_section');
-        const newMedicineSection = document.getElementById('new_medicine_section');
-        const excelFileInput = document.getElementById('excel_file');
         
         if (stockType === 'opening') {
             // Hide supplier field for opening stock
             supplierField.style.display = 'none';
             supplierSelect.removeAttribute('required');
             openingStockInfo.style.display = 'block';
-            excelImportSection.style.display = 'block';
-            
-            // Make individual fields optional when Excel is available
-            excelFileInput.addEventListener('change', function() {
-                const hasFile = this.files.length > 0;
-                toggleFormFieldsForExcel(hasFile);
-            });
         } else {
             // Show supplier field for purchased stock
             supplierField.style.display = 'block';
             supplierSelect.setAttribute('required', 'required');
             openingStockInfo.style.display = 'none';
-            excelImportSection.style.display = 'none';
-            
-            // Reset form fields requirement
-            toggleFormFieldsForExcel(false);
         }
     }
-    
-    // Toggle form fields requirement based on Excel file upload
-    function toggleFormFieldsForExcel(hasExcelFile) {
-        const category = document.querySelector('input[name="category"]:checked')?.value || 'Pharmacy';
-        const newMedicineName = document.getElementById('new_medicine_name');
-        const newProductName = document.getElementById('new_product_name');
-        const newTypeOfMedicine = document.getElementById('new_type_of_medicine_id');
-        const newUnitType = document.getElementById('new_unit_type');
-        const newUnitPrice = document.getElementById('new_unit_price');
-        const quantity = document.getElementById('quantity');
-        const purchasePrice = document.getElementById('purchase_price');
-        
-        if (hasExcelFile) {
-            // Make fields optional when Excel file is uploaded
-            if (newMedicineName) newMedicineName.removeAttribute('required');
-            if (newProductName) newProductName.removeAttribute('required');
-            if (newTypeOfMedicine) newTypeOfMedicine.removeAttribute('required');
-            if (newUnitType) newUnitType.removeAttribute('required');
-            if (newUnitPrice) newUnitPrice.removeAttribute('required');
-            if (quantity) quantity.removeAttribute('required');
-            if (purchasePrice) purchasePrice.removeAttribute('required');
-        } else {
-            // Restore required fields when no Excel file
-            if (category === 'Pharmacy') {
-                if (newMedicineName) newMedicineName.setAttribute('required', 'required');
-                if (newTypeOfMedicine) newTypeOfMedicine.setAttribute('required', 'required');
-            } else {
-                if (newProductName) newProductName.setAttribute('required', 'required');
-                if (newUnitType) newUnitType.setAttribute('required', 'required');
-            }
-            if (newUnitPrice) newUnitPrice.setAttribute('required', 'required');
-            if (quantity) quantity.setAttribute('required', 'required');
-            if (purchasePrice) purchasePrice.setAttribute('required', 'required');
-        }
-    }
-    
-    // Download Excel template based on selected category
-    document.getElementById('download_template').addEventListener('click', function(e) {
-        e.preventDefault();
-        
-        // Get selected category
-        const categoryRadio = document.querySelector('input[name="category"]:checked');
-        const category = categoryRadio ? categoryRadio.value : 'Pharmacy';
-        
-        let headers, exampleRow, filename;
-        
-        if (category === 'Pharmacy') {
-            headers = ['Medicine Name', 'Quantity', 'Unit Price', 'Purchase Price', 'Medicine Type', 'Generic Name', 'Manufacturer', 'Min Stock', 'SKU'];
-            exampleRow = ['Paracetamol 500mg', '100', '5.00', '3.50', 'Tablet', 'Paracetamol', 'ABC Pharma', '10', 'PAR-500'];
-            filename = 'opening_stock_pharmacy_template.csv';
-        } else {
-            // Supermarket
-            headers = ['Product Name', 'Quantity', 'Unit Price', 'Purchase Price', 'Unit Type', 'Min Stock', 'SKU'];
-            exampleRow = ['Cooking Oil', '50', '8.00', '6.00', 'liter', '10', 'SUP-OIL001'];
-            filename = 'opening_stock_supermarket_template.csv';
-        }
-        
-        const csvContent = [headers.join(','), exampleRow.join(',')].join('\n');
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        const url = URL.createObjectURL(blob);
-        link.setAttribute('href', url);
-        link.setAttribute('download', filename);
-        link.style.visibility = 'hidden';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        
-        // Show message
-        alert('Template downloaded! Make sure to select the correct category (' + category + ') before uploading your Excel file.');
-    });
     
     // Initialize on page load
     document.addEventListener('DOMContentLoaded', function() {
@@ -855,120 +711,67 @@
                     errorMessages.push('⚠️ Please select a category (Pharmacy or Supermarket).');
                 }
                 
-                // Check if Excel file is uploaded (skip individual field validation)
-                const excelFileInput = document.getElementById('excel_file');
-                const hasExcelFile = excelFileInput && excelFileInput.files.length > 0;
+                // Check new item fields based on category (always in "Add New Item" mode)
+                if (category === 'Pharmacy') {
+                    const medicineNameEl = document.getElementById('new_medicine_name');
+                    const typeOfMedicineEl = document.getElementById('new_type_of_medicine_id');
+                    const medicineName = medicineNameEl ? medicineNameEl.value.trim() : '';
+                    const typeOfMedicine = typeOfMedicineEl ? typeOfMedicineEl.value : '';
+                    console.log('New Medicine - Name:', medicineName, 'Type:', typeOfMedicine);
+                    
+                    if (!medicineName || !typeOfMedicine) {
+                        isValid = false;
+                        errorMessages.push('⚠️ Please fill in Medicine Name and Medicine Type for Pharmacy items.');
+                        if (!medicineName && medicineNameEl) medicineNameEl.focus();
+                        else if (!typeOfMedicine && typeOfMedicineEl) typeOfMedicineEl.focus();
+                    }
+                } else if (category === 'Supermarket') {
+                    const productNameEl = document.getElementById('new_product_name');
+                    const unitTypeEl = document.getElementById('new_unit_type');
+                    const productName = productNameEl ? productNameEl.value.trim() : '';
+                    const unitType = unitTypeEl ? unitTypeEl.value.trim() : '';
+                    console.log('New Product - Name:', productName, 'Unit:', unitType);
+                    
+                    if (!productName || !unitType) {
+                        isValid = false;
+                        errorMessages.push('⚠️ Please fill in Product Name and Unit Type for Supermarket items.');
+                        if (!productName && productNameEl) productNameEl.focus();
+                        else if (!unitType && unitTypeEl) unitTypeEl.focus();
+                    }
+                }
                 
-                if (!hasExcelFile) {
-                    // Check new item fields based on category (always in "Add New Item" mode)
-                    if (category === 'Pharmacy') {
-                        const medicineNameEl = document.getElementById('new_medicine_name');
-                        const typeOfMedicineEl = document.getElementById('new_type_of_medicine_id');
-                        const medicineName = medicineNameEl ? medicineNameEl.value.trim() : '';
-                        const typeOfMedicine = typeOfMedicineEl ? typeOfMedicineEl.value : '';
-                        console.log('New Medicine - Name:', medicineName, 'Type:', typeOfMedicine);
-                        
-                        if (!medicineName || !typeOfMedicine) {
-                            isValid = false;
-                            errorMessages.push('⚠️ Please fill in Medicine Name and Medicine Type for Pharmacy items.');
-                            if (!medicineName && medicineNameEl) medicineNameEl.focus();
-                            else if (!typeOfMedicine && typeOfMedicineEl) typeOfMedicineEl.focus();
-                        }
-                    } else if (category === 'Supermarket') {
-                        const productNameEl = document.getElementById('new_product_name');
-                        const unitTypeEl = document.getElementById('new_unit_type');
-                        const productName = productNameEl ? productNameEl.value.trim() : '';
-                        const unitType = unitTypeEl ? unitTypeEl.value.trim() : '';
-                        console.log('New Product - Name:', productName, 'Unit:', unitType);
-                        console.log('Product Name Element:', productNameEl, 'Visible:', productNameEl ? !productNameEl.closest('.hidden') : 'N/A');
-                        console.log('Unit Type Element:', unitTypeEl, 'Visible:', unitTypeEl ? !unitTypeEl.closest('.hidden') : 'N/A');
-                        
-                        if (!productName || !unitType) {
-                            isValid = false;
-                            if (!productName) {
-                                errorMessages.push('⚠️ Please fill in Product Name for Supermarket items.');
-                                if (productNameEl) {
-                                    productNameEl.focus();
-                                    productNameEl.classList.add('border-red-500');
-                                }
-                            }
-                            if (!unitType) {
-                                errorMessages.push('⚠️ Please select Unit Type for Supermarket items.');
-                                if (unitTypeEl) {
-                                    unitTypeEl.focus();
-                                    unitTypeEl.classList.add('border-red-500');
-                                }
-                            }
-                        } else {
-                            // Remove error styling if valid
-                            if (productNameEl) productNameEl.classList.remove('border-red-500');
-                            if (unitTypeEl) unitTypeEl.classList.remove('border-red-500');
-                        }
-                    }
-                    
-                    // Check purchase price
-                    const purchasePriceEl = document.getElementById('purchase_price');
-                    const purchasePrice = purchasePriceEl ? parseFloat(purchasePriceEl.value) : 0;
-                    console.log('Purchase Price:', purchasePrice);
-                    if (!purchasePrice || purchasePrice <= 0 || isNaN(purchasePrice)) {
-                        isValid = false;
-                        errorMessages.push('⚠️ Please enter a valid purchase price (greater than 0).');
-                        if (purchasePriceEl) purchasePriceEl.focus();
-                    }
-                    
-                    // Check quantity
-                    const quantityEl = document.getElementById('quantity');
-                    const quantity = quantityEl ? parseInt(quantityEl.value) : 0;
-                    console.log('Quantity:', quantity);
-                    if (!quantity || quantity <= 0 || isNaN(quantity)) {
-                        isValid = false;
-                        errorMessages.push('⚠️ Please enter a valid quantity (greater than 0).');
-                        if (quantityEl) quantityEl.focus();
-                    }
+                // Check purchase price
+                const purchasePriceEl = document.getElementById('purchase_price');
+                const purchasePrice = purchasePriceEl ? parseFloat(purchasePriceEl.value) : 0;
+                console.log('Purchase Price:', purchasePrice);
+                if (!purchasePrice || purchasePrice <= 0 || isNaN(purchasePrice)) {
+                    isValid = false;
+                    errorMessages.push('⚠️ Please enter a valid purchase price (greater than 0).');
+                    if (purchasePriceEl) purchasePriceEl.focus();
+                }
+                
+                // Check quantity
+                const quantityEl = document.getElementById('quantity');
+                const quantity = quantityEl ? parseInt(quantityEl.value) : 0;
+                console.log('Quantity:', quantity);
+                if (!quantity || quantity <= 0 || isNaN(quantity)) {
+                    isValid = false;
+                    errorMessages.push('⚠️ Please enter a valid quantity (greater than 0).');
+                    if (quantityEl) quantityEl.focus();
                 }
                 
                 console.log('Validation result:', isValid, 'Errors:', errorMessages);
-                console.log('Form data being submitted:', {
-                    category: category,
-                    stockType: stockType,
-                    productName: category === 'Supermarket' ? (document.getElementById('new_product_name')?.value || '') : '',
-                    unitType: category === 'Supermarket' ? (document.getElementById('new_unit_type')?.value || '') : '',
-                    unitPrice: document.getElementById('new_unit_price')?.value || '',
-                    quantity: document.getElementById('quantity')?.value || '',
-                    purchasePrice: document.getElementById('purchase_price')?.value || '',
-                    supplierId: document.getElementById('supplier_id')?.value || ''
-                });
                 
-                // Show validation errors but only block for critical issues
-                // Let server-side validation handle the final check
+                // Prevent submission if validation fails
                 if (!isValid) {
-                    console.warn('Validation warnings detected:', errorMessages);
-                    
-                    // Only block for critical errors (missing supplier for purchased stock)
-                    const hasCriticalError = errorMessages.some(msg => 
-                        msg.includes('supplier') && stockType === 'purchased'
-                    );
-                    
-                    if (hasCriticalError) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        alert(errorMessages.join('\n\n'));
-                        console.log('Form submission prevented due to critical validation errors');
-                        return false;
-                    } else {
-                        // Non-critical errors - just log and continue
-                        console.log('Non-critical validation warnings, allowing submission to proceed');
-                        // Optionally show a warning but don't block
-                        if (errorMessages.length > 0) {
-                            console.warn('Validation warnings:', errorMessages);
-                        }
-                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    alert(errorMessages.join('\n\n'));
+                    console.log('Form submission prevented due to validation errors');
+                    return false;
                 }
                 
                 console.log('Validation passed, allowing form submission...');
-                
-                // Mark form as submitting to prevent double submission
-                form.classList.add('submitting');
                 
                 // Show loading state on submit button
                 const submitBtn = document.getElementById('submitBtn');
@@ -993,64 +796,8 @@
         const submitBtn = document.getElementById('submitBtn');
         if (submitBtn) {
             submitBtn.addEventListener('click', function(e) {
-                console.log('Submit button clicked directly');
-                const form = document.getElementById('purchaseForm');
-                if (form && !form.classList.contains('submitting')) {
-                    // Trigger form submit event
-                    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-                }
-            });
-        }
-    });
-    
-    // Emergency fallback: Force form submission if button is clicked
-    document.addEventListener('click', function(e) {
-        if (e.target && (e.target.id === 'submitBtn' || e.target.closest('#submitBtn'))) {
-            const form = document.getElementById('purchaseForm');
-            const btn = document.getElementById('submitBtn');
-            
-            if (form && btn && !form.classList.contains('submitting')) {
-                console.log('Emergency: Button clicked, checking form state');
-                
-                // Wait a bit to see if form submits naturally
-                setTimeout(function() {
-                    if (!form.classList.contains('submitting') && !btn.disabled) {
-                        console.log('Emergency: Form not submitting, forcing submission');
-                        form.classList.add('submitting');
-                        btn.disabled = true;
-                        btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Processing...';
-                        form.submit();
-                    }
-                }, 500);
-            }
-        }
-    });
-    
-    // Fallback: If form validation fails silently, allow manual submission
-    window.addEventListener('load', function() {
-        const form = document.getElementById('purchaseForm');
-        const submitBtn = document.getElementById('submitBtn');
-        
-        if (form && submitBtn) {
-            // Add a direct click handler that bypasses validation if needed
-            submitBtn.addEventListener('click', function(e) {
-                console.log('Button clicked - checking form validity');
-                
-                // Check if form is valid (HTML5 validation)
-                if (!form.checkValidity()) {
-                    console.log('Form HTML5 validation failed');
-                    form.reportValidity();
-                    return;
-                }
-                
-                // If we get here and form hasn't submitted, try to submit
-                setTimeout(function() {
-                    if (!form.classList.contains('submitting')) {
-                        console.log('Form not submitting, attempting manual submit');
-                        form.classList.add('submitting');
-                        form.submit();
-                    }
-                }, 100);
+                console.log('Submit button clicked');
+                // Let the form submit handler do the validation
             });
         }
     });

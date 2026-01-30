@@ -11,20 +11,10 @@ return new class extends Migration
      */
     public function up(): void
     {
-        if (!Schema::hasTable('partners')) {
-            Schema::create('partners', function (Blueprint $table) {
-                $table->id();
-                $table->string('name');
-                $table->string('email')->nullable();
-                $table->string('phone')->nullable();
-                $table->text('address')->nullable();
-                $table->text('notes')->nullable();
-                $table->enum('status', ['active', 'inactive'])->default('active');
-                $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
-                $table->timestamps();
-                $table->softDeletes();
-            });
-        }
+        Schema::create('partners', function (Blueprint $table) {
+            $table->id();
+            $table->timestamps();
+        });
     }
 
     /**

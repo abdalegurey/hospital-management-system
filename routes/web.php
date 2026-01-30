@@ -318,7 +318,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('walk-in-sale/create', [App\Http\Controllers\PharmacistController::class, 'createWalkInSale'])->name('walk-in-sale.create');
         Route::post('walk-in-sale', [App\Http\Controllers\PharmacistController::class, 'processWalkInSale'])->name('walk-in-sale.store');
         Route::get('walk-in-sale/receipt', [App\Http\Controllers\PharmacistController::class, 'walkInReceipt'])->name('walk-in-receipt');
-        Route::get('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'viewWalkInSale'])->name('walk-in-sale.view')->where('sale', '[0-9]+');
+        Route::get('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'viewWalkInSale'])->name('walk-in-sale.view');
         Route::get('walk-in-sale/{sale}/edit', [App\Http\Controllers\PharmacistController::class, 'editWalkInSale'])->name('walk-in-sale.edit');
         Route::put('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'updateWalkInSale'])->name('walk-in-sale.update');
         Route::delete('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'deleteWalkInSale'])->name('walk-in-sale.delete');
@@ -440,7 +440,6 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/{account}', [App\Http\Controllers\FinancialAccountController::class, 'show'])->name('show');
         Route::get('/{account}/edit', [App\Http\Controllers\FinancialAccountController::class, 'edit'])->name('edit');
         Route::put('/{account}', [App\Http\Controllers\FinancialAccountController::class, 'update'])->name('update');
-        Route::delete('/{account}', [App\Http\Controllers\FinancialAccountController::class, 'destroy'])->name('destroy');
         Route::post('/{account}/toggle-status', [App\Http\Controllers\FinancialAccountController::class, 'toggleStatus'])->name('toggle-status');
         Route::post('/{account}/manage-balance', [App\Http\Controllers\FinancialAccountController::class, 'manageBalance'])->name('manage-balance');
         Route::get('/api/active-accounts', [App\Http\Controllers\FinancialAccountController::class, 'getActiveAccounts'])->name('api.active-accounts');
@@ -554,7 +553,6 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/chart-of-accounts', [App\Http\Controllers\AccountingController::class, 'chartOfAccounts'])->name('chart-of-accounts');
         Route::get('/balance-sheet', [App\Http\Controllers\AccountingController::class, 'balanceSheet'])->name('balance-sheet');
         Route::get('/balance-sheet/pdf', [App\Http\Controllers\AccountingController::class, 'balanceSheetPdf'])->name('balance-sheet.pdf');
-        Route::get('/balance-sheet/excel', [App\Http\Controllers\AccountingController::class, 'balanceSheetExcel'])->name('balance-sheet.excel');
         Route::get('/balance-sheet/comparison', [App\Http\Controllers\AccountingController::class, 'balanceSheetComparison'])->name('balance-sheet.comparison');
         Route::get('/balance-sheet/journals', [App\Http\Controllers\AccountingController::class, 'balanceSheetJournals'])->name('balance-sheet.journals');
         Route::get('/balance-sheet/analytic', [App\Http\Controllers\AccountingController::class, 'balanceSheetAnalytic'])->name('balance-sheet.analytic');
@@ -562,9 +560,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/balance-sheet/currency', [App\Http\Controllers\AccountingController::class, 'balanceSheetCurrency'])->name('balance-sheet.currency');
         Route::post('/accounts-receivable-details', [App\Http\Controllers\AccountingController::class, 'getAccountsReceivableDetails'])->name('accounts-receivable-details');
         Route::post('/accounts-payable-details', [App\Http\Controllers\AccountingController::class, 'getAccountsPayableDetails'])->name('accounts-payable-details');
-        Route::post('/current-liabilities-details', [App\Http\Controllers\AccountingController::class, 'getCurrentLiabilitiesDetails'])->name('current-liabilities-details');
         Route::post('/account-transactions', [App\Http\Controllers\AccountingController::class, 'getAccountTransactions'])->name('account-transactions');
-        Route::get('/financial-accounts/{account}/transactions', [App\Http\Controllers\AccountingController::class, 'getFinancialAccountTransactions'])->name('financial-accounts.transactions');
         Route::post('/inventory-details', [App\Http\Controllers\AccountingController::class, 'getInventoryDetails'])->name('inventory-details');
         Route::post('/equity-details', [App\Http\Controllers\AccountingController::class, 'getEquityDetails'])->name('equity-details');
         Route::get('/income-statement', [App\Http\Controllers\AccountingController::class, 'incomeStatement'])->name('income-statement');
@@ -596,8 +592,9 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         // Journal Entries
         Route::resource('journal-entries', App\Http\Controllers\JournalEntryController::class);
         Route::post('journal-entries/{journalEntry}/post', [App\Http\Controllers\JournalEntryController::class, 'post'])->name('journal-entries.post');
+        Route::get('journal-entries/{journalEntry}/json', [App\Http\Controllers\JournalEntryController::class, 'getJson'])->name('journal-entries.json');
         
-        // Partners
+        // Partners routes
         Route::post('partners', [App\Http\Controllers\PartnerController::class, 'store'])->name('partners.store');
         
         // Assets Routes
