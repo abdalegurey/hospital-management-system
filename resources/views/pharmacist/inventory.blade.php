@@ -150,7 +150,8 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Category</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Current Stock</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Min Level</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Unit Price</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Cost</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Cost</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Selling Price</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Value</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
@@ -208,8 +209,11 @@
                                 </span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{{ $medicine->min_stock_level ?? 0 }}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-semibold">
                                 ${{ number_format($medicine->average_purchase_price ?? $medicine->cost ?? 0, 2) }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-semibold">
+                                ${{ number_format($medicine->stock_quantity * ($medicine->average_purchase_price ?? $medicine->cost ?? 0), 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${{ number_format($medicine->unit_price, 2) }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold">

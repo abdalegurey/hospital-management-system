@@ -17,11 +17,18 @@
                     </p>
                 </div>
             </div>
-            <a href="{{ route('pharmacist.purchases') }}" 
-               class="bg-gray-500 hover:bg-gray-600 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
-                <i class="fas fa-arrow-left mr-2"></i>
-                Back to List
-            </a>
+            <div class="flex gap-3">
+                <a href="{{ route('pharmacist.purchases.template.download') }}" 
+                   class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg shadow transition flex items-center">
+                    <i class="fas fa-download mr-2"></i>
+                    Download Template
+                </a>
+                <a href="{{ route('pharmacist.purchases') }}" 
+                   class="bg-gray-500 hover:bg-gray-600 text-white px-6 py-3 rounded-lg shadow-lg transition flex items-center">
+                    <i class="fas fa-arrow-left mr-2"></i>
+                    Back to List
+                </a>
+            </div>
         </div>
     </div>
 
@@ -77,6 +84,78 @@
                 </div>
             </div>
         @endif
+
+        <!-- Display Import Errors -->
+        @if (session('import_errors') && count(session('import_errors')) > 0)
+            <div class="bg-yellow-50 border-l-4 border-yellow-500 p-4 mb-6">
+                <div class="flex">
+                    <div class="flex-shrink-0">
+                        <i class="fas fa-exclamation-triangle text-yellow-500"></i>
+                    </div>
+                    <div class="ml-3 flex-1">
+                        <h3 class="text-sm font-medium text-yellow-800 mb-2">
+                            Import completed with {{ count(session('import_errors')) }} error(s):
+                        </h3>
+                        <ul class="list-disc list-inside text-sm text-yellow-700 space-y-1">
+                            @foreach (session('import_errors') as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        @endif
+
+        <!-- Excel Upload Section -->
+        <div class="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
+            <h3 class="text-lg font-semibold text-blue-800 mb-4">
+                <i class="fas fa-file-excel mr-2"></i>Bulk Import from Excel
+            </h3>
+            <form action="{{ route('pharmacist.purchases.upload') }}" method="POST" enctype="multipart/form-data" class="mb-4">
+                @csrf
+                <!-- Hidden field to ensure stock_type is always 'opening' for Excel imports -->
+                <input type="hidden" name="stock_type" value="opening">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Excel File <span class="text-red-500">*</span>
+                        </label>
+                        <input type="file" name="excel_file" accept=".xlsx,.xls" required
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                        <p class="text-xs text-gray-500 mt-1">Upload .xlsx or .xls file</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Stock Type <span class="text-red-500">*</span>
+                        </label>
+                        <select name="stock_type_display" id="stock_type_select" disabled
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 bg-gray-100">
+                            <option value="opening" selected>Opening Stock (Excel Import Only)</option>
+                        </select>
+                        <p class="text-xs text-blue-600 mt-1">
+                            <i class="fas fa-info-circle mr-1"></i>
+                            Excel import automatically uses Opening Stock
+                        </p>
+                    </div>
+                    <div class="flex items-end">
+                        <button type="submit" 
+                                class="w-full bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg shadow transition">
+                            <i class="fas fa-upload mr-2"></i>Upload & Import
+                        </button>
+                    </div>
+                </div>
+                <div class="mt-3 text-sm text-blue-700">
+                    <i class="fas fa-info-circle mr-1"></i>
+                    <a href="{{ route('pharmacist.purchases.template.download') }}" class="underline">Download template</a> to see the required format
+                </div>
+            </form>
+        </div>
+
+        <div class="border-t border-gray-300 my-6">
+            <div class="text-center text-gray-500 py-4">
+                <span class="bg-white px-4">OR</span>
+            </div>
+        </div>
 
         <form action="{{ route('pharmacist.purchases.store') }}" method="POST" id="purchaseForm">
             @csrf
@@ -192,17 +271,18 @@
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-2">
-                                        Medicine Type / Dosage Form <span class="text-red-500">*</span>
+                                        Medicine Type / Dosage Form <span class="text-gray-400 text-xs">(Optional)</span>
                                     </label>
                                     <select name="new_type_of_medicine_id" id="new_type_of_medicine_id"
                                             class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
-                                        <option value="">Select type</option>
+                                        <option value="">Select type (optional)</option>
                                         @foreach($typeOfMedicines as $type)
                                             <option value="{{ $type->id }}" {{ old('new_type_of_medicine_id') == $type->id ? 'selected' : '' }}>
                                                 {{ $type->type_name }}
                                             </option>
                                         @endforeach
                                     </select>
+                                    <p class="text-xs text-gray-500 mt-1">This field is optional. A default type will be used if left empty.</p>
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-2">Generic Name</label>
@@ -714,16 +794,14 @@
                 // Check new item fields based on category (always in "Add New Item" mode)
                 if (category === 'Pharmacy') {
                     const medicineNameEl = document.getElementById('new_medicine_name');
-                    const typeOfMedicineEl = document.getElementById('new_type_of_medicine_id');
                     const medicineName = medicineNameEl ? medicineNameEl.value.trim() : '';
-                    const typeOfMedicine = typeOfMedicineEl ? typeOfMedicineEl.value : '';
-                    console.log('New Medicine - Name:', medicineName, 'Type:', typeOfMedicine);
+                    console.log('New Medicine - Name:', medicineName);
                     
-                    if (!medicineName || !typeOfMedicine) {
+                    // Medicine Name is required, but Type is optional
+                    if (!medicineName) {
                         isValid = false;
-                        errorMessages.push('⚠️ Please fill in Medicine Name and Medicine Type for Pharmacy items.');
-                        if (!medicineName && medicineNameEl) medicineNameEl.focus();
-                        else if (!typeOfMedicine && typeOfMedicineEl) typeOfMedicineEl.focus();
+                        errorMessages.push('⚠️ Please fill in Medicine Name for Pharmacy items.');
+                        if (medicineNameEl) medicineNameEl.focus();
                     }
                 } else if (category === 'Supermarket') {
                     const productNameEl = document.getElementById('new_product_name');

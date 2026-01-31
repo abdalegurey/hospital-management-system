@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use PDF;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class PharmacistController extends Controller
 {
@@ -134,7 +137,7 @@ class PharmacistController extends Controller
         $dailyPurchaseCost = \App\Models\MedicinePurchase::getDailyCost();
         $monthlyPurchaseCost = \App\Models\MedicinePurchase::getMonthlyCost();
         $yearlyPurchaseCost = \App\Models\MedicinePurchase::getYearlyCost();
-        $totalPurchaseCost = \App\Models\MedicinePurchase::sum('total_cost');
+        $totalPurchaseCost = \App\Models\MedicinePurchase::getTotalCost();
         
         // Calculate inventory value (stock quantity × selling price)
         $inventoryValue = Medicine::sum(DB::raw('stock_quantity * unit_price'));
@@ -3544,8 +3547,8 @@ class PharmacistController extends Controller
         $dailyCost = \App\Models\MedicinePurchase::getDailyCost();
         $monthlyCost = \App\Models\MedicinePurchase::getMonthlyCost();
         $yearlyCost = \App\Models\MedicinePurchase::getYearlyCost();
-        $totalCost = \App\Models\MedicinePurchase::sum('total_cost');
-        $totalPurchases = \App\Models\MedicinePurchase::count();
+        $totalCost = \App\Models\MedicinePurchase::getTotalCost();
+        $totalPurchases = \App\Models\MedicinePurchase::where('stock_type', 'purchased')->count();
 
         // Get suppliers and type of medicines for filter
         $suppliers = \App\Models\Supplier::active()->orderBy('name')->get();
@@ -3625,7 +3628,7 @@ class PharmacistController extends Controller
             
             if ($category === 'Pharmacy') {
                 $rules['new_medicine_name'] = 'required|string|max:255';
-                $rules['new_type_of_medicine_id'] = 'required|exists:type_of_medicines,id';
+                $rules['new_type_of_medicine_id'] = 'nullable|exists:type_of_medicines,id';
                 $rules['new_generic_name'] = 'nullable|string|max:255';
                 $rules['new_manufacturer'] = 'nullable|string|max:255';
                 $rules['expiry_date'] = 'nullable|date|after_or_equal:today';
@@ -3719,7 +3722,20 @@ class PharmacistController extends Controller
                 
                 // Category-specific fields
                 if ($categoryName === 'Pharmacy') {
-                    $medicineData['type_of_medicine_id'] = $validated['new_type_of_medicine_id'] ?? null;
+                    // Type of medicine is optional - use provided value or default to first available type
+                    $typeOfMedicineId = $validated['new_type_of_medicine_id'] ?? null;
+                    if (!$typeOfMedicineId) {
+                        // If no type provided, use first available type or create default
+                        $defaultType = \App\Models\TypeOfMedicine::active()->first();
+                        if (!$defaultType) {
+                            $defaultType = \App\Models\TypeOfMedicine::create([
+                                'type_name' => 'Tablets',
+                                'status' => 'active'
+                            ]);
+                        }
+                        $typeOfMedicineId = $defaultType->id;
+                    }
+                    $medicineData['type_of_medicine_id'] = $typeOfMedicineId;
                     $medicineData['generic_name'] = !empty(trim($validated['new_generic_name'] ?? '')) ? trim($validated['new_generic_name']) : null;
                     $medicineData['manufacturer'] = !empty(trim($validated['new_manufacturer'] ?? '')) ? trim($validated['new_manufacturer']) : null;
                     $medicineData['expiry_date'] = $validated['expiry_date'] ?? null;
@@ -3766,6 +3782,7 @@ class PharmacistController extends Controller
             $purchaseData = [
                 'medicine_id' => $medicineId,
                 'supplier_id' => $validated['supplier_id'] ?? null, // Nullable for opening stock
+                'stock_type' => $stockType, // 'purchased' or 'opening'
                 'category' => $validated['category'],
                 'quantity' => $validated['quantity'],
                 'purchase_price' => $validated['purchase_price'],
@@ -3861,6 +3878,15 @@ class PharmacistController extends Controller
                 'transaction_date' => $validated['purchase_date'],
                 'notes' => 'Purchase from ' . ($purchase->supplier ? $purchase->supplier->name : 'Direct Purchase') . ' - Invoice: ' . $purchase->invoice_number . ($discountAmount > 0 ? ' (Discount: $' . number_format($discountAmount, 2) . ')' : ''),
             ]);
+
+            // CRITICAL: Create accounting entry ONLY for Opening Stock
+            // Opening Stock: Debit Inventory Asset, Credit Opening Balance Equity
+            // This does NOT touch Cash, Bank, or Accounts Payable
+            if ($stockType === 'opening') {
+                \App\Services\OpeningStockAccountingService::createOpeningStockEntry($purchase);
+            }
+            // NOTE: Regular purchases (stock_type = 'purchased') should NOT create accounting entries here
+            // They should be handled by their own accounting flow (if any exists)
 
             DB::commit();
 
@@ -4158,9 +4184,10 @@ class PharmacistController extends Controller
 
         $purchases = $query->orderBy('purchase_date', 'desc')->get();
         
-        $totalCost = $purchases->sum('total_cost');
-        $totalQuantity = $purchases->sum('quantity');
-        $totalPurchases = $purchases->count();
+        $purchasedPurchases = $purchases->where('stock_type', 'purchased');
+        $totalCost = $purchasedPurchases->sum('total_cost');
+        $totalQuantity = $purchasedPurchases->sum('quantity');
+        $totalPurchases = $purchasedPurchases->count();
 
         // Calculate inventory value
         $inventoryValue = Medicine::sum(DB::raw('stock_quantity * unit_price'));
@@ -4175,5 +4202,429 @@ class PharmacistController extends Controller
         ))->setPaper('a4', 'portrait');
 
         return $pdf->download('purchase-report-' . date('Y-m-d') . '.pdf');
+    }
+
+    /**
+     * Download inventory Excel template with sample data (Opening Stock only)
+     */
+    public function downloadInventoryTemplate()
+    {
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        
+        // Set headers - Only required fields
+        $headers = [
+            'A1' => 'Medicine Name *',
+            'B1' => 'Category *',
+            'C1' => 'Type/Dosage Form (Optional)',
+            'D1' => 'Selling Price *',
+            'E1' => 'Purchase Price *',
+            'F1' => 'Quantity *',
+            'G1' => 'Min Stock Level *',
+        ];
+        
+        foreach ($headers as $cell => $value) {
+            $sheet->setCellValue($cell, $value);
+        }
+        
+        // Style headers
+        $sheet->getStyle('A1:G1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:G1')->getFill()
+            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+            ->getStartColor()->setARGB('FF4472C4');
+        $sheet->getStyle('A1:G1')->getFont()->getColor()->setARGB('FFFFFFFF');
+        $sheet->getStyle('A1:G1')->getAlignment()->setHorizontal('center');
+        
+        // Set column widths
+        $sheet->getColumnDimension('A')->setWidth(30);
+        $sheet->getColumnDimension('B')->setWidth(15);
+        $sheet->getColumnDimension('C')->setWidth(25);
+        $sheet->getColumnDimension('D')->setWidth(15);
+        $sheet->getColumnDimension('E')->setWidth(15);
+        $sheet->getColumnDimension('F')->setWidth(12);
+        $sheet->getColumnDimension('G')->setWidth(15);
+        
+        // Get first type of medicine for pharmacy examples (optional)
+        $firstType = \App\Models\TypeOfMedicine::active()->first();
+        $typeName = $firstType ? $firstType->type_name : 'Tablets';
+        
+        // Sample data: 5 Pharmacy Opening Stock items
+        // Note: Type column (C) is optional - you can leave it empty
+        $pharmacyItems = [
+            ['Paracetamol 500mg', 'Pharmacy', $typeName, '5.00', '3.50', '100', '10'],
+            ['Amoxicillin 250mg', 'Pharmacy', $typeName, '8.50', '6.00', '50', '5'],
+            ['Ibuprofen 400mg', 'Pharmacy', $typeName, '6.00', '4.20', '75', '10'],
+            ['Vitamin C 1000mg', 'Pharmacy', $typeName, '4.50', '3.00', '200', '20'],
+            ['Metformin 500mg', 'Pharmacy', $typeName, '7.00', '5.00', '60', '5'],
+        ];
+        
+        // Sample data: 5 Supermarket Opening Stock items
+        $supermarketItems = [
+            ['Rice 5kg', 'Supermarket', 'kg', '15.00', '12.00', '20', '5'],
+            ['Cooking Oil 2L', 'Supermarket', 'bottle', '8.00', '6.50', '30', '10'],
+            ['Sugar 1kg', 'Supermarket', 'kg', '3.50', '2.80', '50', '15'],
+            ['Bottled Water 500ml', 'Supermarket', 'bottle', '1.00', '0.70', '100', '20'],
+            ['Bread Loaf', 'Supermarket', 'piece', '2.50', '1.80', '40', '10'],
+        ];
+        
+        // Combine all items
+        $allItems = array_merge($pharmacyItems, $supermarketItems);
+        
+        // Add sample data rows
+        $row = 2;
+        foreach ($allItems as $item) {
+            $sheet->setCellValue('A' . $row, $item[0]); // Medicine Name
+            $sheet->setCellValue('B' . $row, $item[1]); // Category
+            $sheet->setCellValue('C' . $row, $item[2]); // Type/Dosage Form (Optional)
+            $sheet->setCellValue('D' . $row, $item[3]); // Selling Price
+            $sheet->setCellValue('E' . $row, $item[4]); // Purchase Price
+            $sheet->setCellValue('F' . $row, $item[5]); // Quantity
+            $sheet->setCellValue('G' . $row, $item[6]); // Min Stock Level
+            
+            // Style data rows
+            $sheet->getStyle('A' . $row . ':G' . $row)->getBorders()->getAllBorders()
+                ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN);
+            
+            $row++;
+        }
+        
+        // Add instructions on a new sheet
+        $instructionSheet = $spreadsheet->createSheet();
+        $instructionSheet->setTitle('Instructions');
+        $instructionSheet->setCellValue('A1', 'INVENTORY IMPORT INSTRUCTIONS (OPENING STOCK ONLY)');
+        $instructionSheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+        
+        $instructions = [
+            'IMPORTANT: This template is for OPENING STOCK only!',
+            '',
+            'Required Fields (*):',
+            '  - Medicine Name: Name of the medicine/product',
+            '  - Category: Must be exactly "Pharmacy" or "Supermarket"',
+            '  - Selling Price: Price per unit for selling (must be > 0)',
+            '  - Purchase Price: Cost per unit (must be > 0)',
+            '  - Quantity: Number of units to add (must be > 0)',
+            '  - Min Stock Level: Minimum stock threshold (must be > 0)',
+            '',
+            'Optional Fields:',
+            '  - Type/Dosage Form: For Pharmacy, select from existing types. For Supermarket, use unit type (kg, piece, bottle, etc.)',
+            '    If left empty, a default type will be used for Pharmacy items.',
+            '',
+            'Sample Data:',
+            '  - This template contains 10 sample items (5 Pharmacy + 5 Supermarket)',
+            '  - All samples are configured for Opening Stock',
+            '  - You can modify or delete any rows before uploading',
+            '',
+            'How to Use:',
+            '1. Download this template',
+            '2. Fill in or modify the data',
+            '3. Go to "Record New Purchase" page',
+            '4. Select "Opening Stock" in the Stock Type dropdown',
+            '5. Upload this file',
+            '',
+            'Notes:',
+            '- Category must exactly match "Pharmacy" or "Supermarket" (case-sensitive)',
+            '- All prices and quantities must be positive numbers',
+            '- SKU will be auto-generated if not provided',
+            '- Purchase date will be set to today if not specified',
+        ];
+        
+        $instRow = 3;
+        foreach ($instructions as $instruction) {
+            $instructionSheet->setCellValue('A' . $instRow, $instruction);
+            $instRow++;
+        }
+        
+        $instructionSheet->getColumnDimension('A')->setWidth(80);
+        
+        // Set first sheet as active
+        $spreadsheet->setActiveSheetIndex(0);
+        
+        $writer = new Xlsx($spreadsheet);
+        $filename = 'inventory.xlsx';
+        
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment;filename="' . $filename . '"');
+        header('Cache-Control: max-age=0');
+        
+        $writer->save('php://output');
+        exit;
+    }
+
+    /**
+     * Upload and process inventory Excel file
+     */
+    public function uploadInventoryExcel(Request $request)
+    {
+        $request->validate([
+            'excel_file' => 'required|mimes:xlsx,xls|max:10240', // 10MB max
+            'stock_type' => 'required|in:purchased,opening',
+        ]);
+        
+        try {
+            $file = $request->file('excel_file');
+            // Force Excel imports to be Opening Stock only
+            $stockType = 'opening';
+            
+            // Override any user input - Excel imports are always Opening Stock
+            $request->merge(['stock_type' => 'opening']);
+            
+            if (!$file || !$file->isValid()) {
+                return redirect()->back()
+                    ->with('error', 'Invalid file uploaded. Please try again.');
+            }
+            
+            $spreadsheet = IOFactory::load($file->getRealPath());
+            // Get the first worksheet (index 0) - the one with data
+            $worksheet = $spreadsheet->getSheet(0);
+            $rows = $worksheet->toArray();
+            
+            // Remove header row (first row)
+            if (!empty($rows)) {
+                array_shift($rows);
+            }
+            
+            $successCount = 0;
+            $errorCount = 0;
+            $errors = [];
+            
+            // Log for debugging
+            \Log::info('Excel Import Started', [
+                'stock_type' => $stockType,
+                'total_rows' => count($rows),
+                'file_name' => $file->getClientOriginalName()
+            ]);
+            
+            if (empty($rows)) {
+                return redirect()->back()
+                    ->with('error', 'Excel file appears to be empty. Please check the file and try again.');
+            }
+            
+            DB::beginTransaction();
+            
+            foreach ($rows as $index => $row) {
+                $rowNumber = $index + 2; // +2 because we removed header and arrays are 0-indexed
+                
+                // Skip empty rows - check if all cells are empty or null
+                $hasData = false;
+                foreach ($row as $cell) {
+                    if (!empty(trim($cell ?? ''))) {
+                        $hasData = true;
+                        break;
+                    }
+                }
+                if (!$hasData) {
+                    continue;
+                }
+                
+                try {
+                    // Simplified format: Only 7 columns
+                    // A: Medicine Name, B: Category, C: Type (Optional - can be empty), D: Selling Price, E: Purchase Price, F: Quantity, G: Min Stock Level
+                    $medicineName = trim($row[0] ?? '');
+                    $category = trim($row[1] ?? '');
+                    $typeOfMedicine = trim($row[2] ?? ''); // Optional - can be empty, null, or whitespace
+                    
+                    // Handle numeric values - Excel might return them as strings or numbers
+                    $sellingPrice = is_numeric($row[3] ?? 0) ? floatval($row[3]) : 0;
+                    $purchasePrice = is_numeric($row[4] ?? 0) ? floatval($row[4]) : 0;
+                    $quantity = is_numeric($row[5] ?? 0) ? intval($row[5]) : 0;
+                    $minStock = is_numeric($row[6] ?? 10) ? intval($row[6]) : 10;
+                    
+                    // For opening stock, supplier is always null
+                    $supplierId = null;
+                    $purchaseDate = date('Y-m-d');
+                    $batchNumber = '';
+                    $expiryDate = null;
+                    $notes = 'Opening stock imported from Excel';
+                    
+                    // Validate required fields
+                    if (empty($medicineName)) {
+                        throw new \Exception('Medicine Name is required (Column A)');
+                    }
+                    
+                    if (empty($category) || !in_array($category, ['Pharmacy', 'Supermarket'])) {
+                        throw new \Exception('Category must be exactly "Pharmacy" or "Supermarket" (Column B, got: "' . $category . '")');
+                    }
+                    
+                    if ($sellingPrice <= 0) {
+                        throw new \Exception('Selling Price must be greater than 0 (Column D, got: ' . ($row[3] ?? 'empty') . ')');
+                    }
+                    
+                    if ($purchasePrice <= 0) {
+                        throw new \Exception('Purchase Price must be greater than 0 (Column E, got: ' . ($row[4] ?? 'empty') . ')');
+                    }
+                    
+                    if ($quantity <= 0) {
+                        throw new \Exception('Quantity must be greater than 0 (Column F, got: ' . ($row[5] ?? 'empty') . ')');
+                    }
+                    
+                    if ($minStock <= 0) {
+                        throw new \Exception('Min Stock Level must be greater than 0 (Column G, got: ' . ($row[6] ?? 'empty') . ')');
+                    }
+                    
+                    // Get or create category
+                    $medicineCategory = \App\Models\MedicineCategory::where('name', $category)->first();
+                    if (!$medicineCategory) {
+                        $medicineCategory = \App\Models\MedicineCategory::create([
+                            'name' => $category,
+                            'description' => $category . ' items'
+                        ]);
+                    }
+                    
+                    // Generate SKU automatically
+                    $baseSku = strtoupper(substr($category, 0, 3)) . '-' . strtoupper(substr(md5($medicineName . time() . $index), 0, 8));
+                    $sku = $baseSku;
+                    $counter = 1;
+                    while (Medicine::where('sku', $sku)->exists()) {
+                        $sku = $baseSku . '-' . $counter;
+                        $counter++;
+                    }
+                    
+                    // Find or create medicine
+                    $medicine = Medicine::where('name', $medicineName)
+                        ->where('category_id', $medicineCategory->id)
+                        ->first();
+                    
+                    if (!$medicine) {
+                        // Create new medicine
+                        $medicineData = [
+                            'name' => $medicineName,
+                            'category_id' => $medicineCategory->id,
+                            'supplier_id' => null, // Opening stock has no supplier
+                            'unit_price' => $sellingPrice,
+                            'stock_quantity' => 0, // Will be updated after purchase creation
+                            'sku' => $sku,
+                            'cost' => $purchasePrice,
+                            'min_stock_level' => $minStock,
+                            'batch_no' => $batchNumber ?: null,
+                        ];
+                        
+                        if ($category === 'Pharmacy') {
+                            // Find or create type of medicine (optional)
+                            $typeOfMedicineModel = null;
+                            if (!empty($typeOfMedicine)) {
+                                $typeOfMedicineModel = \App\Models\TypeOfMedicine::where('type_name', $typeOfMedicine)->first();
+                                
+                                if (!$typeOfMedicineModel) {
+                                    // Try case-insensitive match
+                                    $typeOfMedicineModel = \App\Models\TypeOfMedicine::whereRaw('LOWER(type_name) = ?', [strtolower($typeOfMedicine)])->first();
+                                }
+                                
+                                if (!$typeOfMedicineModel) {
+                                    // Create new type
+                                    $typeOfMedicineModel = \App\Models\TypeOfMedicine::create([
+                                        'type_name' => $typeOfMedicine,
+                                        'status' => 'active'
+                                    ]);
+                                }
+                            } else {
+                                // If no type provided (column is empty), use first available type or create default
+                                // This makes the Type column truly optional
+                                $typeOfMedicineModel = \App\Models\TypeOfMedicine::active()->first();
+                                if (!$typeOfMedicineModel) {
+                                    $typeOfMedicineModel = \App\Models\TypeOfMedicine::create([
+                                        'type_name' => 'Tablets',
+                                        'status' => 'active'
+                                    ]);
+                                }
+                            }
+                            
+                            $medicineData['type_of_medicine_id'] = $typeOfMedicineModel->id ?? null;
+                            $medicineData['generic_name'] = null;
+                            $medicineData['manufacturer'] = null;
+                            $medicineData['expiry_date'] = null;
+                        } else {
+                            // For Supermarket, store unit type in description
+                            $descriptionParts = [];
+                            if (!empty($typeOfMedicine)) {
+                                $descriptionParts[] = 'Unit: ' . $typeOfMedicine;
+                            }
+                            $descriptionParts[] = $notes;
+                            $medicineData['description'] = !empty($descriptionParts) ? implode(' | ', $descriptionParts) : $notes;
+                        }
+                        
+                        $medicine = Medicine::create($medicineData);
+                    }
+                    
+                    // Create purchase record
+                    $purchaseData = [
+                        'medicine_id' => $medicine->id,
+                        'supplier_id' => $supplierId, // null for opening stock
+                        'stock_type' => $stockType, // Always 'opening' for Excel imports
+                        'category' => $category,
+                        'quantity' => $quantity,
+                        'purchase_price' => $purchasePrice,
+                        'gross_total' => $quantity * $purchasePrice,
+                        'discount_type' => 'none',
+                        'discount_value' => null,
+                        'discount_amount' => 0,
+                        'net_cost' => $quantity * $purchasePrice,
+                        'total_cost' => $quantity * $purchasePrice,
+                        'purchase_date' => $purchaseDate,
+                        'batch_number' => $batchNumber ?: null,
+                        'expiry_date' => $expiryDate ?: null,
+                        'notes' => $notes ?: null,
+                        'added_by' => Auth::id(),
+                    ];
+                    
+                    $purchase = \App\Models\MedicinePurchase::create($purchaseData);
+                    
+                    // Update medicine stock
+                    $medicine->stock_quantity += $quantity;
+                    if (!$medicine->supplier_id && $supplierId) {
+                        $medicine->supplier_id = $supplierId;
+                    }
+                    $medicine->save();
+                    
+                    // Create pharmacy transaction (inventory tracking)
+                    \App\Models\PharmacyTransaction::create([
+                        'medicine_id' => $medicine->id,
+                        'transaction_type' => 'IN',
+                        'batch_number' => $batchNumber ?: null,
+                        'quantity' => $quantity,
+                        'unit_price' => $purchasePrice,
+                        'total_amount' => $quantity * $purchasePrice,
+                        'created_by' => Auth::id(),
+                        'transaction_date' => $purchaseDate,
+                        'notes' => 'Bulk import from Excel - Invoice: ' . $purchase->invoice_number,
+                    ]);
+                    
+                    // CRITICAL: Create accounting entry ONLY for Opening Stock
+                    // Opening Stock: Debit Inventory Asset, Credit Opening Balance Equity
+                    // This does NOT touch Cash, Bank, or Accounts Payable
+                    if ($stockType === 'opening') {
+                        \App\Services\OpeningStockAccountingService::createOpeningStockEntry($purchase);
+                    }
+                    // NOTE: Regular purchases (stock_type = 'purchased') should NOT create accounting entries here
+                    // They should be handled by their own accounting flow (if any exists)
+                    
+                    $successCount++;
+                    
+                } catch (\Exception $e) {
+                    $errorCount++;
+                    $errorMsg = "Row {$rowNumber}: " . $e->getMessage();
+                    $errors[] = $errorMsg;
+                    \Log::error('Excel Import Error - Row ' . $rowNumber, [
+                        'error' => $e->getMessage(),
+                        'row_data' => $row,
+                        'trace' => $e->getTraceAsString()
+                    ]);
+                }
+            }
+            
+            DB::commit();
+            
+            $message = "✅ Successfully imported {$successCount} item(s)";
+            if ($errorCount > 0) {
+                $message .= " with {$errorCount} error(s)";
+            }
+            
+            return redirect()->route('pharmacist.purchases')
+                ->with('success', $message)
+                ->with('import_errors', $errors);
+                
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Failed to process Excel file: ' . $e->getMessage())->withInput();
+        }
     }
 }

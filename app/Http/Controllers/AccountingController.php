@@ -253,8 +253,89 @@ class AccountingController extends Controller
                 }
             }
         }
+
+        // Include posted journal entry revenue for this income account
+        $journalLines = \App\Models\AccountingTransactionLine::where('account_id', $account->id)
+            ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                $query->where('status', 'posted')
+                    ->whereDate('transaction_date', '<=', $asOfDateTime)
+                    ->where('source_type', \App\Models\JournalEntry::class);
+            })
+            ->get();
+
+        $journalRevenue = floatval($journalLines->sum('credit')) - floatval($journalLines->sum('debit'));
+        if (abs($journalRevenue) > 0.01) {
+            // Treat posted journal revenue as recognized (accrual) income
+            $breakdown['total_revenue'] += $journalRevenue;
+            $breakdown['total_paid'] += $journalRevenue;
+        }
         
         return $breakdown;
+    }
+
+    /**
+     * Calculate balance using ledger lines plus legacy financial transactions
+     * (avoids double counting when both exist).
+     */
+    private function calculateAccountBalanceFromLedgerAndLegacy($account, $asOfDateTime): float
+    {
+        $ledgerLines = \App\Models\AccountingTransactionLine::where('account_id', $account->id)
+            ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                $query->where('status', 'posted')
+                      ->whereDate('transaction_date', '<=', $asOfDateTime);
+            })
+            ->with('transaction')
+            ->get();
+
+        $ledgerSources = $ledgerLines
+            ->map(function($line) {
+                $transaction = $line->transaction;
+                if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                    return null;
+                }
+                return $transaction->source_type . '|' . $transaction->source_id;
+            })
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $legacyTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $account->id)
+            ->whereDate('transaction_date', '<=', $asOfDateTime)
+            ->where('status', 'completed')
+            ->where(function($query) {
+                $query->whereNull('source_type')
+                      ->orWhere('source_type', '!=', \App\Models\JournalEntry::class);
+            })
+            ->get()
+            ->filter(function($transaction) use ($ledgerSources) {
+                if (!$transaction->source_type || !$transaction->source_id) {
+                    return true;
+                }
+                $key = $transaction->source_type . '|' . $transaction->source_id;
+                return !in_array($key, $ledgerSources, true);
+            });
+
+        $totalDebit = (float) $ledgerLines->sum('debit');
+        $totalCredit = (float) $ledgerLines->sum('credit');
+
+        foreach ($legacyTransactions as $transaction) {
+            if (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
+                $totalDebit += (float) $transaction->amount;
+            } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment', 'refund'])) {
+                $totalCredit += (float) $transaction->amount;
+            }
+        }
+
+        $openingBalance = $ledgerLines->isEmpty()
+            ? (float) ($account->opening_balance ?? 0)
+            : 0.0;
+
+        if (in_array($account->account_category, ['Asset', 'Expense'])) {
+            return $openingBalance + $totalDebit - $totalCredit;
+        }
+
+        return $openingBalance + $totalCredit - $totalDebit;
     }
 
     /**
@@ -279,7 +360,7 @@ class AccountingController extends Controller
         
         // Ensure cash account balances are derived from posted ledger lines
         foreach ($allCashAccounts as $account) {
-            $account->recalculateBalance();
+            $account->current_balance = $this->calculateAccountBalanceFromLedgerAndLegacy($account, $asOfDateTime);
         }
         
         $allCashAccounts = $allCashAccounts->filter(function($account) {
@@ -455,12 +536,81 @@ class AccountingController extends Controller
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
-        // Use Inventory Valuation Service to calculate using selected method (FIFO/LIFO/Weighted Average)
+        // CRITICAL: Inventory Valuation should ONLY show purchased stock value (NOT opening stock)
+        // Use Inventory Valuation Service to calculate ONLY purchased stock value
         $valuationService = new \App\Services\InventoryValuationService();
-        $inventoryValue = (float) $valuationService->calculateInventoryValue($asOfDateTime);
+        
+        // Calculate ONLY purchased stock value (exclude opening stock)
+        $purchasedStockValue = (float) $valuationService->calculatePurchasedStockValue($asOfDateTime);
         
         // Ensure inventory value is properly cast to float
-        $inventoryValue = round($inventoryValue, 2);
+        $purchasedStockValue = round($purchasedStockValue, 2);
+
+        // Determine if there is any purchased stock as of date (opening stock only should not display line item)
+        // Show Inventory line ONLY if there is purchased stock remaining on hand
+        // Check directly for purchased stock items (stock_type = 'purchased')
+        $hasPurchasedStock = \App\Models\MedicinePurchase::where('stock_type', 'purchased')
+            ->where(function($query) use ($asOfDateTime) {
+                $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                      ->orWhereDate('created_at', '<=', $asOfDateTime);
+            })
+            ->whereHas('medicine', function($query) {
+                $query->where('stock_quantity', '>', 0);
+            })
+            ->exists();
+
+        // Check if any purchased stock has remaining quantity after sales
+        $showInventoryLine = false;
+        if ($hasPurchasedStock && $purchasedStockValue > 0.01) {
+            $medicinesWithStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->get(['id', 'stock_quantity']);
+            foreach ($medicinesWithStock as $medicine) {
+                // Check if this medicine has any purchased stock
+                $purchasedStockQty = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', 'purchased')
+                    ->where(function($query) use ($asOfDateTime) {
+                        $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                              ->orWhereDate('created_at', '<=', $asOfDateTime);
+                    })
+                    ->sum('quantity');
+                
+                if ($purchasedStockQty > 0.01) {
+                    // Check if there's remaining purchased stock after sales
+                    $openingStockQty = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                        ->where('stock_type', 'opening')
+                        ->where(function($query) use ($asOfDateTime) {
+                            $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                                  ->orWhereDate('created_at', '<=', $asOfDateTime);
+                        })
+                        ->sum('quantity');
+                    
+                    $salesQty = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
+                        ->where(function($query) use ($asOfDateTime) {
+                            $query->whereDate('sold_at', '<=', $asOfDateTime)
+                                  ->orWhereDate('created_at', '<=', $asOfDateTime);
+                        })
+                        ->sum('quantity');
+                    
+                    // Remaining opening stock (FIFO: sales consume opening stock first)
+                    $remainingOpening = max(0, $openingStockQty - min($salesQty, $openingStockQty));
+                    
+                    // Remaining purchased stock = Total stock - Remaining opening stock
+                    $remainingPurchased = max(0, $medicine->stock_quantity - $remainingOpening);
+                    
+                    if ($remainingPurchased > 0.01) {
+                        $showInventoryLine = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // CRITICAL: Inventory Valuation should ONLY show purchased stock value (NOT opening stock)
+        // If there is NO purchased stock (only opening stock), set inventory value to $0
+        if (!$hasPurchasedStock || !$showInventoryLine) {
+            $inventoryValue = 0; // Set to 0 when only opening stock exists or no purchased stock remaining
+        } else {
+            $inventoryValue = $purchasedStockValue; // Use ONLY purchased stock value
+        }
         
         // Prepayments - ACCOUNTING RULE: Prepayments are current assets representing payments made in advance
         // Get all accounts with account_type = 'Prepayments' and sum their balances
@@ -470,6 +620,7 @@ class AccountingController extends Controller
         $totalPrepayments = $prepaymentAccounts->sum('current_balance');
         
         // Total Current Assets (ACCOUNTING RULE: Cash + Receivables + Inventory + Prepayments)
+        // Note: $inventoryValue is 0 if only opening stock exists (no sales yet)
         $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue + $totalPrepayments;
         
         // Fixed Assets - Calculate from Asset model with depreciation
@@ -523,7 +674,19 @@ class AccountingController extends Controller
         
         $accountsPayable = $liabilityAccounts->sum('current_balance');
         
-        $totalCurrentLiabilities = $accountsPayable;
+        // Calculate Supplier Payables (unpaid supplier balances)
+        $supplierPayables = 0;
+        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
+        foreach ($suppliers as $supplier) {
+            $supplier->updateBalance();
+            $balance = (float)($supplier->balance ?? 0);
+            if ($balance > 0.01) {
+                $supplierPayables += $balance;
+            }
+        }
+        
+        // Total Current Liabilities = Accounts Payable (ledger) + Supplier Payables
+        $totalCurrentLiabilities = $accountsPayable + $supplierPayables;
         
         // Total Liabilities
         $totalLiabilities = $totalCurrentLiabilities;
@@ -861,8 +1024,34 @@ class AccountingController extends Controller
                 });
         }
         
+        // Include posted journal entry income for the current year
+        $currentYearJournalIncomeAmount = 0;
+        $currentYearJournalEntries = \App\Models\JournalEntry::where('status', 'posted')
+            ->whereBetween('accounting_date', [$currentYearStart, $asOfDateTime])
+            ->with(['items.account'])
+            ->get();
+        foreach ($currentYearJournalEntries as $journalEntry) {
+            foreach ($journalEntry->items as $item) {
+                $account = $item->account;
+                if (!$account) {
+                    continue;
+                }
+                $isIncomeAccount = in_array($account->account_category, ['Income'])
+                    || stripos($account->account_type, 'income') !== false;
+                if ($isIncomeAccount) {
+                    // For income accounts: credit increases income, debit decreases income
+                    if ($item->credit > 0) {
+                        $currentYearJournalIncomeAmount += $item->credit;
+                    } else {
+                        $currentYearJournalIncomeAmount -= $item->debit;
+                    }
+                }
+            }
+        }
+
         $currentYearRevenue = $currentYearAppointmentRevenue + $currentYearLabRevenue + $currentYearRadiologyRevenue +
-                              $currentYearSurgeryRevenue + $currentYearAdmissionRevenue + $currentYearPharmacyRevenue + $currentYearEmergencyRevenue;
+                              $currentYearSurgeryRevenue + $currentYearAdmissionRevenue + $currentYearPharmacyRevenue +
+                              $currentYearEmergencyRevenue + $currentYearJournalIncomeAmount;
         
         // Calculate current year expenses the same way as total expenses
         // IMPORTANT: Only count transactions on expense accounts (Chart of Accounts), NOT on cash/bank accounts
@@ -966,11 +1155,16 @@ class AccountingController extends Controller
         $previousYearsExpenses = $totalExpenses - $currentYearExpenses;
         $previousYearsCostOfSales = $costOfSales - $currentYearCostOfSales;
         
-        // Current year retained earnings
+        // Current year retained earnings (use for balance sheet equity)
         $currentYearRetainedEarnings = $currentYearRevenue - $currentYearExpenses - $currentYearCostOfSales;
         
-        // Previous years retained earnings
-        $previousYearsRetainedEarnings = $retainedEarnings - $currentYearRetainedEarnings;
+        // Use current year retained earnings for display and totals to match Income Statement
+        $retainedEarnings = $currentYearRetainedEarnings;
+        $previousYearsRetainedEarnings = 0;
+        
+        // Recalculate totals to keep Assets = Liabilities + Equity
+        $totalEquity = $retainedEarnings + $totalEquityAccounts;
+        $balanceCheck = $totalAssets - ($totalLiabilities + $totalEquity);
         
         // Check for unposted journal entries
         $hasUnpostedEntries = false;
@@ -996,6 +1190,8 @@ class AccountingController extends Controller
                     ],
                     'accounts_receivable' => $accountsReceivable,
                     'inventory' => $inventoryValue,
+                    'inventory_display' => $showInventoryLine ? $inventoryValue : 0,
+                    'show_inventory' => $showInventoryLine,
                     'outstanding_payments' => 0, // Can be calculated from specific accounts if needed
                     'prepayments' => $totalPrepayments,
                     'prepayment_accounts' => $prepaymentAccounts->filter(function($account) {
@@ -1016,6 +1212,7 @@ class AccountingController extends Controller
             'liabilities' => [
                 'current_liabilities' => [
                     'accounts_payable' => $accountsPayable,
+                    'supplier_payables' => $supplierPayables,
                     'other' => 0, // Other current liabilities
                     'total' => $totalCurrentLiabilities,
                 ],
@@ -1063,7 +1260,7 @@ class AccountingController extends Controller
             ->get();
         
         foreach ($allCashAccounts as $account) {
-            $account->recalculateBalance();
+            $account->current_balance = $this->calculateAccountBalanceFromLedgerAndLegacy($account, $asOfDateTime);
         }
         
         $allCashAccounts = $allCashAccounts->filter(function($account) {
@@ -1092,9 +1289,81 @@ class AccountingController extends Controller
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
-        // Use Inventory Valuation Service to calculate using selected method (FIFO/LIFO/Weighted Average)
+        // CRITICAL: Inventory Valuation should ONLY show purchased stock value (NOT opening stock)
+        // Use Inventory Valuation Service to calculate ONLY purchased stock value
         $valuationService = new \App\Services\InventoryValuationService();
-        $inventoryValue = $valuationService->calculateInventoryValue($asOfDateTime);
+        
+        // Calculate ONLY purchased stock value (exclude opening stock)
+        $purchasedStockValue = (float) $valuationService->calculatePurchasedStockValue($asOfDateTime);
+        
+        // Ensure inventory value is properly cast to float
+        $purchasedStockValue = round($purchasedStockValue, 2);
+
+        // Determine if there is any purchased stock as of date (opening stock only should not display line item)
+        // Show Inventory line ONLY if there is purchased stock remaining on hand
+        // Check directly for purchased stock items (stock_type = 'purchased')
+        $hasPurchasedStock = \App\Models\MedicinePurchase::where('stock_type', 'purchased')
+            ->where(function($query) use ($asOfDateTime) {
+                $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                      ->orWhereDate('created_at', '<=', $asOfDateTime);
+            })
+            ->whereHas('medicine', function($query) {
+                $query->where('stock_quantity', '>', 0);
+            })
+            ->exists();
+
+        // Check if any purchased stock has remaining quantity after sales
+        $showInventoryLine = false;
+        if ($hasPurchasedStock && $purchasedStockValue > 0.01) {
+            $medicinesWithStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->get(['id', 'stock_quantity']);
+            foreach ($medicinesWithStock as $medicine) {
+                // Check if this medicine has any purchased stock
+                $purchasedStockQty = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', 'purchased')
+                    ->where(function($query) use ($asOfDateTime) {
+                        $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                              ->orWhereDate('created_at', '<=', $asOfDateTime);
+                    })
+                    ->sum('quantity');
+                
+                if ($purchasedStockQty > 0.01) {
+                    // Check if there's remaining purchased stock after sales
+                    $openingStockQty = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                        ->where('stock_type', 'opening')
+                        ->where(function($query) use ($asOfDateTime) {
+                            $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                                  ->orWhereDate('created_at', '<=', $asOfDateTime);
+                        })
+                        ->sum('quantity');
+                    
+                    $salesQty = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
+                        ->where(function($query) use ($asOfDateTime) {
+                            $query->whereDate('sold_at', '<=', $asOfDateTime)
+                                  ->orWhereDate('created_at', '<=', $asOfDateTime);
+                        })
+                        ->sum('quantity');
+                    
+                    // Remaining opening stock (FIFO: sales consume opening stock first)
+                    $remainingOpening = max(0, $openingStockQty - min($salesQty, $openingStockQty));
+                    
+                    // Remaining purchased stock = Total stock - Remaining opening stock
+                    $remainingPurchased = max(0, $medicine->stock_quantity - $remainingOpening);
+                    
+                    if ($remainingPurchased > 0.01) {
+                        $showInventoryLine = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // CRITICAL: Inventory Valuation should ONLY show purchased stock value (NOT opening stock)
+        // If there is NO purchased stock (only opening stock), set inventory value to $0
+        if (!$hasPurchasedStock || !$showInventoryLine) {
+            $inventoryValue = 0; // Set to 0 when only opening stock exists or no purchased stock remaining
+        } else {
+            $inventoryValue = $purchasedStockValue; // Use ONLY purchased stock value
+        }
         
         // Prepayments - ACCOUNTING RULE: Prepayments are current assets
         $prepaymentAccounts = \App\Models\FinancialAccount::where('status', 'active')
@@ -1105,6 +1374,7 @@ class AccountingController extends Controller
             });
         $totalPrepayments = $prepaymentAccounts->sum('current_balance');
         
+        // Note: $inventoryValue is 0 if only opening stock exists (no sales yet)
         $totalCurrentAssets = $totalCash + $accountsReceivable + $inventoryValue + $totalPrepayments;
         
         // Fixed Assets - ACCOUNTING RULE: Fixed assets at book value
@@ -1178,6 +1448,31 @@ class AccountingController extends Controller
             ->where('status', 'completed')
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->sum('amount');
+
+        // Include posted journal entries for income and expense accounts
+        $journalIncomeLines = \App\Models\AccountingTransactionLine::whereHas('transaction', function($query) use ($asOfDateTime) {
+            $query->where('status', 'posted')
+                ->whereDate('transaction_date', '<=', $asOfDateTime)
+                ->where('source_type', \App\Models\JournalEntry::class);
+        })
+            ->whereHas('account', function($query) {
+                $query->where('account_category', 'Income');
+            })
+            ->get();
+        $journalIncome = floatval($journalIncomeLines->sum('credit')) - floatval($journalIncomeLines->sum('debit'));
+        $totalRevenue += $journalIncome;
+
+        $journalExpenseLines = \App\Models\AccountingTransactionLine::whereHas('transaction', function($query) use ($asOfDateTime) {
+            $query->where('status', 'posted')
+                ->whereDate('transaction_date', '<=', $asOfDateTime)
+                ->where('source_type', \App\Models\JournalEntry::class);
+        })
+            ->whereHas('account', function($query) {
+                $query->where('account_category', 'Expense');
+            })
+            ->get();
+        $journalExpenses = floatval($journalExpenseLines->sum('debit')) - floatval($journalExpenseLines->sum('credit'));
+        $totalExpenses += $journalExpenses;
         
         $costOfSales = 0;
         if (\Schema::hasTable('pharmacy_sales')) {
@@ -1263,6 +1558,8 @@ class AccountingController extends Controller
                     'cash' => ['accounts' => $allCashAccounts, 'total' => $totalCash],
                     'accounts_receivable' => $accountsReceivable,
                     'inventory' => $inventoryValue,
+                    'inventory_display' => $showInventoryLine ? $inventoryValue : 0,
+                    'show_inventory' => $showInventoryLine,
                     'total' => $totalCurrentAssets,
                 ],
                 'fixed_assets' => [
@@ -1625,6 +1922,16 @@ class AccountingController extends Controller
             $periodCredits = floatval($periodLines->sum('credit'));
             $periodDebits = floatval($periodLines->sum('debit'));
             $periodRevenue = $periodCredits - $periodDebits;
+
+            // Journal entry revenue for this account (manual adjustments/recognition)
+            $journalEntryLines = \App\Models\AccountingTransactionLine::where('account_id', $account->id)
+                ->whereHas('transaction', function($query) use ($startDateTime, $endDateTime) {
+                    $query->where('status', 'posted')
+                        ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                        ->where('source_type', \App\Models\JournalEntry::class);
+                })
+                ->get();
+            $journalEntryRevenue = floatval($journalEntryLines->sum('credit')) - floatval($journalEntryLines->sum('debit'));
             
             // Also check FinancialTransaction records for backward compatibility
             $periodTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $account->id)
@@ -1807,6 +2114,11 @@ class AccountingController extends Controller
                 // If this service type was already processed, accumulate Chart of Accounts revenue from this account
                 // This handles cases where multiple accounts map to the same service type
                 $revenueBreakdown[$revenueKey]['total'] += $accountPeriodRevenue;
+            }
+
+            if (abs($journalEntryRevenue) > 0.01) {
+                // Add journal entry revenue to the paid bucket so totals include it
+                $revenueBreakdown[$revenueKey]['paid'] += $journalEntryRevenue;
             }
         }
         
@@ -2466,6 +2778,45 @@ class AccountingController extends Controller
                         'balance' => $unpaidAmount,
                         'date' => $admission->admission_date ? $admission->admission_date->format('Y-m-d') : now()->format('Y-m-d'),
                     ];
+                }
+
+                // Include posted journal entry revenue for Admission Income account
+                if ($incomeAccount) {
+                    $journalLines = \App\Models\AccountingTransactionLine::where('account_id', $incomeAccount->id)
+                        ->whereHas('transaction', function($query) use ($startDateTime, $endDateTime) {
+                            $query->where('status', 'posted')
+                                  ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                                  ->where('source_type', \App\Models\JournalEntry::class);
+                        })
+                        ->with('transaction')
+                        ->get();
+
+                    foreach ($journalLines as $line) {
+                        $transaction = $line->transaction;
+                        if (!$transaction) {
+                            continue;
+                        }
+
+                        $amount = floatval($line->credit ?? 0) - floatval($line->debit ?? 0);
+                        if (abs($amount) < 0.01) {
+                            continue;
+                        }
+
+                        $breakdown['total_revenue'] += $amount;
+                        $breakdown['total_paid'] += $amount;
+
+                        $breakdown['details'][] = [
+                            'patient_name' => 'Journal Entry',
+                            'service_code' => $transaction->reference ?? $transaction->transaction_number ?? 'JRN',
+                            'total' => $amount,
+                            'paid' => $amount,
+                            'unpaid' => 0,
+                            'partial' => 0,
+                            'payment_status' => 'Paid',
+                            'balance' => 0,
+                            'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                        ];
+                    }
                 }
             } elseif ($accountName === 'Emergency Services') {
                 if (\Schema::hasTable('emergency_billings')) {
@@ -3243,62 +3594,143 @@ class AccountingController extends Controller
     public function getAccountsPayableDetails(Request $request)
     {
         $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+
+        // Handle different date formats (mm/dd/yyyy or yyyy-mm-dd)
+        if (strpos($asOfDate, '/') !== false) {
+            $dateParts = explode('/', $asOfDate);
+            if (count($dateParts) === 3) {
+                $asOfDate = $dateParts[2] . '-' . $dateParts[0] . '-' . $dateParts[1];
+            }
+        }
+
         $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
         
         $payables = [];
         
-        // Supplier Payables
-        // IMPORTANT: Get all suppliers with balances > 0, regardless of creation date
-        // Supplier balances are ongoing and should be shown if they exist as of the balance sheet date
-        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
-        foreach ($suppliers as $supplier) {
-            $supplier->updateBalance();
-            $balance = (float)($supplier->balance ?? 0);
-            
-            if ($balance > 0) {
-                // Get medicines from this supplier to calculate totals
-                $medicines = $supplier->medicines()->get();
-                $totalPayable = 0;
-                $totalPaid = 0;
-                
-                foreach ($medicines as $medicine) {
-                    $totalPayable += $medicine->supplier_payable ?? 0;
-                    $totalPaid += $medicine->supplier_paid ?? 0;
+        // Ledger-based Payables (match Balance Sheet liability calculation)
+        $liabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Liability')
+            ->get();
+
+        foreach ($liabilityAccounts as $account) {
+            $account->recalculateBalance();
+        }
+
+        $ledgerPayables = $liabilityAccounts->sum('current_balance');
+        $journalEntryCache = [];
+        $accountNames = $liabilityAccounts->pluck('account_name', 'id');
+
+        if (abs($ledgerPayables) > 0.01) {
+            $ledgerLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $liabilityAccounts->pluck('id'))
+                ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                    $query->where('status', 'posted')
+                        ->whereDate('transaction_date', '<=', $asOfDateTime);
+                })
+                ->with('transaction')
+                ->get();
+
+            foreach ($ledgerLines as $line) {
+                $transaction = $line->transaction;
+                $dateStr = $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d');
+                $debit = floatval($line->debit ?? 0);
+                $credit = floatval($line->credit ?? 0);
+                $balance = $credit - $debit;
+                $partnerName = null;
+
+                if ($transaction->source_type === \App\Models\JournalEntry::class && $transaction->source_id) {
+                    if (!array_key_exists($transaction->source_id, $journalEntryCache)) {
+                        $journalEntryCache[$transaction->source_id] = \App\Models\JournalEntry::with('items')
+                            ->find($transaction->source_id);
+                    }
+
+                    $journalEntry = $journalEntryCache[$transaction->source_id];
+                    if ($journalEntry) {
+                        $matchedItem = $journalEntry->items
+                            ->first(function($item) use ($line, $debit, $credit) {
+                                $sameAccount = $item->financial_account_id == $line->account_id;
+                                $sameDebit = abs(floatval($item->debit ?? 0) - $debit) < 0.01;
+                                $sameCredit = abs(floatval($item->credit ?? 0) - $credit) < 0.01;
+                                return $sameAccount && $sameDebit && $sameCredit;
+                            });
+                        if ($matchedItem) {
+                            $partnerName = $matchedItem->partner ?? null;
+                        }
+                    }
                 }
-                
-                // If no medicines found, use supplier balance directly
-                if ($totalPayable == 0) {
-                    $totalPayable = $balance;
-                }
-                
-                // Calculate debit/credit for Accounts Payable
-                // AP is a liability: Balance = Credit, Payments = Debit
-                $debit = $totalPaid; // Payments reduce AP (debit)
-                $credit = $balance; // Outstanding balance is a credit to AP
-                
-                // Get phone from supplier if available
-                $phone = $supplier->phone ?? $supplier->mobile ?? null;
-                
+
+                $supplierName = $partnerName ?? ($accountNames[$line->account_id] ?? 'N/A');
+
                 $payables[] = [
-                    'supplier_name' => $supplier->name ?? 'N/A',
-                    'vendor_name' => $supplier->company_name ?? $supplier->name ?? 'N/A',
-                    'phone' => $phone,
-                    'type' => 'Supplier Payable',
-                    'reference' => 'SUP-' . $supplier->id,
-                    'date' => $supplier->created_at ? $supplier->created_at->format('Y-m-d') : now()->format('Y-m-d'),
-                    'total_amount' => $totalPayable,
-                    'paid' => $totalPaid,
+                    'supplier_name' => $supplierName,
+                    'vendor_name' => $supplierName,
+                    'phone' => null,
+                    'type' => $transaction->source_type === \App\Models\JournalEntry::class ? 'Journal Entry' : 'Ledger',
+                    'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'N/A',
+                    'date' => $dateStr,
+                    'total_amount' => $credit > 0 ? $credit : $debit,
+                    'paid' => $debit,
                     'balance' => $balance,
                     'debit' => $debit,
                     'credit' => $credit,
-                    'journal_entry_id' => null, // Can be enhanced later to link to journal entries
+                    'journal_entry_id' => $transaction->source_type === \App\Models\JournalEntry::class ? $transaction->source_id : null,
                 ];
+            }
+        }
+
+        // Supplier Payables (fallback for non-ledger data)
+        // IMPORTANT: Get all suppliers with balances > 0, regardless of creation date
+        // Supplier balances are ongoing and should be shown if they exist as of the balance sheet date
+        if (count($payables) === 0) {
+            $suppliers = \App\Models\Supplier::where('status', 'active')->get();
+            foreach ($suppliers as $supplier) {
+                $supplier->updateBalance();
+                $balance = (float)($supplier->balance ?? 0);
+                
+                if ($balance > 0) {
+                    // Get medicines from this supplier to calculate totals
+                    $medicines = $supplier->medicines()->get();
+                    $totalPayable = 0;
+                    $totalPaid = 0;
+                    
+                    foreach ($medicines as $medicine) {
+                        $totalPayable += $medicine->supplier_payable ?? 0;
+                        $totalPaid += $medicine->supplier_paid ?? 0;
+                    }
+                    
+                    // If no medicines found, use supplier balance directly
+                    if ($totalPayable == 0) {
+                        $totalPayable = $balance;
+                    }
+                    
+                    // Calculate debit/credit for Accounts Payable
+                    // AP is a liability: Balance = Credit, Payments = Debit
+                    $debit = $totalPaid; // Payments reduce AP (debit)
+                    $credit = $balance; // Outstanding balance is a credit to AP
+                    
+                    // Get phone from supplier if available
+                    $phone = $supplier->phone ?? $supplier->mobile ?? null;
+                    
+                    $payables[] = [
+                        'supplier_name' => $supplier->name ?? 'N/A',
+                        'vendor_name' => $supplier->company_name ?? $supplier->name ?? 'N/A',
+                        'phone' => $phone,
+                        'type' => 'Supplier Payable',
+                        'reference' => 'SUP-' . $supplier->id,
+                        'date' => $supplier->created_at ? $supplier->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        'total_amount' => $totalPayable,
+                        'paid' => $totalPaid,
+                        'balance' => $balance,
+                        'debit' => $debit,
+                        'credit' => $credit,
+                        'journal_entry_id' => null, // Can be enhanced later to link to journal entries
+                    ];
+                }
             }
         }
         
         // Payable Invoices (Hospital Payable)
         // IMPORTANT: Filter by invoice_date <= balance sheet date to match Balance Sheet calculation
-        if (\Schema::hasTable('payable_invoices')) {
+        if (count($payables) === 0 && \Schema::hasTable('payable_invoices')) {
             $payableInvoices = \App\Models\PayableInvoice::whereIn('payment_status', ['Unpaid', 'Partial', 'unpaid', 'partial'])
                 ->whereDate('invoice_date', '<=', $asOfDateTime)
                 ->get();
@@ -3353,6 +3785,95 @@ class AccountingController extends Controller
     }
 
     /**
+     * Get supplier payables details
+     */
+    public function getSupplierPayablesDetails(Request $request)
+    {
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        
+        // Handle different date formats
+        if (strpos($asOfDate, '/') !== false) {
+            $dateParts = explode('/', $asOfDate);
+            if (count($dateParts) === 3) {
+                $asOfDate = $dateParts[2] . '-' . $dateParts[0] . '-' . $dateParts[1];
+            }
+        }
+
+        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+        
+        $supplierPayables = [];
+        
+        // Get all suppliers with outstanding balances
+        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
+        foreach ($suppliers as $supplier) {
+            $supplier->updateBalance();
+            $balance = (float)($supplier->balance ?? 0);
+            
+            if ($balance > 0.01) {
+                // Get medicines from this supplier to calculate totals
+                $medicines = $supplier->medicines()->get();
+                $totalPayable = 0;
+                $totalPaid = 0;
+                
+                foreach ($medicines as $medicine) {
+                    $totalPayable += $medicine->supplier_payable ?? 0;
+                    $totalPaid += $medicine->supplier_paid ?? 0;
+                }
+                
+                // If no medicines found, use supplier balance directly
+                if ($totalPayable == 0) {
+                    $totalPayable = $balance;
+                }
+                
+                // Calculate debit/credit for Accounts Payable
+                // AP is a liability: Balance = Credit, Payments = Debit
+                $debit = $totalPaid; // Payments reduce AP (debit)
+                $credit = $balance; // Outstanding balance is a credit to AP
+                
+                // Get phone from supplier if available
+                $phone = $supplier->phone ?? $supplier->mobile ?? null;
+                
+                $supplierPayables[] = [
+                    'supplier_name' => $supplier->name ?? 'N/A',
+                    'vendor_name' => $supplier->company_name ?? $supplier->name ?? 'N/A',
+                    'phone' => $phone,
+                    'type' => 'Supplier Payable',
+                    'reference' => 'SUP-' . $supplier->id,
+                    'date' => $supplier->created_at ? $supplier->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                    'total_amount' => $totalPayable,
+                    'paid' => $totalPaid,
+                    'balance' => $balance,
+                    'debit' => $debit,
+                    'credit' => $credit,
+                    'journal_entry_id' => null,
+                ];
+            }
+        }
+        
+        // Sort by date descending
+        usort($supplierPayables, function($a, $b) {
+            return strcmp($b['date'], $a['date']);
+        });
+        
+        // Calculate totals
+        $totalAmount = collect($supplierPayables)->sum('total_amount');
+        $totalPaid = collect($supplierPayables)->sum('paid');
+        $totalBalance = collect($supplierPayables)->sum('balance');
+        $totalDebit = collect($supplierPayables)->sum('debit');
+        $totalCredit = collect($supplierPayables)->sum('credit');
+        
+        return response()->json([
+            'success' => true,
+            'payables' => $supplierPayables,
+            'total_amount' => $totalAmount,
+            'total_paid' => $totalPaid,
+            'total_balance' => $totalBalance,
+            'total_debit' => $totalDebit,
+            'total_credit' => $totalCredit,
+        ]);
+    }
+
+    /**
      * Get account transactions for a specific financial account
      */
     public function getAccountTransactions(Request $request)
@@ -3372,14 +3893,28 @@ class AccountingController extends Controller
         $transactions = collect();
 
         // Use ledger lines for accurate journal entry reporting (prevents duplicates)
-        $ledgerLines = \App\Models\AccountingTransactionLine::where('account_id', $accountId)
+        $ledgerLineModels = \App\Models\AccountingTransactionLine::where('account_id', $accountId)
             ->whereHas('transaction', function($query) use ($asOfDateTime) {
                 $query->where('status', 'posted')
                       ->whereDate('transaction_date', '<=', $asOfDateTime);
             })
             ->with('transaction')
-            ->get()
+            ->get();
+
+        $ledgerSources = $ledgerLineModels
             ->map(function($line) {
+                $transaction = $line->transaction;
+                if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                    return null;
+                }
+                return $transaction->source_type . '|' . $transaction->source_id;
+            })
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $ledgerLines = $ledgerLineModels->map(function($line) {
                 $transaction = $line->transaction;
                 $reference = $transaction->reference ?? $transaction->transaction_number ?? 'N/A';
                 $description = $line->description ?? ($transaction->description ?? 'Transaction');
@@ -3412,6 +3947,13 @@ class AccountingController extends Controller
             ->orderBy('transaction_date', 'desc')
             ->orderBy('id', 'desc')
             ->get()
+            ->filter(function($transaction) use ($ledgerSources) {
+                if (!$transaction->source_type || !$transaction->source_id) {
+                    return true;
+                }
+                $key = $transaction->source_type . '|' . $transaction->source_id;
+                return !in_array($key, $ledgerSources, true);
+            })
             ->map(function($transaction) {
                 $debit = 0;
                 $credit = 0;
@@ -3479,9 +4021,17 @@ class AccountingController extends Controller
         // Calculate totals for display
         $totalDebit = collect($transactions)->sum('debit');
         $totalCredit = collect($transactions)->sum('credit');
-        
-        // Use the account's current_balance (which should include opening balance + transactions)
-        $displayBalance = $account->current_balance;
+
+        // Calculate balance from displayed transactions to reflect legacy + ledger
+        $openingBalance = $ledgerLineModels->isEmpty()
+            ? floatval($account->opening_balance ?? 0)
+            : 0.0;
+
+        if (in_array($account->account_category, ['Asset', 'Expense'])) {
+            $displayBalance = $openingBalance + $totalDebit - $totalCredit;
+        } else {
+            $displayBalance = $openingBalance + $totalCredit - $totalDebit;
+        }
         
         // For income accounts, calculate paid/unpaid/partial breakdown
         $breakdown = null;
@@ -3536,15 +4086,82 @@ class AccountingController extends Controller
             
             $medicineValue = 0;
             $purchasePrice = 0;
+            $openingStockValue = 0;
+            $remainingOpeningStockQty = 0;
+            $remainingPurchasedQty = $remainingQuantity;
             
-            // Use the EXACT same calculation logic as InventoryValuationService::calculateFIFO/calculateLIFO
+            // Opening Stock (always at original cost, no FIFO/LIFO)
+            $openingStockPurchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                ->where('stock_type', 'opening')
+                ->where(function($query) use ($asOfDateTime) {
+                    $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                          ->orWhere(function($q) use ($asOfDateTime) {
+                              $q->whereNull('purchase_date')
+                                ->where('created_at', '<=', $asOfDateTime);
+                          });
+                })
+                ->orderBy('purchase_date', 'asc')
+                ->orderBy('created_at', 'asc')
+                ->orderBy('id', 'asc')
+                ->get();
+            
+            if ($openingStockPurchases->isNotEmpty()) {
+                $openingSales = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
+                    ->where(function($query) use ($asOfDateTime) {
+                        $query->whereDate('sold_at', '<=', $asOfDateTime)
+                              ->orWhere(function($q) use ($asOfDateTime) {
+                                  $q->whereNull('sold_at')
+                                    ->where('created_at', '<=', $asOfDateTime);
+                              });
+                    })
+                    ->orderBy('sold_at', 'asc')
+                    ->orderBy('created_at', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->get();
+                
+                $openingQueue = [];
+                foreach ($openingStockPurchases as $purchase) {
+                    $openingQueue[] = [
+                        'quantity' => $purchase->quantity,
+                        'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                    ];
+                }
+                
+                // Deduct sales from opening stock (FIFO)
+                foreach ($openingSales as $sale) {
+                    $saleQty = $sale->quantity;
+                    foreach ($openingQueue as $index => &$batch) {
+                        if ($saleQty <= 0) break;
+                        if ($batch['quantity'] <= 0) continue;
+                        
+                        $deducted = min($batch['quantity'], $saleQty);
+                        $batch['quantity'] -= $deducted;
+                        $saleQty -= $deducted;
+                    }
+                }
+                
+                $remainingOpeningStockQty = collect($openingQueue)->sum('quantity');
+                $remainingOpeningStockQty = min($remainingOpeningStockQty, $remainingQuantity);
+                $remainingPurchasedQty = max(0, $remainingQuantity - $remainingOpeningStockQty);
+                
+                $qtyToValue = $remainingOpeningStockQty;
+                foreach ($openingQueue as $batch) {
+                    if ($qtyToValue <= 0) break;
+                    if ($batch['quantity'] <= 0) continue;
+                    
+                    $used = min($batch['quantity'], $qtyToValue);
+                    $openingStockValue += $used * $batch['unit_cost']; // Original cost only
+                    $qtyToValue -= $used;
+                }
+            }
+            
+            // Purchased Stock (FIFO/LIFO/Weighted Average)
             if ($method === \App\Services\InventoryValuationService::METHOD_WEIGHTED_AVERAGE) {
-                // Weighted Average: Use average_purchase_price or cost
                 $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                $medicineValue = $remainingQuantity * $purchasePrice;
+                $medicineValue = $openingStockValue + ($remainingPurchasedQty * $purchasePrice);
             } elseif ($method === \App\Services\InventoryValuationService::METHOD_FIFO) {
-                // FIFO: Use EXACT same logic as service
                 $purchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', '!=', 'opening')
                     ->where(function($query) use ($asOfDateTime) {
                         $query->whereDate('purchase_date', '<=', $asOfDateTime)
                               ->orWhere(function($q) use ($asOfDateTime) {
@@ -3570,17 +4187,15 @@ class AccountingController extends Controller
                     ->orderBy('id', 'asc')
                     ->get();
                 
-                // Build purchase queue (same as service)
                 $purchaseQueue = [];
                 foreach ($purchases as $purchase) {
                     $purchaseQueue[] = [
                         'quantity' => $purchase->quantity,
                         'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
-                        'date' => $purchase->purchase_date ?? $purchase->created_at,
                     ];
                 }
                 
-                // Deduct sales from purchase queue (FIFO)
+                // Deduct sales from purchased stock queue (FIFO)
                 foreach ($sales as $sale) {
                     $saleQuantity = $sale->quantity;
                     foreach ($purchaseQueue as $index => &$purchase) {
@@ -3593,32 +4208,27 @@ class AccountingController extends Controller
                     }
                 }
                 
-                // Calculate value of remaining stock (most recent purchases first for FIFO)
-                // Reverse the queue to value remaining stock at most recent prices (EXACT same as service)
-                $remainingQty = $remainingQuantity;
+                $remainingQty = $remainingPurchasedQty;
                 $reversedQueue = array_reverse($purchaseQueue);
+                $purchasedValue = 0;
                 foreach ($reversedQueue as $purchase) {
                     if ($remainingQty <= 0) break;
                     if ($purchase['quantity'] <= 0) continue;
                     
                     $used = min($purchase['quantity'], $remainingQty);
-                    $medicineValue += $used * $purchase['unit_cost'];
+                    $purchasedValue += $used * $purchase['unit_cost'];
                     $remainingQty -= $used;
                 }
                 
-                // If still have remaining quantity, use average purchase price as fallback
                 if ($remainingQty > 0) {
                     $avgPrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                    $medicineValue += $remainingQty * $avgPrice;
+                    $purchasedValue += $remainingQty * $avgPrice;
                 }
                 
-                // Calculate average purchase price for display
-                if ($remainingQuantity > 0 && $medicineValue > 0) {
-                    $purchasePrice = $medicineValue / $remainingQuantity;
-                }
+                $medicineValue = $openingStockValue + $purchasedValue;
             } else { // LIFO
-                // LIFO: Use EXACT same logic as service
                 $purchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', '!=', 'opening')
                     ->where(function($query) use ($asOfDateTime) {
                         $query->whereDate('purchase_date', '<=', $asOfDateTime)
                               ->orWhere(function($q) use ($asOfDateTime) {
@@ -3644,17 +4254,15 @@ class AccountingController extends Controller
                     ->orderBy('id', 'desc')
                     ->get();
                 
-                // Build purchase stack (same as service)
                 $purchaseStack = [];
                 foreach ($purchases as $purchase) {
                     $purchaseStack[] = [
                         'quantity' => $purchase->quantity,
                         'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
-                        'date' => $purchase->purchase_date ?? $purchase->created_at,
                     ];
                 }
                 
-                // Deduct sales from purchase stack (LIFO)
+                // Deduct sales from purchased stock stack (LIFO)
                 foreach ($sales as $sale) {
                     $saleQuantity = $sale->quantity;
                     foreach ($purchaseStack as $index => &$purchase) {
@@ -3667,29 +4275,29 @@ class AccountingController extends Controller
                     }
                 }
                 
-                // Calculate value of remaining stock (oldest purchases for LIFO)
-                // Reverse the stack to value remaining stock at oldest prices (EXACT same as service)
-                $remainingQty = $remainingQuantity;
+                $remainingQty = $remainingPurchasedQty;
                 $reversedStack = array_reverse($purchaseStack);
+                $purchasedValue = 0;
                 foreach ($reversedStack as $purchase) {
                     if ($remainingQty <= 0) break;
                     if ($purchase['quantity'] <= 0) continue;
                     
                     $used = min($purchase['quantity'], $remainingQty);
-                    $medicineValue += $used * $purchase['unit_cost'];
+                    $purchasedValue += $used * $purchase['unit_cost'];
                     $remainingQty -= $used;
                 }
                 
-                // If still have remaining quantity, use average purchase price as fallback
                 if ($remainingQty > 0) {
                     $avgPrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                    $medicineValue += $remainingQty * $avgPrice;
+                    $purchasedValue += $remainingQty * $avgPrice;
                 }
                 
-                // Calculate average purchase price for display
-                if ($remainingQuantity > 0 && $medicineValue > 0) {
-                    $purchasePrice = $medicineValue / $remainingQuantity;
-                }
+                $medicineValue = $openingStockValue + $purchasedValue;
+            }
+            
+            // Calculate average purchase price for display
+            if ($remainingQuantity > 0 && $medicineValue > 0) {
+                $purchasePrice = $medicineValue / $remainingQuantity;
             }
             
             // Fallback if no value calculated
@@ -4737,6 +5345,31 @@ class AccountingController extends Controller
             ->where('status', 'completed')
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->sum('amount');
+
+        // Include posted journal entries for income and expense accounts
+        $journalIncomeLines = \App\Models\AccountingTransactionLine::whereHas('transaction', function($query) use ($asOfDateTime) {
+            $query->where('status', 'posted')
+                ->whereDate('transaction_date', '<=', $asOfDateTime)
+                ->where('source_type', \App\Models\JournalEntry::class);
+        })
+            ->whereHas('account', function($query) {
+                $query->where('account_category', 'Income');
+            })
+            ->get();
+        $journalIncome = floatval($journalIncomeLines->sum('credit')) - floatval($journalIncomeLines->sum('debit'));
+        $totalRevenue += $journalIncome;
+
+        $journalExpenseLines = \App\Models\AccountingTransactionLine::whereHas('transaction', function($query) use ($asOfDateTime) {
+            $query->where('status', 'posted')
+                ->whereDate('transaction_date', '<=', $asOfDateTime)
+                ->where('source_type', \App\Models\JournalEntry::class);
+        })
+            ->whereHas('account', function($query) {
+                $query->where('account_category', 'Expense');
+            })
+            ->get();
+        $journalExpenses = floatval($journalExpenseLines->sum('debit')) - floatval($journalExpenseLines->sum('credit'));
+        $totalExpenses += $journalExpenses;
         
         $costOfSales = 0;
         if (\Schema::hasTable('pharmacy_sales')) {

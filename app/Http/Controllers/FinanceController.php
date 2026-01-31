@@ -345,68 +345,121 @@ class FinanceController extends Controller
                 ->where('status', '!=', 'reversed') // Don't count reversed transactions
                 ->first();
 
-            // Create financial transaction ONLY when approving (not on creation)
-            if (!$existingTransaction) {
-                $transactionService = app(\App\Services\FinancialTransactionService::class);
-                $expenseType = $expense->expenseType;
-                
-                // Build description with employee info for salary expenses
-                $description = "Expense: {$expense->description}";
-                if ($expense->employee_id && $expense->employee) {
-                    $description .= " (Employee: {$expense->employee->name})";
+            // Build description with employee info for salary expenses
+            $expenseType = $expense->expenseType;
+            $description = "Expense: {$expense->description}";
+            if ($expense->employee_id && $expense->employee) {
+                $description .= " (Employee: {$expense->employee->name})";
+            }
+            
+            $notes = "Expense Type: " . ($expenseType->expense_name ?? $expense->expense_type ?? 'N/A');
+            if ($expense->employee_id) {
+                $hrStaff = \App\Models\HRStaff::where('user_id', $expense->employee_id)->first();
+                if ($hrStaff) {
+                    $notes .= " | Employee: {$hrStaff->full_name} (ID: {$hrStaff->employee_id})";
                 }
-                
-                $notes = "Expense Type: " . ($expenseType->expense_name ?? $expense->expense_type ?? 'N/A');
-                if ($expense->employee_id) {
-                    $hrStaff = \App\Models\HRStaff::where('user_id', $expense->employee_id)->first();
-                    if ($hrStaff) {
-                        $notes .= " | Employee: {$hrStaff->full_name} (ID: {$hrStaff->employee_id})";
-                    }
-                }
-                
-                // Record transaction on cash account (debit cash - money going out)
-                $transactionService->recordExpense(
-                    account: $account,
-                    amount: $expense->amount,
-                    sourceType: 'App\\Models\\Expense',
-                    sourceId: $expense->id,
-                    description: $description,
-                    notes: $notes
+            }
+            
+            // ===== CHART OF ACCOUNTS INTEGRATION =====
+            // Find or create the corresponding Chart of Accounts expense account
+            $expenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
+            $expenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                ->where('account_name', $expenseAccountName)
+                ->where('status', 'active')
+                ->first();
+            
+            if (!$expenseAccount) {
+                $expenseAccount = \App\Models\FinancialAccount::firstOrCreate(
+                    [
+                        'account_name' => $expenseAccountName,
+                    ],
+                    [
+                        'account_type' => 'Expenses',
+                        'account_category' => 'Expense',
+                        'current_balance' => 0.00,
+                        'opening_balance' => 0.00,
+                        'currency' => $account->currency ?? 'USD',
+                        'status' => 'active',
+                        'description' => 'Auto-created expense account',
+                        'created_by' => Auth::id(),
+                    ]
                 );
-                
-                // ===== CHART OF ACCOUNTS INTEGRATION =====
-                // Find or get the corresponding Chart of Accounts expense account
-                $expenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
-                $expenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
-                    ->where('account_name', $expenseAccountName)
-                    ->where('status', 'active')
+            }
+
+            // Create ledger (double-entry) transaction once
+            $existingLedger = \App\Models\AccountingTransaction::where('source_type', 'App\\Models\\Expense')
+                ->where('source_id', $expense->id)
+                ->where('status', 'posted')
+                ->first();
+
+            if (!$existingLedger) {
+                $accountPreviousBalance = $account->current_balance;
+                $expensePreviousBalance = $expenseAccount->current_balance;
+
+                $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
+                $accountingService->createJournalEntry(
+                    [
+                        [
+                            'account_id' => $expenseAccount->id,
+                            'debit' => $expense->amount,
+                            'credit' => 0,
+                            'description' => $description,
+                        ],
+                        [
+                            'account_id' => $account->id,
+                            'debit' => 0,
+                            'credit' => $expense->amount,
+                            'description' => $description,
+                        ],
+                    ],
+                    $description,
+                    'EXP-' . $expense->id,
+                    'App\\Models\\Expense',
+                    $expense->id,
+                    $expense->expense_date ?? now()
+                );
+
+                // Record FinancialTransaction entries for reporting (do not adjust balances here)
+                $existingCashTransaction = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
+                    ->where('source_id', $expense->id)
+                    ->where('transaction_type', 'expense')
+                    ->where('financial_account_id', $account->id)
+                    ->where('status', '!=', 'reversed')
                     ->first();
-                
-                // If expense account doesn't exist, try to find a default "Expenses" account
-                if (!$expenseAccount) {
-                    $expenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
-                        ->where('account_name', 'Expenses')
-                        ->where('status', 'active')
-                        ->first();
+
+                if (!$existingCashTransaction) {
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $account->id,
+                        'transaction_type' => 'expense',
+                        'source_type' => 'App\\Models\\Expense',
+                        'source_id' => $expense->id,
+                        'amount' => $expense->amount,
+                        'previous_balance' => $accountPreviousBalance,
+                        'new_balance' => $accountPreviousBalance - $expense->amount,
+                        'description' => $description,
+                        'notes' => $notes,
+                        'created_by' => Auth::id(),
+                        'status' => 'completed',
+                        'transaction_date' => $expense->expense_date ?? now(),
+                    ]);
                 }
-                
-                // If expense account exists, create transaction on it (increases expense)
-                if ($expenseAccount) {
-                    $previousExpenseBalance = $expenseAccount->current_balance;
-                    $newExpenseBalance = $previousExpenseBalance + $expense->amount; // Expense increases (debit)
-                    
-                    // Update expense account balance (for expense accounts, increasing balance = increasing expense)
-                    $expenseAccount->increment('current_balance', $expense->amount);
-                    
-                    // Create transaction on expense account
+
+                $existingExpenseTransaction = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
+                    ->where('source_id', $expense->id)
+                    ->where('transaction_type', 'expense')
+                    ->where('financial_account_id', $expenseAccount->id)
+                    ->where('status', '!=', 'reversed')
+                    ->first();
+
+                if (!$existingExpenseTransaction) {
                     \App\Models\FinancialTransaction::create([
                         'financial_account_id' => $expenseAccount->id,
                         'transaction_type' => 'expense',
                         'source_type' => 'App\\Models\\Expense',
                         'source_id' => $expense->id,
                         'amount' => $expense->amount,
-                        'previous_balance' => $previousExpenseBalance,
-                        'new_balance' => $newExpenseBalance,
+                        'previous_balance' => $expensePreviousBalance,
+                        'new_balance' => $expensePreviousBalance + $expense->amount,
                         'description' => $description,
                         'notes' => $notes . ' | Chart of Accounts: ' . $expenseAccount->account_name,
                         'created_by' => Auth::id(),

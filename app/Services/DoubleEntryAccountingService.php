@@ -17,7 +17,7 @@ class DoubleEntryAccountingService
      * @param string $description Transaction description
      * @param string|null $reference Reference number
      * @param string|null $sourceType Source model class
-     * @param int|null $sourceId Source model ID
+     * @param int|string|null $sourceId Source model ID
      * @param \DateTime|string|null $transactionDate Transaction date (defaults to today)
      * @return AccountingTransaction
      * @throws \Exception
@@ -27,7 +27,7 @@ class DoubleEntryAccountingService
         string $description,
         ?string $reference = null,
         ?string $sourceType = null,
-        ?int $sourceId = null,
+        int|string|null $sourceId = null,
         $transactionDate = null
     ): AccountingTransaction {
         // Validate entries

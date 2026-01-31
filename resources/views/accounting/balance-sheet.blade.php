@@ -123,12 +123,12 @@
                                 @endif
                                 
                                 <!-- Inventory Valuation -->
-                                @if(abs($balanceSheet['assets']['current_assets']['inventory']) > 0.01)
+                                @if(($balanceSheet['assets']['current_assets']['show_inventory'] ?? (abs($balanceSheet['assets']['current_assets']['inventory']) > 0.01)))
                                 <div class="flex justify-between text-sm text-gray-600">
                                     <span class="cursor-pointer hover:text-blue-600" data-action="showInventoryDetails" data-date="{{ $balanceSheet['as_of_date'] }}">
                                         110100 Inventory Valuation
                                     </span>
-                                    <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['inventory'], 2) }}</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['inventory_display'] ?? $balanceSheet['assets']['current_assets']['inventory'], 2) }}</span>
                                 </div>
                                 @endif
                             </div>
@@ -243,23 +243,29 @@
                         <div class="mb-4">
                             <h4 class="text-md font-semibold text-gray-700 mb-2">Current Liabilities</h4>
                             
-                            <!-- Indented items under Current Liabilities -->
-                            <div class="ml-6 space-y-1 mb-2">
+                            <!-- Accounts Payable (Ledger-based) -->
+                            @if(abs($balanceSheet['liabilities']['current_liabilities']['accounts_payable'] ?? 0) > 0.01)
+                            <div class="mb-2 ml-4">
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span>Current Liabilities</span>
-                                    <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['other'] ?? 0, 2) }}</span>
-                                </div>
-                            </div>
-                            
-                            <!-- Payables -->
-                            <div class="mb-2">
-                                <div class="flex justify-between text-gray-700">
                                     <span class="cursor-pointer hover:text-red-600" data-action="showAccountsPayable" data-date="{{ $balanceSheet['as_of_date'] }}">
-                                        Payables
+                                        Accounts Payable
                                     </span>
                                     <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['accounts_payable'], 2) }}</span>
                                 </div>
                             </div>
+                            @endif
+                            
+                            <!-- Supplier Payables -->
+                            @if(abs($balanceSheet['liabilities']['current_liabilities']['supplier_payables'] ?? 0) > 0.01)
+                            <div class="mb-2 ml-4">
+                                <div class="flex justify-between text-sm text-gray-600">
+                                    <span class="cursor-pointer hover:text-red-600" data-action="showSupplierPayables" data-date="{{ $balanceSheet['as_of_date'] }}">
+                                        Supplier Payables
+                                    </span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['supplier_payables'], 2) }}</span>
+                                </div>
+                            </div>
+                            @endif
                             
                             <!-- Total Current Liabilities -->
                             <div class="flex justify-between font-bold text-gray-800 border-t-2 pt-2 mt-2">
@@ -350,17 +356,11 @@
                                     </span>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_retained'] ?? $balanceSheet['equity']['retained_earnings'], 2) }}</span>
                                 </div>
-                                <div class="flex justify-between text-sm text-gray-600">
-                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('retained', 'previous', '{{ $balanceSheet['as_of_date'] }}')">
-                                        Previous Years Retained Earnings
-                                    </span>
-                                    <span class="font-mono">${{ number_format($balanceSheet['equity']['previous_years_retained'] ?? 0, 2) }}</span>
-                                </div>
                             </div>
                             
                             <div class="ml-6 flex justify-between text-sm font-semibold text-gray-700 border-t pt-1 mb-2">
                                 <span>Total Retained Earnings</span>
-                                <span class="font-mono">${{ number_format($balanceSheet['equity']['retained_earnings'], 2) }}</span>
+                                <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_retained'] ?? $balanceSheet['equity']['retained_earnings'], 2) }}</span>
                             </div>
                         </div>
                         
@@ -565,6 +565,90 @@ function showAccountsPayable(asOfDate) {
 
 function closeAccountsPayableModal() {
     document.getElementById('accountsPayableModal').classList.add('hidden');
+}
+
+function showSupplierPayables(asOfDate) {
+    const modal = document.getElementById('accountsPayableModal');
+    const tbody = document.getElementById('accountsPayableTableBody');
+    const apTotalAmount = document.getElementById('apTotalAmount');
+    const apTotalPaid = document.getElementById('apTotalPaid');
+    const apTotalBalance = document.getElementById('apTotalBalance');
+    const apTotalDebit = document.getElementById('apTotalDebit');
+    const apTotalCredit = document.getElementById('apTotalCredit');
+    
+    tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4">Loading...</td></tr>';
+    modal.classList.remove('hidden');
+    
+    fetch('{{ route("accounting.supplier-payables-details") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({
+            as_of_date: asOfDate
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            tbody.innerHTML = '';
+            
+            if (data.payables.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-gray-500">No outstanding supplier payables found</td></tr>';
+            } else {
+                data.payables.forEach(item => {
+                    // Create clickable links for debit/credit if journal_entry_id exists
+                    let debitLink = '$' + parseFloat(item.debit || 0).toFixed(2);
+                    let creditLink = '$' + parseFloat(item.credit || 0).toFixed(2);
+                    
+                    if (item.journal_entry_id) {
+                        if (item.debit > 0) {
+                            debitLink = createJournalEntryLink(item.debit, item.journal_entry_id, 'text-blue-600 hover:text-blue-800', '#2563eb');
+                        }
+                        if (item.credit > 0) {
+                            creditLink = createJournalEntryLink(item.credit, item.journal_entry_id, 'text-purple-600 hover:text-purple-800', '#9333ea');
+                        }
+                    }
+                    
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.type || 'N/A'}</td>
+                        <td class="px-6 py-4 text-sm text-gray-900">${item.supplier_name || item.vendor_name || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.phone || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            }
+            
+            // Use backend-calculated totals to ensure consistency
+            const totalAmount = parseFloat(data.total_amount || 0);
+            const totalPaid = parseFloat(data.total_paid || 0);
+            const totalBalance = parseFloat(data.total_balance || 0);
+            const totalDebit = parseFloat(data.total_debit || 0);
+            const totalCredit = parseFloat(data.total_credit || 0);
+            
+            apTotalAmount.textContent = '$' + totalAmount.toFixed(2);
+            apTotalPaid.textContent = '$' + totalPaid.toFixed(2);
+            apTotalBalance.textContent = '$' + totalBalance.toFixed(2);
+            apTotalDebit.textContent = '$' + totalDebit.toFixed(2);
+            apTotalCredit.textContent = '$' + totalCredit.toFixed(2);
+        } else {
+            tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+    });
 }
 
 function showInventoryDetails(asOfDate) {
@@ -1252,6 +1336,7 @@ function searchCurrentLiabilities() {
 // Make all functions globally accessible
 window.showAccountsReceivable = showAccountsReceivable;
 window.showAccountsPayable = showAccountsPayable;
+window.showSupplierPayables = showSupplierPayables;
 window.showAccountTransactions = showAccountTransactions;
 window.showEquityDetails = showEquityDetails;
 window.showCurrentLiabilitiesDetails = showCurrentLiabilitiesDetails;
@@ -1341,6 +1426,17 @@ document.addEventListener('click', function(e) {
                         window.showAccountsPayable(apDate);
                     } else {
                         console.error('showAccountsPayable not available');
+                        alert('Function not available. Please refresh the page.');
+                    }
+                    return false;
+                    
+                case 'showSupplierPayables':
+                    const spDate = target.getAttribute('data-date');
+                    console.log('showSupplierPayables clicked, date:', spDate);
+                    if (typeof window.showSupplierPayables === 'function') {
+                        window.showSupplierPayables(spDate);
+                    } else {
+                        console.error('showSupplierPayables not available');
                         alert('Function not available. Please refresh the page.');
                     }
                     return false;

@@ -242,6 +242,8 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('purchases', [App\Http\Controllers\PharmacistController::class, 'purchases'])->name('purchases');
         Route::get('purchases/create', [App\Http\Controllers\PharmacistController::class, 'createPurchase'])->name('purchases.create');
         Route::post('purchases', [App\Http\Controllers\PharmacistController::class, 'storePurchase'])->name('purchases.store');
+        Route::get('purchases/template/download', [App\Http\Controllers\PharmacistController::class, 'downloadInventoryTemplate'])->name('purchases.template.download');
+        Route::post('purchases/upload', [App\Http\Controllers\PharmacistController::class, 'uploadInventoryExcel'])->name('purchases.upload');
         Route::get('purchases/{purchase}/view', [App\Http\Controllers\PharmacistController::class, 'viewPurchase'])->name('purchases.view');
         Route::get('purchases/{purchase}/edit', [App\Http\Controllers\PharmacistController::class, 'editPurchase'])->name('purchases.edit');
         Route::put('purchases/{purchase}', [App\Http\Controllers\PharmacistController::class, 'updatePurchase'])->name('purchases.update');
@@ -560,6 +562,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/balance-sheet/currency', [App\Http\Controllers\AccountingController::class, 'balanceSheetCurrency'])->name('balance-sheet.currency');
         Route::post('/accounts-receivable-details', [App\Http\Controllers\AccountingController::class, 'getAccountsReceivableDetails'])->name('accounts-receivable-details');
         Route::post('/accounts-payable-details', [App\Http\Controllers\AccountingController::class, 'getAccountsPayableDetails'])->name('accounts-payable-details');
+        Route::post('/supplier-payables-details', [App\Http\Controllers\AccountingController::class, 'getSupplierPayablesDetails'])->name('supplier-payables-details');
         Route::post('/account-transactions', [App\Http\Controllers\AccountingController::class, 'getAccountTransactions'])->name('account-transactions');
         Route::post('/inventory-details', [App\Http\Controllers\AccountingController::class, 'getInventoryDetails'])->name('inventory-details');
         Route::post('/equity-details', [App\Http\Controllers\AccountingController::class, 'getEquityDetails'])->name('equity-details');

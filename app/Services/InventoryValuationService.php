@@ -64,41 +64,78 @@ class InventoryValuationService
     /**
      * Calculate total inventory value using the selected method
      */
+    /**
+     * Calculate total inventory value using selected method
+     * 
+     * CRITICAL: Opening Stock is valued at original purchase cost (NOT through FIFO/LIFO)
+     * Only Purchased Stock uses FIFO/LIFO/Weighted Average methods
+     * 
+     * @param Carbon|null $asOfDate Date to calculate value as of (for historical reports)
+     * @return float Total inventory value
+     */
     public function calculateInventoryValue(?Carbon $asOfDate = null): float
     {
         $method = self::getValuationMethod();
         $asOfDate = $asOfDate ?? now();
 
-        return match($method) {
-            self::METHOD_FIFO => $this->calculateFIFO($asOfDate),
-            self::METHOD_LIFO => $this->calculateLIFO($asOfDate),
-            self::METHOD_WEIGHTED_AVERAGE => $this->calculateWeightedAverage($asOfDate),
-            self::METHOD_SPECIFIC_IDENTIFICATION => $this->calculateSpecificIdentification($asOfDate),
-            default => $this->calculateWeightedAverage($asOfDate),
+        // STEP 1: Calculate Opening Stock value at original purchase cost (NO FIFO/LIFO)
+        $openingStockValue = $this->calculateOpeningStockValue($asOfDate);
+
+        // STEP 2: Calculate Purchased Stock value using selected method (FIFO/LIFO/Weighted Average)
+        // Exclude opening stock from these calculations
+        $purchasedStockValue = match($method) {
+            self::METHOD_FIFO => $this->calculateFIFO($asOfDate, true), // true = exclude opening stock
+            self::METHOD_LIFO => $this->calculateLIFO($asOfDate, true), // true = exclude opening stock
+            self::METHOD_WEIGHTED_AVERAGE => $this->calculateWeightedAverage($asOfDate, true), // true = exclude opening stock
+            self::METHOD_SPECIFIC_IDENTIFICATION => $this->calculateSpecificIdentification($asOfDate, true), // true = exclude opening stock
+            default => $this->calculateWeightedAverage($asOfDate, true), // true = exclude opening stock
         };
+
+        // STEP 3: Total = Opening Stock (at cost) + Purchased Stock (using valuation method)
+        return $openingStockValue + $purchasedStockValue;
     }
 
     /**
-     * Weighted Average Cost (WAC) - Current default method
-     * Uses average_purchase_price or cost field
+     * Calculate ONLY purchased stock value (excluding opening stock)
+     * 
+     * This method is used for Balance Sheet display where only purchased stock should be shown
+     * 
+     * @param Carbon|null $asOfDate Date to calculate value as of (for historical reports)
+     * @return float Purchased stock value only (excluding opening stock)
      */
-    private function calculateWeightedAverage(?Carbon $asOfDate = null): float
+    public function calculatePurchasedStockValue(?Carbon $asOfDate = null): float
     {
-        return Medicine::where('stock_quantity', '>', 0)
-            ->get()
-            ->sum(function($medicine) {
-                $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                return $medicine->stock_quantity * $purchasePrice;
-            });
+        $method = self::getValuationMethod();
+        $asOfDate = $asOfDate ?? now();
+
+        // Calculate Purchased Stock value using selected method (FIFO/LIFO/Weighted Average)
+        // Exclude opening stock from these calculations
+        $purchasedStockValue = match($method) {
+            self::METHOD_FIFO => $this->calculateFIFO($asOfDate, true), // true = exclude opening stock
+            self::METHOD_LIFO => $this->calculateLIFO($asOfDate, true), // true = exclude opening stock
+            self::METHOD_WEIGHTED_AVERAGE => $this->calculateWeightedAverage($asOfDate, true), // true = exclude opening stock
+            self::METHOD_SPECIFIC_IDENTIFICATION => $this->calculateSpecificIdentification($asOfDate, true), // true = exclude opening stock
+            default => $this->calculateWeightedAverage($asOfDate, true), // true = exclude opening stock
+        };
+
+        return (float) $purchasedStockValue;
     }
 
     /**
-     * FIFO (First In, First Out)
-     * Assumes oldest purchases are sold first, values remaining stock at most recent purchase prices
+     * Calculate Opening Stock value at original purchase cost
+     * 
+     * CRITICAL: Opening Stock is ALWAYS valued at original purchase cost
+     * This does NOT use FIFO/LIFO - it's a direct cost calculation
+     * 
+     * @param Carbon|null $asOfDate
+     * @return float
      */
-    private function calculateFIFO(?Carbon $asOfDate = null): float
+    private function calculateOpeningStockValue(?Carbon $asOfDate = null): float
     {
+        $asOfDate = $asOfDate ?? now();
         $totalValue = 0;
+
+        // Get all medicines with stock
         $medicines = Medicine::where('stock_quantity', '>', 0)->get();
 
         foreach ($medicines as $medicine) {
@@ -108,9 +145,174 @@ class InventoryValuationService
                 continue;
             }
 
-            // Get all purchases ordered by date (oldest first)
-            $purchases = MedicinePurchase::where('medicine_id', $medicine->id)
+            // Get ONLY opening stock purchases for this medicine
+            $openingStockPurchases = MedicinePurchase::where('medicine_id', $medicine->id)
+                ->where('stock_type', 'opening')
                 ->where(function($query) use ($asOfDate) {
+                    if ($asOfDate) {
+                        $query->whereDate('purchase_date', '<=', $asOfDate)
+                              ->orWhereDate('created_at', '<=', $asOfDate);
+                    }
+                })
+                ->orderBy('purchase_date', 'asc')
+                ->orderBy('created_at', 'asc')
+                ->orderBy('id', 'asc')
+                ->get();
+
+            // Get all sales to track what was sold from opening stock
+            $sales = PharmacySale::where('medicine_id', $medicine->id)
+                ->where(function($query) use ($asOfDate) {
+                    if ($asOfDate) {
+                        $query->whereDate('sold_at', '<=', $asOfDate)
+                              ->orWhereDate('created_at', '<=', $asOfDate);
+                    }
+                })
+                ->orderBy('sold_at', 'asc')
+                ->orderBy('created_at', 'asc')
+                ->orderBy('id', 'asc')
+                ->get();
+
+            // Track opening stock batches
+            $openingStockQueue = [];
+            foreach ($openingStockPurchases as $purchase) {
+                $openingStockQueue[] = [
+                    'quantity' => $purchase->quantity,
+                    'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                    'date' => $purchase->purchase_date ?? $purchase->created_at,
+                ];
+            }
+
+            // If no opening stock purchases, skip
+            if ($openingStockPurchases->isEmpty()) {
+                continue;
+            }
+
+            // Deduct sales from opening stock batches (FIFO - oldest first)
+            // This tracks what opening stock remains, but we value it at original cost
+            foreach ($sales as $sale) {
+                $saleQuantity = $sale->quantity;
+                foreach ($openingStockQueue as $index => &$openingBatch) {
+                    if ($saleQuantity <= 0) break;
+                    if ($openingBatch['quantity'] <= 0) continue;
+
+                    $deducted = min($openingBatch['quantity'], $saleQuantity);
+                    $openingBatch['quantity'] -= $deducted;
+                    $saleQuantity -= $deducted;
+                }
+            }
+
+            // Calculate value of remaining opening stock at ORIGINAL purchase cost
+            // Under FIFO: Oldest sales consume opening stock first
+            // Remaining opening stock = What's left in opening stock batches (after sales deduction)
+            $openingStockValue = 0;
+            $remainingQtyToValue = $remainingQuantity;
+            
+            // Value remaining opening stock at original cost (oldest first)
+            // Only value up to what's actually remaining in the medicine
+            foreach ($openingStockQueue as $openingBatch) {
+                if ($remainingQtyToValue <= 0) break;
+                if ($openingBatch['quantity'] <= 0) continue;
+
+                // Use the remaining quantity from this batch (after sales deduction)
+                $used = min($openingBatch['quantity'], $remainingQtyToValue);
+                $openingStockValue += $used * $openingBatch['unit_cost']; // Original cost, NOT FIFO/LIFO
+                $remainingQtyToValue -= $used;
+            }
+
+            $totalValue += $openingStockValue;
+        }
+
+        return $totalValue;
+    }
+
+    /**
+     * Weighted Average Cost (WAC) - Current default method
+     * Uses average_purchase_price or cost field
+     * 
+     * @param Carbon|null $asOfDate
+     * @param bool $excludeOpeningStock If true, excludes opening stock from calculation
+     */
+    private function calculateWeightedAverage(?Carbon $asOfDate = null, bool $excludeOpeningStock = false): float
+    {
+        $medicines = Medicine::where('stock_quantity', '>', 0)->get();
+        
+        return $medicines->sum(function($medicine) use ($excludeOpeningStock, $asOfDate) {
+            if ($excludeOpeningStock) {
+                // Calculate only purchased stock quantity and value
+                $purchasedStockQty = $this->getPurchasedStockQuantity($medicine->id, $asOfDate);
+                $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+                return $purchasedStockQty * $purchasePrice;
+            } else {
+                // Original logic - includes all stock
+                $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+                return $medicine->stock_quantity * $purchasePrice;
+            }
+        });
+    }
+
+    /**
+     * FIFO (First In, First Out)
+     * Assumes oldest purchases are sold first, values remaining stock at most recent purchase prices
+     * 
+     * @param Carbon|null $asOfDate
+     * @param bool $excludeOpeningStock If true, excludes opening stock from calculation
+     */
+    private function calculateFIFO(?Carbon $asOfDate = null, bool $excludeOpeningStock = false): float
+    {
+        $totalValue = 0;
+        $medicines = Medicine::where('stock_quantity', '>', 0)->get();
+
+        foreach ($medicines as $medicine) {
+            $totalStockQuantity = $medicine->stock_quantity;
+            
+            if ($totalStockQuantity <= 0) {
+                continue;
+            }
+
+            // If excluding opening stock, calculate remaining purchased stock quantity
+            if ($excludeOpeningStock) {
+                // Get opening stock quantity
+                $openingStockQty = MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', 'opening')
+                    ->where(function($query) use ($asOfDate) {
+                        if ($asOfDate) {
+                            $query->whereDate('purchase_date', '<=', $asOfDate)
+                                  ->orWhereDate('created_at', '<=', $asOfDate);
+                        }
+                    })
+                    ->sum('quantity');
+                
+                // Get sales that consumed opening stock (simplified: assume FIFO, so oldest sales consume opening stock first)
+                $totalSales = PharmacySale::where('medicine_id', $medicine->id)
+                    ->where(function($query) use ($asOfDate) {
+                        if ($asOfDate) {
+                            $query->whereDate('sold_at', '<=', $asOfDate)
+                                  ->orWhereDate('created_at', '<=', $asOfDate);
+                        }
+                    })
+                    ->sum('quantity');
+                
+                // Remaining opening stock
+                $remainingOpeningStock = max(0, $openingStockQty - $totalSales);
+                
+                // Remaining purchased stock = Total stock - Remaining opening stock
+                $remainingQuantity = max(0, $totalStockQuantity - $remainingOpeningStock);
+            } else {
+                $remainingQuantity = $totalStockQuantity;
+            }
+            
+            if ($remainingQuantity <= 0) {
+                continue;
+            }
+
+            // Get purchases - exclude opening stock if flag is set
+            $purchasesQuery = MedicinePurchase::where('medicine_id', $medicine->id);
+            
+            if ($excludeOpeningStock) {
+                $purchasesQuery->where('stock_type', '!=', 'opening');
+            }
+            
+            $purchases = $purchasesQuery->where(function($query) use ($asOfDate) {
                     if ($asOfDate) {
                         $query->whereDate('purchase_date', '<=', $asOfDate)
                               ->orWhereDate('created_at', '<=', $asOfDate);
@@ -189,22 +391,66 @@ class InventoryValuationService
     /**
      * LIFO (Last In, First Out)
      * Assumes newest purchases are sold first, values remaining stock at oldest purchase prices
+     * 
+     * @param Carbon|null $asOfDate
+     * @param bool $excludeOpeningStock If true, excludes opening stock from calculation
      */
-    private function calculateLIFO(?Carbon $asOfDate = null): float
+    private function calculateLIFO(?Carbon $asOfDate = null, bool $excludeOpeningStock = false): float
     {
         $totalValue = 0;
         $medicines = Medicine::where('stock_quantity', '>', 0)->get();
 
         foreach ($medicines as $medicine) {
-            $remainingQuantity = $medicine->stock_quantity;
+            $totalStockQuantity = $medicine->stock_quantity;
+            
+            if ($totalStockQuantity <= 0) {
+                continue;
+            }
+
+            // If excluding opening stock, calculate remaining purchased stock quantity
+            if ($excludeOpeningStock) {
+                // Get opening stock quantity
+                $openingStockQty = MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', 'opening')
+                    ->where(function($query) use ($asOfDate) {
+                        if ($asOfDate) {
+                            $query->whereDate('purchase_date', '<=', $asOfDate)
+                                  ->orWhereDate('created_at', '<=', $asOfDate);
+                        }
+                    })
+                    ->sum('quantity');
+                
+                // Get sales that consumed opening stock (simplified: assume FIFO, so oldest sales consume opening stock first)
+                $totalSales = PharmacySale::where('medicine_id', $medicine->id)
+                    ->where(function($query) use ($asOfDate) {
+                        if ($asOfDate) {
+                            $query->whereDate('sold_at', '<=', $asOfDate)
+                                  ->orWhereDate('created_at', '<=', $asOfDate);
+                        }
+                    })
+                    ->sum('quantity');
+                
+                // Remaining opening stock
+                $remainingOpeningStock = max(0, $openingStockQty - $totalSales);
+                
+                // Remaining purchased stock = Total stock - Remaining opening stock
+                $remainingQuantity = max(0, $totalStockQuantity - $remainingOpeningStock);
+            } else {
+                $remainingQuantity = $totalStockQuantity;
+            }
             
             if ($remainingQuantity <= 0) {
                 continue;
             }
 
-            // Get all purchases ordered by date (newest first for LIFO)
-            $purchases = MedicinePurchase::where('medicine_id', $medicine->id)
-                ->where(function($query) use ($asOfDate) {
+            // Get purchases - exclude opening stock if flag is set
+            $purchasesQuery = MedicinePurchase::where('medicine_id', $medicine->id);
+            
+            if ($excludeOpeningStock) {
+                $purchasesQuery->where('stock_type', '!=', 'opening');
+            }
+            
+            $purchases = $purchasesQuery->where(function($query) use ($asOfDate) {
                     if ($asOfDate) {
                         $query->whereDate('purchase_date', '<=', $asOfDate)
                               ->orWhereDate('created_at', '<=', $asOfDate);
@@ -284,11 +530,76 @@ class InventoryValuationService
      * Uses actual purchase prices for each item (requires tracking individual items)
      * Falls back to weighted average if specific tracking not available
      */
-    private function calculateSpecificIdentification(?Carbon $asOfDate = null): float
+    /**
+     * Specific Identification method
+     * Since we don't track individual items, fall back to weighted average
+     * 
+     * @param Carbon|null $asOfDate
+     * @param bool $excludeOpeningStock If true, excludes opening stock from calculation
+     */
+    private function calculateSpecificIdentification(?Carbon $asOfDate = null, bool $excludeOpeningStock = false): float
     {
         // Since we don't track individual items, fall back to weighted average
         // In a real system with barcode/SN tracking, this would use actual purchase prices
-        return $this->calculateWeightedAverage($asOfDate);
+        return $this->calculateWeightedAverage($asOfDate, $excludeOpeningStock);
+    }
+
+    /**
+     * Get purchased stock quantity (excluding opening stock)
+     * 
+     * @param int $medicineId
+     * @param Carbon|null $asOfDate
+     * @return int
+     */
+    private function getPurchasedStockQuantity(int $medicineId, ?Carbon $asOfDate = null): int
+    {
+        $asOfDate = $asOfDate ?? now();
+        
+        // Get total purchased stock quantity
+        $purchasedQuantity = MedicinePurchase::where('medicine_id', $medicineId)
+            ->where('stock_type', '!=', 'opening')
+            ->where(function($query) use ($asOfDate) {
+                if ($asOfDate) {
+                    $query->whereDate('purchase_date', '<=', $asOfDate)
+                          ->orWhereDate('created_at', '<=', $asOfDate);
+                }
+            })
+            ->sum('quantity');
+
+        // Get total sold quantity
+        $soldQuantity = PharmacySale::where('medicine_id', $medicineId)
+            ->where(function($query) use ($asOfDate) {
+                if ($asOfDate) {
+                    $query->whereDate('sold_at', '<=', $asOfDate)
+                          ->orWhereDate('created_at', '<=', $asOfDate);
+                }
+            })
+            ->sum('quantity');
+
+        // Remaining purchased stock = Purchased - Sold
+        // Note: This is a simplified calculation. In reality, we'd need to track which purchases were sold
+        // For now, we'll use the medicine's total stock and subtract opening stock
+        $medicine = Medicine::find($medicineId);
+        if (!$medicine) {
+            return 0;
+        }
+
+        $totalStock = $medicine->stock_quantity;
+        
+        // Get opening stock quantity
+        $openingStockQty = MedicinePurchase::where('medicine_id', $medicineId)
+            ->where('stock_type', 'opening')
+            ->where(function($query) use ($asOfDate) {
+                if ($asOfDate) {
+                    $query->whereDate('purchase_date', '<=', $asOfDate)
+                          ->orWhereDate('created_at', '<=', $asOfDate);
+                }
+            })
+            ->sum('quantity');
+
+        // Purchased stock = Total stock - Opening stock
+        // This is approximate but works for weighted average
+        return max(0, $totalStock - $openingStockQty);
     }
 
     /**
