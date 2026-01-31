@@ -3373,7 +3373,20 @@ class PharmacistController extends Controller
             'status' => 'required|in:active,inactive',
         ]);
 
-        \App\Models\Supplier::create($validated);
+        $supplier = \App\Models\Supplier::create($validated);
+
+        // Return JSON response for AJAX requests (modal)
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => '✅ Supplier added successfully!',
+                'supplier' => [
+                    'id' => $supplier->id,
+                    'name' => $supplier->name,
+                    'company_name' => $supplier->company_name,
+                ]
+            ]);
+        }
 
         return redirect()->route('pharmacist.suppliers')
             ->with('success', '✅ Supplier added successfully!');
@@ -3942,18 +3955,23 @@ class PharmacistController extends Controller
             abort(403, 'Only Admins, Pharmacists, and Accountants can return purchases.');
         }
 
+        // Validate return_type first
         $validated = $request->validate([
             'return_type' => 'required|in:partial,full',
-            'return_quantity' => 'required|integer|min:1',
             'reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string|max:1000',
         ]);
 
-        // If full return, set quantity to available amount
+        // If full return, set quantity to available amount (don't require it in form)
         if ($validated['return_type'] === 'full') {
             $returnService = app(\App\Services\PurchaseReturnService::class);
             $availableToReturn = $returnService->getAvailableReturnQuantity($purchase);
             $validated['return_quantity'] = $availableToReturn;
+        } else {
+            // For partial return, validate return_quantity
+            $validated = array_merge($validated, $request->validate([
+                'return_quantity' => 'required|integer|min:1',
+            ]));
         }
 
         try {

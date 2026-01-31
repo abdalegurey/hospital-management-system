@@ -233,10 +233,14 @@ document.addEventListener('DOMContentLoaded', function() {
         if (fullRadio.checked) {
             // Full return: set quantity to maximum available
             quantityInput.value = maxQuantity;
-            quantityInput.disabled = true;
+            quantityInput.readOnly = true;
+            quantityInput.style.backgroundColor = '#f3f4f6';
+            quantityInput.style.cursor = 'not-allowed';
         } else {
             // Partial return: enable quantity input
-            quantityInput.disabled = false;
+            quantityInput.readOnly = false;
+            quantityInput.style.backgroundColor = '';
+            quantityInput.style.cursor = '';
             if (parseInt(quantityInput.value) > maxQuantity) {
                 quantityInput.value = maxQuantity;
             }

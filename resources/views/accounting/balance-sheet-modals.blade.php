@@ -105,11 +105,9 @@
                     <tr>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Supplier</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Company/Supplier</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Total Amount</th>
-                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Paid</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Balance</th>
@@ -117,14 +115,12 @@
                 </thead>
                 <tbody id="accountsPayableTableBody" class="bg-white divide-y divide-gray-200">
                     <tr>
-                        <td colspan="9" class="text-center py-4">Loading...</td>
+                        <td colspan="8" class="text-center py-4">Loading...</td>
                     </tr>
                 </tbody>
                 <tfoot class="bg-gray-50">
                     <tr>
                         <td colspan="5" class="px-6 py-3 text-right font-bold">Total:</td>
-                        <td id="apTotalAmount" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
-                        <td id="apTotalPaid" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                         <td id="apTotalDebit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                         <td id="apTotalCredit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                         <td id="apTotalBalance" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
@@ -217,6 +213,7 @@
         </div>
         <div class="mb-4">
             <p class="text-sm text-gray-600">Current Balance: <span id="atCurrentBalance" class="font-semibold">$0.00</span></p>
+            <p class="text-xs text-gray-500 mt-1" id="atBalanceFormula"></p>
         </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">

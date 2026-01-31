@@ -297,23 +297,28 @@
                     </button>
                     
                     <div id="expense-section" class="ml-6 mt-2 space-y-2">
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'General Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>General Expenses</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['expenses'], 2) }}</span>
+                        <div>
+                            <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                                 onclick="showAccountDetails('Expense', 'General Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                                <span class="font-semibold">General Expenses</span>
+                                <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['expenses'], 2) }}</span>
+                            </div>
+                            @if(isset($incomeStatement['operating_expenses']['breakdown']['expense_details']) && count($incomeStatement['operating_expenses']['breakdown']['expense_details']) > 0)
+                            <div class="ml-4 mt-1 space-y-1">
+                                @foreach($incomeStatement['operating_expenses']['breakdown']['expense_details'] as $expense)
+                                <div class="flex justify-between text-sm text-gray-600 px-2 py-0.5">
+                                    <span class="truncate" title="{{ $expense['description'] }}">{{ Str::limit($expense['description'], 40) }}</span>
+                                    <span class="font-mono text-xs">-${{ number_format($expense['amount'], 2) }}</span>
+                                </div>
+                                @endforeach
+                            </div>
+                            @endif
                         </div>
                         @if($incomeStatement['operating_expenses']['breakdown']['salaries'] > 0)
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Expense', 'Salaries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
                             <span>Salaries & Wages</span>
                             <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['salaries'], 2) }}</span>
-                        </div>
-                        @endif
-                        @if($incomeStatement['operating_expenses']['breakdown']['supplier_payments'] > 0)
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'Supplier Payments', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Supplier Payments</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['supplier_payments'], 2) }}</span>
                         </div>
                         @endif
                         @if($incomeStatement['operating_expenses']['depreciation'] > 0)
@@ -324,10 +329,22 @@
                         </div>
                         @endif
                         @if($incomeStatement['operating_expenses']['breakdown']['other'] > 0)
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'Other Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                            <span>Other Expenses</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['other'], 2) }}</span>
+                        <div>
+                            <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                                 onclick="showAccountDetails('Expense', 'Other Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                                <span class="font-semibold">Other Expenses</span>
+                                <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['other'], 2) }}</span>
+                            </div>
+                            @if(isset($incomeStatement['operating_expenses']['breakdown']['other_expense_details']) && count($incomeStatement['operating_expenses']['breakdown']['other_expense_details']) > 0)
+                            <div class="ml-4 mt-1 space-y-1">
+                                @foreach($incomeStatement['operating_expenses']['breakdown']['other_expense_details'] as $expense)
+                                <div class="flex justify-between text-sm text-gray-600 px-2 py-0.5">
+                                    <span class="truncate" title="{{ $expense['description'] }}">{{ Str::limit($expense['description'], 40) }}</span>
+                                    <span class="font-mono text-xs">-${{ number_format($expense['amount'], 2) }}</span>
+                                </div>
+                                @endforeach
+                            </div>
+                            @endif
                         </div>
                         @endif
                     </div>
@@ -586,10 +603,26 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                         
                         const row = document.createElement('tr');
                         row.className = 'hover:bg-gray-50';
+                        
+                        // Make reference clickable if it's a journal entry
+                        let referenceCell = transaction.reference || 'N/A';
+                        if (transaction.journal_entry_id && transaction.reference) {
+                            // Check if reference looks like a journal entry (JE/YYYY/MM/NNNN format)
+                            const jePattern = /^JE\/\d{4}\/\d{2}\/\d+$/;
+                            if (jePattern.test(transaction.reference) || transaction.reference.includes('Journal:')) {
+                                referenceCell = `<a href="#" 
+                                    data-journal-entry-id="${transaction.journal_entry_id}" 
+                                    class="text-blue-600 hover:text-blue-800 underline cursor-pointer"
+                                    onclick="event.preventDefault(); if(typeof window.showJournalEntryDetails === 'function') { window.showJournalEntryDetails(${transaction.journal_entry_id}); } return false;">
+                                    ${transaction.reference}
+                                </a>`;
+                            }
+                        }
+                        
                         row.innerHTML = `
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.date || 'N/A'}</td>
                             <td class="px-6 py-4 text-sm text-gray-900">${transaction.description || 'N/A'}</td>
-                            <td class="px-6 py-4 text-sm text-gray-500">${transaction.reference || 'N/A'}</td>
+                            <td class="px-6 py-4 text-sm text-gray-500">${referenceCell}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.debit > 0 ? 'text-red-600' : ''}">${transaction.journal_entry_id && transaction.debit > 0 ? createJournalEntryLink(transaction.debit, transaction.journal_entry_id, 'text-red-600 hover:text-red-800', '#dc2626') : (transaction.debit > 0 ? '$' + parseFloat(transaction.debit).toFixed(2) : '-')}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono ${transaction.credit > 0 ? 'text-green-600' : ''}">${transaction.journal_entry_id && transaction.credit > 0 ? createJournalEntryLink(transaction.credit, transaction.journal_entry_id, 'text-green-600 hover:text-green-800', '#16a34a') : (transaction.credit > 0 ? '$' + parseFloat(transaction.credit).toFixed(2) : '-')}</td>
                         `;
@@ -673,7 +706,6 @@ function showJournalEntryDetails(journalEntryId) {
     .then(data => {
         if (data.success && data.journal_entry) {
             const entry = data.journal_entry;
-            title.textContent = entry.entry_number;
             
             // Render the journal entry in the same format as the show page
             let itemsHtml = '';

@@ -351,10 +351,12 @@ class AccountingController extends Controller
         // Current Assets - Cash and Cash Equivalents
         // Include accounts with account_type that are cash-related (Bank and Cash, or old types for backward compatibility)
         // ACCOUNTING RULE: Only show accounts with non-zero balances
+        // CRITICAL: Exclude Liability accounts (like Payable accounts) even if they have account_type = 'Other'
         $allCashAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', '!=', 'Liability') // Exclude liability accounts
             ->where(function($query) {
                 $query->where('account_type', 'Bank and Cash')
-                      ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other', 'Current Assets']);
+                      ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other']);
             })
             ->get();
         
@@ -365,6 +367,9 @@ class AccountingController extends Controller
         
         $allCashAccounts = $allCashAccounts->filter(function($account) {
             // Filter out accounts with zero balance (accounting rule: don't display $0.00 accounts)
+            if (stripos($account->account_name ?? '', 'inventory') !== false) {
+                return false;
+            }
             return abs($account->current_balance) > 0.01;
         });
         
@@ -536,80 +541,77 @@ class AccountingController extends Controller
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
-        // CRITICAL: Inventory Valuation should ONLY show purchased stock value (NOT opening stock)
-        // Use Inventory Valuation Service to calculate ONLY purchased stock value
+        // Inventory should reflect remaining stock at cost (opening + purchased), reduced by sales
         $valuationService = new \App\Services\InventoryValuationService();
-        
-        // Calculate ONLY purchased stock value (exclude opening stock)
-        $purchasedStockValue = (float) $valuationService->calculatePurchasedStockValue($asOfDateTime);
-        
-        // Ensure inventory value is properly cast to float
-        $purchasedStockValue = round($purchasedStockValue, 2);
+        $totalInventoryValue = (float) $valuationService->calculateInventoryValue($asOfDateTime);
+        $totalInventoryValue = round($totalInventoryValue, 2);
 
-        // Determine if there is any purchased stock as of date (opening stock only should not display line item)
-        // Show Inventory line ONLY if there is purchased stock remaining on hand
-        // Check directly for purchased stock items (stock_type = 'purchased')
+        // Show inventory line if inventory remains and (opening stock + sales exist) or purchased stock exists
+        $openingStockExists = \App\Models\MedicinePurchase::where('stock_type', 'opening')
+            ->where(function($query) use ($asOfDateTime) {
+                $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                      ->orWhereDate('created_at', '<=', $asOfDateTime);
+            })
+            ->exists();
+
+        $hasSales = \Schema::hasTable('pharmacy_sales') && \App\Models\PharmacySale::where(function($query) use ($asOfDateTime) {
+            $query->whereDate('sold_at', '<=', $asOfDateTime)
+                  ->orWhereDate('created_at', '<=', $asOfDateTime);
+        })->exists();
+
         $hasPurchasedStock = \App\Models\MedicinePurchase::where('stock_type', 'purchased')
             ->where(function($query) use ($asOfDateTime) {
                 $query->whereDate('purchase_date', '<=', $asOfDateTime)
                       ->orWhereDate('created_at', '<=', $asOfDateTime);
             })
-            ->whereHas('medicine', function($query) {
-                $query->where('stock_quantity', '>', 0);
-            })
             ->exists();
 
-        // Check if any purchased stock has remaining quantity after sales
-        $showInventoryLine = false;
-        if ($hasPurchasedStock && $purchasedStockValue > 0.01) {
-            $medicinesWithStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->get(['id', 'stock_quantity']);
-            foreach ($medicinesWithStock as $medicine) {
-                // Check if this medicine has any purchased stock
-                $purchasedStockQty = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
-                    ->where('stock_type', 'purchased')
-                    ->where(function($query) use ($asOfDateTime) {
-                        $query->whereDate('purchase_date', '<=', $asOfDateTime)
-                              ->orWhereDate('created_at', '<=', $asOfDateTime);
-                    })
-                    ->sum('quantity');
-                
-                if ($purchasedStockQty > 0.01) {
-                    // Check if there's remaining purchased stock after sales
-                    $openingStockQty = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
-                        ->where('stock_type', 'opening')
-                        ->where(function($query) use ($asOfDateTime) {
-                            $query->whereDate('purchase_date', '<=', $asOfDateTime)
-                                  ->orWhereDate('created_at', '<=', $asOfDateTime);
-                        })
-                        ->sum('quantity');
-                    
-                    $salesQty = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
-                        ->where(function($query) use ($asOfDateTime) {
-                            $query->whereDate('sold_at', '<=', $asOfDateTime)
-                                  ->orWhereDate('created_at', '<=', $asOfDateTime);
-                        })
-                        ->sum('quantity');
-                    
-                    // Remaining opening stock (FIFO: sales consume opening stock first)
-                    $remainingOpening = max(0, $openingStockQty - min($salesQty, $openingStockQty));
-                    
-                    // Remaining purchased stock = Total stock - Remaining opening stock
-                    $remainingPurchased = max(0, $medicine->stock_quantity - $remainingOpening);
-                    
-                    if ($remainingPurchased > 0.01) {
-                        $showInventoryLine = true;
-                        break;
-                    }
-                }
+        $showInventoryLine = $totalInventoryValue > 0.01 && ($hasPurchasedStock || ($openingStockExists && $hasSales));
+        $inventoryValue = $showInventoryLine ? $totalInventoryValue : 0;
+
+        // Keep Inventory Valuation account balance in sync with remaining stock value
+        $inventoryAccount = \App\Models\FinancialAccount::where('account_category', 'Asset')
+            ->where(function($query) {
+                $query->where('account_name', 'like', '%Inventory Valuation%')
+                      ->orWhere('account_name', 'like', '%Inventory Asset%')
+                      ->orWhere('account_name', 'like', '%Inventory%');
+            })
+            ->first();
+        if ($inventoryAccount) {
+            $newBalance = round($inventoryValue, 2);
+            if (abs((float) $inventoryAccount->current_balance - $newBalance) > 0.01) {
+                $inventoryAccount->update(['current_balance' => $newBalance]);
             }
         }
 
-        // CRITICAL: Inventory Valuation should ONLY show purchased stock value (NOT opening stock)
-        // If there is NO purchased stock (only opening stock), set inventory value to $0
-        if (!$hasPurchasedStock || !$showInventoryLine) {
-            $inventoryValue = 0; // Set to 0 when only opening stock exists or no purchased stock remaining
-        } else {
-            $inventoryValue = $purchasedStockValue; // Use ONLY purchased stock value
+        // Keep Inventory Valuation account balance in sync with remaining stock value
+        $inventoryAccount = \App\Models\FinancialAccount::where('account_category', 'Asset')
+            ->where(function($query) {
+                $query->where('account_name', 'like', '%Inventory Valuation%')
+                      ->orWhere('account_name', 'like', '%Inventory Asset%')
+                      ->orWhere('account_name', 'like', '%Inventory%');
+            })
+            ->first();
+        if ($inventoryAccount) {
+            $newBalance = round($inventoryValue, 2);
+            if (abs((float) $inventoryAccount->current_balance - $newBalance) > 0.01) {
+                $inventoryAccount->update(['current_balance' => $newBalance]);
+            }
+        }
+
+        // Keep Inventory Valuation account balance in sync with remaining stock value
+        $inventoryAccount = \App\Models\FinancialAccount::where('account_category', 'Asset')
+            ->where(function($query) {
+                $query->where('account_name', 'like', '%Inventory Valuation%')
+                      ->orWhere('account_name', 'like', '%Inventory Asset%')
+                      ->orWhere('account_name', 'like', '%Inventory%');
+            })
+            ->first();
+        if ($inventoryAccount) {
+            $newBalance = round($inventoryValue, 2);
+            if (abs((float) $inventoryAccount->current_balance - $newBalance) > 0.01) {
+                $inventoryAccount->update(['current_balance' => $newBalance]);
+            }
         }
         
         // Prepayments - ACCOUNTING RULE: Prepayments are current assets representing payments made in advance
@@ -1252,10 +1254,12 @@ class AccountingController extends Controller
 
         // ===== ASSETS =====
         // ACCOUNTING RULE: Only show accounts with non-zero balances
+        // CRITICAL: Exclude Liability accounts (like Payable accounts) even if they have account_type = 'Other'
         $allCashAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', '!=', 'Liability') // Exclude liability accounts
             ->where(function($query) {
                 $query->where('account_type', 'Bank and Cash')
-                      ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other', 'Current Assets']);
+                      ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other']);
             })
             ->get();
         
@@ -1264,6 +1268,9 @@ class AccountingController extends Controller
         }
         
         $allCashAccounts = $allCashAccounts->filter(function($account) {
+            if (stripos($account->account_name ?? '', 'inventory') !== false) {
+                return false;
+            }
             return abs($account->current_balance) > 0.01;
         });
         $totalCash = $allCashAccounts->sum('current_balance');
@@ -1289,81 +1296,32 @@ class AccountingController extends Controller
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
-        // CRITICAL: Inventory Valuation should ONLY show purchased stock value (NOT opening stock)
-        // Use Inventory Valuation Service to calculate ONLY purchased stock value
+        // Inventory should reflect remaining stock at cost (opening + purchased), reduced by sales
         $valuationService = new \App\Services\InventoryValuationService();
-        
-        // Calculate ONLY purchased stock value (exclude opening stock)
-        $purchasedStockValue = (float) $valuationService->calculatePurchasedStockValue($asOfDateTime);
-        
-        // Ensure inventory value is properly cast to float
-        $purchasedStockValue = round($purchasedStockValue, 2);
+        $totalInventoryValue = (float) $valuationService->calculateInventoryValue($asOfDateTime);
+        $totalInventoryValue = round($totalInventoryValue, 2);
 
-        // Determine if there is any purchased stock as of date (opening stock only should not display line item)
-        // Show Inventory line ONLY if there is purchased stock remaining on hand
-        // Check directly for purchased stock items (stock_type = 'purchased')
+        $openingStockExists = \App\Models\MedicinePurchase::where('stock_type', 'opening')
+            ->where(function($query) use ($asOfDateTime) {
+                $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                      ->orWhereDate('created_at', '<=', $asOfDateTime);
+            })
+            ->exists();
+
+        $hasSales = \Schema::hasTable('pharmacy_sales') && \App\Models\PharmacySale::where(function($query) use ($asOfDateTime) {
+            $query->whereDate('sold_at', '<=', $asOfDateTime)
+                  ->orWhereDate('created_at', '<=', $asOfDateTime);
+        })->exists();
+
         $hasPurchasedStock = \App\Models\MedicinePurchase::where('stock_type', 'purchased')
             ->where(function($query) use ($asOfDateTime) {
                 $query->whereDate('purchase_date', '<=', $asOfDateTime)
                       ->orWhereDate('created_at', '<=', $asOfDateTime);
             })
-            ->whereHas('medicine', function($query) {
-                $query->where('stock_quantity', '>', 0);
-            })
             ->exists();
 
-        // Check if any purchased stock has remaining quantity after sales
-        $showInventoryLine = false;
-        if ($hasPurchasedStock && $purchasedStockValue > 0.01) {
-            $medicinesWithStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->get(['id', 'stock_quantity']);
-            foreach ($medicinesWithStock as $medicine) {
-                // Check if this medicine has any purchased stock
-                $purchasedStockQty = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
-                    ->where('stock_type', 'purchased')
-                    ->where(function($query) use ($asOfDateTime) {
-                        $query->whereDate('purchase_date', '<=', $asOfDateTime)
-                              ->orWhereDate('created_at', '<=', $asOfDateTime);
-                    })
-                    ->sum('quantity');
-                
-                if ($purchasedStockQty > 0.01) {
-                    // Check if there's remaining purchased stock after sales
-                    $openingStockQty = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
-                        ->where('stock_type', 'opening')
-                        ->where(function($query) use ($asOfDateTime) {
-                            $query->whereDate('purchase_date', '<=', $asOfDateTime)
-                                  ->orWhereDate('created_at', '<=', $asOfDateTime);
-                        })
-                        ->sum('quantity');
-                    
-                    $salesQty = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
-                        ->where(function($query) use ($asOfDateTime) {
-                            $query->whereDate('sold_at', '<=', $asOfDateTime)
-                                  ->orWhereDate('created_at', '<=', $asOfDateTime);
-                        })
-                        ->sum('quantity');
-                    
-                    // Remaining opening stock (FIFO: sales consume opening stock first)
-                    $remainingOpening = max(0, $openingStockQty - min($salesQty, $openingStockQty));
-                    
-                    // Remaining purchased stock = Total stock - Remaining opening stock
-                    $remainingPurchased = max(0, $medicine->stock_quantity - $remainingOpening);
-                    
-                    if ($remainingPurchased > 0.01) {
-                        $showInventoryLine = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        // CRITICAL: Inventory Valuation should ONLY show purchased stock value (NOT opening stock)
-        // If there is NO purchased stock (only opening stock), set inventory value to $0
-        if (!$hasPurchasedStock || !$showInventoryLine) {
-            $inventoryValue = 0; // Set to 0 when only opening stock exists or no purchased stock remaining
-        } else {
-            $inventoryValue = $purchasedStockValue; // Use ONLY purchased stock value
-        }
+        $showInventoryLine = $totalInventoryValue > 0.01 && ($hasPurchasedStock || ($openingStockExists && $hasSales));
+        $inventoryValue = $showInventoryLine ? $totalInventoryValue : 0;
         
         // Prepayments - ACCOUNTING RULE: Prepayments are current assets
         $prepaymentAccounts = \App\Models\FinancialAccount::where('status', 'active')
@@ -2358,12 +2316,23 @@ class AccountingController extends Controller
                 && $transaction->account->account_category === 'Expense';
         });
         
+        // Get individual expense details for display
+        $generalExpenseDetails = $generalExpenses->map(function($transaction) {
+            return [
+                'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                'description' => $transaction->description ?? 'Expense',
+                'amount' => floatval($transaction->amount ?? 0),
+                'reference' => $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
+            ];
+        })->sortByDesc('date')->values();
+        
         $expenseBreakdown = [
             'expenses' => $generalExpenses->sum('amount'),
             'journal_entries' => $journalExpenseAmount,
             'salaries' => 0,
             'supplier_payments' => 0,
             'other' => 0,
+            'expense_details' => $generalExpenseDetails, // Add individual expense details
         ];
         
         // Salary payments
@@ -2374,17 +2343,89 @@ class AccountingController extends Controller
                 ->sum('amount');
         }
         
-        // Supplier payments
-        if (\Schema::hasTable('supplier_payments')) {
-            $expenseBreakdown['supplier_payments'] = \App\Models\SupplierPayment::whereBetween('payment_date', [$startDateTime, $endDateTime])
-                ->sum('amount');
-        }
+        // Supplier payments - REMOVED from display (not shown as separate line item)
+        // Note: Supplier payments are still excluded from "Other Expenses" calculation below
         
         // Other expenses = All expense transactions (excluding General Expenses, Salaries, Supplier Payments) + Journal Entry expenses
         // Journal entries affecting expense accounts should be included in "Other Expenses"
         // Note: $expenseTransactions already only includes transactions on expense accounts, so no double-counting
-        $otherExpenseTransactions = $expenseTransactions->sum('amount') - $expenseBreakdown['expenses'] - $expenseBreakdown['salaries'] - $expenseBreakdown['supplier_payments'];
+        // Exclude supplier payments from calculation
+        $supplierPaymentAmount = 0;
+        if (\Schema::hasTable('supplier_payments')) {
+            $supplierPaymentAmount = \App\Models\SupplierPayment::whereBetween('payment_date', [$startDateTime, $endDateTime])
+                ->sum('amount');
+        }
+        $otherExpenseTransactions = $expenseTransactions->sum('amount') - $expenseBreakdown['expenses'] - $expenseBreakdown['salaries'] - $supplierPaymentAmount;
         $expenseBreakdown['other'] = max(0, $otherExpenseTransactions) + $journalExpenseAmount; // Use max(0, ...) to prevent negative values
+        $expenseBreakdown['supplier_payments'] = 0; // Set to 0 so it doesn't appear in breakdown
+        
+        // Get Other Expenses details (excluding General Expenses, Salaries, Supplier Payments)
+        $otherExpenseTransactionsList = $expenseTransactions->filter(function($transaction) use ($expenseBreakdown, $supplierPaymentAmount) {
+            // Exclude General Expenses
+            if ($transaction->source_type === 'App\\Models\\Expense') {
+                return false;
+            }
+            // Exclude supplier payments
+            if ($transaction->source_type === 'App\\Models\\SupplierPayment') {
+                return false;
+            }
+            // Exclude salaries
+            $description = strtolower($transaction->description ?? '');
+            if (stripos($description, 'salary') !== false) {
+                return false;
+            }
+            return true;
+        });
+        
+        // Get journal entry expenses for Other Expenses
+        $otherExpenseDetails = [];
+        foreach ($journalEntries as $journalEntry) {
+            foreach ($journalEntry->items as $item) {
+                $account = $item->account;
+                if (!$account) {
+                    continue;
+                }
+                
+                $isEquityAccount = in_array($account->account_category, ['Equity']) 
+                    || stripos($account->account_type, 'equity') !== false
+                    || stripos($account->account_type, 'capital') !== false
+                    || stripos($account->account_type, 'withdraw') !== false
+                    || stripos($account->account_type, 'drawing') !== false;
+                
+                $isExpenseAccount = !$isEquityAccount && (
+                    in_array($account->account_category, ['Expense', 'Cost of Sales']) 
+                    || stripos($account->account_type, 'expense') !== false
+                    || stripos($account->account_type, 'cost') !== false
+                );
+                
+                if ($isExpenseAccount && $item->debit > 0) {
+                    $otherExpenseDetails[] = [
+                        'date' => $journalEntry->accounting_date->format('Y-m-d'),
+                        'description' => $item->label . ($item->partner ? ' - ' . $item->partner : '') . ' (Journal: ' . $journalEntry->entry_number . ')',
+                        'amount' => floatval($item->debit),
+                        'reference' => $journalEntry->entry_number,
+                        'journal_entry_id' => $journalEntry->id,
+                    ];
+                }
+            }
+        }
+        
+        // Add regular other expense transactions
+        foreach ($otherExpenseTransactionsList as $transaction) {
+            $otherExpenseDetails[] = [
+                'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                'description' => $transaction->description ?? 'Other Expense',
+                'amount' => floatval($transaction->amount ?? 0),
+                'reference' => $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
+            ];
+        }
+        
+        // Sort by date descending
+        usort($otherExpenseDetails, function($a, $b) {
+            return strcmp($b['date'], $a['date']);
+        });
+        
+        $expenseBreakdown['other_expense_details'] = $otherExpenseDetails; // Add other expense details
         
         // ===== DEPRECIATION =====
         $depreciation = 0;
@@ -3068,7 +3109,24 @@ class AccountingController extends Controller
                     
                     // Also exclude Salaries and Supplier Payments by checking description or source
                     $otherExpenses = $otherExpenses->filter(function($transaction) {
-                        // You can add more specific filters here if needed
+                        // Exclude supplier payments
+                        if ($transaction->source_type === 'App\\Models\\SupplierPayment') {
+                            return false;
+                        }
+                        
+                        // Exclude transactions with supplier payment descriptions
+                        $description = strtolower($transaction->description ?? '');
+                        if (stripos($description, 'payment to supplier') !== false || 
+                            stripos($description, 'supplier payment') !== false) {
+                            return false;
+                        }
+                        
+                        // Exclude salary payments
+                        if ($transaction->source_type === 'App\\Models\\Finance' && 
+                            stripos($description, 'salary') !== false) {
+                            return false;
+                        }
+                        
                         return true;
                     });
                     
@@ -3117,6 +3175,7 @@ class AccountingController extends Controller
                                     'debit' => floatval($item->debit),
                                     'credit' => 0,
                                     'reference' => $journalEntry->entry_number,
+                                    'journal_entry_id' => $journalEntry->id, // Add journal entry ID for clickable links
                                 ];
                             }
                         }
@@ -3935,6 +3994,131 @@ class AccountingController extends Controller
 
         $transactions = $transactions->merge($ledgerLines);
 
+        // Build a quick lookup to avoid duplicate rows across sources
+        $existingKeys = $transactions->map(function($t) {
+            $date = $t['date'] ?? '';
+            $description = $t['description'] ?? '';
+            $reference = $t['reference'] ?? '';
+            $debit = number_format((float) ($t['debit'] ?? 0), 2, '.', '');
+            $credit = number_format((float) ($t['credit'] ?? 0), 2, '.', '');
+            return $date . '|' . $debit . '|' . $credit . '|' . $description . '|' . $reference;
+        })->flip();
+
+        // Include AccountingLedger entries (old system) for this account by account_name
+        if (\Schema::hasTable('accounting_ledger')) {
+            $ledgerQuery = \App\Models\AccountingLedger::whereDate('entry_date', '<=', $asOfDateTime);
+
+            // Inventory accounts may use different names across legacy ledger entries
+            if (stripos($account->account_name ?? '', 'Inventory') !== false) {
+                $ledgerQuery->where('account_name', 'like', '%Inventory%');
+            } else {
+                $ledgerQuery->where('account_name', $account->account_name);
+            }
+
+            $ledgerEntries = $ledgerQuery
+                ->whereDate('entry_date', '<=', $asOfDateTime)
+                ->with('createdBy')
+                ->orderBy('entry_date', 'desc')
+                ->orderBy('id', 'desc')
+                ->get()
+                ->map(function($entry) {
+                    $debit = 0;
+                    $credit = 0;
+                    $entryDate = $entry->entry_date ? Carbon::parse($entry->entry_date)->format('Y-m-d') : now()->format('Y-m-d');
+                    
+                    if ($entry->entry_type === 'Debit') {
+                        $debit = (float) $entry->amount;
+                    } else {
+                        $credit = (float) $entry->amount;
+                    }
+                    
+                    return [
+                        'date' => $entryDate,
+                        'type' => $entry->reference_type ? class_basename($entry->reference_type) : 'Ledger',
+                        'description' => $entry->description ?? 'Ledger Entry',
+                        'reference' => $entry->reference_id ? ($entry->reference_type ? class_basename($entry->reference_type) . '-' . $entry->reference_id : 'LEDGER-' . $entry->id) : 'LEDGER-' . $entry->id,
+                        'debit' => $debit,
+                        'credit' => $credit,
+                        'balance' => $entry->balance ?? 0,
+                        'created_by' => $entry->createdBy->name ?? 'System',
+                        'journal_entry_id' => null,
+                    ];
+                })
+                ->filter(function($entry) use ($existingKeys) {
+                    // Skip old ledger entries that mirror JournalEntry-based postings
+                    if (!empty($entry['type']) && $entry['type'] === 'JournalEntry') {
+                        return false;
+                    }
+                    $key = $entry['date'] . '|' .
+                        number_format((float) $entry['debit'], 2, '.', '') . '|' .
+                        number_format((float) $entry['credit'], 2, '.', '') . '|' .
+                        ($entry['description'] ?? '') . '|' .
+                        ($entry['reference'] ?? '');
+                    return !$existingKeys->has($key);
+                });
+            
+            $transactions = $transactions->merge($ledgerEntries);
+        }
+
+        // Include purchased stock entries (no accounting entries are created for purchases)
+        if (stripos($account->account_name ?? '', 'inventory') !== false) {
+            $existingKeys = $transactions->map(function($t) {
+                $date = $t['date'] ?? '';
+                $description = $t['description'] ?? '';
+                $reference = $t['reference'] ?? '';
+                $debit = number_format((float) ($t['debit'] ?? 0), 2, '.', '');
+                $credit = number_format((float) ($t['credit'] ?? 0), 2, '.', '');
+                return $date . '|' . $debit . '|' . $credit . '|' . $description . '|' . $reference;
+            })->flip();
+
+            $purchaseEntries = \App\Models\MedicinePurchase::where('stock_type', 'purchased')
+                ->where(function($query) use ($asOfDateTime) {
+                    $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                          ->orWhereDate('created_at', '<=', $asOfDateTime);
+                })
+                ->with(['medicine', 'addedBy'])
+                ->orderBy('purchase_date', 'desc')
+                ->orderBy('id', 'desc')
+                ->get()
+                ->map(function($purchase) {
+                    $amount = (float) ($purchase->net_cost ?? $purchase->total_cost ?? 0);
+                    if ($amount <= 0 && $purchase->purchase_price && $purchase->quantity) {
+                        $amount = (float) $purchase->purchase_price * (float) $purchase->quantity;
+                    }
+
+                    $date = $purchase->purchase_date ?? $purchase->created_at ?? now();
+                    $entryDate = $date ? Carbon::parse($date)->format('Y-m-d') : now()->format('Y-m-d');
+                    $reference = $purchase->invoice_number ?: 'PUR-' . $purchase->id;
+                    $medicineName = $purchase->medicine->name ?? 'Medicine';
+                    $description = "Inventory purchase: {$medicineName} (Qty: {$purchase->quantity})";
+
+                    return [
+                        'date' => $entryDate,
+                        'type' => 'Purchase',
+                        'description' => $description,
+                        'reference' => $reference,
+                        'debit' => round($amount, 2),
+                        'credit' => 0,
+                        'balance' => 0,
+                        'created_by' => $purchase->addedBy->name ?? 'System',
+                        'journal_entry_id' => null,
+                    ];
+                })
+                ->filter(function($entry) use ($existingKeys) {
+                    if (empty($entry['debit']) || $entry['debit'] <= 0) {
+                        return false;
+                    }
+                    $key = $entry['date'] . '|' .
+                        number_format((float) $entry['debit'], 2, '.', '') . '|' .
+                        number_format((float) $entry['credit'], 2, '.', '') . '|' .
+                        ($entry['description'] ?? '') . '|' .
+                        ($entry['reference'] ?? '');
+                    return !$existingKeys->has($key);
+                });
+
+            $transactions = $transactions->merge($purchaseEntries);
+        }
+
         // Include non-ledger financial transactions (legacy/modules)
         $legacyTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $accountId)
             ->whereDate('transaction_date', '<=', $asOfDateTime)
@@ -4044,6 +4228,7 @@ class AccountingController extends Controller
         return response()->json([
             'success' => true,
             'account_name' => $account->account_name,
+            'account_category' => $account->account_category,
             'transactions' => $transactions,
             'current_balance' => $displayBalance,
             'breakdown' => $breakdown,
@@ -4055,113 +4240,45 @@ class AccountingController extends Controller
      */
     public function getInventoryDetails(Request $request)
     {
-        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
-        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
-        
-        // Use Inventory Valuation Service to calculate inventory value using purchase cost
-        $valuationService = new \App\Services\InventoryValuationService();
-        
-        // Get all medicines with stock
-        $medicines = \App\Models\Medicine::where('stock_quantity', '>', 0)
-            ->with('category')
-            ->orderBy('name')
-            ->get();
-        
-        // Calculate total inventory value using the service (this is the accurate total from balance sheet)
-        $totalInventoryValue = $valuationService->calculateInventoryValue($asOfDateTime);
-        
-        // Get valuation method
-        $method = \App\Services\InventoryValuationService::getValuationMethod();
-        
-        // For each medicine, calculate its actual inventory value using the EXACT same logic as the service
-        $inventory = [];
-        $calculatedTotal = 0;
-        
-        foreach ($medicines as $medicine) {
-            $remainingQuantity = $medicine->stock_quantity;
+        try {
+            $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+            $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
             
-            if ($remainingQuantity <= 0) {
-                continue;
-            }
+            // Use Inventory Valuation Service to calculate inventory value using purchase cost
+            $valuationService = new \App\Services\InventoryValuationService();
             
-            $medicineValue = 0;
-            $purchasePrice = 0;
-            $openingStockValue = 0;
-            $remainingOpeningStockQty = 0;
-            $remainingPurchasedQty = $remainingQuantity;
-            
-            // Opening Stock (always at original cost, no FIFO/LIFO)
-            $openingStockPurchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
-                ->where('stock_type', 'opening')
-                ->where(function($query) use ($asOfDateTime) {
-                    $query->whereDate('purchase_date', '<=', $asOfDateTime)
-                          ->orWhere(function($q) use ($asOfDateTime) {
-                              $q->whereNull('purchase_date')
-                                ->where('created_at', '<=', $asOfDateTime);
-                          });
-                })
-                ->orderBy('purchase_date', 'asc')
-                ->orderBy('created_at', 'asc')
-                ->orderBy('id', 'asc')
+            // Get all medicines with stock
+            $medicines = \App\Models\Medicine::where('stock_quantity', '>', 0)
+                ->with('category')
+                ->orderBy('name')
                 ->get();
             
-            if ($openingStockPurchases->isNotEmpty()) {
-                $openingSales = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
-                    ->where(function($query) use ($asOfDateTime) {
-                        $query->whereDate('sold_at', '<=', $asOfDateTime)
-                              ->orWhere(function($q) use ($asOfDateTime) {
-                                  $q->whereNull('sold_at')
-                                    ->where('created_at', '<=', $asOfDateTime);
-                              });
-                    })
-                    ->orderBy('sold_at', 'asc')
-                    ->orderBy('created_at', 'asc')
-                    ->orderBy('id', 'asc')
-                    ->get();
-                
-                $openingQueue = [];
-                foreach ($openingStockPurchases as $purchase) {
-                    $openingQueue[] = [
-                        'quantity' => $purchase->quantity,
-                        'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
-                    ];
-                }
-                
-                // Deduct sales from opening stock (FIFO)
-                foreach ($openingSales as $sale) {
-                    $saleQty = $sale->quantity;
-                    foreach ($openingQueue as $index => &$batch) {
-                        if ($saleQty <= 0) break;
-                        if ($batch['quantity'] <= 0) continue;
-                        
-                        $deducted = min($batch['quantity'], $saleQty);
-                        $batch['quantity'] -= $deducted;
-                        $saleQty -= $deducted;
-                    }
-                }
-                
-                $remainingOpeningStockQty = collect($openingQueue)->sum('quantity');
-                $remainingOpeningStockQty = min($remainingOpeningStockQty, $remainingQuantity);
-                $remainingPurchasedQty = max(0, $remainingQuantity - $remainingOpeningStockQty);
-                
-                $qtyToValue = $remainingOpeningStockQty;
-                foreach ($openingQueue as $batch) {
-                    if ($qtyToValue <= 0) break;
-                    if ($batch['quantity'] <= 0) continue;
-                    
-                    $used = min($batch['quantity'], $qtyToValue);
-                    $openingStockValue += $used * $batch['unit_cost']; // Original cost only
-                    $qtyToValue -= $used;
-                }
-            }
+            // Calculate total inventory value using the service (this is the accurate total from balance sheet)
+            $totalInventoryValue = $valuationService->calculateInventoryValue($asOfDateTime);
             
-            // Purchased Stock (FIFO/LIFO/Weighted Average)
-            if ($method === \App\Services\InventoryValuationService::METHOD_WEIGHTED_AVERAGE) {
-                $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                $medicineValue = $openingStockValue + ($remainingPurchasedQty * $purchasePrice);
-            } elseif ($method === \App\Services\InventoryValuationService::METHOD_FIFO) {
-                $purchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
-                    ->where('stock_type', '!=', 'opening')
+            // Get valuation method
+            $method = \App\Services\InventoryValuationService::getValuationMethod();
+            
+            // For each medicine, calculate its actual inventory value using the EXACT same logic as the service
+            $inventory = [];
+            $calculatedTotal = 0;
+            
+            foreach ($medicines as $medicine) {
+                $remainingQuantity = $medicine->stock_quantity;
+                
+                if ($remainingQuantity <= 0) {
+                    continue;
+                }
+                
+                $medicineValue = 0;
+                $purchasePrice = 0;
+                $openingStockValue = 0;
+                $remainingOpeningStockQty = 0;
+                $remainingPurchasedQty = $remainingQuantity;
+                
+                // Opening Stock (always at original cost, no FIFO/LIFO)
+                $openingStockPurchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', 'opening')
                     ->where(function($query) use ($asOfDateTime) {
                         $query->whereDate('purchase_date', '<=', $asOfDateTime)
                               ->orWhere(function($q) use ($asOfDateTime) {
@@ -4174,7 +4291,8 @@ class AccountingController extends Controller
                     ->orderBy('id', 'asc')
                     ->get();
                 
-                $sales = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
+                if ($openingStockPurchases->isNotEmpty()) {
+                    $openingSales = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
                     ->where(function($query) use ($asOfDateTime) {
                         $query->whereDate('sold_at', '<=', $asOfDateTime)
                               ->orWhere(function($q) use ($asOfDateTime) {
@@ -4182,52 +4300,53 @@ class AccountingController extends Controller
                                     ->where('created_at', '<=', $asOfDateTime);
                               });
                     })
-                    ->orderBy('sold_at', 'asc')
-                    ->orderBy('created_at', 'asc')
-                    ->orderBy('id', 'asc')
-                    ->get();
-                
-                $purchaseQueue = [];
-                foreach ($purchases as $purchase) {
-                    $purchaseQueue[] = [
-                        'quantity' => $purchase->quantity,
-                        'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
-                    ];
-                }
-                
-                // Deduct sales from purchased stock queue (FIFO)
-                foreach ($sales as $sale) {
-                    $saleQuantity = $sale->quantity;
-                    foreach ($purchaseQueue as $index => &$purchase) {
-                        if ($saleQuantity <= 0) break;
-                        if ($purchase['quantity'] <= 0) continue;
+                        ->orderBy('sold_at', 'asc')
+                        ->orderBy('created_at', 'asc')
+                        ->orderBy('id', 'asc')
+                        ->get();
+                    
+                    $openingQueue = [];
+                    foreach ($openingStockPurchases as $purchase) {
+                        $openingQueue[] = [
+                            'quantity' => $purchase->quantity,
+                            'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                        ];
+                    }
+                    
+                    // Deduct sales from opening stock (FIFO)
+                    foreach ($openingSales as $sale) {
+                        $saleQty = $sale->quantity;
+                        foreach ($openingQueue as $index => &$batch) {
+                            if ($saleQty <= 0) break;
+                            if ($batch['quantity'] <= 0) continue;
+                            
+                            $deducted = min($batch['quantity'], $saleQty);
+                            $batch['quantity'] -= $deducted;
+                            $saleQty -= $deducted;
+                        }
+                    }
+                    
+                    $remainingOpeningStockQty = collect($openingQueue)->sum('quantity');
+                    $remainingOpeningStockQty = min($remainingOpeningStockQty, $remainingQuantity);
+                    $remainingPurchasedQty = max(0, $remainingQuantity - $remainingOpeningStockQty);
+                    
+                    $qtyToValue = $remainingOpeningStockQty;
+                    foreach ($openingQueue as $batch) {
+                        if ($qtyToValue <= 0) break;
+                        if ($batch['quantity'] <= 0) continue;
                         
-                        $deducted = min($purchase['quantity'], $saleQuantity);
-                        $purchase['quantity'] -= $deducted;
-                        $saleQuantity -= $deducted;
+                        $used = min($batch['quantity'], $qtyToValue);
+                        $openingStockValue += $used * $batch['unit_cost']; // Original cost only
+                        $qtyToValue -= $used;
                     }
                 }
                 
-                $remainingQty = $remainingPurchasedQty;
-                $reversedQueue = array_reverse($purchaseQueue);
-                $purchasedValue = 0;
-                foreach ($reversedQueue as $purchase) {
-                    if ($remainingQty <= 0) break;
-                    if ($purchase['quantity'] <= 0) continue;
-                    
-                    $used = min($purchase['quantity'], $remainingQty);
-                    $purchasedValue += $used * $purchase['unit_cost'];
-                    $remainingQty -= $used;
-                }
-                
-                if ($remainingQty > 0) {
-                    $avgPrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                    $purchasedValue += $remainingQty * $avgPrice;
-                }
-                
-                $medicineValue = $openingStockValue + $purchasedValue;
-            } else { // LIFO
-                $purchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                // Purchased Stock (FIFO/LIFO/Weighted Average)
+                if ($method === \App\Services\InventoryValuationService::METHOD_WEIGHTED_AVERAGE) {
+                    $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+                    $medicineValue = $openingStockValue + ($remainingPurchasedQty * $purchasePrice);
+                } elseif ($method === \App\Services\InventoryValuationService::METHOD_FIFO) {
+                    $purchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
                     ->where('stock_type', '!=', 'opening')
                     ->where(function($query) use ($asOfDateTime) {
                         $query->whereDate('purchase_date', '<=', $asOfDateTime)
@@ -4236,12 +4355,12 @@ class AccountingController extends Controller
                                     ->where('created_at', '<=', $asOfDateTime);
                               });
                     })
-                    ->orderBy('purchase_date', 'desc')
-                    ->orderBy('created_at', 'desc')
-                    ->orderBy('id', 'desc')
-                    ->get();
-                
-                $sales = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
+                        ->orderBy('purchase_date', 'asc')
+                        ->orderBy('created_at', 'asc')
+                        ->orderBy('id', 'asc')
+                        ->get();
+                    
+                    $sales = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
                     ->where(function($query) use ($asOfDateTime) {
                         $query->whereDate('sold_at', '<=', $asOfDateTime)
                               ->orWhere(function($q) use ($asOfDateTime) {
@@ -4249,99 +4368,181 @@ class AccountingController extends Controller
                                     ->where('created_at', '<=', $asOfDateTime);
                               });
                     })
-                    ->orderBy('sold_at', 'desc')
-                    ->orderBy('created_at', 'desc')
-                    ->orderBy('id', 'desc')
-                    ->get();
-                
-                $purchaseStack = [];
-                foreach ($purchases as $purchase) {
-                    $purchaseStack[] = [
-                        'quantity' => $purchase->quantity,
-                        'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
-                    ];
-                }
-                
-                // Deduct sales from purchased stock stack (LIFO)
-                foreach ($sales as $sale) {
-                    $saleQuantity = $sale->quantity;
-                    foreach ($purchaseStack as $index => &$purchase) {
-                        if ($saleQuantity <= 0) break;
+                        ->orderBy('sold_at', 'asc')
+                        ->orderBy('created_at', 'asc')
+                        ->orderBy('id', 'asc')
+                        ->get();
+                    
+                    $purchaseQueue = [];
+                    foreach ($purchases as $purchase) {
+                        $purchaseQueue[] = [
+                            'quantity' => $purchase->quantity,
+                            'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                        ];
+                    }
+                    
+                    // Deduct sales from purchased stock queue (FIFO)
+                    foreach ($sales as $sale) {
+                        $saleQuantity = $sale->quantity;
+                        foreach ($purchaseQueue as $index => &$purchase) {
+                            if ($saleQuantity <= 0) break;
+                            if ($purchase['quantity'] <= 0) continue;
+                            
+                            $deducted = min($purchase['quantity'], $saleQuantity);
+                            $purchase['quantity'] -= $deducted;
+                            $saleQuantity -= $deducted;
+                        }
+                    }
+                    
+                    $remainingQty = $remainingPurchasedQty;
+                    $reversedQueue = array_reverse($purchaseQueue);
+                    $purchasedValue = 0;
+                    foreach ($reversedQueue as $purchase) {
+                        if ($remainingQty <= 0) break;
                         if ($purchase['quantity'] <= 0) continue;
                         
-                        $deducted = min($purchase['quantity'], $saleQuantity);
-                        $purchase['quantity'] -= $deducted;
-                        $saleQuantity -= $deducted;
+                        $used = min($purchase['quantity'], $remainingQty);
+                        $purchasedValue += $used * $purchase['unit_cost'];
+                        $remainingQty -= $used;
+                    }
+                    
+                    if ($remainingQty > 0) {
+                        $avgPrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+                        $purchasedValue += $remainingQty * $avgPrice;
+                    }
+                    
+                    $medicineValue = $openingStockValue + $purchasedValue;
+                } else { // LIFO
+                    $purchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', '!=', 'opening')
+                    ->where(function($query) use ($asOfDateTime) {
+                        $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                              ->orWhere(function($q) use ($asOfDateTime) {
+                                  $q->whereNull('purchase_date')
+                                    ->where('created_at', '<=', $asOfDateTime);
+                              });
+                    })
+                        ->orderBy('purchase_date', 'desc')
+                        ->orderBy('created_at', 'desc')
+                        ->orderBy('id', 'desc')
+                        ->get();
+                    
+                    $sales = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
+                        ->where(function($query) use ($asOfDateTime) {
+                            $query->whereDate('sold_at', '<=', $asOfDateTime)
+                                  ->orWhere(function($q) use ($asOfDateTime) {
+                                      $q->whereNull('sold_at')
+                                        ->where('created_at', '<=', $asOfDateTime);
+                                  });
+                        })
+                        ->orderBy('sold_at', 'desc')
+                        ->orderBy('created_at', 'desc')
+                        ->orderBy('id', 'desc')
+                        ->get();
+                    
+                    $purchaseStack = [];
+                    foreach ($purchases as $purchase) {
+                        $purchaseStack[] = [
+                            'quantity' => $purchase->quantity,
+                            'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                        ];
+                    }
+                    
+                    // Deduct sales from purchased stock stack (LIFO)
+                    foreach ($sales as $sale) {
+                        $saleQuantity = $sale->quantity;
+                        foreach ($purchaseStack as $index => &$purchase) {
+                            if ($saleQuantity <= 0) break;
+                            if ($purchase['quantity'] <= 0) continue;
+                            
+                            $deducted = min($purchase['quantity'], $saleQuantity);
+                            $purchase['quantity'] -= $deducted;
+                            $saleQuantity -= $deducted;
+                        }
+                    }
+                    
+                    $remainingQty = $remainingPurchasedQty;
+                    $reversedStack = array_reverse($purchaseStack);
+                    $purchasedValue = 0;
+                    foreach ($reversedStack as $purchase) {
+                        if ($remainingQty <= 0) break;
+                        if ($purchase['quantity'] <= 0) continue;
+                        
+                        $used = min($purchase['quantity'], $remainingQty);
+                        $purchasedValue += $used * $purchase['unit_cost'];
+                        $remainingQty -= $used;
+                    }
+                    
+                    if ($remainingQty > 0) {
+                        $avgPrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+                        $purchasedValue += $remainingQty * $avgPrice;
+                    }
+                    
+                    $medicineValue = $openingStockValue + $purchasedValue;
+                }
+                
+                // Calculate average purchase price for display
+                if ($remainingQuantity > 0 && $medicineValue > 0) {
+                    $purchasePrice = $medicineValue / $remainingQuantity;
+                }
+                
+                // Fallback if no value calculated
+                if ($medicineValue == 0 && $purchasePrice == 0) {
+                    $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+                    if ($purchasePrice > 0) {
+                        $medicineValue = $remainingQuantity * $purchasePrice;
                     }
                 }
                 
-                $remainingQty = $remainingPurchasedQty;
-                $reversedStack = array_reverse($purchaseStack);
-                $purchasedValue = 0;
-                foreach ($reversedStack as $purchase) {
-                    if ($remainingQty <= 0) break;
-                    if ($purchase['quantity'] <= 0) continue;
-                    
-                    $used = min($purchase['quantity'], $remainingQty);
-                    $purchasedValue += $used * $purchase['unit_cost'];
-                    $remainingQty -= $used;
-                }
+                $calculatedTotal += $medicineValue;
                 
-                if ($remainingQty > 0) {
-                    $avgPrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                    $purchasedValue += $remainingQty * $avgPrice;
-                }
+                // Calculate debit/credit for Inventory (Asset)
+                // Inventory is an asset: Current value = Debit, Credit = 0 (for current inventory display)
+                $debit = round($medicineValue, 2); // Inventory asset value
+                $credit = 0; // No credit for current inventory (sales would credit inventory, but we show current stock)
                 
-                $medicineValue = $openingStockValue + $purchasedValue;
+                $inventory[] = [
+                    'name' => $medicine->name ?? 'Unknown',
+                    'category' => ($medicine->category && $medicine->category->name) ? $medicine->category->name : 'N/A',
+                    'quantity' => $remainingQuantity,
+                    'purchase_price' => round($purchasePrice, 4), // Purchase cost per unit
+                    'selling_price' => $medicine->selling_price ?? $medicine->unit_price ?? 0, // For reference only
+                    'total_value' => round($medicineValue, 2), // Actual calculated value using valuation method
+                    'debit' => $debit,
+                    'credit' => $credit,
+                ];
             }
             
-            // Calculate average purchase price for display
-            if ($remainingQuantity > 0 && $medicineValue > 0) {
-                $purchasePrice = $medicineValue / $remainingQuantity;
-            }
+            // Use the service total (which matches balance sheet exactly)
+            $finalTotal = round($totalInventoryValue, 2);
             
-            // Fallback if no value calculated
-            if ($medicineValue == 0 && $purchasePrice == 0) {
-                $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                if ($purchasePrice > 0) {
-                    $medicineValue = $remainingQuantity * $purchasePrice;
-                }
-            }
+            // Calculate totals for debit/credit
+            $totalDebit = collect($inventory)->sum('debit');
+            $totalCredit = collect($inventory)->sum('credit');
             
-            $calculatedTotal += $medicineValue;
+            return response()->json([
+                'success' => true,
+                'inventory' => $inventory,
+                'total_value' => $finalTotal, // Use service calculation (matches balance sheet exactly)
+                'calculated_sum' => round($calculatedTotal, 2), // Sum of individual items for verification
+                'total_debit' => $totalDebit,
+                'total_credit' => $totalCredit,
+            ]);
+        } catch (\Exception $e) {
+            \Log::error('Error in getInventoryDetails: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+                'request' => $request->all(),
+            ]);
             
-            // Calculate debit/credit for Inventory (Asset)
-            // Inventory is an asset: Current value = Debit, Credit = 0 (for current inventory display)
-            $debit = round($medicineValue, 2); // Inventory asset value
-            $credit = 0; // No credit for current inventory (sales would credit inventory, but we show current stock)
-            
-            $inventory[] = [
-                'name' => $medicine->name,
-                'category' => $medicine->category->name ?? 'N/A',
-                'quantity' => $remainingQuantity,
-                'purchase_price' => round($purchasePrice, 4), // Purchase cost per unit
-                'selling_price' => $medicine->selling_price ?? $medicine->unit_price ?? 0, // For reference only
-                'total_value' => round($medicineValue, 2), // Actual calculated value using valuation method
-                'debit' => $debit,
-                'credit' => $credit,
-            ];
+            return response()->json([
+                'success' => false,
+                'message' => 'Error loading inventory: ' . $e->getMessage(),
+                'inventory' => [],
+                'total_value' => 0,
+                'total_debit' => 0,
+                'total_credit' => 0,
+            ], 500);
         }
-        
-        // Use the service total (which matches balance sheet exactly)
-        $finalTotal = round($totalInventoryValue, 2);
-        
-        // Calculate totals for debit/credit
-        $totalDebit = collect($inventory)->sum('debit');
-        $totalCredit = collect($inventory)->sum('credit');
-        
-        return response()->json([
-            'success' => true,
-            'inventory' => $inventory,
-            'total_value' => $finalTotal, // Use service calculation (matches balance sheet exactly)
-            'calculated_sum' => round($calculatedTotal, 2), // Sum of individual items for verification
-            'total_debit' => $totalDebit,
-            'total_credit' => $totalCredit,
-        ]);
     }
 
     /**

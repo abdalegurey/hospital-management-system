@@ -104,6 +104,21 @@ class FinancialAccountController extends Controller
             $account->update(['current_balance' => 0]);
         }
 
+        // Return JSON response for AJAX requests (modal)
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => '✅ Financial account created successfully!',
+                'account' => [
+                    'id' => $account->id,
+                    'account_name' => $account->account_name,
+                    'account_number' => $account->account_number,
+                    'account_type' => $account->account_type,
+                    'account_category' => $account->account_category,
+                ]
+            ]);
+        }
+
         return redirect()->route('financial-accounts.show', $account)
             ->with('success', '✅ Financial account created successfully!');
     }

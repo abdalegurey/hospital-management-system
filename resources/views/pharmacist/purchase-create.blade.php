@@ -359,15 +359,21 @@
                     <label class="block text-sm font-medium text-gray-700 mb-2">
                         Supplier <span class="text-red-500" id="supplier_required">*</span>
                     </label>
-                    <select name="supplier_id" id="supplier_id"
-                            class="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('supplier_id') border-red-500 @enderror">
-                        <option value="">-- Select Supplier --</option>
-                        @foreach($suppliers as $supplier)
-                            <option value="{{ $supplier->id }}" {{ old('supplier_id') == $supplier->id ? 'selected' : '' }}>
-                                {{ $supplier->name }}{{ $supplier->company_name ? ' - ' . $supplier->company_name : '' }}
-                            </option>
-                        @endforeach
-                    </select>
+                    <div class="flex gap-2">
+                        <select name="supplier_id" id="supplier_id"
+                                class="flex-1 px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('supplier_id') border-red-500 @enderror">
+                            <option value="">-- Select Supplier --</option>
+                            @foreach($suppliers as $supplier)
+                                <option value="{{ $supplier->id }}" {{ old('supplier_id') == $supplier->id ? 'selected' : '' }}>
+                                    {{ $supplier->name }}{{ $supplier->company_name ? ' - ' . $supplier->company_name : '' }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <button type="button" onclick="openCreateSupplierModal()" 
+                                class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg shadow transition flex items-center whitespace-nowrap">
+                            <i class="fas fa-plus mr-2"></i>Create
+                        </button>
+                    </div>
                     @error('supplier_id')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
@@ -523,6 +529,124 @@
                 </button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- Create Supplier Modal -->
+<div id="createSupplierModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
+    <div class="relative top-20 mx-auto p-5 border w-11/12 md:w-3/4 lg:w-2/3 shadow-lg rounded-md bg-white">
+        <div class="mt-3">
+            <!-- Modal Header -->
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-2xl font-bold text-gray-900">
+                    <i class="fas fa-plus-circle mr-2 text-green-600"></i>Create New Supplier
+                </h3>
+                <button type="button" onclick="closeCreateSupplierModal()" 
+                        class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times text-2xl"></i>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <form id="createSupplierForm" onsubmit="submitCreateSupplier(event)">
+                @csrf
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Name -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Supplier Name <span class="text-red-500">*</span>
+                        </label>
+                        <input type="text" name="name" id="supplier_name" required
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                        <p class="text-xs text-red-500 mt-1 hidden" id="supplier_name_error"></p>
+                    </div>
+
+                    <!-- Company Name -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Company Name</label>
+                        <input type="text" name="company_name" id="supplier_company_name"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <!-- Email -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Email</label>
+                        <input type="email" name="email" id="supplier_email"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                        <p class="text-xs text-red-500 mt-1 hidden" id="supplier_email_error"></p>
+                    </div>
+
+                    <!-- Phone -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Phone</label>
+                        <input type="text" name="phone" id="supplier_phone"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <!-- Address -->
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Address</label>
+                        <textarea name="address" id="supplier_address" rows="2"
+                                  class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"></textarea>
+                    </div>
+
+                    <!-- City -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">City</label>
+                        <input type="text" name="city" id="supplier_city"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <!-- Country -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Country</label>
+                        <input type="text" name="country" id="supplier_country"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <!-- Status -->
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Status <span class="text-red-500">*</span>
+                        </label>
+                        <select name="status" id="supplier_status" required
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                            <option value="active" selected>Active</option>
+                            <option value="inactive">Inactive</option>
+                        </select>
+                    </div>
+
+                    <!-- Notes -->
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Notes</label>
+                        <textarea name="notes" id="supplier_notes" rows="3"
+                                  class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"></textarea>
+                    </div>
+                </div>
+
+                <!-- Error Messages -->
+                <div id="supplier_form_errors" class="hidden mt-4 bg-red-50 border border-red-200 rounded-lg p-3">
+                    <p class="text-sm text-red-700"></p>
+                </div>
+
+                <!-- Success Message -->
+                <div id="supplier_form_success" class="hidden mt-4 bg-green-50 border border-green-200 rounded-lg p-3">
+                    <p class="text-sm text-green-700"></p>
+                </div>
+
+                <!-- Modal Footer -->
+                <div class="flex items-center justify-end gap-4 mt-6 pt-4 border-t border-gray-200">
+                    <button type="button" onclick="closeCreateSupplierModal()" 
+                            class="px-6 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition">
+                        Cancel
+                    </button>
+                    <button type="submit" id="submitSupplierBtn"
+                            class="bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-2 rounded-lg shadow-lg transition">
+                        <i class="fas fa-save mr-2"></i>Save Supplier
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 
@@ -740,6 +864,112 @@
     // Calculate on page load if values exist
     calculateTotal();
     updateDiscountCalculation();
+    
+    // Create Supplier Modal Functions
+    function openCreateSupplierModal() {
+        document.getElementById('createSupplierModal').classList.remove('hidden');
+        document.getElementById('createSupplierForm').reset();
+        document.getElementById('supplier_form_errors').classList.add('hidden');
+        document.getElementById('supplier_form_success').classList.add('hidden');
+        document.getElementById('supplier_name_error').classList.add('hidden');
+        document.getElementById('supplier_email_error').classList.add('hidden');
+    }
+    
+    function closeCreateSupplierModal() {
+        document.getElementById('createSupplierModal').classList.add('hidden');
+        document.getElementById('createSupplierForm').reset();
+        document.getElementById('supplier_form_errors').classList.add('hidden');
+        document.getElementById('supplier_form_success').classList.add('hidden');
+    }
+    
+    function submitCreateSupplier(event) {
+        event.preventDefault();
+        
+        // Hide previous errors
+        document.getElementById('supplier_form_errors').classList.add('hidden');
+        document.getElementById('supplier_form_success').classList.add('hidden');
+        document.getElementById('supplier_name_error').classList.add('hidden');
+        document.getElementById('supplier_email_error').classList.add('hidden');
+        
+        // Disable submit button
+        const submitBtn = document.getElementById('submitSupplierBtn');
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Saving...';
+        
+        // Get form data
+        const formData = new FormData(document.getElementById('createSupplierForm'));
+        
+        // Submit via AJAX
+        fetch('{{ route("pharmacist.suppliers.store") }}', {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'Accept': 'application/json'
+            },
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success || data.message) {
+                // Show success message
+                const successDiv = document.getElementById('supplier_form_success');
+                successDiv.classList.remove('hidden');
+                successDiv.querySelector('p').textContent = data.message || 'Supplier created successfully!';
+                
+                // Add new supplier to dropdown
+                const supplierSelect = document.getElementById('supplier_id');
+                const newOption = document.createElement('option');
+                newOption.value = data.supplier.id;
+                newOption.textContent = data.supplier.name + (data.supplier.company_name ? ' - ' + data.supplier.company_name : '');
+                newOption.selected = true;
+                supplierSelect.appendChild(newOption);
+                
+                // Close modal after 1.5 seconds
+                setTimeout(() => {
+                    closeCreateSupplierModal();
+                }, 1500);
+            } else {
+                // Show errors
+                const errorDiv = document.getElementById('supplier_form_errors');
+                errorDiv.classList.remove('hidden');
+                
+                if (data.errors) {
+                    let errorMessages = [];
+                    if (data.errors.name) {
+                        document.getElementById('supplier_name_error').textContent = data.errors.name[0];
+                        document.getElementById('supplier_name_error').classList.remove('hidden');
+                        errorMessages.push('Name: ' + data.errors.name[0]);
+                    }
+                    if (data.errors.email) {
+                        document.getElementById('supplier_email_error').textContent = data.errors.email[0];
+                        document.getElementById('supplier_email_error').classList.remove('hidden');
+                        errorMessages.push('Email: ' + data.errors.email[0]);
+                    }
+                    errorDiv.querySelector('p').textContent = errorMessages.join(', ');
+                } else {
+                    errorDiv.querySelector('p').textContent = data.message || 'An error occurred while creating the supplier.';
+                }
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            const errorDiv = document.getElementById('supplier_form_errors');
+            errorDiv.classList.remove('hidden');
+            errorDiv.querySelector('p').textContent = 'An error occurred while creating the supplier. Please try again.';
+        })
+        .finally(() => {
+            // Re-enable submit button
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i class="fas fa-save mr-2"></i>Save Supplier';
+        });
+    }
+    
+    // Close modal when clicking outside
+    document.getElementById('createSupplierModal').addEventListener('click', function(e) {
+        if (e.target === this) {
+            closeCreateSupplierModal();
+        }
+    });
     
     // Form validation before submit - Wait for DOM to be ready
     document.addEventListener('DOMContentLoaded', function() {

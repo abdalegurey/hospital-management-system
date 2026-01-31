@@ -72,6 +72,31 @@ class PayableInvoiceController extends Controller
         }
 
         $invoices = $query->paginate(20);
+        
+        // Load destination accounts for each invoice from accounting transactions (optimized)
+        $invoiceIds = $invoices->pluck('id');
+        $transactions = \App\Models\AccountingTransaction::where('source_type', PayableInvoice::class)
+            ->whereIn('source_id', $invoiceIds)
+            ->where('status', 'posted')
+            ->with(['lines.account' => function($query) {
+                $query->where('account_category', 'Asset');
+            }])
+            ->get()
+            ->keyBy('source_id');
+        
+        foreach ($invoices as $invoice) {
+            $transaction = $transactions->get($invoice->id);
+            if ($transaction) {
+                // Get the destination account (the asset account that was debited)
+                $destinationLine = $transaction->lines->first(function($line) {
+                    return $line->debit > 0 && $line->account && $line->account->account_category === 'Asset';
+                });
+                
+                if ($destinationLine && $destinationLine->account) {
+                    $invoice->destination_account = $destinationLine->account;
+                }
+            }
+        }
 
         // Summary statistics - calculate from all invoices, not filtered
         // Ensure remaining_balance is calculated correctly

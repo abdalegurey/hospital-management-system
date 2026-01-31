@@ -73,10 +73,50 @@ class PayablePaymentService
 
             // CRITICAL ACCOUNTING FIX: Paying a payable is NOT an expense
             // It is a LIABILITY REDUCTION: Debit Accounts Payable, Credit Cash/Bank
-            // Transaction type: 'liability_payment' (not 'expense')
+            // We need to create a double-entry journal entry to properly reduce the liability account
+            
+            // Get the liability account (Accounts Payable) for this invoice
+            // The liability account name is: "{Company Name} (Payable)"
+            $liabilityAccountName = $invoice->company_supplier_name . ' (Payable)';
+            $liabilityAccount = FinancialAccount::where('account_name', $liabilityAccountName)
+                ->where('account_category', 'Liability')
+                ->first();
+            
+            if (!$liabilityAccount) {
+                throw new \Exception('Liability account not found for this invoice. Please contact support.');
+            }
+
+            // Create double-entry journal entry using DoubleEntryAccountingService
+            // Debit: Liability Account (reduces Accounts Payable)
+            // Credit: Cash/Bank Account (reduces cash)
+            $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
+            
+            $journalEntry = $accountingService->createJournalEntry(
+                [
+                    [
+                        'account_id' => $liabilityAccount->id,
+                        'debit' => $paymentAmount,
+                        'credit' => 0,
+                        'description' => 'Payable Payment - Liability Reduction',
+                    ],
+                    [
+                        'account_id' => $accountId,
+                        'debit' => 0,
+                        'credit' => $paymentAmount,
+                        'description' => 'Payable Payment - Cash/Bank',
+                    ],
+                ],
+                'Payable Payment: ' . $invoice->invoice_number . ' - ' . $invoice->company_supplier_name,
+                'PAY-PMT-' . ($invoice->invoice_number ?? $invoice->id),
+                PayablePayment::class,
+                $payment->id,
+                $paymentDate
+            );
+            
+            // Also create legacy FinancialTransaction for backward compatibility
             FinancialTransaction::create([
                 'financial_account_id' => $accountId,
-                'transaction_type' => 'liability_payment', // Changed from 'expense' - this is liability reduction
+                'transaction_type' => 'liability_payment',
                 'amount' => $paymentAmount,
                 'previous_balance' => $balanceBefore,
                 'new_balance' => $balanceAfter,
@@ -88,6 +128,10 @@ class PayablePaymentService
                 'transaction_date' => $paymentDate,
                 'status' => 'completed',
             ]);
+            
+            // Recalculate balances for both accounts
+            $liabilityAccount->recalculateBalance();
+            $account->recalculateBalance();
 
             DB::commit();
 

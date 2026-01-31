@@ -35,7 +35,7 @@
 
         <!-- Payment Form -->
         <div class="bg-white rounded-lg shadow p-6">
-            <form method="POST" action="{{ route('payable-invoices.record-payment', $payableInvoice) }}">
+            <form method="POST" action="{{ route('payable-invoices.payment.record', $payableInvoice) }}">
                 @csrf
 
                 <div class="space-y-6">

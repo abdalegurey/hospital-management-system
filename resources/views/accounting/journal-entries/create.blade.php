@@ -110,6 +110,156 @@
     </div>
 </div>
 
+<!-- Create Account Modal -->
+<div id="createAccountModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
+    <div class="relative top-10 mx-auto p-5 border w-11/12 md:w-3/4 lg:w-2/3 shadow-lg rounded-md bg-white max-h-[90vh] overflow-y-auto">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-2xl font-bold text-gray-900">
+                <i class="fas fa-plus-circle mr-2 text-green-600"></i>Create New Financial Account
+            </h3>
+            <button onclick="closeCreateAccountModal()" class="text-gray-400 hover:text-gray-600">
+                <i class="fas fa-times text-2xl"></i>
+            </button>
+        </div>
+        <form id="createAccountForm" onsubmit="saveAccount(event)">
+            @csrf
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Account Name -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Account Name *</label>
+                    <input type="text" id="account_name_input" name="account_name" required
+                           class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    <p class="text-xs text-red-500 mt-1 hidden" id="account_name_error"></p>
+                </div>
+
+                <!-- Account Number -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Account Number</label>
+                    <input type="text" id="account_number_input" name="account_number"
+                           class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    <p class="text-xs text-red-500 mt-1 hidden" id="account_number_error"></p>
+                </div>
+
+                <!-- Account Type -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Account Type *</label>
+                    <select id="account_type_input" name="account_type" required
+                            class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="">Select Type</option>
+                        <optgroup label="Balance Sheet">
+                            <optgroup label="Assets">
+                                <option value="Receivable">Receivable</option>
+                                <option value="Bank and Cash">Bank and Cash</option>
+                                <option value="Current Assets">Current Assets</option>
+                                <option value="Non-current Assets">Non-current Assets</option>
+                                <option value="Prepayments">Prepayments</option>
+                                <option value="Fixed Assets">Fixed Assets</option>
+                            </optgroup>
+                            <optgroup label="Liabilities">
+                                <option value="Payable">Payable</option>
+                                <option value="Credit Card">Credit Card</option>
+                                <option value="Current Liability">Current Liability</option>
+                                <option value="Non-current Liability">Non-current Liability</option>
+                            </optgroup>
+                        </optgroup>
+                        <optgroup label="Equity">
+                            <option value="Equity">Equity</option>
+                            <option value="Current Year Earnings">Current Year Earnings</option>
+                        </optgroup>
+                        <optgroup label="Profit & Loss">
+                            <optgroup label="Income">
+                                <option value="Income">Income</option>
+                                <option value="Other Income">Other Income</option>
+                            </optgroup>
+                            <optgroup label="Expense">
+                                <option value="Expenses">Expenses</option>
+                                <option value="Other Expenses">Other Expenses</option>
+                                <option value="Depreciation">Depreciation</option>
+                                <option value="Cost of Revenue">Cost of Revenue</option>
+                            </optgroup>
+                        </optgroup>
+                        <optgroup label="Other">
+                            <option value="Off-Balance Sheet">Off-Balance Sheet</option>
+                        </optgroup>
+                    </select>
+                    <p class="text-xs text-red-500 mt-1 hidden" id="account_type_error"></p>
+                </div>
+
+                <!-- Account Category -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Account Category *</label>
+                    <select id="account_category_input" name="account_category" required
+                            class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="">Select Category</option>
+                        <option value="Asset">Asset</option>
+                        <option value="Liability">Liability</option>
+                        <option value="Equity">Equity</option>
+                        <option value="Income">Income</option>
+                        <option value="Expense">Expense</option>
+                    </select>
+                    <p class="text-xs text-red-500 mt-1 hidden" id="account_category_error"></p>
+                </div>
+
+                <!-- Currency -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Currency *</label>
+                    <input type="text" id="currency_input" name="currency" value="USD" required
+                           class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    <p class="text-xs text-red-500 mt-1 hidden" id="currency_error"></p>
+                </div>
+
+                <!-- Opening Balance -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Opening Balance *</label>
+                    <input type="number" id="opening_balance_input" name="opening_balance" value="0" step="0.01" min="0" required
+                           class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    <p class="text-xs text-red-500 mt-1 hidden" id="opening_balance_error"></p>
+                </div>
+
+                <!-- Status -->
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Status *</label>
+                    <select id="status_input" name="status" required
+                            class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="active" selected>Active</option>
+                        <option value="inactive">Inactive</option>
+                        <option value="closed">Closed</option>
+                    </select>
+                    <p class="text-xs text-red-500 mt-1 hidden" id="status_error"></p>
+                </div>
+
+                <!-- Description -->
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                    <textarea id="description_input" name="description" rows="3"
+                              class="w-full px-4 py-2 border border-gray-300 rounded-md"></textarea>
+                </div>
+            </div>
+
+            <!-- Error Messages -->
+            <div id="account_form_errors" class="hidden mt-4 bg-red-50 border border-red-200 rounded-lg p-3">
+                <p class="text-sm text-red-700"></p>
+            </div>
+
+            <!-- Success Message -->
+            <div id="account_form_success" class="hidden mt-4 bg-green-50 border border-green-200 rounded-lg p-3">
+                <p class="text-sm text-green-700"></p>
+            </div>
+
+            <div class="flex gap-3 justify-end mt-6">
+                <button type="button" onclick="closeCreateAccountModal()" 
+                        class="px-6 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400">
+                    Cancel
+                </button>
+                <button type="submit" id="submitAccountBtn"
+                        class="px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                    <i class="fas fa-save mr-2"></i>Create Account
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- Create Partner Modal -->
 <div id="createPartnerModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
     <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
@@ -161,24 +311,27 @@ function addItem() {
     row.innerHTML = `
         <td class="px-4 py-3">
             <select name="items[${itemCount}][financial_account_id]" required
+                    id="account-select-${itemCount}"
                     class="w-full px-3 py-2 border border-gray-300 rounded-md">
                 <option value="">Select Account</option>
                 ${accounts.map(acc => `<option value="${acc.id}">${acc.account_name}</option>`).join('')}
             </select>
+            <a href="#" onclick="openCreateAccountModal(${itemCount}); return false;" 
+               class="text-xs text-green-600 hover:text-green-800 underline mt-1 block">
+                Create
+            </a>
         </td>
         <td class="px-4 py-3">
-            <div class="relative">
-                <select name="items[${itemCount}][partner]" 
-                       id="partner-select-${itemCount}"
-                       class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                    <option value="">Select Partner</option>
-                    ${partners.map(p => `<option value="${p.name}">${p.name}</option>`).join('')}
-                </select>
-                <a href="#" onclick="openCreatePartnerModal(${itemCount}); return false;" 
-                   class="absolute right-2 top-2 text-xs text-blue-600 hover:text-blue-800 underline">
-                    Create Partner
-                </a>
-            </div>
+            <select name="items[${itemCount}][partner]" 
+                   id="partner-select-${itemCount}"
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                <option value="">Select Partner</option>
+                ${partners.map(p => `<option value="${p.name}">${p.name}</option>`).join('')}
+            </select>
+            <a href="#" onclick="openCreatePartnerModal(${itemCount}); return false;" 
+               class="text-xs text-green-600 hover:text-green-800 underline mt-1 block">
+                Create Partner
+            </a>
         </td>
         <td class="px-4 py-3">
             <input type="text" name="items[${itemCount}][label]"
@@ -237,6 +390,150 @@ function updateTotals() {
         statusEl.innerHTML = '<span class="text-red-600 font-semibold">⚠ Not Balanced (Difference: $' + difference.toFixed(2) + ')</span>';
     }
 }
+
+// Account Modal Functions
+let currentAccountInputId = null;
+
+function openCreateAccountModal(itemId) {
+    currentAccountInputId = itemId;
+    document.getElementById('createAccountModal').classList.remove('hidden');
+    document.getElementById('createAccountForm').reset();
+    document.getElementById('account_form_errors').classList.add('hidden');
+    document.getElementById('account_form_success').classList.add('hidden');
+    document.getElementById('currency_input').value = 'USD';
+    document.getElementById('opening_balance_input').value = '0';
+    document.getElementById('status_input').value = 'active';
+    // Hide all error messages
+    document.querySelectorAll('[id$="_error"]').forEach(el => el.classList.add('hidden'));
+    document.getElementById('account_name_input').focus();
+}
+
+function closeCreateAccountModal() {
+    document.getElementById('createAccountModal').classList.add('hidden');
+    currentAccountInputId = null;
+}
+
+function saveAccount(event) {
+    event.preventDefault();
+    
+    // Hide previous errors
+    document.getElementById('account_form_errors').classList.add('hidden');
+    document.getElementById('account_form_success').classList.add('hidden');
+    document.querySelectorAll('[id$="_error"]').forEach(el => {
+        el.classList.add('hidden');
+        el.textContent = '';
+    });
+    
+    // Disable submit button
+    const submitBtn = document.getElementById('submitAccountBtn');
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Creating...';
+    
+    // Get form data
+    const formData = new FormData(document.getElementById('createAccountForm'));
+    
+    // Submit via AJAX
+    fetch('{{ route("financial-accounts.store") }}', {
+        method: 'POST',
+        headers: {
+            'X-CSRF-TOKEN': '{{ csrf_token() }}',
+            'Accept': 'application/json'
+        },
+        body: formData
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success || data.account) {
+            // Show success message
+            const successDiv = document.getElementById('account_form_success');
+            successDiv.classList.remove('hidden');
+            successDiv.querySelector('p').textContent = data.message || 'Account created successfully!';
+            
+            // Add new account to all account selects
+            const newAccount = data.account || data;
+            const accountOption = document.createElement('option');
+            accountOption.value = newAccount.id;
+            accountOption.textContent = newAccount.account_name;
+            accountOption.selected = true;
+            
+            // Add to the current account select
+            if (currentAccountInputId !== null) {
+                const accountSelect = document.getElementById(`account-select-${currentAccountInputId}`);
+                if (accountSelect) {
+                    // Remove existing option if it exists
+                    const existingOption = Array.from(accountSelect.options).find(opt => opt.value == newAccount.id);
+                    if (!existingOption) {
+                        accountSelect.appendChild(accountOption.cloneNode(true));
+                    }
+                    accountSelect.value = newAccount.id;
+                }
+            }
+            
+            // Add to all other account selects on the page
+            document.querySelectorAll('[id^="account-select-"]').forEach(select => {
+                if (currentAccountInputId === null || select.id !== `account-select-${currentAccountInputId}`) {
+                    const existingOption = Array.from(select.options).find(opt => opt.value == newAccount.id);
+                    if (!existingOption) {
+                        const option = accountOption.cloneNode(true);
+                        option.selected = false;
+                        select.appendChild(option);
+                    }
+                }
+            });
+            
+            // Update accounts array for future additions
+            accounts.push({
+                id: newAccount.id,
+                account_name: newAccount.account_name
+            });
+            
+            // Close modal after 1.5 seconds
+            setTimeout(() => {
+                closeCreateAccountModal();
+            }, 1500);
+        } else {
+            // Show errors
+            const errorDiv = document.getElementById('account_form_errors');
+            errorDiv.classList.remove('hidden');
+            
+            if (data.errors) {
+                let errorMessages = [];
+                Object.keys(data.errors).forEach(field => {
+                    const errorMsg = data.errors[field][0];
+                    errorMessages.push(field.replace('_', ' ') + ': ' + errorMsg);
+                    
+                    // Show field-specific error
+                    const errorEl = document.getElementById(field + '_error');
+                    if (errorEl) {
+                        errorEl.textContent = errorMsg;
+                        errorEl.classList.remove('hidden');
+                    }
+                });
+                errorDiv.querySelector('p').textContent = errorMessages.join(', ');
+            } else {
+                errorDiv.querySelector('p').textContent = data.message || 'An error occurred while creating the account.';
+            }
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        const errorDiv = document.getElementById('account_form_errors');
+        errorDiv.classList.remove('hidden');
+        errorDiv.querySelector('p').textContent = 'An error occurred while creating the account. Please try again.';
+    })
+    .finally(() => {
+        // Re-enable submit button
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<i class="fas fa-save mr-2"></i>Create Account';
+    });
+}
+
+// Close modal when clicking outside
+document.getElementById('createAccountModal')?.addEventListener('click', function(e) {
+    if (e.target === this) {
+        closeCreateAccountModal();
+    }
+});
 
 // Partner Modal Functions
 let currentPartnerInputId = null;

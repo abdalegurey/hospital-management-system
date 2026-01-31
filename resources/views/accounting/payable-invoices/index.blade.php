@@ -136,6 +136,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Invoice #</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Company/Supplier</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Service</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Account</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Invoice Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Due Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Amount</th>
@@ -151,6 +152,13 @@
                             <td class="px-6 py-4 font-semibold">{{ $invoice->invoice_number }}</td>
                             <td class="px-6 py-4">{{ $invoice->company_supplier_name }}</td>
                             <td class="px-6 py-4">{{ \Illuminate\Support\Str::limit($invoice->service_description, 30) }}</td>
+                            <td class="px-6 py-4">
+                                @if(isset($invoice->destination_account))
+                                    <span class="text-blue-600 font-medium">{{ $invoice->destination_account->account_name }}</span>
+                                @else
+                                    <span class="text-gray-400">N/A</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4">{{ $invoice->invoice_date->format('M d, Y') }}</td>
                             <td class="px-6 py-4 {{ $invoice->due_date->isPast() && !$invoice->isFullyPaid() ? 'text-red-600 font-semibold' : '' }}">
                                 {{ $invoice->due_date->format('M d, Y') }}
@@ -188,7 +196,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="10" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="11" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-4"></i>
                                 <p>No payable invoices found</p>
                             </td>

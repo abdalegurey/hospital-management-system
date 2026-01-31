@@ -124,10 +124,30 @@
                                 
                                 <!-- Inventory Valuation -->
                                 @if(($balanceSheet['assets']['current_assets']['show_inventory'] ?? (abs($balanceSheet['assets']['current_assets']['inventory']) > 0.01)))
+                                @php
+                                    // Find Inventory Asset account by name (account_code column not available in this schema)
+                                    $inventoryAccount = \App\Models\FinancialAccount::where(function($query) {
+                                        $query->where('account_name', 'like', '%Inventory Asset%')
+                                              ->orWhere('account_name', 'like', '%Inventory Valuation%')
+                                              ->orWhere('account_name', 'like', '%Inventory%');
+                                    })
+                                    ->where('account_category', 'Asset')
+                                    ->first();
+                                @endphp
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span class="cursor-pointer hover:text-blue-600" data-action="showInventoryDetails" data-date="{{ $balanceSheet['as_of_date'] }}">
-                                        110100 Inventory Valuation
-                                    </span>
+                                    @if($inventoryAccount)
+                                        <span class="cursor-pointer hover:text-blue-600" 
+                                              data-action="showAccountTransactions"
+                                              data-account-id="{{ $inventoryAccount->id }}"
+                                              data-account-name="{{ $inventoryAccount->account_name }}"
+                                              data-date="{{ $balanceSheet['as_of_date'] }}">
+                                            110100 Inventory Valuation
+                                        </span>
+                                    @else
+                                        <span class="cursor-pointer hover:text-blue-600" data-action="showInventoryDetails" data-date="{{ $balanceSheet['as_of_date'] }}">
+                                            110100 Inventory Valuation
+                                        </span>
+                                    @endif
                                     <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['inventory_display'] ?? $balanceSheet['assets']['current_assets']['inventory'], 2) }}</span>
                                 </div>
                                 @endif
@@ -481,13 +501,11 @@ function closeAccountsReceivableModal() {
 function showAccountsPayable(asOfDate) {
     const modal = document.getElementById('accountsPayableModal');
     const tbody = document.getElementById('accountsPayableTableBody');
-    const apTotalAmount = document.getElementById('apTotalAmount');
-    const apTotalPaid = document.getElementById('apTotalPaid');
     const apTotalBalance = document.getElementById('apTotalBalance');
     const apTotalDebit = document.getElementById('apTotalDebit');
     const apTotalCredit = document.getElementById('apTotalCredit');
     
-    tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4">Loading...</td></tr>';
     modal.classList.remove('hidden');
     
     fetch('{{ route("accounting.accounts-payable-details") }}', {
@@ -507,7 +525,7 @@ function showAccountsPayable(asOfDate) {
             tbody.innerHTML = '';
             
             if (data.payables.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-gray-500">No outstanding payables found</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-gray-500">No outstanding payables found</td></tr>';
             } else {
                 data.payables.forEach(item => {
                     // Create clickable links for debit/credit if journal_entry_id exists
@@ -531,8 +549,6 @@ function showAccountsPayable(asOfDate) {
                         <td class="px-6 py-4 text-sm text-gray-900">${item.supplier_name || item.vendor_name || 'N/A'}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.phone || 'N/A'}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
@@ -542,19 +558,15 @@ function showAccountsPayable(asOfDate) {
             }
             
             // Use backend-calculated totals to ensure consistency
-            const totalAmount = parseFloat(data.total_amount || 0);
-            const totalPaid = parseFloat(data.total_paid || 0);
             const totalBalance = parseFloat(data.total_balance || 0);
             const totalDebit = parseFloat(data.total_debit || 0);
             const totalCredit = parseFloat(data.total_credit || 0);
             
-            apTotalAmount.textContent = '$' + totalAmount.toFixed(2);
-            apTotalPaid.textContent = '$' + totalPaid.toFixed(2);
             apTotalBalance.textContent = '$' + totalBalance.toFixed(2);
             apTotalDebit.textContent = '$' + totalDebit.toFixed(2);
             apTotalCredit.textContent = '$' + totalCredit.toFixed(2);
         } else {
-            tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-red-500">Error loading data</td></tr>';
         }
     })
     .catch(error => {
@@ -570,13 +582,11 @@ function closeAccountsPayableModal() {
 function showSupplierPayables(asOfDate) {
     const modal = document.getElementById('accountsPayableModal');
     const tbody = document.getElementById('accountsPayableTableBody');
-    const apTotalAmount = document.getElementById('apTotalAmount');
-    const apTotalPaid = document.getElementById('apTotalPaid');
     const apTotalBalance = document.getElementById('apTotalBalance');
     const apTotalDebit = document.getElementById('apTotalDebit');
     const apTotalCredit = document.getElementById('apTotalCredit');
     
-    tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4">Loading...</td></tr>';
     modal.classList.remove('hidden');
     
     fetch('{{ route("accounting.supplier-payables-details") }}', {
@@ -595,7 +605,7 @@ function showSupplierPayables(asOfDate) {
             tbody.innerHTML = '';
             
             if (data.payables.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-gray-500">No outstanding supplier payables found</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-gray-500">No outstanding supplier payables found</td></tr>';
             } else {
                 data.payables.forEach(item => {
                     // Create clickable links for debit/credit if journal_entry_id exists
@@ -619,8 +629,6 @@ function showSupplierPayables(asOfDate) {
                         <td class="px-6 py-4 text-sm text-gray-900">${item.supplier_name || item.vendor_name || 'N/A'}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.phone || 'N/A'}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
@@ -630,33 +638,34 @@ function showSupplierPayables(asOfDate) {
             }
             
             // Use backend-calculated totals to ensure consistency
-            const totalAmount = parseFloat(data.total_amount || 0);
-            const totalPaid = parseFloat(data.total_paid || 0);
             const totalBalance = parseFloat(data.total_balance || 0);
             const totalDebit = parseFloat(data.total_debit || 0);
             const totalCredit = parseFloat(data.total_credit || 0);
             
-            apTotalAmount.textContent = '$' + totalAmount.toFixed(2);
-            apTotalPaid.textContent = '$' + totalPaid.toFixed(2);
             apTotalBalance.textContent = '$' + totalBalance.toFixed(2);
             apTotalDebit.textContent = '$' + totalDebit.toFixed(2);
             apTotalCredit.textContent = '$' + totalCredit.toFixed(2);
         } else {
-            tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-red-500">Error loading data</td></tr>';
         }
     })
     .catch(error => {
         console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-red-500">Error loading data</td></tr>';
     });
 }
 
 function showInventoryDetails(asOfDate) {
     const modal = document.getElementById('inventoryModal');
     const tbody = document.getElementById('inventoryTableBody');
-    const totalValue = document.getElementById('inventoryTotalValue');
-    const totalDebit = document.getElementById('inventoryTotalDebit');
-    const totalCredit = document.getElementById('inventoryTotalCredit');
+    const totalValue = document.getElementById('invTotalValue');
+    const totalDebit = document.getElementById('invTotalDebit');
+    const totalCredit = document.getElementById('invTotalCredit');
+    
+    if (!modal || !tbody) {
+        console.error('Inventory modal elements not found');
+        return;
+    }
     
     tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4">Loading...</td></tr>';
     modal.classList.remove('hidden');
@@ -671,7 +680,12 @@ function showInventoryDetails(asOfDate) {
             as_of_date: asOfDate
         })
     })
-    .then(response => response.json())
+    .then(response => {
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return response.json();
+    })
     .then(data => {
         if (data.success) {
             tbody.innerHTML = '';
@@ -695,16 +709,18 @@ function showInventoryDetails(asOfDate) {
                 });
             }
             
-            totalValue.textContent = '$' + parseFloat(data.total_value || 0).toFixed(2);
-            totalDebit.textContent = '$' + parseFloat(data.total_debit || 0).toFixed(2);
-            totalCredit.textContent = '$' + parseFloat(data.total_credit || 0).toFixed(2);
+            if (totalValue) totalValue.textContent = '$' + parseFloat(data.total_value || 0).toFixed(2);
+            if (totalDebit) totalDebit.textContent = '$' + parseFloat(data.total_debit || 0).toFixed(2);
+            if (totalCredit) totalCredit.textContent = '$' + parseFloat(data.total_credit || 0).toFixed(2);
         } else {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading inventory</td></tr>';
+            const errorMsg = data.message || 'Error loading inventory';
+            console.error('Server error:', errorMsg);
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">' + errorMsg + '</td></tr>';
         }
     })
     .catch(error => {
         console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading inventory</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading inventory: ' + error.message + '</td></tr>';
     });
 }
 
@@ -719,6 +735,7 @@ function showAccountTransactions(accountId, accountName, asOfDate) {
     const totalDebit = document.getElementById('atTotalDebit');
     const totalCredit = document.getElementById('atTotalCredit');
     const currentBalance = document.getElementById('atCurrentBalance');
+    const balanceFormula = document.getElementById('atBalanceFormula');
     
     modalTitle.textContent = accountName + ' - Transactions';
     tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4">Loading...</td></tr>';
@@ -787,13 +804,26 @@ function showAccountTransactions(accountId, accountName, asOfDate) {
             totalDebit.textContent = '$' + totalDebitAmount.toFixed(2);
             totalCredit.textContent = '$' + totalCreditAmount.toFixed(2);
             currentBalance.textContent = '$' + parseFloat(data.current_balance || 0).toFixed(2);
+
+            if (balanceFormula) {
+                const category = (data.account_category || '').toLowerCase();
+                const isDebitNormal = category === 'asset' || category === 'expense';
+                const left = isDebitNormal ? totalDebitAmount : totalCreditAmount;
+                const right = isDebitNormal ? totalCreditAmount : totalDebitAmount;
+                const labelLeft = isDebitNormal ? 'Total Debit' : 'Total Credit';
+                const labelRight = isDebitNormal ? 'Total Credit' : 'Total Debit';
+                balanceFormula.textContent =
+                    `So the current balance = ${labelLeft} $${left.toFixed(2)} − ${labelRight} $${right.toFixed(2)} = $${parseFloat(data.current_balance || 0).toFixed(2)}`;
+            }
         } else {
             tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+            if (balanceFormula) balanceFormula.textContent = '';
         }
     })
     .catch(error => {
         console.error('Error:', error);
         tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+        if (balanceFormula) balanceFormula.textContent = '';
     });
 }
 
@@ -1182,8 +1212,6 @@ function searchAccountsPayable() {
     const rows = tbody.querySelectorAll('tr');
     
     let visibleCount = 0;
-    let totalAmount = 0;
-    let totalPaid = 0;
     let totalBalance = 0;
     let totalDebit = 0;
     let totalCredit = 0;
@@ -1204,18 +1232,14 @@ function searchAccountsPayable() {
             visibleCount++;
             
             // Extract numeric values from visible rows for totals
-            // Column order: Supplier(0), Type(1), Reference(2), Date(3), Total Amount(4), Paid(5), Balance(6), Debit(7), Credit(8)
+            // Column order: Date(0), Type(1), Supplier(2), Phone(3), Reference(4), Debit(5), Credit(6), Balance(7)
             const cells = row.querySelectorAll('td');
-            if (cells.length >= 9) {
+            if (cells.length >= 8) {
                 // Parse amounts from cells (skip $ and commas, and handle HTML links)
-                const amountText = cells[4].textContent.replace(/[$,]/g, '');
-                const paidText = cells[5].textContent.replace(/[$,]/g, '');
-                const balanceText = cells[6].textContent.replace(/[$,]/g, '');
-                const debitText = cells[7].textContent.replace(/[$,]/g, '');
-                const creditText = cells[8].textContent.replace(/[$,]/g, '');
+                const debitText = cells[5].textContent.replace(/[$,]/g, '');
+                const creditText = cells[6].textContent.replace(/[$,]/g, '');
+                const balanceText = cells[7].textContent.replace(/[$,]/g, '');
                 
-                totalAmount += parseFloat(amountText) || 0;
-                totalPaid += parseFloat(paidText) || 0;
                 totalBalance += parseFloat(balanceText) || 0;
                 totalDebit += parseFloat(debitText) || 0;
                 totalCredit += parseFloat(creditText) || 0;
@@ -1226,8 +1250,6 @@ function searchAccountsPayable() {
     });
     
     // Update totals
-    document.getElementById('apTotalAmount').textContent = '$' + totalAmount.toFixed(2);
-    document.getElementById('apTotalPaid').textContent = '$' + totalPaid.toFixed(2);
     document.getElementById('apTotalBalance').textContent = '$' + totalBalance.toFixed(2);
     document.getElementById('apTotalDebit').textContent = '$' + totalDebit.toFixed(2);
     document.getElementById('apTotalCredit').textContent = '$' + totalCredit.toFixed(2);
