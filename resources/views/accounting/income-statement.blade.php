@@ -321,6 +321,13 @@
                             <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['salaries'], 2) }}</span>
                         </div>
                         @endif
+                        @if($incomeStatement['operating_expenses']['breakdown']['inventory_adjustment_loss'] > 0)
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Expense', 'Inventory Adjustment Loss', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <span>Inventory Adjustment Loss</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['inventory_adjustment_loss'], 2) }}</span>
+                        </div>
+                        @endif
                         @if($incomeStatement['operating_expenses']['depreciation'] > 0)
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Expense', 'Depreciation', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">

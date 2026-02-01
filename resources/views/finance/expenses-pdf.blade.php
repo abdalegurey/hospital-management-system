@@ -79,8 +79,9 @@
             padding-top: 20px;
         }
     </style>
-</head>
-<body>
+@endsection
+
+@section('content')
     <div class="header">
         <h1>Expense Receipt</h1>
         <p>Hospital Management System</p>

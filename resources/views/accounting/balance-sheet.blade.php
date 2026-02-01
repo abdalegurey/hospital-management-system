@@ -801,19 +801,24 @@ function showAccountTransactions(accountId, accountName, asOfDate) {
                 });
             }
             
-            totalDebit.textContent = '$' + totalDebitAmount.toFixed(2);
-            totalCredit.textContent = '$' + totalCreditAmount.toFixed(2);
-            currentBalance.textContent = '$' + parseFloat(data.current_balance || 0).toFixed(2);
+            // Use server-provided totals if available (more accurate), otherwise use calculated totals
+            const finalTotalDebit = data.total_debit !== undefined ? parseFloat(data.total_debit) : totalDebitAmount;
+            const finalTotalCredit = data.total_credit !== undefined ? parseFloat(data.total_credit) : totalCreditAmount;
+            const actualBalance = parseFloat(data.current_balance || 0);
+            
+            totalDebit.textContent = '$' + finalTotalDebit.toFixed(2);
+            totalCredit.textContent = '$' + finalTotalCredit.toFixed(2);
+            currentBalance.textContent = '$' + actualBalance.toFixed(2);
 
             if (balanceFormula) {
                 const category = (data.account_category || '').toLowerCase();
                 const isDebitNormal = category === 'asset' || category === 'expense';
-                const left = isDebitNormal ? totalDebitAmount : totalCreditAmount;
-                const right = isDebitNormal ? totalCreditAmount : totalDebitAmount;
+                const left = isDebitNormal ? finalTotalDebit : finalTotalCredit;
+                const right = isDebitNormal ? finalTotalCredit : finalTotalDebit;
                 const labelLeft = isDebitNormal ? 'Total Debit' : 'Total Credit';
                 const labelRight = isDebitNormal ? 'Total Credit' : 'Total Debit';
                 balanceFormula.textContent =
-                    `So the current balance = ${labelLeft} $${left.toFixed(2)} − ${labelRight} $${right.toFixed(2)} = $${parseFloat(data.current_balance || 0).toFixed(2)}`;
+                    `So the current balance = ${labelLeft} $${left.toFixed(2)} − ${labelRight} $${right.toFixed(2)} = $${actualBalance.toFixed(2)}`;
             }
         } else {
             tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';

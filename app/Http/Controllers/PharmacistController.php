@@ -9,6 +9,8 @@ use App\Models\PharmacyTransaction;
 use App\Models\PharmacyInvoice;
 use App\Models\Medicine;
 use App\Models\InventoryRestore;
+use App\Models\StockMovement;
+use App\Models\FinancialAccount;
 use App\Models\Patient;
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
@@ -2508,6 +2510,196 @@ class PharmacistController extends Controller
             DB::rollBack();
             \Log::error('Restock failed: ' . $e->getMessage());
             return back()->withErrors(['error' => 'Failed to process restock: ' . $e->getMessage()])->withInput();
+        }
+    }
+
+    /**
+     * Show inventory adjustment form
+     */
+    public function showInventoryAdjustmentForm()
+    {
+        $this->authorize('inventory.adjust');
+
+        $medicines = Medicine::orderBy('name')->get();
+        $recentAdjustments = StockMovement::with(['medicine', 'user'])
+            ->where('movement_type', 'Adjustment')
+            ->latest()
+            ->take(20)
+            ->get();
+
+        return view('pharmacist.inventory-adjustment', compact('medicines', 'recentAdjustments'));
+    }
+
+    /**
+     * Process inventory adjustment with accounting entries
+     */
+    public function processInventoryAdjustment(Request $request)
+    {
+        $this->authorize('inventory.adjust');
+
+        $validated = $request->validate([
+            'medicine_id' => 'required|exists:medicines,id',
+            'adjustment_type' => 'required|in:decrease',
+            'quantity' => 'required|integer|min:1',
+            'unit_cost' => 'required|numeric|min:0.01',
+            'adjustment_date' => 'nullable|date',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $medicine = Medicine::findOrFail($validated['medicine_id']);
+            $adjustmentType = $validated['adjustment_type'];
+            $quantity = (int) $validated['quantity'];
+            $unitCost = (float) $validated['unit_cost'];
+            $adjustmentValue = $quantity * $unitCost;
+
+            $oldStock = (int) ($medicine->stock_quantity ?? 0);
+            $oldTotalCost = (float) ($medicine->total_cost ?? 0);
+
+            if ($adjustmentType === 'decrease' && $quantity > $oldStock) {
+                return back()->withErrors(['quantity' => 'Adjustment quantity exceeds current stock.'])->withInput();
+            }
+
+            $newStock = $adjustmentType === 'increase'
+                ? $oldStock + $quantity
+                : $oldStock - $quantity;
+
+            $newTotalCost = $adjustmentType === 'increase'
+                ? $oldTotalCost + $adjustmentValue
+                : $oldTotalCost - $adjustmentValue;
+
+            if ($newTotalCost < 0) {
+                $newTotalCost = 0;
+            }
+
+            $newAverageCost = $newStock > 0 ? ($newTotalCost / $newStock) : 0;
+
+            $medicine->update([
+                'stock_quantity' => $newStock,
+                'total_cost' => $newTotalCost,
+                'cost' => $newAverageCost,
+                'average_purchase_price' => $newAverageCost,
+            ]);
+
+            $stockMovement = StockMovement::create([
+                'medicine_id' => $medicine->id,
+                'movement_type' => 'Adjustment',
+                'quantity' => $quantity,
+                'reference_type' => 'inventory_adjustment',
+                'reference_id' => $medicine->id,
+                'notes' => ($adjustmentType === 'increase' ? 'Increase' : 'Decrease') . ' adjustment. ' . ($validated['notes'] ?? ''),
+                'user_id' => Auth::id(),
+            ]);
+
+            $description = "Inventory Adjustment (" . ucfirst($adjustmentType) . ") - {$medicine->name}";
+            $transactionDate = $validated['adjustment_date'] ?? now();
+
+            $inventoryAccount = FinancialAccount::where('account_name', 'Inventory Valuation')
+                ->where('status', 'active')
+                ->first();
+
+            if (!$inventoryAccount) {
+                throw new \Exception('Inventory Valuation account not found. Please ensure it exists in Chart of Accounts.');
+            }
+
+            if ($adjustmentType === 'increase') {
+                $creditAccount = FinancialAccount::where('account_name', 'Inventory Adjustment Gain/loss')
+                    ->where('status', 'active')
+                    ->first();
+
+                if (!$creditAccount || $creditAccount->account_category !== 'Income') {
+                    $creditAccount = FinancialAccount::where('account_name', 'Other Income')
+                        ->where('status', 'active')
+                        ->first();
+                }
+
+                if (!$creditAccount) {
+                    throw new \Exception('Income account for inventory gain not found.');
+                }
+
+                $entries = [
+                    [
+                        'account_id' => $inventoryAccount->id,
+                        'debit' => $adjustmentValue,
+                        'credit' => 0,
+                        'description' => $description,
+                    ],
+                    [
+                        'account_id' => $creditAccount->id,
+                        'debit' => 0,
+                        'credit' => $adjustmentValue,
+                        'description' => $description,
+                    ],
+                ];
+            } else {
+                $debitAccount = FinancialAccount::where('account_name', 'Inventory Adjustment loss')
+                    ->where('status', 'active')
+                    ->first();
+
+                if (!$debitAccount) {
+                    $debitAccount = FinancialAccount::where('account_name', 'Inventory Scrap loss')
+                        ->where('status', 'active')
+                        ->first();
+                }
+
+                if (!$debitAccount) {
+                    $debitAccount = FinancialAccount::where('account_name', 'Expenses')
+                        ->where('status', 'active')
+                        ->first();
+                }
+
+                if (!$debitAccount) {
+                    throw new \Exception('Expense account for inventory loss not found.');
+                }
+
+                $entries = [
+                    [
+                        'account_id' => $debitAccount->id,
+                        'debit' => $adjustmentValue,
+                        'credit' => 0,
+                        'description' => $description,
+                    ],
+                    [
+                        'account_id' => $inventoryAccount->id,
+                        'debit' => 0,
+                        'credit' => $adjustmentValue,
+                        'description' => $description,
+                    ],
+                ];
+            }
+
+            $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
+            $accountingService->createJournalEntry(
+                $entries,
+                $description,
+                'INV-ADJ-' . $stockMovement->id,
+                StockMovement::class,
+                $stockMovement->id,
+                $transactionDate
+            );
+
+            AuditLog::log('inventory_adjustment', $medicine, [
+                'stock_quantity' => $oldStock,
+                'total_cost' => $oldTotalCost,
+            ], [
+                'adjustment_type' => $adjustmentType,
+                'quantity' => $quantity,
+                'unit_cost' => $unitCost,
+                'adjustment_value' => $adjustmentValue,
+                'stock_quantity' => $newStock,
+                'total_cost' => $newTotalCost,
+                'notes' => $validated['notes'] ?? null,
+            ]);
+
+            DB::commit();
+
+            return redirect()->route('pharmacist.inventory.adjustment')
+                ->with('success', "Inventory adjusted successfully. New stock for {$medicine->name}: {$newStock}.");
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Inventory adjustment failed: ' . $e->getMessage());
+            return back()->withErrors(['error' => 'Failed to adjust inventory: ' . $e->getMessage()])->withInput();
         }
     }
 

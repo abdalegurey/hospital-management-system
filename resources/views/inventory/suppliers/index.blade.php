@@ -124,19 +124,10 @@
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse($suppliers as $supplier)
                         @php
-                            $totalPayable = $supplier->total_purchase_amount ?? 0;
-                            $totalPaid = $supplier->total_paid_amount ?? 0;
-                            $balance = max(0, $totalPayable - $totalPaid);
-                            
-                            if ($totalPayable <= 0) {
-                                $paymentStatus = 'none';
-                            } elseif ($balance <= 0.01) {
-                                $paymentStatus = 'paid';
-                            } elseif ($totalPaid > 0) {
-                                $paymentStatus = 'partial';
-                            } else {
-                                $paymentStatus = 'unpaid';
-                            }
+                            $totalPayable = $supplier->total_payable ?? 0;
+                            $totalPaid = $supplier->total_paid ?? 0;
+                            $balance = $supplier->balance ?? 0;
+                            $paymentStatus = $supplier->payment_status ?? 'none';
                         @endphp
                         <tr class="hover:bg-gray-50">
                             <td class="px-4 py-4">

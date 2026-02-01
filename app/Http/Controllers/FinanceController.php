@@ -670,10 +670,13 @@ class FinanceController extends Controller
      */
     public function editExpense(Expense $expense)
     {
-        // STRICT RULE: Only pending expenses can be edited
-        if ($expense->status !== 'pending') {
-            return back()->with('error', 'Only pending expenses can be edited. This expense is ' . ucfirst($expense->status) . '.');
+        // Allow editing pending and approved expenses; rejected cannot be edited
+        if ($expense->status === 'rejected') {
+            return back()->with('error', 'Rejected expenses cannot be edited.');
         }
+
+        // Approved expenses can be edited (financial impact will be adjusted)
+        // Approved expenses can be edited (financial impact will be adjusted)
 
         $expense->load(['financialAccount', 'expenseType', 'createdBy']);
         $accounts = \App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
@@ -713,9 +716,9 @@ class FinanceController extends Controller
      */
     public function updateExpense(Request $request, Expense $expense)
     {
-        // STRICT RULE: Only pending expenses can be edited
-        if ($expense->status !== 'pending') {
-            return back()->with('error', 'Only pending expenses can be edited. This expense is ' . ucfirst($expense->status) . '.');
+        // Allow editing pending and approved expenses; rejected cannot be edited
+        if ($expense->status === 'rejected') {
+            return back()->with('error', 'Rejected expenses cannot be edited.');
         }
 
         $validated = $request->validate([
@@ -810,14 +813,25 @@ class FinanceController extends Controller
         // Get the financial account
         $newAccount = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
 
-        // CRITICAL: Since only pending expenses can be edited, there should be NO existing transaction
-        // Pending expenses have NO financial impact until approved
-        
-        // Check if new account has sufficient balance (for future approval)
-        if ($newAccount->current_balance < $validated['amount']) {
-            return back()->withErrors([
-                'financial_account_id' => 'Insufficient balance in the selected account. Current balance: $' . number_format($newAccount->current_balance, 2) . ', Required: $' . number_format($validated['amount'], 2)
-            ])->withInput();
+        $currentStatus = $expense->status;
+        $isApproved = $currentStatus === 'approved';
+        $oldAccount = $expense->financialAccount;
+        $oldAmount = (float) $expense->amount;
+        $oldDescription = $expense->description;
+        $oldExpenseDate = $expense->expense_date ?? now();
+        $oldExpenseTypeId = $expense->expense_type_id;
+
+        // For approved expenses, ensure the new account can cover the updated amount
+        if ($isApproved) {
+            $available = $newAccount->current_balance;
+            if ($oldAccount && $oldAccount->id === $newAccount->id) {
+                $available += $oldAmount; // reversing old expense restores balance
+            }
+            if ($available < $validated['amount']) {
+                return back()->withErrors([
+                    'financial_account_id' => 'Insufficient balance in the selected account. Available: $' . number_format($available, 2) . ', Required: $' . number_format($validated['amount'], 2)
+                ])->withInput();
+            }
         }
 
         DB::beginTransaction();
@@ -835,10 +849,152 @@ class FinanceController extends Controller
                 'professional_id'      => $validated['professional_id'] ?? null,
             ]);
 
+            // If approved, update financial impact (reverse old + apply new)
+            // Use $isApproved (stored before update) instead of checking $expense->status after update
+            if ($isApproved) {
+                // Resolve old/new expense accounts
+                // Get old expense type using the stored $oldExpenseTypeId (before update)
+                $oldExpenseType = $oldExpenseTypeId 
+                    ? \App\Models\ExpenseType::find($oldExpenseTypeId)
+                    : null;
+                
+                // If old expense type not found, try to get from original model attribute
+                if (!$oldExpenseType && $expense->getOriginal('expense_type_id')) {
+                    $oldExpenseType = \App\Models\ExpenseType::find($expense->getOriginal('expense_type_id'));
+                }
+                
+                // Fallback to new expense type if old not found (shouldn't happen, but safety check)
+                if (!$oldExpenseType) {
+                    $oldExpenseType = $expenseType;
+                }
+
+                $oldExpenseAccountName = $this->mapExpenseTypeToAccountName($oldExpenseType, $expense);
+                $newExpenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
+
+                $oldExpenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                    ->where('account_name', $oldExpenseAccountName)
+                    ->where('status', 'active')
+                    ->first();
+                $newExpenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                    ->where('account_name', $newExpenseAccountName)
+                    ->where('status', 'active')
+                    ->first();
+
+                if (!$newExpenseAccount) {
+                    $newExpenseAccount = \App\Models\FinancialAccount::firstOrCreate(
+                        ['account_name' => $newExpenseAccountName],
+                        [
+                            'account_type' => 'Expenses',
+                            'account_category' => 'Expense',
+                            'current_balance' => 0.00,
+                            'opening_balance' => 0.00,
+                            'currency' => $newAccount->currency ?? 'USD',
+                            'status' => 'active',
+                            'description' => 'Auto-created expense account',
+                            'created_by' => Auth::id(),
+                        ]
+                    );
+                }
+
+                // Create reversal journal entry for old values
+                if ($oldAccount && $oldExpenseAccount && $oldAmount > 0) {
+                    $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
+                    $accountingService->createJournalEntry(
+                        [
+                            [
+                                'account_id' => $oldExpenseAccount->id,
+                                'debit' => 0,
+                                'credit' => $oldAmount,
+                                'description' => 'Reversal: Expense update - ' . $expense->description,
+                            ],
+                            [
+                                'account_id' => $oldAccount->id,
+                                'debit' => $oldAmount,
+                                'credit' => 0,
+                                'description' => 'Reversal: Expense update - ' . $expense->description,
+                            ],
+                        ],
+                        'Reversal: Expense update - ' . $expense->description,
+                        'EXP-UPDATE-REV-' . $expense->id,
+                        'App\\Models\\Expense',
+                        $expense->id,
+                        $validated['expense_date'] ?? now()
+                    );
+                }
+
+                // Create new journal entry for updated values
+                if ($newExpenseAccount && $newAccount) {
+                    $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
+                    $accountingService->createJournalEntry(
+                        [
+                            [
+                                'account_id' => $newExpenseAccount->id,
+                                'debit' => $validated['amount'],
+                                'credit' => 0,
+                                'description' => 'Expense update - ' . $validated['description'],
+                            ],
+                            [
+                                'account_id' => $newAccount->id,
+                                'debit' => 0,
+                                'credit' => $validated['amount'],
+                                'description' => 'Expense update - ' . $validated['description'],
+                            ],
+                        ],
+                        'Expense update - ' . $validated['description'],
+                        'EXP-UPDATE-' . $expense->id,
+                        'App\\Models\\Expense',
+                        $expense->id,
+                        $validated['expense_date'] ?? now()
+                    );
+                }
+
+                // Reverse existing financial transactions
+                \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
+                    ->where('source_id', $expense->id)
+                    ->where('transaction_type', 'expense')
+                    ->where('status', 'completed')
+                    ->update(['status' => 'reversed']);
+
+                // Create new financial transactions for reporting
+                $cashPrev = $newAccount->current_balance;
+                \App\Models\FinancialTransaction::create([
+                    'financial_account_id' => $newAccount->id,
+                    'transaction_type' => 'expense',
+                    'source_type' => 'App\\Models\\Expense',
+                    'source_id' => $expense->id,
+                    'amount' => $validated['amount'],
+                    'previous_balance' => $cashPrev,
+                    'new_balance' => $cashPrev - $validated['amount'],
+                    'description' => 'Expense update - ' . $validated['description'],
+                    'notes' => 'Updated expense',
+                    'created_by' => Auth::id(),
+                    'status' => 'completed',
+                    'transaction_date' => $validated['expense_date'] ?? now(),
+                ]);
+
+                $expensePrev = $newExpenseAccount->current_balance ?? 0;
+                \App\Models\FinancialTransaction::create([
+                    'financial_account_id' => $newExpenseAccount->id,
+                    'transaction_type' => 'expense',
+                    'source_type' => 'App\\Models\\Expense',
+                    'source_id' => $expense->id,
+                    'amount' => $validated['amount'],
+                    'previous_balance' => $expensePrev,
+                    'new_balance' => $expensePrev + $validated['amount'],
+                    'description' => 'Expense update - ' . $validated['description'],
+                    'notes' => 'Updated expense | Chart of Accounts: ' . $newExpenseAccount->account_name,
+                    'created_by' => Auth::id(),
+                    'status' => 'completed',
+                    'transaction_date' => $validated['expense_date'] ?? now(),
+                ]);
+            }
+
             DB::commit();
 
             return redirect()->route('finance.expenses')
-                ->with('success', '✅ Expense updated successfully. Status remains pending - approval required for financial impact.');
+                ->with('success', $isApproved
+                    ? '✅ Expense updated successfully. Financial accounts have been updated.'
+                    : '✅ Expense updated successfully. Status remains pending - approval required for financial impact.');
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Expense update failed: ' . $e->getMessage());

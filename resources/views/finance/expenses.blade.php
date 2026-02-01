@@ -422,8 +422,8 @@
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
 
-                                    <!-- Edit Action (Pending Only) -->
-                                    @if($expense->status === 'pending')
+                                    <!-- Edit Action (Pending/Approved) -->
+                                    @if(in_array($expense->status, ['pending', 'approved']))
                                     <a href="{{ route('finance.expenses.edit', $expense) }}" 
                                        class="text-yellow-600 hover:text-yellow-800" 
                                        title="Edit">

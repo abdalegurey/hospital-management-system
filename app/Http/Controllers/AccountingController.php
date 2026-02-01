@@ -55,10 +55,17 @@ class AccountingController extends Controller
         $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
 
         // Get all active financial accounts grouped by account type
+        // Recalculate balances to ensure accuracy before displaying
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
             ->orderBy('account_type')
             ->orderBy('account_name')
             ->get()
+            ->map(function($account) {
+                // Recalculate balance from all transaction lines (double-entry accounting)
+                $account->recalculateBalance();
+                $account->refresh();
+                return $account;
+            })
             ->groupBy('account_type');
 
         // Calculate paid/unpaid/partial breakdowns for income accounts
@@ -274,6 +281,264 @@ class AccountingController extends Controller
     }
 
     /**
+     * Calculate Cost of Sales using accounting entries (preferred), with fallback to sales data.
+     */
+    private function calculateCostOfSales(?Carbon $startDateTime, Carbon $endDateTime): float
+    {
+        $costOfSales = 0.0;
+
+        $costAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_type', 'Cost of Revenue')
+                    ->orWhereIn('account_name', ['Cost of Sales', 'Cost of Goods Sold']);
+            })
+            ->get();
+
+        $costAccountIds = $costAccounts->pluck('id')->all();
+        $lineSources = [];
+        $lineCount = 0;
+
+        if (!empty($costAccountIds)) {
+            $lineQuery = \App\Models\AccountingTransactionLine::whereIn('account_id', $costAccountIds)
+                ->whereHas('transaction', function($query) use ($startDateTime, $endDateTime) {
+                    $query->where('status', 'posted');
+                    if ($startDateTime) {
+                        $query->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+                    } else {
+                        $query->whereDate('transaction_date', '<=', $endDateTime);
+                    }
+                });
+
+            $lines = $lineQuery->get()->filter(function($line) {
+                $transaction = $line->transaction;
+                if (!$transaction) {
+                    return true;
+                }
+                if ($transaction->source_type === \App\Models\StockMovement::class) {
+                    return false;
+                }
+                $reference = strtolower($transaction->reference ?? '');
+                if (strpos($reference, 'inv-adj-') !== false) {
+                    return false;
+                }
+                return true;
+            })->values();
+            $lineCount = $lines->count();
+            $costOfSales += floatval($lines->sum('debit')) - floatval($lines->sum('credit'));
+
+            $lineSources = $lines->map(function($line) {
+                $transaction = $line->transaction;
+                if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                    return null;
+                }
+                return $transaction->source_type . '|' . $transaction->source_id;
+            })->filter()->unique()->values()->all();
+        }
+
+        $ledgerEntries = collect();
+        if (\Schema::hasTable('accounting_ledger')) {
+            $ledgerQuery = \App\Models\AccountingLedger::whereIn('account_name', ['Cost of Sales', 'Cost of Goods Sold']);
+            if ($startDateTime) {
+                $ledgerQuery->whereDate('entry_date', '>=', $startDateTime);
+            }
+            $ledgerQuery->whereDate('entry_date', '<=', $endDateTime);
+
+            $ledgerEntries = $ledgerQuery->get();
+            foreach ($ledgerEntries as $entry) {
+                $sourceKey = ($entry->reference_type && $entry->reference_id)
+                    ? $entry->reference_type . '|' . $entry->reference_id
+                    : null;
+                if ($sourceKey && in_array($sourceKey, $lineSources, true)) {
+                    continue;
+                }
+                $costOfSales += ($entry->entry_type === 'Debit')
+                    ? floatval($entry->amount)
+                    : -floatval($entry->amount);
+            }
+        }
+
+        $hasAccountingCosts = ($lineCount > 0) || ($ledgerEntries->count() > 0);
+        if ($hasAccountingCosts) {
+            return $costOfSales;
+        }
+
+        // Fallback: calculate from pharmacy sales (legacy)
+        if (\Schema::hasTable('pharmacy_sales')) {
+            $salesQuery = \App\Models\PharmacySale::query();
+            if ($startDateTime) {
+                $salesQuery->whereBetween('sold_at', [$startDateTime, $endDateTime]);
+            } else {
+                $salesQuery->whereDate('sold_at', '<=', $endDateTime);
+            }
+            $sales = $salesQuery->with('medicine')->get();
+            foreach ($sales as $sale) {
+                if ($sale->total_cost && $sale->total_cost > 0) {
+                    $costOfSales += $sale->total_cost;
+                } elseif ($sale->purchase_price && $sale->purchase_price > 0) {
+                    $costOfSales += $sale->purchase_price * $sale->quantity;
+                } elseif ($sale->medicine) {
+                    $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
+                    $costOfSales += $purchasePrice * $sale->quantity;
+                }
+            }
+
+            if (\Schema::hasTable('pharmacy_returns')) {
+                $returnsQuery = \App\Models\PharmacyReturn::query();
+                if ($startDateTime) {
+                    $returnsQuery->whereBetween('returned_at', [$startDateTime, $endDateTime]);
+                } else {
+                    $returnsQuery->whereDate('returned_at', '<=', $endDateTime);
+                }
+                $returns = $returnsQuery->with('sale.medicine')->get();
+                foreach ($returns as $return) {
+                    $returnCost = 0;
+                    if ($return->total_cost && $return->total_cost > 0) {
+                        $returnCost = floatval($return->total_cost);
+                    } elseif ($return->purchase_price && $return->purchase_price > 0 && $return->quantity > 0) {
+                        $returnCost = floatval($return->purchase_price) * floatval($return->quantity);
+                    } elseif ($return->sale && $return->sale->total_cost && $return->sale->total_cost > 0 && $return->sale->quantity > 0) {
+                        $returnCost = (floatval($return->sale->total_cost) / floatval($return->sale->quantity)) * floatval($return->quantity);
+                    } elseif ($return->sale && $return->sale->purchase_price && $return->sale->purchase_price > 0) {
+                        $returnCost = floatval($return->sale->purchase_price) * floatval($return->quantity);
+                    } elseif ($return->sale && $return->sale->medicine) {
+                        $purchasePrice = floatval($return->sale->medicine->cost ?? $return->sale->medicine->average_purchase_price ?? 0);
+                        $returnCost = $purchasePrice * floatval($return->quantity);
+                    }
+
+                    if ($returnCost > 0) {
+                        $costOfSales -= $returnCost;
+                    }
+                }
+            }
+        }
+
+        return $costOfSales;
+    }
+
+    /**
+     * Calculate Pharmacy Sales revenue using accounting entries, with fallback to zero.
+     */
+    private function calculatePharmacyRevenueFromAccounting(Carbon $startDateTime, Carbon $endDateTime): float
+    {
+        $revenue = 0.0;
+        $lineSources = [];
+
+        $incomeAccount = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_name', 'Pharmacy Sales Income')
+            ->first();
+
+        if ($incomeAccount) {
+            $lines = \App\Models\AccountingTransactionLine::where('account_id', $incomeAccount->id)
+                ->whereHas('transaction', function($query) use ($startDateTime, $endDateTime) {
+                    $query->where('status', 'posted')
+                        ->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+                })
+                ->get();
+
+            $revenue += floatval($lines->sum('credit')) - floatval($lines->sum('debit'));
+
+            $lineSources = $lines->map(function($line) {
+                $transaction = $line->transaction;
+                if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                    return null;
+                }
+                return $transaction->source_type . '|' . $transaction->source_id;
+            })->filter()->unique()->values()->all();
+        }
+
+        if (\Schema::hasTable('accounting_ledger')) {
+            $ledgerEntries = \App\Models\AccountingLedger::whereIn('account_name', ['Pharmacy Sales Revenue', 'Pharmacy Sales Income'])
+                ->whereBetween('entry_date', [$startDateTime, $endDateTime])
+                ->get();
+
+            foreach ($ledgerEntries as $entry) {
+                $sourceKey = ($entry->reference_type && $entry->reference_id)
+                    ? $entry->reference_type . '|' . $entry->reference_id
+                    : null;
+                if ($sourceKey && in_array($sourceKey, $lineSources, true)) {
+                    continue;
+                }
+                $revenue += ($entry->entry_type === 'Credit')
+                    ? floatval($entry->amount)
+                    : -floatval($entry->amount);
+            }
+        }
+
+        return $revenue;
+    }
+
+    /**
+     * Calculate Pharmacy Sales revenue as-of end date (legacy source records).
+     */
+    private function calculatePharmacyRevenueAsOf(Carbon $endDateTime): float
+    {
+        $revenue = 0.0;
+        if (\Schema::hasTable('pharmacy_sales')) {
+            $pharmacySales = \App\Models\PharmacySale::whereDate('sold_at', '<=', $endDateTime)
+                ->get();
+            $revenue = $pharmacySales->sum('total_amount');
+        }
+
+        if (\Schema::hasTable('pharmacy_returns')) {
+            $returns = \App\Models\PharmacyReturn::whereDate('returned_at', '<=', $endDateTime)
+                ->get();
+            $revenue -= $returns->sum('total_amount');
+        }
+
+        return $revenue;
+    }
+
+    /**
+     * Calculate Cost of Sales as-of end date from pharmacy sales (legacy source records).
+     */
+    private function calculateCostOfSalesAsOf(Carbon $endDateTime): float
+    {
+        $costOfSales = 0.0;
+        if (\Schema::hasTable('pharmacy_sales')) {
+            $sales = \App\Models\PharmacySale::whereDate('sold_at', '<=', $endDateTime)
+                ->with('medicine')
+                ->get();
+            foreach ($sales as $sale) {
+                if ($sale->total_cost && $sale->total_cost > 0) {
+                    $costOfSales += $sale->total_cost;
+                } elseif ($sale->purchase_price && $sale->purchase_price > 0) {
+                    $costOfSales += $sale->purchase_price * $sale->quantity;
+                } elseif ($sale->medicine) {
+                    $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
+                    $costOfSales += $purchasePrice * $sale->quantity;
+                }
+            }
+        }
+
+        if (\Schema::hasTable('pharmacy_returns')) {
+            $returns = \App\Models\PharmacyReturn::whereDate('returned_at', '<=', $endDateTime)
+                ->with('sale.medicine')
+                ->get();
+            foreach ($returns as $return) {
+                $returnCost = 0;
+                if ($return->total_cost && $return->total_cost > 0) {
+                    $returnCost = floatval($return->total_cost);
+                } elseif ($return->purchase_price && $return->purchase_price > 0 && $return->quantity > 0) {
+                    $returnCost = floatval($return->purchase_price) * floatval($return->quantity);
+                } elseif ($return->sale && $return->sale->total_cost && $return->sale->total_cost > 0 && $return->sale->quantity > 0) {
+                    $returnCost = (floatval($return->sale->total_cost) / floatval($return->sale->quantity)) * floatval($return->quantity);
+                } elseif ($return->sale && $return->sale->purchase_price && $return->sale->purchase_price > 0) {
+                    $returnCost = floatval($return->sale->purchase_price) * floatval($return->quantity);
+                } elseif ($return->sale && $return->sale->medicine) {
+                    $purchasePrice = floatval($return->sale->medicine->cost ?? $return->sale->medicine->average_purchase_price ?? 0);
+                    $returnCost = $purchasePrice * floatval($return->quantity);
+                }
+
+                if ($returnCost > 0) {
+                    $costOfSales -= $returnCost;
+                }
+            }
+        }
+
+        return $costOfSales;
+    }
+
+    /**
      * Calculate balance using ledger lines plus legacy financial transactions
      * (avoids double counting when both exist).
      */
@@ -286,6 +551,30 @@ class AccountingController extends Controller
             })
             ->with('transaction')
             ->get();
+
+        // Filter out orphaned payable payment transactions (deleted payment records)
+        $payablePaymentIds = $ledgerLines->map(function($line) {
+            $transaction = $line->transaction;
+            if ($transaction && $transaction->source_type === \App\Models\PayablePayment::class) {
+                return (string) $transaction->source_id;
+            }
+            return null;
+        })->filter()->unique()->values();
+
+        if ($payablePaymentIds->isNotEmpty()) {
+            $existingPayablePaymentIds = \App\Models\PayablePayment::whereIn('id', $payablePaymentIds)
+                ->pluck('id')
+                ->map(fn($id) => (string) $id)
+                ->all();
+
+            $ledgerLines = $ledgerLines->filter(function($line) use ($existingPayablePaymentIds) {
+                $transaction = $line->transaction;
+                if ($transaction && $transaction->source_type === \App\Models\PayablePayment::class) {
+                    return in_array((string) $transaction->source_id, $existingPayablePaymentIds, true);
+                }
+                return true;
+            })->values();
+        }
 
         $ledgerSources = $ledgerLines
             ->map(function($line) {
@@ -309,6 +598,12 @@ class AccountingController extends Controller
             })
             ->get()
             ->filter(function($transaction) use ($ledgerSources) {
+                // Skip orphaned payable payment transactions
+                if ($transaction->source_type === \App\Models\PayablePayment::class && $transaction->source_id) {
+                    if (!\App\Models\PayablePayment::where('id', $transaction->source_id)->exists()) {
+                        return false;
+                    }
+                }
                 if (!$transaction->source_type || !$transaction->source_id) {
                     return true;
                 }
@@ -854,61 +1149,8 @@ class AccountingController extends Controller
         // Total expenses = regular expense transactions + journal entry expenses
         $totalExpenses = $expenseTransactions->sum('amount') + $journalExpenseAmount;
         
-        // Also include cost of sales (pharmacy sales cost)
-        $costOfSales = 0;
-        if (\Schema::hasTable('pharmacy_sales')) {
-            $sales = \App\Models\PharmacySale::whereDate('sold_at', '<=', $asOfDateTime)
-                ->with('medicine')
-                ->get();
-            foreach ($sales as $sale) {
-                // Use stored total_cost if available (calculated using valuation method)
-                if ($sale->total_cost && $sale->total_cost > 0) {
-                    $costOfSales += $sale->total_cost;
-                } elseif ($sale->purchase_price && $sale->purchase_price > 0) {
-                    $costOfSales += $sale->purchase_price * $sale->quantity;
-                } elseif ($sale->medicine) {
-                    $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
-                    $costOfSales += $purchasePrice * $sale->quantity;
-                }
-            }
-            
-            // Subtract returns - Use return's stored total_cost (calculated using FIFO/LIFO at return time)
-            if (\Schema::hasTable('pharmacy_returns')) {
-                $returns = \App\Models\PharmacyReturn::whereDate('returned_at', '<=', $asOfDateTime)
-                    ->with('sale.medicine')
-                    ->get();
-                foreach ($returns as $return) {
-                    $returnCost = 0;
-                    
-                    // CRITICAL: Use stored total_cost from the return itself (calculated using FIFO/LIFO at return time)
-                    // Priority 1: Use return's stored total_cost (most accurate, based on inventory valuation method)
-                    if ($return->total_cost && $return->total_cost > 0) {
-                        $returnCost = floatval($return->total_cost);
-                    }
-                    // Priority 2: Use return's stored purchase_price
-                    elseif ($return->purchase_price && $return->purchase_price > 0 && $return->quantity > 0) {
-                        $returnCost = floatval($return->purchase_price) * floatval($return->quantity);
-                    }
-                    // Priority 3: Fallback to original sale's total_cost (proportional)
-                    elseif ($return->sale && $return->sale->total_cost && $return->sale->total_cost > 0 && $return->sale->quantity > 0) {
-                        $returnCost = (floatval($return->sale->total_cost) / floatval($return->sale->quantity)) * floatval($return->quantity);
-                    }
-                    // Priority 4: Use original sale's purchase_price
-                    elseif ($return->sale && $return->sale->purchase_price && $return->sale->purchase_price > 0) {
-                        $returnCost = floatval($return->sale->purchase_price) * floatval($return->quantity);
-                    }
-                    // Priority 5: Use medicine's cost
-                    elseif ($return->sale && $return->sale->medicine) {
-                        $purchasePrice = floatval($return->sale->medicine->cost ?? $return->sale->medicine->average_purchase_price ?? 0);
-                        $returnCost = $purchasePrice * floatval($return->quantity);
-                    }
-                    
-                    if ($returnCost > 0) {
-                        $costOfSales -= $returnCost;
-                    }
-                }
-            }
-        }
+        // Cost of Sales (use accounting entries when available)
+        $costOfSales = $this->calculateCostOfSales(null, $asOfDateTime);
         
         $retainedEarnings = $totalRevenue - $totalExpenses - $costOfSales - $totalDepreciation;
         
@@ -1108,49 +1350,61 @@ class AccountingController extends Controller
                 }
             }
         }
-        
-        // Current year expenses = regular expense transactions + journal entry expenses
-        $currentYearExpenses = $currentYearExpenseTransactions->sum('amount') + $currentYearJournalExpenseAmount;
-        
-        // Current year cost of sales
-        $currentYearCostOfSales = 0;
-        if (\Schema::hasTable('pharmacy_sales')) {
-            $currentYearSales = \App\Models\PharmacySale::whereBetween('sold_at', [$currentYearStart, $asOfDateTime])
-                ->get();
-            foreach ($currentYearSales as $sale) {
-                if ($sale->total_cost && $sale->total_cost > 0) {
-                    $currentYearCostOfSales += $sale->total_cost;
-                }
+
+        // Include double-entry expenses not represented in FinancialTransaction (e.g., inventory adjustments)
+        $currentYearExpenseSources = $currentYearExpenseTransactions->map(function($transaction) {
+            if (!$transaction->source_type || !$transaction->source_id) {
+                return null;
             }
-            
-            // Subtract current year returns cost
-            if (\Schema::hasTable('pharmacy_returns')) {
-                $currentYearReturns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$currentYearStart, $asOfDateTime])
-                    ->with('sale.medicine')
-                    ->get();
-                foreach ($currentYearReturns as $return) {
-                    $returnCost = 0;
-                    
-                    // Use same priority logic as total returns calculation
-                    if ($return->total_cost && $return->total_cost > 0) {
-                        $returnCost = floatval($return->total_cost);
-                    } elseif ($return->purchase_price && $return->purchase_price > 0 && $return->quantity > 0) {
-                        $returnCost = floatval($return->purchase_price) * floatval($return->quantity);
-                    } elseif ($return->sale && $return->sale->total_cost && $return->sale->total_cost > 0 && $return->sale->quantity > 0) {
-                        $returnCost = (floatval($return->sale->total_cost) / floatval($return->sale->quantity)) * floatval($return->quantity);
-                    } elseif ($return->sale && $return->sale->purchase_price && $return->sale->purchase_price > 0) {
-                        $returnCost = floatval($return->sale->purchase_price) * floatval($return->quantity);
-                    } elseif ($return->sale && $return->sale->medicine) {
-                        $purchasePrice = floatval($return->sale->medicine->cost ?? $return->sale->medicine->average_purchase_price ?? 0);
-                        $returnCost = $purchasePrice * floatval($return->quantity);
-                    }
-                    
-                    if ($returnCost > 0) {
-                        $currentYearCostOfSales -= $returnCost;
+            return $transaction->source_type . '|' . $transaction->source_id;
+        })->filter()->unique()->values()->all();
+
+        $currentYearExpenseAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_category', 'Expense')
+                      ->orWhere(function($subQuery) {
+                          $subQuery->whereNull('account_category')
+                                   ->whereRaw('LOWER(account_type) LIKE ?', ['%expense%']);
+                      });
+            })
+            ->pluck('id');
+
+        $currentYearLedgerExpenseLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $currentYearExpenseAccountIds)
+            ->whereHas('transaction', function($query) use ($currentYearStart, $asOfDateTime) {
+                $query->where('status', 'posted')
+                      ->whereBetween('transaction_date', [$currentYearStart, $asOfDateTime]);
+            })
+            ->with('transaction')
+            ->get()
+            ->filter(function($line) use ($currentYearExpenseSources) {
+                $transaction = $line->transaction;
+                if (!$transaction) {
+                    return false;
+                }
+                if ($transaction->source_type === \App\Models\JournalEntry::class) {
+                    return false;
+                }
+                if ($transaction->source_type && $transaction->source_id) {
+                    $key = $transaction->source_type . '|' . $transaction->source_id;
+                    if (in_array($key, $currentYearExpenseSources, true)) {
+                        return false;
                     }
                 }
-            }
-        }
+                return true;
+            })
+            ->values();
+
+        $currentYearLedgerExpenseAmount = $currentYearLedgerExpenseLines->sum(function($line) {
+            return floatval($line->debit ?? 0) - floatval($line->credit ?? 0);
+        });
+        
+        // Current year expenses = regular expense transactions + journal entry expenses + ledger expenses
+        $currentYearExpenses = $currentYearExpenseTransactions->sum('amount')
+            + $currentYearJournalExpenseAmount
+            + $currentYearLedgerExpenseAmount;
+        
+        // Current year cost of sales (use accounting entries when available)
+        $currentYearCostOfSales = $this->calculateCostOfSales($currentYearStart, $asOfDateTime);
         
         // Previous years totals
         $previousYearsRevenue = $totalRevenue - $currentYearRevenue;
@@ -1432,59 +1686,7 @@ class AccountingController extends Controller
         $journalExpenses = floatval($journalExpenseLines->sum('debit')) - floatval($journalExpenseLines->sum('credit'));
         $totalExpenses += $journalExpenses;
         
-        $costOfSales = 0;
-        if (\Schema::hasTable('pharmacy_sales')) {
-            $sales = \App\Models\PharmacySale::whereDate('sold_at', '<=', $asOfDateTime)
-                ->with('medicine')
-                ->get();
-            foreach ($sales as $sale) {
-                // Use stored total_cost if available (calculated using valuation method)
-                if ($sale->total_cost && $sale->total_cost > 0) {
-                    $costOfSales += $sale->total_cost;
-                } elseif ($sale->purchase_price && $sale->purchase_price > 0) {
-                    $costOfSales += $sale->purchase_price * $sale->quantity;
-                } elseif ($sale->medicine) {
-                    $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
-                    $costOfSales += $purchasePrice * $sale->quantity;
-                }
-            }
-            // Subtract returns - Use return's stored total_cost (calculated using FIFO/LIFO at return time)
-            if (\Schema::hasTable('pharmacy_returns')) {
-                $returns = \App\Models\PharmacyReturn::whereDate('returned_at', '<=', $asOfDateTime)
-                    ->with('sale.medicine')
-                    ->get();
-                foreach ($returns as $return) {
-                    $returnCost = 0;
-                    
-                    // CRITICAL: Use stored total_cost from the return itself (calculated using FIFO/LIFO at return time)
-                    // Priority 1: Use return's stored total_cost (most accurate, based on inventory valuation method)
-                    if ($return->total_cost && $return->total_cost > 0) {
-                        $returnCost = floatval($return->total_cost);
-                    }
-                    // Priority 2: Use return's stored purchase_price
-                    elseif ($return->purchase_price && $return->purchase_price > 0 && $return->quantity > 0) {
-                        $returnCost = floatval($return->purchase_price) * floatval($return->quantity);
-                    }
-                    // Priority 3: Fallback to original sale's total_cost (proportional)
-                    elseif ($return->sale && $return->sale->total_cost && $return->sale->total_cost > 0 && $return->sale->quantity > 0) {
-                        $returnCost = (floatval($return->sale->total_cost) / floatval($return->sale->quantity)) * floatval($return->quantity);
-                    }
-                    // Priority 4: Use original sale's purchase_price
-                    elseif ($return->sale && $return->sale->purchase_price && $return->sale->purchase_price > 0) {
-                        $returnCost = floatval($return->sale->purchase_price) * floatval($return->quantity);
-                    }
-                    // Priority 5: Use medicine's cost
-                    elseif ($return->sale && $return->sale->medicine) {
-                        $purchasePrice = floatval($return->sale->medicine->cost ?? $return->sale->medicine->average_purchase_price ?? 0);
-                        $returnCost = $purchasePrice * floatval($return->quantity);
-                    }
-                    
-                    if ($returnCost > 0) {
-                        $costOfSales -= $returnCost;
-                    }
-                }
-            }
-        }
+        $costOfSales = $this->calculateCostOfSales(null, $asOfDateTime);
         
         $retainedEarnings = $totalRevenue - $totalExpenses - $costOfSales - $totalDepreciation;
         
@@ -2090,6 +2292,18 @@ class AccountingController extends Controller
             }
         }
         unset($breakdown); // Unset reference
+
+        // If pharmacy sales is still zero, fallback to accounting entries (ledger/lines)
+        $usedAsOfPharmacyRevenue = false;
+        if (($revenueBreakdown['pharmacy']['total'] ?? 0) <= 0) {
+            $pharmacyAccountingRevenue = $this->calculatePharmacyRevenueFromAccounting($startDateTime, $endDateTime);
+            if (abs($pharmacyAccountingRevenue) > 0.01) {
+                $revenueBreakdown['pharmacy']['total'] = $pharmacyAccountingRevenue;
+                $revenueBreakdown['pharmacy']['paid'] = $pharmacyAccountingRevenue;
+                $revenueBreakdown['pharmacy']['unpaid'] = 0;
+                $revenueBreakdown['pharmacy']['partial'] = 0;
+            }
+        }
         
         $appointmentRevenue = $revenueBreakdown['appointments']['total'];
         $labRevenue = $revenueBreakdown['lab']['total'];
@@ -2099,10 +2313,23 @@ class AccountingController extends Controller
         $pharmacyRevenue = $revenueBreakdown['pharmacy']['total'];
         $emergencyRevenue = $revenueBreakdown['emergency']['total'];
         $otherRevenue = $revenueBreakdown['other']['total'];
+
+        // If pharmacy revenue is still zero but there are sales before end date, show as-of revenue
+        if ($pharmacyRevenue <= 0 && \Schema::hasTable('pharmacy_sales')) {
+            $hasPharmacySales = \App\Models\PharmacySale::whereDate('sold_at', '<=', $endDateTime)->exists();
+            if ($hasPharmacySales) {
+                $pharmacyRevenue = $this->calculatePharmacyRevenueAsOf($endDateTime);
+                $revenueBreakdown['pharmacy']['total'] = $pharmacyRevenue;
+                $revenueBreakdown['pharmacy']['paid'] = $pharmacyRevenue;
+                $revenueBreakdown['pharmacy']['unpaid'] = 0;
+                $revenueBreakdown['pharmacy']['partial'] = 0;
+                $usedAsOfPharmacyRevenue = true;
+            }
+        }
         
         // TOTAL EARNED REVENUE (Accrual Basis) = Sum of all revenue categories
         // This should match the Chart of Accounts total
-        $totalRevenue = $appointmentRevenue + $labRevenue + $radiologyRevenue + $surgeryRevenue + 
+        $totalRevenue = $appointmentRevenue + $labRevenue + $radiologyRevenue + $surgeryRevenue +
                        $admissionRevenue + $pharmacyRevenue + $emergencyRevenue + $otherRevenue;
         
         // CASH COLLECTED (Cash Basis - for comparison)
@@ -2159,86 +2386,13 @@ class AccountingController extends Controller
         $accountsReceivable = $accountsReceivableItems->sum('balance');
         
         // ===== COST OF SALES =====
-        // Calculate cost of goods sold for sales in this period
-        // Use EXACT same calculation logic as getAccountDetails() to ensure perfect consistency
-        $costOfSales = 0;
-        $returnCosts = 0;
-        
-        if (\Schema::hasTable('pharmacy_sales')) {
-            // Get all sales in the period - use same query as getAccountDetails()
-            $sales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
-                ->with('medicine')
-                ->get();
-            
-            // Calculate cost for each sale - EXACT same logic as getAccountDetails()
-            foreach ($sales as $sale) {
-                $cost = 0;
-                
-                // Priority 1: Use stored total_cost if available (exact match to modal logic)
-                if ($sale->total_cost && $sale->total_cost > 0) {
-                    $cost = floatval($sale->total_cost);
-                }
-                // Priority 2: Use stored purchase_price
-                elseif ($sale->purchase_price && $sale->purchase_price > 0 && $sale->quantity > 0) {
-                    $cost = floatval($sale->purchase_price) * floatval($sale->quantity);
-                }
-                // Priority 3: Use medicine's cost or average purchase price
-                elseif ($sale->medicine_id && $sale->medicine) {
-                    $purchasePrice = floatval($sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0);
-                    if ($purchasePrice > 0 && $sale->quantity > 0) {
-                        $cost = $purchasePrice * floatval($sale->quantity);
-                    }
-                }
-                
-                $costOfSales += $cost;
-            }
-            
-            // Calculate return costs (returns reduce cost of sales) - EXACT same logic as getAccountDetails()
-            if (\Schema::hasTable('pharmacy_returns')) {
-                $returns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$startDateTime, $endDateTime])
-                    ->with('sale.medicine')
-                    ->get();
-                
-                foreach ($returns as $return) {
-                    $returnCost = 0;
-                    
-                    // CRITICAL: Use stored total_cost from the return itself (calculated using FIFO/LIFO at return time)
-                    // The return's total_cost was calculated based on the inventory valuation method when the return was processed
-                    // Priority 1: Use return's stored total_cost (most accurate, based on inventory valuation method)
-                    if ($return->total_cost && $return->total_cost > 0) {
-                        $returnCost = floatval($return->total_cost);
-                    }
-                    // Priority 2: Use return's stored purchase_price
-                    elseif ($return->purchase_price && $return->purchase_price > 0 && $return->quantity > 0) {
-                        $returnCost = floatval($return->purchase_price) * floatval($return->quantity);
-                    }
-                    // Priority 3: Fallback to original sale's total_cost (proportional)
-                    elseif ($return->sale && $return->sale->total_cost && $return->sale->total_cost > 0 && $return->sale->quantity > 0) {
-                        $returnCost = (floatval($return->sale->total_cost) / floatval($return->sale->quantity)) * floatval($return->quantity);
-                    }
-                    // Priority 4: Use original sale's purchase_price
-                    elseif ($return->sale && $return->sale->purchase_price && $return->sale->purchase_price > 0) {
-                        $returnCost = floatval($return->sale->purchase_price) * floatval($return->quantity);
-                    }
-                    // Priority 5: Use medicine's cost
-                    elseif ($return->sale && $return->sale->medicine) {
-                        $purchasePrice = floatval($return->sale->medicine->cost ?? $return->sale->medicine->average_purchase_price ?? 0);
-                        if ($purchasePrice > 0) {
-                            $returnCost = $purchasePrice * floatval($return->quantity);
-                        }
-                    }
-                    
-                    if ($returnCost > 0) {
-                        $returnCosts += $returnCost;
-                    }
-                }
-            }
+        // Prefer accounting entries; fallback to sales data if needed
+        $costOfSales = $this->calculateCostOfSales($startDateTime, $endDateTime);
+        if ($usedAsOfPharmacyRevenue) {
+            $costOfSales = $this->calculateCostOfSalesAsOf($endDateTime);
+        } elseif ($pharmacyRevenue > 0 && $costOfSales <= 0) {
+            $costOfSales = $this->calculateCostOfSalesAsOf($endDateTime);
         }
-        
-        // NET Cost of Sales = Total COGS from sales minus returns
-        // This properly reflects the actual cost of goods sold after accounting for returns
-        // The modal breakdown shows both sales (debits) and returns (credits) for transparency
-        $costOfSales = $costOfSales - $returnCosts;
         
         $grossProfit = $totalRevenue - $costOfSales;
         
@@ -2305,8 +2459,82 @@ class AccountingController extends Controller
             }
         }
         
-        // Combine regular expense transactions with journal entry expenses
-        $totalExpenses = $expenseTransactions->sum('amount') + $journalExpenseAmount;
+        // Include double-entry expenses that are not represented in FinancialTransaction
+        $expenseTransactionSources = $expenseTransactions->map(function($transaction) {
+            if (!$transaction->source_type || !$transaction->source_id) {
+                return null;
+            }
+            return $transaction->source_type . '|' . $transaction->source_id;
+        })->filter()->unique()->values()->all();
+
+        $expenseAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_category', 'Expense')
+                      ->orWhere(function($subQuery) {
+                          $subQuery->whereNull('account_category')
+                                   ->whereRaw('LOWER(account_type) LIKE ?', ['%expense%']);
+                      });
+            })
+            ->pluck('id');
+
+        $ledgerExpenseLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $expenseAccountIds)
+            ->whereHas('transaction', function($query) use ($startDateTime, $endDateTime) {
+                $query->where('status', 'posted')
+                      ->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+            })
+            ->with(['transaction', 'account'])
+            ->get()
+            ->filter(function($line) use ($expenseTransactionSources) {
+                $transaction = $line->transaction;
+                if (!$transaction) {
+                    return false;
+                }
+                if ($transaction->source_type === \App\Models\JournalEntry::class) {
+                    return false;
+                }
+                if ($transaction->source_type && $transaction->source_id) {
+                    $key = $transaction->source_type . '|' . $transaction->source_id;
+                    if (in_array($key, $expenseTransactionSources, true)) {
+                        return false;
+                    }
+                }
+                return true;
+            })
+            ->values();
+
+        $ledgerExpenseAmount = $ledgerExpenseLines->sum(function($line) {
+            return floatval($line->debit ?? 0) - floatval($line->credit ?? 0);
+        });
+
+        // Inventory Adjustment Loss (show as its own expense line when account exists)
+        $inventoryAdjustmentAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->whereIn('account_name', ['Inventory Adjustment loss', 'Inventory Adjustment Loss', 'Inventory Scrap loss'])
+                      ->orWhereRaw('LOWER(account_name) LIKE ?', ['%inventory adjustment%loss%'])
+                      ->orWhereRaw('LOWER(account_name) LIKE ?', ['%inventory scrap%loss%']);
+            })
+            ->get();
+
+        $inventoryAdjustmentAccountIds = $inventoryAdjustmentAccounts->pluck('id')->all();
+
+        $inventoryAdjustmentTransactions = $expenseTransactions->filter(function($transaction) use ($inventoryAdjustmentAccountIds) {
+            return in_array($transaction->account_id, $inventoryAdjustmentAccountIds, true)
+                || $transaction->source_type === \App\Models\StockMovement::class;
+        });
+
+        $inventoryAdjustmentLedgerLines = $ledgerExpenseLines->filter(function($line) use ($inventoryAdjustmentAccountIds) {
+            $transaction = $line->transaction;
+            return in_array($line->account_id, $inventoryAdjustmentAccountIds, true)
+                || ($transaction && $transaction->source_type === \App\Models\StockMovement::class);
+        })->unique('id')->values();
+
+        $inventoryAdjustmentLossAmount = $inventoryAdjustmentTransactions->sum('amount')
+            + $inventoryAdjustmentLedgerLines->sum(function($line) {
+                return floatval($line->debit ?? 0) - floatval($line->credit ?? 0);
+            });
+
+        // Combine regular expense transactions with journal entry expenses and ledger lines
+        $totalExpenses = $expenseTransactions->sum('amount') + $journalExpenseAmount + $ledgerExpenseAmount;
         
         // Expense breakdown by source
         // Filter to only General Expenses (source_type = 'App\Models\Expense') on expense accounts
@@ -2332,6 +2560,7 @@ class AccountingController extends Controller
             'salaries' => 0,
             'supplier_payments' => 0,
             'other' => 0,
+            'inventory_adjustment_loss' => $inventoryAdjustmentLossAmount,
             'expense_details' => $generalExpenseDetails, // Add individual expense details
         ];
         
@@ -2356,13 +2585,21 @@ class AccountingController extends Controller
                 ->sum('amount');
         }
         $otherExpenseTransactions = $expenseTransactions->sum('amount') - $expenseBreakdown['expenses'] - $expenseBreakdown['salaries'] - $supplierPaymentAmount;
-        $expenseBreakdown['other'] = max(0, $otherExpenseTransactions) + $journalExpenseAmount; // Use max(0, ...) to prevent negative values
+        $expenseBreakdown['other'] = max(0, $otherExpenseTransactions) + $journalExpenseAmount + $ledgerExpenseAmount; // Include ledger lines
+        // Remove inventory adjustment loss from "Other Expenses" so it appears as its own line item
+        if ($expenseBreakdown['inventory_adjustment_loss'] > 0) {
+            $expenseBreakdown['other'] = max(0, $expenseBreakdown['other'] - $expenseBreakdown['inventory_adjustment_loss']);
+        }
         $expenseBreakdown['supplier_payments'] = 0; // Set to 0 so it doesn't appear in breakdown
         
         // Get Other Expenses details (excluding General Expenses, Salaries, Supplier Payments)
-        $otherExpenseTransactionsList = $expenseTransactions->filter(function($transaction) use ($expenseBreakdown, $supplierPaymentAmount) {
+        $otherExpenseTransactionsList = $expenseTransactions->filter(function($transaction) use ($expenseBreakdown, $supplierPaymentAmount, $inventoryAdjustmentAccountIds) {
             // Exclude General Expenses
             if ($transaction->source_type === 'App\\Models\\Expense') {
+                return false;
+            }
+            // Exclude inventory adjustment loss (shown separately)
+            if (in_array($transaction->account_id, $inventoryAdjustmentAccountIds, true)) {
                 return false;
             }
             // Exclude supplier payments
@@ -2417,6 +2654,24 @@ class AccountingController extends Controller
                 'description' => $transaction->description ?? 'Other Expense',
                 'amount' => floatval($transaction->amount ?? 0),
                 'reference' => $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
+            ];
+        }
+
+        // Add ledger-based expenses (e.g., inventory adjustments)
+        foreach ($ledgerExpenseLines as $line) {
+            $transaction = $line->transaction;
+            if (!$transaction) {
+                continue;
+            }
+            $amount = floatval($line->debit ?? 0) - floatval($line->credit ?? 0);
+            if (abs($amount) < 0.0001) {
+                continue;
+            }
+            $otherExpenseDetails[] = [
+                'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                'description' => $line->description ?? ($transaction->description ?? 'Expense'),
+                'amount' => $amount,
+                'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
             ];
         }
         
@@ -3140,6 +3395,68 @@ class AccountingController extends Controller
                             'reference' => $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
                         ];
                     }
+
+                    // Include ledger-based expense entries (e.g., inventory adjustments)
+                    $expenseTransactionSources = $allExpenseTransactions->map(function($transaction) {
+                        if (!$transaction->source_type || !$transaction->source_id) {
+                            return null;
+                        }
+                        return $transaction->source_type . '|' . $transaction->source_id;
+                    })->filter()->unique()->values()->all();
+
+                    $expenseAccountIds = \App\Models\FinancialAccount::where('status', 'active')
+                        ->where(function($query) {
+                            $query->where('account_category', 'Expense')
+                                  ->orWhere(function($subQuery) {
+                                      $subQuery->whereNull('account_category')
+                                               ->whereRaw('LOWER(account_type) LIKE ?', ['%expense%']);
+                                  });
+                        })
+                        ->pluck('id');
+
+                    $ledgerExpenseLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $expenseAccountIds)
+                        ->whereHas('transaction', function($query) use ($startDateTime, $endDateTime) {
+                            $query->where('status', 'posted')
+                                  ->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+                        })
+                        ->with('transaction')
+                        ->get()
+                        ->filter(function($line) use ($expenseTransactionSources) {
+                            $transaction = $line->transaction;
+                            if (!$transaction) {
+                                return false;
+                            }
+                            if ($transaction->source_type === \App\Models\JournalEntry::class) {
+                                return false;
+                            }
+                            if ($transaction->source_type && $transaction->source_id) {
+                                $key = $transaction->source_type . '|' . $transaction->source_id;
+                                if (in_array($key, $expenseTransactionSources, true)) {
+                                    return false;
+                                }
+                            }
+                            return true;
+                        })
+                        ->values();
+
+                    foreach ($ledgerExpenseLines as $line) {
+                        $transaction = $line->transaction;
+                        if (!$transaction) {
+                            continue;
+                        }
+                        $debit = floatval($line->debit ?? 0);
+                        $credit = floatval($line->credit ?? 0);
+                        if (abs($debit) < 0.0001 && abs($credit) < 0.0001) {
+                            continue;
+                        }
+                        $mappedTransactions[] = [
+                            'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                            'description' => $line->description ?? ($transaction->description ?? 'Other Expense'),
+                            'debit' => $debit,
+                            'credit' => $credit,
+                            'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
+                        ];
+                    }
                     
                     // Also include journal entries that affect expense accounts
                     $journalEntries = \App\Models\JournalEntry::where('status', 'posted')
@@ -3184,6 +3501,103 @@ class AccountingController extends Controller
                     $transactions = $mappedTransactions;
                 } catch (\Exception $e) {
                     \Log::error('Error fetching other expenses', [
+                        'error' => $e->getMessage(),
+                        'trace' => $e->getTraceAsString(),
+                    ]);
+                    $transactions = [];
+                }
+            } elseif (strcasecmp($accountName, 'Inventory Adjustment Loss') === 0 || strcasecmp($accountName, 'Inventory Adjustment loss') === 0 || strcasecmp($accountName, 'Inventory Scrap loss') === 0) {
+                // Show inventory adjustment loss details from ledger and expense transactions
+                try {
+                    $inventoryAdjustmentAccounts = \App\Models\FinancialAccount::where('status', 'active')
+                        ->where(function($query) {
+                            $query->whereIn('account_name', ['Inventory Adjustment loss', 'Inventory Adjustment Loss', 'Inventory Scrap loss'])
+                                  ->orWhereRaw('LOWER(account_name) LIKE ?', ['%inventory adjustment%loss%'])
+                                  ->orWhereRaw('LOWER(account_name) LIKE ?', ['%inventory scrap%loss%']);
+                        })
+                        ->get();
+
+                    $inventoryAdjustmentAccountIds = $inventoryAdjustmentAccounts->pluck('id')->all();
+
+                    $mappedTransactions = [];
+
+                    $expenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                        ->where('transaction_type', 'expense')
+                        ->where('status', 'completed')
+                        ->where('source_type', '!=', \App\Models\JournalEntry::class)
+                        ->get();
+
+                    $expenseTransactions = $expenseTransactions->filter(function($transaction) use ($inventoryAdjustmentAccountIds) {
+                        return in_array($transaction->account_id, $inventoryAdjustmentAccountIds, true)
+                            || $transaction->source_type === \App\Models\StockMovement::class;
+                    })->values();
+
+                    foreach ($expenseTransactions as $transaction) {
+                        $mappedTransactions[] = [
+                            'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                            'description' => $transaction->description ?? 'Inventory Adjustment Loss',
+                            'debit' => floatval($transaction->amount ?? 0),
+                            'credit' => 0,
+                            'reference' => $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
+                        ];
+                    }
+
+                    $ledgerLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $inventoryAdjustmentAccountIds)
+                        ->whereHas('transaction', function($query) use ($startDateTime, $endDateTime) {
+                            $query->where('status', 'posted')
+                                  ->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+                        })
+                        ->with('transaction')
+                        ->get()
+                        ->filter(function($line) {
+                            $transaction = $line->transaction;
+                            if (!$transaction) {
+                                return false;
+                            }
+                            if ($transaction->source_type === \App\Models\JournalEntry::class) {
+                                return false;
+                            }
+                            return true;
+                        })
+                        ->values();
+
+                    foreach ($ledgerLines as $line) {
+                        $transaction = $line->transaction;
+                        if (!$transaction) {
+                            continue;
+                        }
+                        $mappedTransactions[] = [
+                            'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                            'description' => $line->description ?? ($transaction->description ?? 'Inventory Adjustment Loss'),
+                            'debit' => floatval($line->debit ?? 0),
+                            'credit' => floatval($line->credit ?? 0),
+                            'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
+                        ];
+                    }
+
+                    if (\Schema::hasTable('accounting_ledger')) {
+                        $ledgerEntries = \App\Models\AccountingLedger::whereBetween('entry_date', [$startDateTime, $endDateTime])
+                            ->where(function($query) {
+                                $query->whereIn('account_name', ['Inventory Adjustment loss', 'Inventory Adjustment Loss', 'Inventory Scrap loss'])
+                                      ->orWhereRaw('LOWER(account_name) LIKE ?', ['%inventory adjustment%loss%'])
+                                      ->orWhereRaw('LOWER(account_name) LIKE ?', ['%inventory scrap%loss%']);
+                            })
+                            ->get();
+
+                        foreach ($ledgerEntries as $entry) {
+                            $mappedTransactions[] = [
+                                'date' => $entry->entry_date ? $entry->entry_date->format('Y-m-d') : now()->format('Y-m-d'),
+                                'description' => $entry->description ?? 'Inventory Adjustment Loss (Ledger)',
+                                'debit' => $entry->entry_type === 'Debit' ? floatval($entry->amount) : 0,
+                                'credit' => $entry->entry_type === 'Credit' ? floatval($entry->amount) : 0,
+                                'reference' => $entry->reference_number ?? $entry->reference_id ?? 'LEDGER-' . ($entry->id ?? 'N/A'),
+                            ];
+                        }
+                    }
+
+                    $transactions = $mappedTransactions;
+                } catch (\Exception $e) {
+                    \Log::error('Error fetching inventory adjustment loss', [
                         'error' => $e->getMessage(),
                         'trace' => $e->getTraceAsString(),
                     ]);
@@ -3307,91 +3721,188 @@ class AccountingController extends Controller
                 }
             }
         } elseif ($accountType === 'Cost of Sales') {
-            // Get pharmacy sales and returns
-            if (\Schema::hasTable('pharmacy_sales')) {
-                $sales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
-                    ->with('medicine')
-                    ->get();
-                
-                foreach ($sales as $sale) {
-                    // Use stored total_cost if available
-                    if ($sale->total_cost && $sale->total_cost > 0) {
-                        $cost = $sale->total_cost;
-                        $purchasePrice = $sale->quantity > 0 ? ($cost / $sale->quantity) : 0;
-                    } elseif ($sale->purchase_price && $sale->purchase_price > 0) {
-                        $purchasePrice = $sale->purchase_price;
-                        $cost = $purchasePrice * $sale->quantity;
-                    } elseif ($sale->medicine) {
-                        $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
-                        $cost = $purchasePrice * $sale->quantity;
-                    } else {
-                        $purchasePrice = 0;
-                        $cost = 0;
+            // Prefer accounting entries to match the Income Statement totals
+            $transactions = [];
+            $lineSources = [];
+            $lineCount = 0;
+
+            $costAccounts = \App\Models\FinancialAccount::where('status', 'active')
+                ->where(function($query) {
+                    $query->where('account_type', 'Cost of Revenue')
+                          ->orWhereIn('account_name', ['Cost of Sales', 'Cost of Goods Sold']);
+                })
+                ->get();
+
+            $costAccountIds = $costAccounts->pluck('id')->all();
+
+            if (!empty($costAccountIds)) {
+                $lines = \App\Models\AccountingTransactionLine::whereIn('account_id', $costAccountIds)
+                    ->whereHas('transaction', function($query) use ($startDateTime, $endDateTime) {
+                        $query->where('status', 'posted')
+                              ->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+                    })
+                    ->with('transaction')
+                    ->get()
+                    ->filter(function($line) {
+                        $transaction = $line->transaction;
+                        if (!$transaction) {
+                            return true;
+                        }
+                        if ($transaction->source_type === \App\Models\StockMovement::class) {
+                            return false;
+                        }
+                        $reference = strtolower($transaction->reference ?? '');
+                        if (strpos($reference, 'inv-adj-') !== false) {
+                            return false;
+                        }
+                        return true;
+                    })
+                    ->values();
+
+                $lineCount = $lines->count();
+                $lineSources = $lines->map(function($line) {
+                    $transaction = $line->transaction;
+                    if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                        return null;
                     }
-                    
+                    return $transaction->source_type . '|' . $transaction->source_id;
+                })->filter()->unique()->values()->all();
+
+                foreach ($lines as $line) {
+                    $transaction = $line->transaction;
                     $transactions[] = [
-                        'date' => $sale->sold_at ? $sale->sold_at->format('Y-m-d') : now()->format('Y-m-d'),
-                        'description' => 'Cost of Goods Sold: ' . ($sale->medicine_name ?? 'Medicine'),
-                        'debit' => $cost, // Cost of Sales is an expense (debit)
-                        'credit' => 0,
-                        'reference' => 'SALE-' . ($sale->id ?? 'N/A'),
+                        'date' => $transaction && $transaction->transaction_date
+                            ? $transaction->transaction_date->format('Y-m-d')
+                            : now()->format('Y-m-d'),
+                        'description' => $line->description ?? ($transaction->description ?? 'Cost of Sales'),
+                        'debit' => floatval($line->debit ?? 0),
+                        'credit' => floatval($line->credit ?? 0),
+                        'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
                     ];
                 }
-                
-                // Subtract returns
-                if (\Schema::hasTable('pharmacy_returns')) {
-                    $returns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$startDateTime, $endDateTime])
-                        ->with('sale.medicine')
+            }
+
+            $ledgerEntries = collect();
+            if (\Schema::hasTable('accounting_ledger')) {
+                $ledgerQuery = \App\Models\AccountingLedger::whereIn('account_name', ['Cost of Sales', 'Cost of Goods Sold'])
+                    ->whereDate('entry_date', '>=', $startDateTime)
+                    ->whereDate('entry_date', '<=', $endDateTime);
+
+                $ledgerEntries = $ledgerQuery->get()->filter(function($entry) {
+                    if ($entry->reference_type === \App\Models\StockMovement::class) {
+                        return false;
+                    }
+                    $reference = strtolower($entry->reference_number ?? '');
+                    if (strpos($reference, 'inv-adj-') !== false) {
+                        return false;
+                    }
+                    return true;
+                })->values();
+                foreach ($ledgerEntries as $entry) {
+                    $sourceKey = ($entry->reference_type && $entry->reference_id)
+                        ? $entry->reference_type . '|' . $entry->reference_id
+                        : null;
+                    if ($sourceKey && in_array($sourceKey, $lineSources, true)) {
+                        continue;
+                    }
+                    $transactions[] = [
+                        'date' => $entry->entry_date ? $entry->entry_date->format('Y-m-d') : now()->format('Y-m-d'),
+                        'description' => $entry->description ?? 'Cost of Sales (Ledger)',
+                        'debit' => $entry->entry_type === 'Debit' ? floatval($entry->amount) : 0,
+                        'credit' => $entry->entry_type === 'Credit' ? floatval($entry->amount) : 0,
+                        'reference' => $entry->reference_number ?? $entry->reference_id ?? 'LEDGER-' . ($entry->id ?? 'N/A'),
+                    ];
+                }
+            }
+
+            $hasAccountingCosts = ($lineCount > 0) || ($ledgerEntries->count() > 0);
+            if (!$hasAccountingCosts) {
+                // Fallback: get pharmacy sales and returns
+                if (\Schema::hasTable('pharmacy_sales')) {
+                    $sales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
+                        ->with('medicine')
                         ->get();
-                    foreach ($returns as $return) {
-                        $returnCost = 0;
-                        $purchasePrice = 0;
+                    
+                    foreach ($sales as $sale) {
+                        // Use stored total_cost if available
+                        if ($sale->total_cost && $sale->total_cost > 0) {
+                            $cost = $sale->total_cost;
+                            $purchasePrice = $sale->quantity > 0 ? ($cost / $sale->quantity) : 0;
+                        } elseif ($sale->purchase_price && $sale->purchase_price > 0) {
+                            $purchasePrice = $sale->purchase_price;
+                            $cost = $purchasePrice * $sale->quantity;
+                        } elseif ($sale->medicine) {
+                            $purchasePrice = $sale->medicine->cost ?? $sale->medicine->average_purchase_price ?? 0;
+                            $cost = $purchasePrice * $sale->quantity;
+                        } else {
+                            $purchasePrice = 0;
+                            $cost = 0;
+                        }
                         
-                        // CRITICAL: Use stored total_cost from the return itself (calculated using FIFO/LIFO at return time)
-                        // Priority 1: Use return's stored total_cost (most accurate, based on inventory valuation method)
-                        if ($return->total_cost !== null && $return->total_cost > 0) {
-                            $returnCost = floatval($return->total_cost);
-                            $purchasePrice = $return->quantity > 0 ? ($returnCost / floatval($return->quantity)) : 0;
-                        }
-                        // Priority 2: Use return's stored purchase_price (for returns that have it but missing total_cost)
-                        elseif ($return->purchase_price !== null && $return->purchase_price > 0 && $return->quantity > 0) {
-                            $purchasePrice = floatval($return->purchase_price);
-                            $returnCost = $purchasePrice * floatval($return->quantity);
-                        }
-                        // Priority 3: Fallback to original sale's total_cost (proportional)
-                        elseif ($return->sale && $return->sale->total_cost && $return->sale->total_cost > 0 && $return->sale->quantity > 0) {
-                            $returnCost = (floatval($return->sale->total_cost) / floatval($return->sale->quantity)) * floatval($return->quantity);
-                            $purchasePrice = $return->quantity > 0 ? ($returnCost / floatval($return->quantity)) : 0;
-                        }
-                        // Priority 4: Use original sale's purchase_price
-                        elseif ($return->sale && $return->sale->purchase_price && $return->sale->purchase_price > 0) {
-                            $purchasePrice = floatval($return->sale->purchase_price);
-                            $returnCost = $purchasePrice * floatval($return->quantity);
-                        }
-                        // Priority 5: Use medicine's cost (for manual returns without sale)
-                        elseif ($return->medicine_id) {
-                            $medicine = \App\Models\Medicine::find($return->medicine_id);
-                            if ($medicine) {
-                                $purchasePrice = floatval($medicine->average_purchase_price ?? $medicine->cost ?? 0);
+                        $transactions[] = [
+                            'date' => $sale->sold_at ? $sale->sold_at->format('Y-m-d') : now()->format('Y-m-d'),
+                            'description' => 'Cost of Goods Sold: ' . ($sale->medicine_name ?? 'Medicine'),
+                            'debit' => $cost, // Cost of Sales is an expense (debit)
+                            'credit' => 0,
+                            'reference' => 'SALE-' . ($sale->id ?? 'N/A'),
+                        ];
+                    }
+                    
+                    // Subtract returns
+                    if (\Schema::hasTable('pharmacy_returns')) {
+                        $returns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$startDateTime, $endDateTime])
+                            ->with('sale.medicine')
+                            ->get();
+                        foreach ($returns as $return) {
+                            $returnCost = 0;
+                            $purchasePrice = 0;
+                            
+                            // CRITICAL: Use stored total_cost from the return itself (calculated using FIFO/LIFO at return time)
+                            // Priority 1: Use return's stored total_cost (most accurate, based on inventory valuation method)
+                            if ($return->total_cost !== null && $return->total_cost > 0) {
+                                $returnCost = floatval($return->total_cost);
+                                $purchasePrice = $return->quantity > 0 ? ($returnCost / floatval($return->quantity)) : 0;
+                            }
+                            // Priority 2: Use return's stored purchase_price (for returns that have it but missing total_cost)
+                            elseif ($return->purchase_price !== null && $return->purchase_price > 0 && $return->quantity > 0) {
+                                $purchasePrice = floatval($return->purchase_price);
                                 $returnCost = $purchasePrice * floatval($return->quantity);
                             }
+                            // Priority 3: Fallback to original sale's total_cost (proportional)
+                            elseif ($return->sale && $return->sale->total_cost && $return->sale->total_cost > 0 && $return->sale->quantity > 0) {
+                                $returnCost = (floatval($return->sale->total_cost) / floatval($return->sale->quantity)) * floatval($return->quantity);
+                                $purchasePrice = $return->quantity > 0 ? ($returnCost / floatval($return->quantity)) : 0;
+                            }
+                            // Priority 4: Use original sale's purchase_price
+                            elseif ($return->sale && $return->sale->purchase_price && $return->sale->purchase_price > 0) {
+                                $purchasePrice = floatval($return->sale->purchase_price);
+                                $returnCost = $purchasePrice * floatval($return->quantity);
+                            }
+                            // Priority 5: Use medicine's cost (for manual returns without sale)
+                            elseif ($return->medicine_id) {
+                                $medicine = \App\Models\Medicine::find($return->medicine_id);
+                                if ($medicine) {
+                                    $purchasePrice = floatval($medicine->average_purchase_price ?? $medicine->cost ?? 0);
+                                    $returnCost = $purchasePrice * floatval($return->quantity);
+                                }
+                            }
+                            // Priority 6: Use return's stored purchase_price even if quantity is 0 (edge case)
+                            elseif ($return->purchase_price !== null && $return->purchase_price > 0) {
+                                $purchasePrice = floatval($return->purchase_price);
+                                $returnCost = $purchasePrice * max(1, floatval($return->quantity));
+                            }
+                            
+                            // Always add return transaction if we have any cost value (even if 0, to show the return occurred)
+                            // Returns should show as CREDIT (reversing the Cost of Sales)
+                            // In accounting: Credit Cost of Sales = Debit Inventory Asset (restore inventory)
+                            $transactions[] = [
+                                'date' => $return->returned_at ? $return->returned_at->format('Y-m-d') : now()->format('Y-m-d'),
+                                'description' => 'Return: ' . ($return->medicine_name ?? 'Medicine') . ' (Qty: ' . ($return->quantity ?? 0) . ')',
+                                'debit' => 0,
+                                'credit' => $returnCost > 0 ? $returnCost : 0, // Credit to reverse Cost of Sales
+                                'reference' => 'RET-' . ($return->id ?? 'N/A'),
+                            ];
                         }
-                        // Priority 6: Use return's stored purchase_price even if quantity is 0 (edge case)
-                        elseif ($return->purchase_price !== null && $return->purchase_price > 0) {
-                            $purchasePrice = floatval($return->purchase_price);
-                            $returnCost = $purchasePrice * max(1, floatval($return->quantity));
-                        }
-                        
-                        // Always add return transaction if we have any cost value (even if 0, to show the return occurred)
-                        // Returns should show as CREDIT (reversing the Cost of Sales)
-                        // In accounting: Credit Cost of Sales = Debit Inventory Asset (restore inventory)
-                        $transactions[] = [
-                            'date' => $return->returned_at ? $return->returned_at->format('Y-m-d') : now()->format('Y-m-d'),
-                            'description' => 'Return: ' . ($return->medicine_name ?? 'Medicine') . ' (Qty: ' . ($return->quantity ?? 0) . ')',
-                            'debit' => 0,
-                            'credit' => $returnCost > 0 ? $returnCost : 0, // Credit to reverse Cost of Sales
-                            'reference' => 'RET-' . ($return->id ?? 'N/A'),
-                        ];
                     }
                 }
             }
@@ -3960,6 +4471,30 @@ class AccountingController extends Controller
             ->with('transaction')
             ->get();
 
+        // Filter out orphaned payable payment transactions (deleted payment records)
+        $payablePaymentIds = $ledgerLineModels->map(function($line) {
+            $transaction = $line->transaction;
+            if ($transaction && $transaction->source_type === \App\Models\PayablePayment::class) {
+                return (string) $transaction->source_id;
+            }
+            return null;
+        })->filter()->unique()->values();
+
+        if ($payablePaymentIds->isNotEmpty()) {
+            $existingPayablePaymentIds = \App\Models\PayablePayment::whereIn('id', $payablePaymentIds)
+                ->pluck('id')
+                ->map(fn($id) => (string) $id)
+                ->all();
+
+            $ledgerLineModels = $ledgerLineModels->filter(function($line) use ($existingPayablePaymentIds) {
+                $transaction = $line->transaction;
+                if ($transaction && $transaction->source_type === \App\Models\PayablePayment::class) {
+                    return in_array((string) $transaction->source_id, $existingPayablePaymentIds, true);
+                }
+                return true;
+            })->values();
+        }
+
         $ledgerSources = $ledgerLineModels
             ->map(function($line) {
                 $transaction = $line->transaction;
@@ -4005,6 +4540,8 @@ class AccountingController extends Controller
         })->flip();
 
         // Include AccountingLedger entries (old system) for this account by account_name
+        // BUT exclude entries that are already represented in AccountingTransactionLine
+        $ledgerSourceIds = []; // Track sources from AccountingLedger to exclude from FinancialTransaction
         if (\Schema::hasTable('accounting_ledger')) {
             $ledgerQuery = \App\Models\AccountingLedger::whereDate('entry_date', '<=', $asOfDateTime);
 
@@ -4021,7 +4558,7 @@ class AccountingController extends Controller
                 ->orderBy('entry_date', 'desc')
                 ->orderBy('id', 'desc')
                 ->get()
-                ->map(function($entry) {
+                ->map(function($entry) use (&$ledgerSourceIds) {
                     $debit = 0;
                     $credit = 0;
                     $entryDate = $entry->entry_date ? Carbon::parse($entry->entry_date)->format('Y-m-d') : now()->format('Y-m-d');
@@ -4030,6 +4567,14 @@ class AccountingController extends Controller
                         $debit = (float) $entry->amount;
                     } else {
                         $credit = (float) $entry->amount;
+                    }
+                    
+                    // Track source for duplicate filtering
+                    if ($entry->reference_type && $entry->reference_id) {
+                        $sourceKey = $entry->reference_type . '|' . $entry->reference_id;
+                        if (!in_array($sourceKey, $ledgerSourceIds, true)) {
+                            $ledgerSourceIds[] = $sourceKey;
+                        }
                     }
                     
                     return [
@@ -4044,20 +4589,49 @@ class AccountingController extends Controller
                         'journal_entry_id' => null,
                     ];
                 })
-                ->filter(function($entry) use ($existingKeys) {
+                ->filter(function($entry) use ($existingKeys, $ledgerSources) {
                     // Skip old ledger entries that mirror JournalEntry-based postings
                     if (!empty($entry['type']) && $entry['type'] === 'JournalEntry') {
                         return false;
                     }
+                    
+                    // Skip if this source already has an AccountingTransactionLine entry
+                    // This prevents showing both AccountingLedger AND AccountingTransactionLine for the same source
+                    $entrySourceKey = null;
+                    $ref = $entry['reference'] ?? '';
+                    if (preg_match('/(PharmacySale|EXP|Appointment)-([a-f0-9-]+|\d+)/i', $ref, $matches)) {
+                        $sourceType = 'App\\Models\\' . ($matches[1] === 'EXP' ? 'Expense' : ucfirst($matches[1]));
+                        $entrySourceKey = $sourceType . '|' . $matches[2];
+                        // Check if already in ledger sources (which includes both ledgerSources and sourcesWithLedgerLines)
+                        if (in_array($entrySourceKey, $ledgerSources, true)) {
+                            return false;
+                        }
+                    }
+                    
+                    // Check for exact duplicate by content
                     $key = $entry['date'] . '|' .
                         number_format((float) $entry['debit'], 2, '.', '') . '|' .
                         number_format((float) $entry['credit'], 2, '.', '') . '|' .
                         ($entry['description'] ?? '') . '|' .
                         ($entry['reference'] ?? '');
                     return !$existingKeys->has($key);
+                })
+                ->unique(function($entry) {
+                    // Also deduplicate by reference (same PharmacySale should only appear once)
+                    return $entry['reference'] ?? '';
                 });
             
             $transactions = $transactions->merge($ledgerEntries);
+            
+            // Update existingKeys after adding ledger entries
+            $existingKeys = $transactions->map(function($t) {
+                $date = $t['date'] ?? '';
+                $description = $t['description'] ?? '';
+                $reference = $t['reference'] ?? '';
+                $debit = number_format((float) ($t['debit'] ?? 0), 2, '.', '');
+                $credit = number_format((float) ($t['credit'] ?? 0), 2, '.', '');
+                return $date . '|' . $debit . '|' . $credit . '|' . $description . '|' . $reference;
+            })->flip();
         }
 
         // Include purchased stock entries (no accounting entries are created for purchases)
@@ -4119,7 +4693,28 @@ class AccountingController extends Controller
             $transactions = $transactions->merge($purchaseEntries);
         }
 
+        // Check which source types already have AccountingTransactionLine entries
+        // This helps us avoid showing duplicate FinancialTransaction entries
+        $sourcesWithLedgerLines = $ledgerLineModels
+            ->map(function($line) {
+                $transaction = $line->transaction;
+                if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                    return null;
+                }
+                return $transaction->source_type . '|' . $transaction->source_id;
+            })
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        // Build comprehensive list of all sources that already have ledger/transaction line entries
+        // $ledgerSourceIds is already populated from the AccountingLedger entries above
+        $allExistingSources = array_merge($ledgerSources, $sourcesWithLedgerLines, $ledgerSourceIds);
+        $allExistingSources = array_unique($allExistingSources);
+
         // Include non-ledger financial transactions (legacy/modules)
+        // EXCLUDE transactions that are already represented in AccountingTransactionLine or AccountingLedger
         $legacyTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $accountId)
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->where('status', 'completed')
@@ -4131,12 +4726,21 @@ class AccountingController extends Controller
             ->orderBy('transaction_date', 'desc')
             ->orderBy('id', 'desc')
             ->get()
-            ->filter(function($transaction) use ($ledgerSources) {
+            ->filter(function($transaction) use ($allExistingSources) {
+                // If transaction has no source, include it (manual transactions)
                 if (!$transaction->source_type || !$transaction->source_id) {
                     return true;
                 }
+                
                 $key = $transaction->source_type . '|' . $transaction->source_id;
-                return !in_array($key, $ledgerSources, true);
+                
+                // Exclude if already represented in any ledger/transaction line system
+                // This prevents showing both PharmacySale FinancialTransaction AND its ledger/transaction line entry
+                if (in_array($key, $allExistingSources, true)) {
+                    return false;
+                }
+                
+                return true;
             })
             ->map(function($transaction) {
                 $debit = 0;
@@ -4167,6 +4771,156 @@ class AccountingController extends Controller
             ->sortByDesc('date')
             ->values()
             ->toArray();
+        
+        // Consolidate expense updates: Hide original expense when it's been updated
+        // When an expense is updated from $100 to $90:
+        // 1. Original: "Expense: X" (EXP-xxx) - Credit $100
+        // 2. Reversal: "Reversal: Expense update - X" (EXP-UPDATE-REV-xxx) - Debit $100
+        // 3. Update: "Expense update - X" (EXP-UPDATE-xxx) - Credit $90
+        // We should show ONLY the final $90, not all three entries
+        $consolidatedTransactions = [];
+        $reversalMap = []; // Track reversals by expense ID
+        $updatedExpenseIds = []; // Track which expenses have been updated (to hide original)
+        
+        // First pass: Identify all expense updates and their reversals
+        foreach ($transactions as $transaction) {
+            $description = $transaction['description'] ?? '';
+            $reference = $transaction['reference'] ?? '';
+            
+            // Check if this is a reversal entry
+            if (stripos($description, 'Reversal: Expense update') !== false && 
+                stripos($reference, 'EXP-UPDATE-REV-') !== false) {
+                // Extract expense ID from reference (e.g., EXP-UPDATE-REV-539cdaf6...)
+                if (preg_match('/EXP-UPDATE-REV-([a-f0-9-]+)/i', $reference, $matches)) {
+                    $expenseId = $matches[1];
+                    $reversalMap[$expenseId] = $transaction;
+                    $updatedExpenseIds[$expenseId] = true;
+                }
+            }
+            
+            // Check if this is an expense update entry (not a reversal)
+            if (stripos($description, 'Expense update') !== false && 
+                stripos($reference, 'EXP-UPDATE-') !== false &&
+                stripos($reference, 'EXP-UPDATE-REV-') === false) {
+                // Extract expense ID from reference (e.g., EXP-UPDATE-539cdaf6...)
+                if (preg_match('/EXP-UPDATE-([a-f0-9-]+)/i', $reference, $matches)) {
+                    $expenseId = $matches[1];
+                    $updatedExpenseIds[$expenseId] = true;
+                }
+            }
+        }
+        
+        // Second pass: Build consolidated transaction list
+        foreach ($transactions as $transaction) {
+            $description = $transaction['description'] ?? '';
+            $reference = $transaction['reference'] ?? '';
+            
+            // Skip reversal entries (they'll be consolidated with updates)
+            if (stripos($description, 'Reversal: Expense update') !== false && 
+                stripos($reference, 'EXP-UPDATE-REV-') !== false) {
+                continue; // Skip reversal, will be handled below
+            }
+            
+            // Check if this is the original expense entry that has been updated
+            // Original expense entries have format: "Expense: X" with reference "EXP-xxx"
+            if (stripos($description, 'Expense:') === 0 && 
+                stripos($reference, 'EXP-') === 0 &&
+                stripos($reference, 'EXP-UPDATE') === false) {
+                // Extract expense ID from reference (e.g., EXP-539cdaf6...)
+                if (preg_match('/EXP-([a-f0-9-]+)/i', $reference, $matches)) {
+                    $expenseId = $matches[1];
+                    // If this expense has been updated, hide the original entry
+                    if (isset($updatedExpenseIds[$expenseId])) {
+                        continue; // Skip original expense entry
+                    }
+                }
+            }
+            
+            // Check if this is an expense update entry (not a reversal)
+            if (stripos($description, 'Expense update') !== false && 
+                stripos($reference, 'EXP-UPDATE-') !== false &&
+                stripos($reference, 'EXP-UPDATE-REV-') === false) {
+                // Extract expense ID from reference (e.g., EXP-UPDATE-539cdaf6...)
+                if (preg_match('/EXP-UPDATE-([a-f0-9-]+)/i', $reference, $matches)) {
+                    $expenseId = $matches[1];
+                    
+                    // If we have a corresponding reversal, the reversal already canceled the original
+                    // So we just show the update entry as the final amount
+                    if (isset($reversalMap[$expenseId])) {
+                        // Show the update entry as the final expense (reversal already handled)
+                        $consolidatedTransactions[] = [
+                            'date' => $transaction['date'],
+                            'type' => 'Expense',
+                            'description' => str_replace('Expense update - ', 'Expense: ', $description),
+                            'reference' => str_replace('EXP-UPDATE-', 'EXP-', $reference),
+                            'debit' => $transaction['debit'] ?? 0,
+                            'credit' => $transaction['credit'] ?? 0,
+                            'balance' => $transaction['balance'] ?? 0,
+                            'created_by' => $transaction['created_by'] ?? 'System',
+                            'journal_entry_id' => $transaction['journal_entry_id'] ?? null,
+                        ];
+                        // Remove from reversal map so we don't process it again
+                        unset($reversalMap[$expenseId]);
+                        continue; // Skip adding the update entry again
+                    }
+                }
+            }
+            
+            // Add transaction normally if not part of an expense update
+            $consolidatedTransactions[] = $transaction;
+        }
+        
+        // Add any remaining reversals that don't have corresponding updates (shouldn't happen, but safety)
+        foreach ($reversalMap as $reversal) {
+            $consolidatedTransactions[] = $reversal;
+        }
+        
+        $transactions = $consolidatedTransactions;
+        
+        // Final deduplication pass: Remove any remaining exact duplicates
+        // This catches any edge cases where duplicates might have slipped through
+        $finalTransactions = [];
+        $seenTransactions = [];
+        
+        foreach ($transactions as $transaction) {
+            // Create a unique key for this transaction
+            $uniqueKey = ($transaction['date'] ?? '') . '|' .
+                        number_format((float) ($transaction['debit'] ?? 0), 2, '.', '') . '|' .
+                        number_format((float) ($transaction['credit'] ?? 0), 2, '.', '') . '|' .
+                        ($transaction['description'] ?? '') . '|' .
+                        ($transaction['reference'] ?? '');
+            
+            // Also check by source if available (for PharmacySale, Expense, etc.)
+            $sourceKey = null;
+            $ref = $transaction['reference'] ?? '';
+            if (preg_match('/(PharmacySale|EXP|Appointment|Walk-in|Invoice)-(\d+)/i', $ref, $matches)) {
+                $sourceType = 'App\\Models\\' . ucfirst($matches[1]);
+                if ($matches[1] === 'EXP') {
+                    $sourceType = 'App\\Models\\Expense';
+                } elseif ($matches[1] === 'Walk-in') {
+                    $sourceType = 'App\\Models\\PharmacySale';
+                }
+                $sourceKey = $sourceType . '|' . $matches[2];
+            }
+            
+            // Skip if we've seen this exact transaction or this source
+            if (isset($seenTransactions[$uniqueKey])) {
+                continue;
+            }
+            if ($sourceKey && isset($seenTransactions[$sourceKey])) {
+                continue;
+            }
+            
+            // Mark as seen
+            $seenTransactions[$uniqueKey] = true;
+            if ($sourceKey) {
+                $seenTransactions[$sourceKey] = true;
+            }
+            
+            $finalTransactions[] = $transaction;
+        }
+        
+        $transactions = $finalTransactions;
         
         // Check if we need to add opening balance transaction
         $openingBalance = floatval($account->opening_balance ?? 0);
@@ -4202,20 +4956,51 @@ class AccountingController extends Controller
             ]);
         }
         
+        // Recalculate account balance to ensure accuracy (uses double-entry accounting)
+        // This recalculates from all AccountingTransactionLine entries
+        $account->recalculateBalance();
+        $account->refresh();
+        
+        // Use the actual account balance as the source of truth
+        $actualBalance = (float) $account->current_balance;
+        
+        // Calculate running balance for each transaction
+        // Sort transactions by date and time (oldest first) to calculate running balance correctly
+        $transactions = collect($transactions)->sortBy(function($t) {
+            // Sort by date, then by reference/id to maintain consistent order
+            $date = $t['date'] ?? '0000-00-00';
+            $ref = $t['reference'] ?? '';
+            return $date . '|' . $ref;
+        })->values()->toArray();
+        
+        // Calculate running balance starting from opening balance
+        // For Asset accounts: Balance = Opening Balance + Debits - Credits
+        $openingBalance = floatval($account->opening_balance ?? 0);
+        $runningBalance = $openingBalance;
+        
+        // Update each transaction with running balance (calculated forward in time)
+        foreach ($transactions as &$transaction) {
+            $debit = (float) ($transaction['debit'] ?? 0);
+            $credit = (float) ($transaction['credit'] ?? 0);
+            
+            // Calculate: Balance AFTER this transaction = Balance BEFORE + Debit - Credit
+            // For Asset accounts: Debit increases balance, Credit decreases balance
+            $runningBalance = $runningBalance + $debit - $credit;
+            $transaction['balance'] = $runningBalance;
+        }
+        unset($transaction); // Break reference
+        
+        // Reverse to show newest first (for display)
+        // This way the newest transaction shows the final balance
+        $transactions = array_reverse($transactions);
+        
         // Calculate totals for display
         $totalDebit = collect($transactions)->sum('debit');
         $totalCredit = collect($transactions)->sum('credit');
-
-        // Calculate balance from displayed transactions to reflect legacy + ledger
-        $openingBalance = $ledgerLineModels->isEmpty()
-            ? floatval($account->opening_balance ?? 0)
-            : 0.0;
-
-        if (in_array($account->account_category, ['Asset', 'Expense'])) {
-            $displayBalance = $openingBalance + $totalDebit - $totalCredit;
-        } else {
-            $displayBalance = $openingBalance + $totalCredit - $totalDebit;
-        }
+        
+        // Ensure balance matches what's displayed in Chart of Accounts
+        // Chart of Accounts shows abs() value, but we should show the actual balance
+        // If balance is negative, it means the account is overdrawn (more credits than debits)
         
         // For income accounts, calculate paid/unpaid/partial breakdown
         $breakdown = null;
@@ -4230,7 +5015,9 @@ class AccountingController extends Controller
             'account_name' => $account->account_name,
             'account_category' => $account->account_category,
             'transactions' => $transactions,
-            'current_balance' => $displayBalance,
+            'current_balance' => $actualBalance,
+            'total_debit' => $totalDebit,
+            'total_credit' => $totalCredit,
             'breakdown' => $breakdown,
         ]);
     }

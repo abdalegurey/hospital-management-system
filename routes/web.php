@@ -281,6 +281,12 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('restore-inventory', [App\Http\Controllers\PharmacistController::class, 'restoreInventoryList'])->name('restore-inventory');
         Route::get('restock', [App\Http\Controllers\PharmacistController::class, 'showRestockForm'])->name('restock');
         Route::post('restock', [App\Http\Controllers\PharmacistController::class, 'processRestock'])->name('restock.process');
+        Route::get('inventory-adjustment', [App\Http\Controllers\PharmacistController::class, 'showInventoryAdjustmentForm'])
+            ->name('inventory.adjustment')
+            ->middleware('can:inventory.adjust');
+        Route::post('inventory-adjustment', [App\Http\Controllers\PharmacistController::class, 'processInventoryAdjustment'])
+            ->name('inventory.adjustment.process')
+            ->middleware('can:inventory.adjust');
         
         // Returns/Refunds Routes
         Route::get('returns', [App\Http\Controllers\PharmacistController::class, 'returns'])->name('returns');

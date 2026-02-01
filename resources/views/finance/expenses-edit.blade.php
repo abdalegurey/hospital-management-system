@@ -35,7 +35,7 @@
                 </div>
             @endif
 
-            <form method="POST" action="{{ route('finance.expenses.update', $expense) }}">
+            <form id="expense-edit-form" method="POST" action="{{ route('finance.expenses.update', $expense) }}">
                 @csrf
                 @method('PUT')
                 
@@ -109,9 +109,12 @@
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Date <span class="text-red-500">*</span></label>
                         <input type="date" name="expense_date" 
-                               value="{{ old('expense_date', $expense->expense_date->format('Y-m-d')) }}" 
+                               value="{{ old('expense_date', optional($expense->expense_date)->format('Y-m-d') ?? date('Y-m-d')) }}" 
                                required 
                                class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        @error('expense_date')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
                     </div>
 
                     <!-- Description -->
@@ -195,7 +198,7 @@
                             {{ ucfirst($expense->status) }}
                         </span>
                     </p>
-                    <p class="text-xs text-gray-500 mt-1">Note: Only pending expenses can be edited.</p>
+                    <p class="text-xs text-gray-500 mt-1">Note: Pending and approved expenses can be edited. Rejected expenses cannot be edited.</p>
                 </div>
 
                 <!-- Actions -->
@@ -204,7 +207,8 @@
                        class="px-6 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
                         Cancel
                     </a>
-                    <button type="submit" 
+                    <button type="submit" id="update-expense-btn"
+                            onclick="this.disabled=true; this.innerHTML='<i class=\'fas fa-spinner fa-spin mr-2\'></i>Updating...'; this.form.submit(); return true;"
                             class="px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
                         <i class="fas fa-save mr-2"></i>Update Expense
                     </button>
@@ -213,6 +217,60 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('Expense edit form loaded');
+    
+    const form = document.getElementById('expense-edit-form');
+    const submitBtn = document.getElementById('update-expense-btn');
+    
+    console.log('Form element:', form);
+    console.log('Submit button:', submitBtn);
+    console.log('Form action:', form ? form.action : 'N/A');
+    
+    if (form && submitBtn) {
+        // Handle form submit event - just update button state, don't prevent submission
+        form.addEventListener('submit', function(e) {
+            console.log('Form submit event triggered');
+            
+            // Disable button to prevent double submission
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Updating...';
+            
+            // Don't prevent default - let form submit naturally
+            return true;
+        });
+        
+        // Handle expense type change to show/hide salary fields
+        const expenseTypeSelect = document.getElementById('expense_type_id');
+        const salaryFields = document.getElementById('salary_fields');
+        const employeeSelect = document.getElementById('employee_id');
+        
+        if (expenseTypeSelect && salaryFields) {
+            expenseTypeSelect.addEventListener('change', function() {
+                const selectedOption = this.options[this.selectedIndex];
+                const category = selectedOption ? selectedOption.getAttribute('data-category') : null;
+                
+                if (category === 'salary') {
+                    salaryFields.style.display = 'block';
+                    if (employeeSelect) {
+                        employeeSelect.required = true;
+                    }
+                } else {
+                    salaryFields.style.display = 'none';
+                    if (employeeSelect) {
+                        employeeSelect.required = false;
+                        employeeSelect.value = '';
+                    }
+                }
+            });
+        }
+    } else {
+        console.error('Form or submit button not found!');
+    }
+});
+</script>
 @endsection
 
 

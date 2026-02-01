@@ -61,10 +61,15 @@ class SupplierController extends Controller
 
         $suppliers = $query->orderBy('name')->paginate(50);
 
-        // Calculate totals
+        // Ensure balances are up to date and use model accessors for accuracy
+        foreach ($suppliers as $supplier) {
+            $supplier->updateBalance();
+        }
+
+        // Calculate totals using supplier accessors to reflect actual balances
         $totalPayable = Supplier::all()->sum('total_payable');
-        $totalPaid = SupplierPayment::sum('amount');
-        $totalBalance = $totalPayable - $totalPaid;
+        $totalPaid = Supplier::all()->sum('total_paid');
+        $totalBalance = Supplier::all()->sum('balance');
 
         return view('inventory.suppliers.index', compact('suppliers', 'totalPayable', 'totalPaid', 'totalBalance'));
     }

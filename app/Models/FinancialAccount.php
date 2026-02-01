@@ -161,6 +161,8 @@ class FinancialAccount extends Model
      * 
      * ASSET & EXPENSE: Balance = Opening Balance + Debits - Credits
      * LIABILITY, EQUITY & INCOME: Balance = Opening Balance + Credits - Debits
+     * 
+     * Also includes AccountingLedger entries (old system) and FinancialTransaction entries if they exist
      */
     public function recalculateBalance(): float
     {
@@ -171,14 +173,119 @@ class FinancialAccount extends Model
             ->whereHas('transaction', function($query) {
                 $query->where('status', 'posted');
             })
+            ->with('transaction')
             ->get();
+
+        // Guard against orphaned payable payment transactions (deleted payment records)
+        $payablePaymentIds = $lines->map(function($line) {
+            $transaction = $line->transaction;
+            if ($transaction && $transaction->source_type === \App\Models\PayablePayment::class) {
+                return (string) $transaction->source_id;
+            }
+            return null;
+        })->filter()->unique()->values();
+
+        if ($payablePaymentIds->isNotEmpty()) {
+            $existingPayablePaymentIds = \App\Models\PayablePayment::whereIn('id', $payablePaymentIds)
+                ->pluck('id')
+                ->map(fn($id) => (string) $id)
+                ->all();
+
+            $lines = $lines->filter(function($line) use ($existingPayablePaymentIds) {
+                $transaction = $line->transaction;
+                if ($transaction && $transaction->source_type === \App\Models\PayablePayment::class) {
+                    return in_array((string) $transaction->source_id, $existingPayablePaymentIds, true);
+                }
+                return true;
+            })->values();
+        }
 
         $totalDebit = (float) $lines->sum('debit');
         $totalCredit = (float) $lines->sum('credit');
-        // If ledger lines exist, opening balance must be represented in the ledger (no double counting)
-        $openingBalance = $lines->isEmpty()
-            ? (float) ($this->opening_balance ?? 0)
-            : 0.0;
+        
+        // Track which sources already have AccountingTransactionLine entries
+        $sourcesWithLines = $lines->map(function($line) {
+            $transaction = $line->transaction;
+            if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                return null;
+            }
+            return $transaction->source_type . '|' . $transaction->source_id;
+        })->filter()->unique()->values()->all();
+        
+        // Also include AccountingLedger entries (old system) if they exist
+        // Skip any ledger entries already represented by AccountingTransactionLine sources
+        if (\Schema::hasTable('accounting_ledger')) {
+            $ledgerEntries = \App\Models\AccountingLedger::where('account_name', $this->account_name)
+                ->get();
+            
+            foreach ($ledgerEntries as $entry) {
+                $sourceKey = ($entry->reference_type && $entry->reference_id)
+                    ? $entry->reference_type . '|' . $entry->reference_id
+                    : null;
+                if ($sourceKey && in_array($sourceKey, $sourcesWithLines, true)) {
+                    continue;
+                }
+                if ($entry->entry_type === 'Debit') {
+                    $totalDebit += (float) $entry->amount;
+                } else {
+                    $totalCredit += (float) $entry->amount;
+                }
+            }
+        }
+        
+        // Track which sources already have AccountingLedger entries
+        $sourcesWithLedger = [];
+        if (\Schema::hasTable('accounting_ledger')) {
+            $ledgerSources = \App\Models\AccountingLedger::where('account_name', $this->account_name)
+                ->whereNotNull('reference_type')
+                ->whereNotNull('reference_id')
+                ->get()
+                ->map(function($entry) {
+                    return $entry->reference_type . '|' . $entry->reference_id;
+                })
+                ->unique()
+                ->values()
+                ->all();
+            $sourcesWithLedger = $ledgerSources;
+        }
+        
+        // Also include FinancialTransaction entries that aren't already represented
+        // This captures supplier payments, expenses, and other transactions
+        $financialTransactions = $this->transactions()
+            ->where('status', 'completed')
+            ->get();
+        
+        foreach ($financialTransactions as $transaction) {
+            // Skip if this source already has an AccountingTransactionLine entry
+            if ($transaction->source_type && $transaction->source_id) {
+                $sourceKey = $transaction->source_type . '|' . $transaction->source_id;
+                if (in_array($sourceKey, $sourcesWithLines, true)) {
+                    continue; // Already counted in AccountingTransactionLine
+                }
+                // Skip if this source already has an AccountingLedger entry
+                if (in_array($sourceKey, $sourcesWithLedger, true)) {
+                    continue; // Already counted in AccountingLedger
+                }
+            }
+            
+            // Add to totals based on transaction type
+            if (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
+                $totalDebit += (float) $transaction->amount;
+            } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment', 'refund'])) {
+                $totalCredit += (float) $transaction->amount;
+            }
+        }
+        
+        // If no transaction lines, ledger entries, or financial transactions exist, use opening balance
+        // Otherwise, opening balance should already be represented in the transactions
+        $hasTransactions = !$lines->isEmpty() || 
+            (\Schema::hasTable('accounting_ledger') && 
+             \App\Models\AccountingLedger::where('account_name', $this->account_name)->count() > 0) ||
+            $financialTransactions->count() > 0;
+        
+        $openingBalance = $hasTransactions 
+            ? 0.0 
+            : (float) ($this->opening_balance ?? 0);
 
         // Calculate balance based on account category
         if ($category === 'Asset' || $category === 'Expense') {

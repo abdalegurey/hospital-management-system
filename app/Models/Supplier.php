@@ -110,7 +110,16 @@ class Supplier extends Model
         if (isset($this->attributes['total_balance'])) {
             return $this->attributes['total_balance'];
         }
-        return max(0, $this->total_payable - $this->total_paid);
+        $calculated = max(0, $this->total_payable - $this->total_paid);
+        if ($calculated <= 0.01) {
+            $latestPaymentBalance = $this->payments()
+                ->orderByDesc('payment_date')
+                ->value('new_balance');
+            if ($latestPaymentBalance !== null) {
+                $calculated = max($calculated, (float) $latestPaymentBalance);
+            }
+        }
+        return $calculated;
     }
 
     /**
@@ -118,7 +127,16 @@ class Supplier extends Model
      */
     public function updateBalance()
     {
-        $this->total_balance = max(0, $this->total_payable - $this->total_paid);
+        $calculated = max(0, $this->total_payable - $this->total_paid);
+        if ($calculated <= 0.01) {
+            $latestPaymentBalance = $this->payments()
+                ->orderByDesc('payment_date')
+                ->value('new_balance');
+            if ($latestPaymentBalance !== null) {
+                $calculated = max($calculated, (float) $latestPaymentBalance);
+            }
+        }
+        $this->total_balance = $calculated;
         $this->save();
     }
 

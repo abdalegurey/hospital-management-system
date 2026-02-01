@@ -402,6 +402,19 @@ class PayableInvoiceController extends Controller
             $paymentIds = PayablePayment::where('payable_invoice_id', $payableInvoice->id)
                 ->pluck('id');
             if ($paymentIds->isNotEmpty()) {
+                $paymentTransactions = \App\Models\AccountingTransaction::where('source_type', PayablePayment::class)
+                    ->whereIn('source_id', $paymentIds)
+                    ->get();
+                foreach ($paymentTransactions as $transaction) {
+                    $affectedAccountIds = $affectedAccountIds->merge($transaction->lines()->pluck('account_id'));
+                    $transaction->lines()->delete();
+                    $transaction->delete();
+                }
+
+                \App\Models\AccountingLedger::where('reference_type', PayablePayment::class)
+                    ->whereIn('reference_id', $paymentIds)
+                    ->delete();
+
                 \App\Models\FinancialTransaction::where('source_type', PayablePayment::class)
                     ->whereIn('source_id', $paymentIds)
                     ->where('status', 'completed')

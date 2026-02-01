@@ -790,6 +790,16 @@
           </a>
         </li>
 
+        <!-- Inventory Adjustment (Admin/Accountant/Pharmacist) -->
+        @if(in_array(auth()->user()->role, ['Admin', 'Accountant', 'Pharmacist']))
+        <li class="relative">
+          <a href="{{ route('pharmacist.inventory.adjustment') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('pharmacist.inventory.adjustment*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-balance-scale text-xl mr-4"></i>
+            <span>🧮 Inventory Adjustment</span>
+          </a>
+        </li>
+        @endif
+
         <!-- STEP 4: Restore Inventory -->
         <li class="relative">
           <a href="{{ route('pharmacist.restore-inventory') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">

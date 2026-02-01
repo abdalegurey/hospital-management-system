@@ -66,7 +66,7 @@ class AuthServiceProvider extends ServiceProvider
         // Per access rules: only Admin and Receptionist manage patient records
         Gate::define('manage_patients', fn($user) => in_array($user->role, ['Admin', 'Receptionist']));
         Gate::define('manage_doctors', fn($user) => in_array($user->role, ['Admin']));
-        Gate::define('manage_pharmacy', fn($user) => in_array($user->role, ['Admin', 'Pharmacist']));
+        Gate::define('manage_pharmacy', fn($user) => in_array($user->role, ['Admin', 'Pharmacist', 'Accountant']));
         Gate::define('manage_lab', fn($user) => in_array($user->role, ['Admin', 'Lab Technician']));
         Gate::define('manage_wards', fn($user) => in_array($user->role, ['Admin', 'Nurse', 'Doctor']));
         Gate::define('manage_invoices', fn($user) => in_array($user->role, ['Admin', 'Accountant', 'Doctor', 'Nurse']));
@@ -219,6 +219,7 @@ class AuthServiceProvider extends ServiceProvider
         
         Gate::define('inventory.view', fn($user) => in_array($user->role, ['Admin', 'Accountant', 'Pharmacist']));
         Gate::define('inventory.manage', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
+        Gate::define('inventory.adjust', fn($user) => in_array($user->role, ['Admin', 'Accountant', 'Pharmacist']));
         Gate::define('inventory.view_profit', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
         Gate::define('inventory.view_reports', fn($user) => in_array($user->role, ['Admin', 'Accountant']));
         

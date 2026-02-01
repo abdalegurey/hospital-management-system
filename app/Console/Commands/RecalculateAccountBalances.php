@@ -2,109 +2,67 @@
 
 namespace App\Console\Commands;
 
-use App\Models\FinancialAccount;
 use Illuminate\Console\Command;
+use App\Models\FinancialAccount;
 
 class RecalculateAccountBalances extends Command
 {
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
-    protected $signature = 'accounts:recalculate {--account-id= : Recalculate specific account by ID} {--fix : Automatically fix imbalances}';
+    protected $signature = 'accounts:recalculate-balances {--account= : Specific account name to recalculate}';
+    protected $description = 'Recalculate all account balances from transaction lines';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Recalculate all financial account balances from transactions (source of truth)';
-
-    /**
-     * Execute the console command.
-     */
     public function handle()
     {
-        $this->info('🔄 Recalculating account balances from transactions...');
-        $this->newLine();
-
-        $accountId = $this->option('account-id');
-        $fix = $this->option('fix');
-
-        if ($accountId) {
-            $accounts = FinancialAccount::where('id', $accountId)->get();
-        } else {
-            $accounts = FinancialAccount::all();
-        }
-
-        $totalAccounts = $accounts->count();
-        $fixedCount = 0;
-        $imbalancedCount = 0;
-
-        $this->info("Found {$totalAccounts} account(s) to check.");
-        $this->newLine();
-
-        $bar = $this->output->createProgressBar($totalAccounts);
-        $bar->start();
-
-        foreach ($accounts as $account) {
-            $verification = $account->verifyBalance();
-            
-            if (!$verification['is_balanced']) {
-                $imbalancedCount++;
-                
-                $this->newLine();
-                $this->warn("⚠️  Account #{$account->id} ({$account->account_name}) is imbalanced!");
-                $this->line("   Stored: $" . number_format($verification['stored_balance'], 2));
-                $this->line("   Calculated: $" . number_format($verification['calculated_balance'], 2));
-                $this->line("   Difference: $" . number_format($verification['difference'], 2));
-
-                if ($fix) {
-                    $account->recalculateBalance();
-                    $fixedCount++;
-                    $this->info("   ✅ Fixed! New balance: $" . number_format($account->current_balance, 2));
-                }
-            }
-
-            $bar->advance();
-        }
-
-        $bar->finish();
-        $this->newLine(2);
-
-        $this->info("📊 Summary:");
-        $this->line("   Total accounts checked: {$totalAccounts}");
-        $this->line("   Imbalanced accounts: {$imbalancedCount}");
+        $accountName = $this->option('account');
         
-        if ($fix) {
-            $this->info("   ✅ Fixed accounts: {$fixedCount}");
+        if ($accountName) {
+            $accounts = FinancialAccount::where('account_name', 'like', "%{$accountName}%")->get();
         } else {
-            $this->warn("   💡 Run with --fix flag to automatically fix imbalances");
+            $accounts = FinancialAccount::where('status', 'active')->get();
         }
-
-        if ($imbalancedCount > 0 && !$fix) {
-            $this->newLine();
-            $this->error("⚠️  Found {$imbalancedCount} imbalanced account(s). Run with --fix to correct them.");
-            return 1;
+        
+        $this->info("Recalculating balances for " . $accounts->count() . " accounts...");
+        
+        $bar = $this->output->createProgressBar($accounts->count());
+        $bar->start();
+        
+        foreach ($accounts as $account) {
+            try {
+                // Try recalculating from transaction lines first
+                $balance = $account->recalculateBalance();
+                
+                // If no transaction lines exist, try from legacy transactions
+                $lines = \App\Models\AccountingTransactionLine::where('account_id', $account->id)
+                    ->whereHas('transaction', function($query) {
+                        $query->where('status', 'posted');
+                    })
+                    ->count();
+                
+                if ($lines === 0) {
+                    // No transaction lines, use legacy method
+                    $account->recalculateBalanceFromTransactions();
+                }
+                
+                $account->refresh();
+                $bar->advance();
+            } catch (\Exception $e) {
+                $this->error("\nError recalculating {$account->account_name}: " . $e->getMessage());
+                $bar->advance();
+            }
         }
-
+        
+        $bar->finish();
         $this->newLine();
-        $this->info("✅ All account balances are correct!");
+        $this->info("Balance recalculation complete!");
+        
+        // Show summary
+        if ($accountName) {
+            $this->newLine();
+            $this->info("Updated balances:");
+            foreach ($accounts as $account) {
+                $this->line("  {$account->account_name}: $" . number_format($account->current_balance, 2));
+            }
+        }
+        
         return 0;
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
