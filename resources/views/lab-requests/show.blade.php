@@ -626,9 +626,27 @@
                         <p class="font-bold">Create Another Lab Request</p>
                         <p class="text-xs mt-1 opacity-90">Order more tests</p>
                     </a>
+
+                    <!-- Create Radiology Request -->
+                    @php
+                        $createRadiologyParams = [
+                            'patient_id' => $labRequest->patient_id,
+                            'doctor_id' => optional($labRequest->doctor)->id,
+                            'returned_lab_result_id' => $labRequest->id,
+                        ];
+                        if ($latestAppointment) {
+                            $createRadiologyParams['appointment_id'] = $latestAppointment->id;
+                        }
+                    @endphp
+                    <a href="{{ route('radiology.requests.create', $createRadiologyParams) }}"
+                       class="bg-teal-600 hover:bg-teal-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
+                        <i class="fas fa-x-ray text-3xl mb-2"></i>
+                        <p class="font-bold">Create Radiology Request</p>
+                        <p class="text-xs mt-1 opacity-90">Order imaging tests</p>
+                    </a>
                     
                     <!-- Order Surgery -->
-                    <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'returned_lab_result_id' => $labRequest->id]) }}" 
+                    <a href="{{ route('surgeries.create', ['patient_id' => $labRequest->patient_id, 'doctor_id' => optional($labRequest->doctor)->id, 'appointment_id' => $labRequest->appointment_id, 'returned_lab_result_id' => $labRequest->id]) }}" 
                        class="bg-red-600 hover:bg-red-700 text-white p-4 rounded-lg shadow-lg transition transform hover:scale-105 text-center">
                         <i class="fas fa-procedures text-3xl mb-2"></i>
                         <p class="font-bold">Order Surgery</p>

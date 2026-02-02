@@ -285,7 +285,12 @@ class PharmacyInvoice extends Model
         if ($startDate && $endDate) {
             $invoiceRevenue->byDateRange($startDate, $endDate);
         }
-        $invoiceTotal = $invoiceRevenue->sum('grand_total');
+        $invoiceTotal = $invoiceRevenue
+            ->with('payments')
+            ->get()
+            ->sum(function($invoice) {
+                return self::calculateNetInvoiceAmount($invoice);
+            });
         
         // Get revenue from walk-in sales (PharmacySale table) - account for returns
         $walkInSales = \App\Models\PharmacySale::walkInSales();
@@ -293,11 +298,10 @@ class PharmacyInvoice extends Model
             // Use whereBetween with Carbon instances (Laravel handles conversion)
             $walkInSales->whereBetween('sold_at', [$startDate, $endDate]);
         }
-        $walkInSales = $walkInSales->with('returns')->get();
+        $walkInSales = $walkInSales->with(['returns', 'invoice.payments'])->get();
         
         $walkInTotal = $walkInSales->sum(function($sale) {
-            $returnedAmount = $sale->returns()->sum('total_amount');
-            return max(0, $sale->total_amount - $returnedAmount);
+            return \App\Models\PharmacySale::calculateNetAmountAfterDiscounts($sale);
         });
         
         return $invoiceTotal + $walkInTotal;
@@ -317,7 +321,9 @@ class PharmacyInvoice extends Model
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);
         }
-        return $query->sum('grand_total');
+        return $query->with('payments')->get()->sum(function($invoice) {
+            return self::calculateNetInvoiceAmount($invoice);
+        });
     }
 
     public static function getInvoiceSales($startDate = null, $endDate = null)
@@ -334,7 +340,9 @@ class PharmacyInvoice extends Model
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);
         }
-        return $query->sum('grand_total');
+        return $query->with('payments')->get()->sum(function($invoice) {
+            return self::calculateNetInvoiceAmount($invoice);
+        });
     }
 
     public static function getWalkInSales($startDate = null, $endDate = null)
@@ -353,11 +361,10 @@ class PharmacyInvoice extends Model
         if ($startDate && $endDate) {
             $sales->whereBetween('sold_at', [$startDate, $endDate]);
         }
-        $sales = $sales->with('returns')->get();
+        $sales = $sales->with(['returns', 'invoice.payments'])->get();
         
         return $sales->sum(function($sale) {
-            $returnedAmount = $sale->returns()->sum('total_amount');
-            return max(0, $sale->total_amount - $returnedAmount);
+            return \App\Models\PharmacySale::calculateNetAmountAfterDiscounts($sale);
         });
     }
 
@@ -373,17 +380,20 @@ class PharmacyInvoice extends Model
         // Get revenue from paid invoices (using invoice_date)
         $invoiceRevenue = self::paid()
             ->whereDate('invoice_date', $dateString)
-            ->sum('grand_total');
+            ->with('payments')
+            ->get()
+            ->sum(function($invoice) {
+                return self::calculateNetInvoiceAmount($invoice);
+            });
         
         // Get revenue from walk-in sales (using sold_at) - account for returns
         $walkInSales = \App\Models\PharmacySale::walkInSales()
             ->whereDate('sold_at', $dateString)
-            ->with('returns')
+            ->with(['returns', 'invoice.payments'])
             ->get();
         
         $walkInRevenue = $walkInSales->sum(function($sale) {
-            $returnedAmount = $sale->returns()->sum('total_amount');
-            return max(0, $sale->total_amount - $returnedAmount);
+            return \App\Models\PharmacySale::calculateNetAmountAfterDiscounts($sale);
         });
         
         return $invoiceRevenue + $walkInRevenue;
@@ -398,18 +408,21 @@ class PharmacyInvoice extends Model
         $invoiceRevenue = self::paid()
             ->whereYear('invoice_date', $year)
             ->whereMonth('invoice_date', $month)
-            ->sum('grand_total');
+            ->with('payments')
+            ->get()
+            ->sum(function($invoice) {
+                return self::calculateNetInvoiceAmount($invoice);
+            });
         
         // Get revenue from walk-in sales (using sold_at) - account for returns
         $walkInSales = \App\Models\PharmacySale::walkInSales()
             ->whereYear('sold_at', $year)
             ->whereMonth('sold_at', $month)
-            ->with('returns')
+            ->with(['returns', 'invoice.payments'])
             ->get();
         
         $walkInRevenue = $walkInSales->sum(function($sale) {
-            $returnedAmount = $sale->returns()->sum('total_amount');
-            return max(0, $sale->total_amount - $returnedAmount);
+            return \App\Models\PharmacySale::calculateNetAmountAfterDiscounts($sale);
         });
         
         return $invoiceRevenue + $walkInRevenue;
@@ -422,19 +435,36 @@ class PharmacyInvoice extends Model
         // Get revenue from paid invoices (using invoice_date)
         $invoiceRevenue = self::paid()
             ->whereYear('invoice_date', $year)
-            ->sum('grand_total');
+            ->with('payments')
+            ->get()
+            ->sum(function($invoice) {
+                return self::calculateNetInvoiceAmount($invoice);
+            });
         
         // Get revenue from walk-in sales (using sold_at) - account for returns
         $walkInSales = \App\Models\PharmacySale::walkInSales()
             ->whereYear('sold_at', $year)
-            ->with('returns')
+            ->with(['returns', 'invoice.payments'])
             ->get();
         
         $walkInRevenue = $walkInSales->sum(function($sale) {
-            $returnedAmount = $sale->returns()->sum('total_amount');
-            return max(0, $sale->total_amount - $returnedAmount);
+            return \App\Models\PharmacySale::calculateNetAmountAfterDiscounts($sale);
         });
         
         return $invoiceRevenue + $walkInRevenue;
+    }
+
+    private static function calculateNetInvoiceAmount(self $invoice): float
+    {
+        $grandTotal = floatval($invoice->grand_total ?? 0);
+        $paymentDiscount = 0.0;
+
+        if ($invoice->relationLoaded('payments')) {
+            $paymentDiscount = floatval($invoice->payments->sum('discount'));
+        } else {
+            $paymentDiscount = floatval($invoice->payments()->sum('discount'));
+        }
+
+        return max(0, $grandTotal - $paymentDiscount);
     }
 }

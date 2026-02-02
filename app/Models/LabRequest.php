@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
 use App\Models\User;
 
 class LabRequest extends Model
@@ -248,6 +249,14 @@ class LabRequest extends Model
     public function additionalLabRequests()
     {
         return $this->hasMany(LabRequest::class, 'returned_lab_result_id');
+    }
+
+    /**
+     * Get additional radiology requests created from this processed result
+     */
+    public function additionalRadiologyRequests()
+    {
+        return $this->hasMany(\App\Models\RadiologyRequest::class, 'returned_lab_result_id');
     }
 
     public function returnedRadiologyResult()
@@ -565,8 +574,12 @@ class LabRequest extends Model
         $hasSurgery = $this->surgeries()->exists();
         $hasAdmission = $this->admissions()->exists();
         $hasAdditionalLab = $this->additionalLabRequests()->exists();
+        $hasAdditionalRadiology = false;
+        if (Schema::hasColumn('radiology_requests', 'returned_lab_result_id')) {
+            $hasAdditionalRadiology = $this->additionalRadiologyRequests()->exists();
+        }
 
-        return $hasPrescription || $hasSurgery || $hasAdmission || $hasAdditionalLab;
+        return $hasPrescription || $hasSurgery || $hasAdmission || $hasAdditionalLab || $hasAdditionalRadiology;
     }
 
     /**

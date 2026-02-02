@@ -663,16 +663,37 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                         }
                         // Pharmacy Return links (RET-123)
                         else if (reference && reference.startsWith('RET-')) {
-                            const returnId = transaction.return_id || reference.replace('RET-', '');
-                            if (returnId && returnId !== 'N/A') {
-                                // Returns are typically viewed through the sale, but we can link to pharmacy returns if route exists
-                                referenceCell = `<a href="/pharmacist/returns" 
-                                    target="_blank"
-                                    class="text-blue-600 hover:text-blue-800 underline cursor-pointer"
-                                    title="View Returns">
-                                    ${reference}
-                                </a>`;
-                            }
+                            const debit = parseFloat(transaction.debit || 0).toFixed(2);
+                            const credit = parseFloat(transaction.credit || 0).toFixed(2);
+                            const description = (transaction.description || 'Pharmacy Return').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                            const date = transaction.date || 'N/A';
+                            referenceCell = `<a href="#"
+                                class="text-blue-600 hover:text-blue-800 underline cursor-pointer"
+                                onclick="event.preventDefault(); showTransactionDetails('${reference.replace(/'/g, "\\'").replace(/"/g, '&quot;')}', '${description}', '${date}', ${debit}, ${credit}, ''); return false;"
+                                title="Click to view return details">
+                                ${reference}
+                            </a>`;
+                        }
+                        // Other discount/revenue references (open details modal)
+                        else if (reference && (
+                            reference.startsWith('DISC-APPOINTMENT-') ||
+                            reference.startsWith('REV-LABREQUEST-') ||
+                            reference.startsWith('REV-RADIOLOGYREQUEST-') ||
+                            reference.startsWith('REV-SURGERY-') ||
+                            reference.startsWith('REV-ADMISSION-') ||
+                            reference.startsWith('DISC-EMERGENCYBILLING-') ||
+                            reference.startsWith('LEDGER-')
+                        )) {
+                            const debit = parseFloat(transaction.debit || 0).toFixed(2);
+                            const credit = parseFloat(transaction.credit || 0).toFixed(2);
+                            const description = (transaction.description || 'Transaction').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                            const date = transaction.date || 'N/A';
+                            referenceCell = `<a href="#"
+                                class="text-blue-600 hover:text-blue-800 underline cursor-pointer"
+                                onclick="event.preventDefault(); showTransactionDetails('${reference.replace(/'/g, "\\'").replace(/"/g, '&quot;')}', '${description}', '${date}', ${debit}, ${credit}, ''); return false;"
+                                title="Click to view details">
+                                ${reference}
+                            </a>`;
                         }
                         // Expense links (EXP-123 or EXP-2026-000001)
                         else if (reference && reference.startsWith('EXP-')) {

@@ -65,6 +65,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::get('lab-requests/{labRequest}/view-results', [App\Http\Controllers\LabRequestController::class, 'viewResults'])->name('lab-requests.view-results'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/request-pdf', [App\Http\Controllers\LabRequestController::class, 'generateRequestPDF'])->name('lab-requests.request-pdf'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/complete-pdf', [App\Http\Controllers\LabRequestController::class, 'viewCompletePDF'])->name('lab-requests.complete-pdf'); // Must be before wildcard route
+    Route::get('lab-requests/{labRequest}/served-details-pdf', [App\Http\Controllers\LabRequestController::class, 'generateServedDetailsPDF'])->name('lab-requests.served-details-pdf'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/invoice-pdf', [App\Http\Controllers\LabRequestController::class, 'generateInvoicePDF'])->name('lab-requests.invoice-pdf'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/invoice-print', [App\Http\Controllers\LabRequestController::class, 'viewInvoice'])->name('lab-requests.invoice-print'); // Must be before wildcard route
     Route::get('lab-requests/{labRequest}/results-pdf', [App\Http\Controllers\LabRequestController::class, 'generateResultsPDF'])->name('lab-requests.results-pdf'); // Must be before wildcard route
@@ -624,7 +625,9 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('/bulk-print', [App\Http\Controllers\PatientDebtController::class, 'bulkPrint'])->name('bulk-print');
         Route::post('/print-invoice', [App\Http\Controllers\PatientDebtController::class, 'printInvoice'])->name('print-invoice');
         Route::get('/print-bulk', [App\Http\Controllers\PatientDebtController::class, 'printBulkInvoices'])->name('print-bulk');
+        Route::post('/print-bulk', [App\Http\Controllers\PatientDebtController::class, 'printBulkInvoices']);
         Route::get('/download-bulk', [App\Http\Controllers\PatientDebtController::class, 'downloadBulkInvoices'])->name('download-bulk');
+        Route::post('/download-bulk', [App\Http\Controllers\PatientDebtController::class, 'downloadBulkInvoices']);
         Route::get('/patient/{patient}', [App\Http\Controllers\PatientDebtController::class, 'patientDebts'])->name('patient');
     });
 

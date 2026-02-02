@@ -122,10 +122,17 @@
                                 </span>
                             </td>
                             <td class="px-6 py-4 text-center">
-                                <a href="{{ route('admissions.show', $admission) }}" 
-                                   class="text-blue-600 hover:text-blue-900 font-medium" title="View Details">
-                                    <i class="fas fa-eye"></i>
-                                </a>
+                                <div class="inline-flex gap-2">
+                                    <a href="{{ route('admissions.show', $admission) }}" 
+                                       class="text-blue-600 hover:text-blue-900 font-medium" title="View Details">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+                                    <a href="{{ route('admissions.pdf', $admission) }}"
+                                       target="_blank"
+                                       class="text-red-600 hover:text-red-900 font-medium" title="View PDF">
+                                        <i class="fas fa-file-pdf"></i>
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                         @empty

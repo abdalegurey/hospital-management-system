@@ -567,6 +567,9 @@ class DoctorController extends Controller
         // Only show lab requests that have returned_lab_result_id (linked to a processed result)
         $query = \App\Models\LabRequest::where('doctor_id', $user->doctor->id)
             ->whereNotNull('returned_lab_result_id')
+            ->whereHas('returnedLabResult', function ($q) {
+                $q->where('lab_status', 'processed');
+            })
             ->with(['patient', 'labResults.labTest', 'returnedLabResult'])
             ->orderBy('created_at', 'desc');
 
@@ -895,6 +898,9 @@ class DoctorController extends Controller
         
         $query = \App\Models\LabRequest::where('doctor_id', $user->doctor->id)
             ->whereNotNull('returned_lab_result_id')
+            ->whereHas('returnedLabResult', function ($q) {
+                $q->where('lab_status', 'processed');
+            })
             ->with(['patient', 'labResults.labTest', 'returnedLabResult'])
             ->orderBy('created_at', 'desc');
 

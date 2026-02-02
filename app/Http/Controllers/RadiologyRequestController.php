@@ -366,6 +366,10 @@ class RadiologyRequestController extends Controller
         if ($request->has('returned_radiology_result_id')) {
             $validated['returned_radiology_result_id'] = $request->get('returned_radiology_result_id');
         }
+        // Handle returned_lab_result_id if provided (for radiology requests created from lab results)
+        if ($request->has('returned_lab_result_id') && \Illuminate\Support\Facades\Schema::hasColumn('radiology_requests', 'returned_lab_result_id')) {
+            $validated['returned_lab_result_id'] = $request->get('returned_lab_result_id');
+        }
 
         // Use database transaction to ensure atomicity - prevent duplicate creation
         DB::beginTransaction();
@@ -396,7 +400,7 @@ class RadiologyRequestController extends Controller
             $doctorId = ($user->role === 'Receptionist') ? null : ($validated['doctor_id'] ?? null);
             $receptionistId = ($user->role === 'Receptionist') ? $user->id : ($validated['receptionist_id'] ?? null);
             
-            $radiologyRequest = RadiologyRequest::create([
+            $radiologyData = [
                 'patient_id' => $validated['patient_id'],
                 'appointment_id' => $appointmentId,
                 'doctor_id' => $doctorId,
@@ -414,7 +418,13 @@ class RadiologyRequestController extends Controller
                 'status' => $validated['status'] ?? RadiologyRequest::STATUS_REQUESTED, // Default status is Requested
                 'priority' => $validated['priority'],
                 'is_stat' => $validated['is_stat'] ?? false,
-            ]);
+            ];
+
+            if (\Illuminate\Support\Facades\Schema::hasColumn('radiology_requests', 'returned_lab_result_id')) {
+                $radiologyData['returned_lab_result_id'] = $validated['returned_lab_result_id'] ?? null;
+            }
+
+            $radiologyRequest = RadiologyRequest::create($radiologyData);
 
             // Attach all selected tests to the request (multi-test support)
             // Use sync instead of attach to ensure no duplicates

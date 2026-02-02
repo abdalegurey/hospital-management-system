@@ -133,11 +133,22 @@
                                        class="text-blue-600 hover:text-blue-900 font-medium" title="View Details">
                                         <i class="fas fa-eye"></i>
                                     </a>
-                                    <a href="{{ route('lab-requests.complete-pdf', $labRequest) }}" 
+                                    <a href="{{ route('lab-requests.edit', $labRequest) }}"
+                                       class="text-green-600 hover:text-green-900 font-medium" title="Edit Request">
+                                        <i class="fas fa-edit"></i>
+                                    </a>
+                                    <a href="{{ route('lab-requests.request-pdf', $labRequest) }}" 
                                        target="_blank"
-                                       class="text-red-600 hover:text-red-900 font-medium" title="Download PDF">
+                                       class="text-red-600 hover:text-red-900 font-medium" title="View PDF">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
+                                    <form action="{{ route('lab-requests.destroy', $labRequest) }}" method="POST" onsubmit="return confirm('Delete this lab request?');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="text-gray-600 hover:text-gray-900 font-medium" title="Delete Request">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
                                 </div>
                             </td>
                         </tr>

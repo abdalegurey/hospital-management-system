@@ -19,6 +19,7 @@ class RadiologyRequest extends Model
         'receptionist_id',
         'radiology_test_id',
         'radiology_equipment_id',
+        'returned_lab_result_id', // For radiology requests created from lab results
         'returned_radiology_result_id', // For additional radiology requests
         'clinical_history',
         'indication',

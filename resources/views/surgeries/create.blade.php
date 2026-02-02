@@ -300,6 +300,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 doctorSelect.value = selectedOption.dataset.doctorId;
             }
         });
+        if (appointmentSelect.value) {
+            appointmentSelect.dispatchEvent(new Event('change'));
+        }
     }
 });
 </script>

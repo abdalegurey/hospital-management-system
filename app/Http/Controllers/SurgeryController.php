@@ -72,6 +72,21 @@ class SurgeryController extends Controller
         
         // Get appointment_id from URL parameter FIRST
         $appointmentIdFromUrl = $request->get('appointment_id');
+        $returnedLabResultId = $request->get('returned_lab_result_id');
+
+        if (!$appointmentIdFromUrl && $returnedLabResultId) {
+            $returnedLabRequest = \App\Models\LabRequest::find($returnedLabResultId);
+            if ($returnedLabRequest && $returnedLabRequest->appointment_id) {
+                $appointmentIdFromUrl = $returnedLabRequest->appointment_id;
+                $request->merge(['appointment_id' => $appointmentIdFromUrl]);
+                if (!$request->get('patient_id')) {
+                    $request->merge(['patient_id' => $returnedLabRequest->patient_id]);
+                }
+                if (!$request->get('doctor_id') && $returnedLabRequest->doctor_id) {
+                    $request->merge(['doctor_id' => $returnedLabRequest->doctor_id]);
+                }
+            }
+        }
         
         // Get appointments for selection (Scheduled status)
         $appointments = Appointment::with(['patient', 'doctor'])
@@ -103,7 +118,7 @@ class SurgeryController extends Controller
             'patient_id' => $request->get('patient_id'),
             'doctor_id' => $request->get('doctor_id'),
             'appointment_id' => $appointmentIdFromUrl,
-            'returned_lab_result_id' => $request->get('returned_lab_result_id'),
+            'returned_lab_result_id' => $returnedLabResultId,
         ];
 
         return view('surgeries.create', compact('patients', 'doctors', 'appointments', 'prefill'));

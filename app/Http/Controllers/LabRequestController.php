@@ -228,6 +228,7 @@ class LabRequestController extends Controller
         $rules = [
             'appointment_id' => ($isDoctor ? 'required' : 'nullable') . '|exists:appointments,id',
             'patient_id' => 'required|exists:patients,id',
+            'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
             'selected_tests' => 'nullable|array',
             'selected_tests.*' => 'exists:lab_tests_management,id',
             'custom_test_name' => 'nullable|string|max:255',
@@ -247,6 +248,9 @@ class LabRequestController extends Controller
         }
 
         $validated = $request->validate($rules);
+        if (!isset($validated['returned_lab_result_id']) && $request->filled('returned_lab_result_id')) {
+            $validated['returned_lab_result_id'] = $request->get('returned_lab_result_id');
+        }
 
         // CRITICAL FIX: Laravel validation with 'nullable' removes empty strings from $validated
         // We need to manually add appointment_id back if it exists in the request
@@ -443,7 +447,8 @@ class LabRequestController extends Controller
                 'doctor_id' => $doctorId,
                 'receptionist_id' => $receptionistId,
                 'created_by' => $user->id,
-                'returned_lab_result_id' => $validated['returned_lab_result_id'] ?? null,
+                'returned_lab_result_id' => $request->input('returned_lab_result_id')
+                    ?? ($validated['returned_lab_result_id'] ?? null),
                 'selected_tests' => $selectedIds,
                 'custom_test_name' => $customTestName,
                 'total_amount' => $totalAmount,
@@ -1200,6 +1205,15 @@ class LabRequestController extends Controller
             $message .= " Follow-up to review results set for {$followUpDate}.";
         }
 
+        if (auth()->user()->role === 'Doctor' && $labRequest->returned_lab_result_id) {
+            return redirect()->route('doctor.additional-labs')
+                ->with('success', '✅ ' . $message);
+        }
+        if (auth()->user()->role === 'Doctor') {
+            return redirect()->route('lab-requests.my-requests')
+                ->with('success', '✅ ' . $message);
+        }
+
         return redirect()->route('lab-requests.index')
             ->with('success', '✅ ' . $message);
     }
@@ -1309,6 +1323,14 @@ class LabRequestController extends Controller
         $user = auth()->user();
         $filters = $request->only(['search', 'payment_status', 'payment_method', 'from_date', 'to_date']);
         
+        // Only Admin, Accountant, Receptionist, Doctor can access
+        if (in_array($user->role, ['Lab Technician', 'Lab_Technician', 'Technician'], true)) {
+            abort(403, 'Access denied. Lab technicians are not allowed to view payment history.');
+        }
+        if (!in_array($user->role, ['Admin', 'Accountant', 'Receptionist', 'Doctor'], true)) {
+            abort(403, 'Access denied.');
+        }
+
         $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
 
         // Role-based filtering

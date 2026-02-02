@@ -66,6 +66,16 @@
                 <label class="block text-sm font-medium text-gray-500 mb-1">Total Amount</label>
                 <p class="text-gray-900 font-semibold text-lg">₹{{ number_format($sale->total_amount, 2) }}</p>
             </div>
+            @if(($discountAmount ?? 0) > 0)
+            <div>
+                <label class="block text-sm font-medium text-gray-500 mb-1">Discount</label>
+                <p class="text-red-600 font-semibold">-₹{{ number_format($discountAmount, 2) }}</p>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-500 mb-1">Net Amount</label>
+                <p class="text-green-700 font-semibold">₹{{ number_format($netAmount ?? 0, 2) }}</p>
+            </div>
+            @endif
             <div>
                 <label class="block text-sm font-medium text-gray-500 mb-1">Payment Account</label>
                 <p class="text-gray-900 font-semibold">
@@ -214,7 +224,7 @@
 function calculateRefund() {
     const returnQuantity = parseFloat(document.getElementById('return_quantity').value) || 0;
     const originalQuantity = {{ $sale->quantity }};
-    const originalTotal = {{ $sale->total_amount }};
+    const originalTotal = {{ $netAmount ?? $sale->total_amount }};
     const unitPrice = {{ $sale->unit_price }};
     
     // Calculate proportional refund

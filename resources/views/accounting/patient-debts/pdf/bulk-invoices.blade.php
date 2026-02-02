@@ -8,6 +8,14 @@
     margin: 10mm;
 }
 
+/* Hide global header image to avoid blank first page in bulk PDF */
+.pdf-header {
+    display: none;
+}
+.pdf-content {
+    padding-top: 0 !important;
+}
+
 * {
     margin: 0;
     padding: 0;

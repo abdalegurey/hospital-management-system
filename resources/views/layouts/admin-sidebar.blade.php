@@ -514,11 +514,39 @@
                   ->whereDoesntHave('surgeries')
                   ->whereDoesntHave('admissions')
                   ->whereDoesntHave('additionalLabRequests')
+                  ->when(\Illuminate\Support\Facades\Schema::hasColumn('radiology_requests', 'returned_lab_result_id'), function ($query) {
+                      return $query->whereDoesntHave('additionalRadiologyRequests');
+                  })
                   ->count();
             @endphp
             @if($unservedCount > 0)
               <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
                 {{ $unservedCount }}
+              </span>
+            @endif
+          </a>
+        </li>
+
+        <!-- Returned Radiology Results -->
+        <li class="relative">
+          <a href="{{ route('doctor.returned-radiology-results') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-x-ray text-xl mr-4"></i>
+            <span>Returned Radiology Results</span>
+            @php
+              $unservedRadiologyCount = \App\Models\RadiologyResult::whereHas('request', function($q) {
+                  $q->where('doctor_id', auth()->user()->doctor->id ?? 0);
+              })
+              ->where('report_status', 'Final')
+              ->whereDoesntHave('prescriptions')
+              ->whereDoesntHave('surgeries')
+              ->whereDoesntHave('admissions')
+              ->whereDoesntHave('additionalLabRequests')
+              ->whereDoesntHave('additionalRadiologyRequests')
+              ->count();
+            @endphp
+            @if($unservedRadiologyCount > 0)
+              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+                {{ $unservedRadiologyCount }}
               </span>
             @endif
           </a>

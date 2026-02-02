@@ -941,6 +941,110 @@ class AccountingController extends Controller
         return $revenue;
     }
 
+    private function getPharmacyReturnDiscountAdjustments(Carbon $startDateTime, Carbon $endDateTime): array
+    {
+        $total = 0.0;
+        $transactions = collect();
+
+        if (!\Schema::hasTable('pharmacy_returns')) {
+            return ['total' => $total, 'transactions' => $transactions];
+        }
+
+        $returns = \App\Models\PharmacyReturn::whereBetween('returned_at', [$startDateTime, $endDateTime])
+            ->with(['sale.invoice.payments', 'sale.patient'])
+            ->get();
+
+        foreach ($returns as $return) {
+            $sale = $return->sale;
+            if (!$sale || !$sale->quantity || $sale->quantity <= 0) {
+                continue;
+            }
+
+            $saleDiscount = \App\Models\PharmacySale::calculateDiscountAmount($sale);
+            if ($saleDiscount <= 0) {
+                continue;
+            }
+
+            $discountShare = ($return->quantity / $sale->quantity) * $saleDiscount;
+            if ($discountShare <= 0) {
+                continue;
+            }
+
+            $total += $discountShare;
+
+            $customerName = 'Walk-in';
+            if ($sale->patient) {
+                $customerName = trim(($sale->patient->first_name ?? '') . ' ' . ($sale->patient->last_name ?? ''));
+            } elseif (!empty($sale->customer_name)) {
+                $customerName = $sale->customer_name;
+            }
+
+            $transactions->push([
+                'date' => $return->returned_at ? $return->returned_at->format('Y-m-d') : now()->format('Y-m-d'),
+                'description' => "Pharmacy Return Discount Reversal - {$return->medicine_name}" . ($customerName ? " - {$customerName}" : ''),
+                'reference' => $return->return_number ?? ('RET-' . $return->id),
+                'debit' => 0,
+                'credit' => $discountShare,
+                'journal_entry_id' => null,
+            ]);
+        }
+
+        return ['total' => $total, 'transactions' => $transactions];
+    }
+
+    private function getPharmacySaleAmounts(\App\Models\PharmacySale $sale): array
+    {
+        $totalAmount = floatval($sale->total_amount ?? 0);
+        $discount = floatval($sale->discount ?? 0);
+        $paidAmount = max(0, $totalAmount - $discount);
+
+        if ($sale->invoice) {
+            $invoice = $sale->invoice;
+            $invoiceSubtotal = floatval($invoice->subtotal ?? 0);
+            $invoiceDiscount = 0.0;
+
+            if ($invoice->relationLoaded('payments')) {
+                $invoiceDiscount = floatval($invoice->payments->sum('discount'));
+            } else {
+                $invoiceDiscount = floatval($invoice->payments()->sum('discount'));
+            }
+
+            if ($invoiceDiscount <= 0 && floatval($invoice->discount ?? 0) > 0) {
+                $invoiceDiscount = floatval($invoice->discount);
+            }
+
+            if ($invoiceDiscount > 0 && $invoiceSubtotal > 0) {
+                $discount = ($totalAmount / $invoiceSubtotal) * $invoiceDiscount;
+            } else {
+                $discount = 0.0;
+            }
+
+            $invoiceGrandTotal = floatval($invoice->grand_total ?? 0);
+            $invoiceNetTotal = max(0, $invoiceGrandTotal - $invoiceDiscount);
+            $invoiceAmountPaid = floatval($invoice->amount_paid ?? 0);
+
+            if ($invoiceAmountPaid > 0 && $invoiceNetTotal > 0 && $invoiceSubtotal > 0) {
+                $baseNetForLine = ($totalAmount / $invoiceSubtotal) * $invoiceNetTotal;
+                $paymentRatio = $invoiceAmountPaid / max($invoiceNetTotal, 0.01);
+                $paidAmount = $baseNetForLine * $paymentRatio;
+            } else {
+                $paidAmount = max(0, $totalAmount - $discount);
+            }
+        }
+
+        $netAmount = max(0, $totalAmount - $discount);
+        $paidAmount = min($paidAmount, $netAmount);
+        $balanceAmount = max(0, $netAmount - $paidAmount);
+
+        return [
+            'total' => $totalAmount,
+            'discount' => $discount,
+            'net' => $netAmount,
+            'paid' => $paidAmount,
+            'balance' => $balanceAmount,
+        ];
+    }
+
     /**
      * Calculate Pharmacy Sales revenue as-of end date (legacy source records).
      */
@@ -2387,6 +2491,12 @@ class AccountingController extends Controller
                 ->sum('discount');
             $salesDiscountTotal += floatval($emergencyDiscounts);
         }
+
+        // Reverse pharmacy discounts for returned quantities
+        $pharmacyReturnDiscountAdjustments = $this->getPharmacyReturnDiscountAdjustments($startDateTime, $endDateTime);
+        if (!empty($pharmacyReturnDiscountAdjustments['total'])) {
+            $salesDiscountTotal -= floatval($pharmacyReturnDiscountAdjustments['total']);
+        }
         
         // ===== REVENUE (ACCRUAL BASIS) - FROM CHART OF ACCOUNTS =====
         // ACCRUAL BASIS RULE: Revenue is recognized when service is PROVIDED, not when payment is received
@@ -2620,16 +2730,13 @@ class AccountingController extends Controller
                     }
                 }
             } elseif ($revenueKey === 'pharmacy') {
-                $pharmacySales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])->get();
+                $pharmacySales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
+                    ->with('invoice.payments')
+                    ->get();
                 foreach ($pharmacySales as $sale) {
-                    $total = floatval($sale->total_amount ?? 0);
-                    $discount = floatval($sale->discount ?? 0);
-                    $netAmount = max(0, $total - $discount);
-                    $paid = $netAmount;
-                    if (isset($sale->payment_status) && in_array($sale->payment_status, ['Unpaid', 'Partial'])) {
-                        $paid = floatval($sale->amount_paid ?? 0);
-                    }
-                    $unpaid = max(0, $netAmount - $paid);
+                    $amounts = $this->getPharmacySaleAmounts($sale);
+                    $paid = $amounts['paid'];
+                    $unpaid = $amounts['balance'];
                     $paidAmount += $paid;
                     if ($unpaid > 0) {
                         if ($paid > 0) $partialAmount += $unpaid;
@@ -3309,6 +3416,12 @@ class AccountingController extends Controller
                     $transactions = $transactions->merge($ledgerDiscounts);
                 }
 
+                // Add pharmacy return discount reversals
+                $pharmacyReturnDiscountAdjustments = $this->getPharmacyReturnDiscountAdjustments($startDateTime, $endDateTime);
+                if (!empty($pharmacyReturnDiscountAdjustments['transactions'])) {
+                    $transactions = $transactions->merge($pharmacyReturnDiscountAdjustments['transactions']);
+                }
+
                 return response()->json([
                     'success' => true,
                     'transactions' => $transactions->values(),
@@ -3739,19 +3852,16 @@ class AccountingController extends Controller
                 }
             } elseif ($accountName === 'Pharmacy Sales') {
                 $pharmacySales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
-                    ->with('patient')
+                    ->with(['patient', 'invoice.payments'])
                     ->get();
                 
                 foreach ($pharmacySales as $sale) {
-                    $totalAmount = floatval($sale->total_amount ?? 0);
-                    $discount = floatval($sale->discount ?? 0);
-                    $netAmount = max(0, $totalAmount - $discount);
-                    // For pharmacy sales, payment is typically immediate, but check if there's a payment_status
-                    $paidAmount = $netAmount; // Assume paid unless there's a payment_status field
-                    if (isset($sale->payment_status) && in_array($sale->payment_status, ['Unpaid', 'Partial'])) {
-                        $paidAmount = floatval($sale->amount_paid ?? 0);
-                    }
-                    $balanceAmount = max(0, $netAmount - $paidAmount);
+                    $amounts = $this->getPharmacySaleAmounts($sale);
+                    $totalAmount = $amounts['total'];
+                    $discount = $amounts['discount'];
+                    $netAmount = $amounts['net'];
+                    $paidAmount = $amounts['paid'];
+                    $balanceAmount = $amounts['balance'];
                     
                     $paymentStatus = 'Unpaid';
                     if ($balanceAmount <= 0.01) {

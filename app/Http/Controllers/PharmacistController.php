@@ -3226,12 +3226,15 @@ class PharmacistController extends Controller
         if (!in_array(Auth::user()->role, ['Admin', 'Pharmacist', 'Accountant'])) {
             abort(403, 'Only Pharmacists, Accountants, and Admins can process returns.');
         }
-        $sale->load(['patient', 'medicine', 'invoice', 'prescription', 'financialAccount']);
+        $sale->load(['patient', 'medicine', 'invoice.payments', 'prescription', 'financialAccount']);
         $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
             ->orderBy('account_name')
             ->get();
+
+        $discountAmount = \App\Models\PharmacySale::calculateDiscountAmount($sale);
+        $netAmount = max(0, floatval($sale->total_amount ?? 0) - $discountAmount);
         
-        return view('pharmacist.return-create', compact('sale', 'financialAccounts'));
+        return view('pharmacist.return-create', compact('sale', 'financialAccounts', 'discountAmount', 'netAmount'));
     }
 
     /**
@@ -3253,8 +3256,10 @@ class PharmacistController extends Controller
         try {
             DB::beginTransaction();
 
-            // Calculate refund amount
-            $refundAmount = ($validated['quantity'] / $sale->quantity) * $sale->total_amount;
+            // Calculate refund amount (use net amount after discount)
+            $discountAmount = \App\Models\PharmacySale::calculateDiscountAmount($sale);
+            $netAmount = max(0, floatval($sale->total_amount ?? 0) - $discountAmount);
+            $refundAmount = ($validated['quantity'] / $sale->quantity) * $netAmount;
 
             // Get the financial account (use sale's account or the one specified)
             $financialAccount = \App\Models\FinancialAccount::findOrFail(

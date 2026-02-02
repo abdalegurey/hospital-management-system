@@ -203,7 +203,13 @@ class PharmacySale extends Model
     public static function dailyTotal($date = null)
     {
         $date = $date ?? Carbon::today();
-        return self::whereDate('sold_at', $date)->sum('total_amount');
+        $sales = self::whereDate('sold_at', $date)
+            ->with(['invoice.payments', 'returns'])
+            ->get();
+
+        return $sales->sum(function($sale) {
+            return self::calculateNetAmountAfterDiscounts($sale);
+        });
     }
 
     /**
@@ -214,9 +220,14 @@ class PharmacySale extends Model
         $year = $year ?? Carbon::now()->year;
         $month = $month ?? Carbon::now()->month;
         
-        return self::whereYear('sold_at', $year)
+        $sales = self::whereYear('sold_at', $year)
             ->whereMonth('sold_at', $month)
-            ->sum('total_amount');
+            ->with(['invoice.payments', 'returns'])
+            ->get();
+
+        return $sales->sum(function($sale) {
+            return self::calculateNetAmountAfterDiscounts($sale);
+        });
     }
 
     /**
@@ -225,7 +236,60 @@ class PharmacySale extends Model
     public static function yearlyTotal($year = null)
     {
         $year = $year ?? Carbon::now()->year;
-        return self::whereYear('sold_at', $year)->sum('total_amount');
+        $sales = self::whereYear('sold_at', $year)
+            ->with(['invoice.payments', 'returns'])
+            ->get();
+
+        return $sales->sum(function($sale) {
+            return self::calculateNetAmountAfterDiscounts($sale);
+        });
+    }
+
+    public static function calculateNetAmountAfterDiscounts(self $sale): float
+    {
+        $totalAmount = floatval($sale->total_amount ?? 0);
+        $discount = self::calculateDiscountAmount($sale);
+
+        $netAmount = max(0, $totalAmount - $discount);
+
+        $returnedAmount = 0.0;
+        if ($sale->relationLoaded('returns')) {
+            $returnedAmount = floatval($sale->returns->sum('total_amount'));
+        } else {
+            $returnedAmount = floatval($sale->returns()->sum('total_amount'));
+        }
+
+        return max(0, $netAmount - $returnedAmount);
+    }
+
+    public static function calculateDiscountAmount(self $sale): float
+    {
+        $totalAmount = floatval($sale->total_amount ?? 0);
+        $discount = floatval($sale->discount ?? 0);
+
+        if ($sale->invoice) {
+            $invoice = $sale->invoice;
+            $invoiceSubtotal = floatval($invoice->subtotal ?? 0);
+            $invoiceDiscount = 0.0;
+
+            if ($invoice->relationLoaded('payments')) {
+                $invoiceDiscount = floatval($invoice->payments->sum('discount'));
+            } else {
+                $invoiceDiscount = floatval($invoice->payments()->sum('discount'));
+            }
+
+            if ($invoiceDiscount <= 0 && floatval($invoice->discount ?? 0) > 0) {
+                $invoiceDiscount = floatval($invoice->discount);
+            }
+
+            if ($invoiceDiscount > 0 && $invoiceSubtotal > 0) {
+                $discount = ($totalAmount / $invoiceSubtotal) * $invoiceDiscount;
+            } else {
+                $discount = 0.0;
+            }
+        }
+
+        return max(0, $discount);
     }
 
     /**

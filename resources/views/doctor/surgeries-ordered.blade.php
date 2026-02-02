@@ -162,15 +162,27 @@
                             </td>
                             <td class="px-6 py-4 text-center">
                                 <div class="inline-flex gap-2">
-                                    <a href="{{ route('surgeries.show', $surgery) }}" 
-                                       class="text-blue-600 hover:text-blue-900 font-medium" title="View Details">
-                                        <i class="fas fa-eye"></i>
+                                    <a href="{{ route('surgeries.edit', $surgery) }}"
+                                       class="text-green-600 hover:text-green-900 font-medium" title="Edit Surgery">
+                                        <i class="fas fa-edit"></i>
                                     </a>
-                                    <a href="{{ route('surgeries.letter-print', $surgery) }}" 
+                                    <a href="{{ route('surgeries.patient-letter-pdf', $surgery) }}"
                                        target="_blank"
-                                       class="text-indigo-600 hover:text-indigo-900 font-medium" title="Print Letter">
-                                        <i class="fas fa-file-alt"></i>
+                                       class="text-green-600 hover:text-green-900 font-medium" title="Patient Consent Letter PDF">
+                                        <i class="fas fa-file-medical"></i>
                                     </a>
+                                    <a href="{{ route('surgeries.receptionist-invoice-pdf', $surgery) }}"
+                                       target="_blank"
+                                       class="text-purple-600 hover:text-purple-900 font-medium" title="Surgery Invoice PDF">
+                                        <i class="fas fa-file-invoice"></i>
+                                    </a>
+                                    <form action="{{ route('surgeries.destroy', $surgery) }}" method="POST" onsubmit="return confirm('Delete this surgery?');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="text-gray-600 hover:text-gray-900 font-medium" title="Delete Surgery">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
                                 </div>
                             </td>
                         </tr>
