@@ -8,7 +8,19 @@
                 <h1 class="text-3xl font-bold text-gray-900">Admissions Created</h1>
                 <p class="text-gray-600 mt-1">View all hospital admissions that you have initiated</p>
             </div>
-            <div>
+            <div class="flex gap-2">
+                @if(auth()->user()->role === 'Admin')
+                    <form id="bulkDeleteForm" action="{{ route('admissions.bulk-delete') }}" method="POST" class="inline">
+                        @csrf
+                        <button type="button" 
+                                id="bulkDeleteButton"
+                                class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition disabled:bg-gray-400 disabled:cursor-not-allowed"
+                                disabled
+                                onclick="submitBulkDelete()">
+                            <i class="fas fa-trash mr-2"></i>Delete Selected (<span id="selectedCount">0</span>)
+                        </button>
+                    </form>
+                @endif
                 <a href="{{ route('dashboard') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
                     <i class="fas fa-arrow-left mr-2"></i>Back to Dashboard
                 </a>
@@ -68,6 +80,11 @@
                 <table class="min-w-full divide-y divide-gray-200">
                     <thead class="bg-gray-50">
                         <tr>
+                            @if(auth()->user()->role === 'Admin')
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">
+                                    <input type="checkbox" id="selectAllCheckbox" onchange="toggleAll(this)" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                </th>
+                            @endif
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Admission ID</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Ward</th>
@@ -80,6 +97,15 @@
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse($admissions as $admission)
                         <tr class="hover:bg-gray-50">
+                            @if(auth()->user()->role === 'Admin')
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <input type="checkbox" 
+                                           name="admission_ids[]" 
+                                           value="{{ $admission->id }}" 
+                                           class="admission-checkbox rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                           onchange="updateSelectedCount()">
+                                </td>
+                            @endif
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <span class="font-semibold text-gray-900">#{{ $admission->id }}</span>
                             </td>
@@ -132,12 +158,24 @@
                                        class="text-red-600 hover:text-red-900 font-medium" title="View PDF">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
+                                    <form action="{{ route('admissions.destroy', $admission) }}" 
+                                          method="POST" 
+                                          onsubmit="return confirm('⚠️ Are you sure you want to delete this admission? This action cannot be undone.');" 
+                                          class="inline">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" 
+                                                class="text-red-600 hover:text-red-900 font-medium"
+                                                title="Delete Admission">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
                                 </div>
                             </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="7" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="{{ auth()->user()->role === 'Admin' ? '8' : '7' }}" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-hospital-user text-4xl mb-2 text-gray-400"></i>
                                 <div>No admissions found</div>
                             </td>
@@ -152,6 +190,77 @@
         </div>
     </div>
 </div>
+
+@if(auth()->user()->role === 'Admin')
+<script>
+function toggleAll(checkbox) {
+    const checkboxes = document.querySelectorAll('.admission-checkbox');
+    checkboxes.forEach(cb => cb.checked = checkbox.checked);
+    updateSelectedCount();
+}
+
+function updateSelectedCount() {
+    const checkboxes = document.querySelectorAll('.admission-checkbox:checked');
+    const count = checkboxes.length;
+    const selectedCountElement = document.getElementById('selectedCount');
+    const bulkDeleteButton = document.getElementById('bulkDeleteButton');
+    const selectAllCheckbox = document.getElementById('selectAllCheckbox');
+    
+    if (selectedCountElement) {
+        selectedCountElement.textContent = count;
+    }
+    
+    if (bulkDeleteButton) {
+        bulkDeleteButton.disabled = count === 0;
+    }
+    
+    // Update select all checkbox state
+    if (selectAllCheckbox) {
+        const allCheckboxes = document.querySelectorAll('.admission-checkbox');
+        selectAllCheckbox.checked = allCheckboxes.length > 0 && count === allCheckboxes.length;
+        selectAllCheckbox.indeterminate = count > 0 && count < allCheckboxes.length;
+    }
+}
+
+function submitBulkDelete() {
+    const checkboxes = document.querySelectorAll('.admission-checkbox:checked');
+    const ids = Array.from(checkboxes).map(cb => cb.value);
+    
+    if (ids.length === 0) {
+        alert('Please select at least one admission to delete.');
+        return;
+    }
+    
+    if (!confirm('⚠️ Are you sure you want to delete ' + ids.length + ' selected admission(s)? This action cannot be undone.')) {
+        return;
+    }
+    
+    // Create hidden inputs for each selected ID
+    const form = document.getElementById('bulkDeleteForm');
+    
+    // Remove any existing hidden inputs
+    const existingInputs = form.querySelectorAll('input[name="admission_ids[]"]');
+    existingInputs.forEach(input => input.remove());
+    
+    // Add new hidden inputs for selected IDs
+    ids.forEach(id => {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'admission_ids[]';
+        input.value = id;
+        form.appendChild(input);
+    });
+    
+    // Submit the form
+    form.submit();
+}
+
+// Initialize count on page load
+document.addEventListener('DOMContentLoaded', function() {
+    updateSelectedCount();
+});
+</script>
+@endif
 @endsection
 
 

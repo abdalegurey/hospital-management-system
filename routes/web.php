@@ -354,6 +354,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::get('admissions/export/pdf', [App\Http\Controllers\AdmissionController::class, 'exportPdf'])->name('admissions.export-pdf');
     Route::get('admissions/{admission}/pdf', [App\Http\Controllers\AdmissionController::class, 'generatePdf'])->name('admissions.pdf');
     Route::post('admissions/delete-all', [App\Http\Controllers\AdmissionController::class, 'deleteAll'])->name('admissions.delete-all');
+    Route::post('admissions/bulk-delete', [App\Http\Controllers\AdmissionController::class, 'bulkDelete'])->name('admissions.bulk-delete');
     Route::resource('admissions', App\Http\Controllers\AdmissionController::class);
 
     // Departments Routes

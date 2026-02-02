@@ -35,8 +35,11 @@ class AdmissionController extends Controller
                 abort(403, 'Only Admin can delete all admissions.');
             }
             
-            // Only Admin can delete individual admissions
-            if ($route === 'admissions.destroy' && $user->role !== 'Admin') {
+            // Admin can delete any admission, Doctors can delete their own
+            // This is handled in the destroy method itself, so we don't block here
+            
+            // Only Admin can bulk delete admissions
+            if ($route === 'admissions.bulk-delete' && $user->role !== 'Admin') {
                 abort(403, 'Only Admin can delete admissions.');
             }
             
@@ -671,12 +674,20 @@ class AdmissionController extends Controller
 
     /**
      * Remove the specified resource from storage.
-     * Only Admin can delete admissions
+     * Admin can delete any admission, Doctors can delete their own admissions
      */
     public function destroy(Admission $admission)
     {
-        if (Auth::user()->role !== 'Admin') {
-            abort(403, 'Only Admin can delete admissions.');
+        $user = Auth::user();
+        
+        // Admin can delete any admission
+        // Doctors can only delete their own admissions
+        if ($user->role !== 'Admin') {
+            if ($user->role === 'Doctor' && $user->doctor && $admission->doctor_id === $user->doctor->id) {
+                // Doctor can delete their own admission
+            } else {
+                abort(403, 'You do not have permission to delete this admission.');
+            }
         }
 
         // If admission is active, free the bed
@@ -685,6 +696,13 @@ class AdmissionController extends Controller
         }
 
         $admission->delete();
+
+        // Redirect back to doctor's admissions-created page if deletion came from there
+        $referer = request()->header('referer');
+        if ($referer && str_contains($referer, 'admissions-created')) {
+            return redirect()->route('doctor.admissions-created')
+                ->with('success', '✅ Admission deleted successfully!');
+        }
 
         return redirect()->route('admissions.index')
             ->with('success', '✅ Admission deleted successfully!');
@@ -725,6 +743,64 @@ class AdmissionController extends Controller
             DB::rollBack();
             return redirect()->route('admissions.index')
                 ->with('error', 'Failed to delete all admissions: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Bulk delete selected admissions (Admin Only)
+     */
+    public function bulkDelete(Request $request)
+    {
+        if (Auth::user()->role !== 'Admin') {
+            abort(403, 'Only Admin can delete admissions.');
+        }
+
+        $request->validate([
+            'admission_ids' => 'required|array',
+            'admission_ids.*' => 'exists:admissions,id',
+        ]);
+
+        $admissionIds = $request->input('admission_ids');
+        
+        DB::beginTransaction();
+        try {
+            $admissions = Admission::whereIn('id', $admissionIds)->get();
+            
+            // Free beds for active admissions
+            foreach ($admissions as $admission) {
+                if ($admission->isActive() && $admission->ward) {
+                    $admission->ward->releaseBed();
+                }
+            }
+
+            // Delete selected admissions
+            Admission::whereIn('id', $admissionIds)->delete();
+
+            DB::commit();
+
+            $count = count($admissionIds);
+            $message = "✅ {$count} admission(s) deleted successfully!";
+
+            // Redirect back to doctor's admissions-created page if deletion came from there
+            $referer = $request->header('referer');
+            if ($referer && str_contains($referer, 'admissions-created')) {
+                return redirect()->route('doctor.admissions-created')
+                    ->with('success', $message);
+            }
+
+            return redirect()->route('admissions.index')
+                ->with('success', $message);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            
+            $referer = $request->header('referer');
+            if ($referer && str_contains($referer, 'admissions-created')) {
+                return redirect()->route('doctor.admissions-created')
+                    ->with('error', 'Failed to delete admissions: ' . $e->getMessage());
+            }
+
+            return redirect()->route('admissions.index')
+                ->with('error', 'Failed to delete admissions: ' . $e->getMessage());
         }
     }
 
