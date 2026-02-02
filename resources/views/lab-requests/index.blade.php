@@ -464,6 +464,12 @@
                                     
                                     {{-- Don't show payment actions for cancelled requests --}}
                                     @if($request->status !== \App\Models\LabRequest::STATUS_CANCELLED)
+                                        @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && $request->payment_status !== 'Paid')
+                                            <a href="{{ route('lab-requests.edit', $request) }}" 
+                                               class="text-green-600 hover:text-green-900 font-medium mr-2">
+                                                <i class="fas fa-edit"></i> Edit
+                                            </a>
+                                        @endif
                                         @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && in_array($request->payment_status, ['Unpaid', 'Pending Payment', 'Partial', 'Unpaid Allowed']))
                                             <button onclick="openPaymentModal({{ $request->id }}, {{ $request->total_amount }}, {{ $request->paid_amount ?? 0 }}, {{ $request->discount ?? 0 }})" 
                                                     class="text-blue-600 hover:text-blue-900 font-medium mr-2">

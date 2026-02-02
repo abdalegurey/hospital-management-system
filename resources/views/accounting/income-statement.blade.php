@@ -273,12 +273,6 @@
                             <span>Gross Revenue</span>
                             <span class="font-mono">${{ number_format($incomeStatement['revenue']['gross'] ?? $incomeStatement['revenue']['total'], 2) }}</span>
                         </div>
-                        @if(($incomeStatement['revenue']['sales_discounts'] ?? 0) > 0)
-                        <div class="flex justify-between text-gray-700 px-2 py-1 rounded">
-                            <span>Less: Sales Discounts</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['revenue']['sales_discounts'], 2) }}</span>
-                        </div>
-                        @endif
                         <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded">
                             <span>Net Revenue</span>
                             <span class="font-mono">${{ number_format($incomeStatement['revenue']['net'] ?? $incomeStatement['revenue']['total'], 2) }}</span>
@@ -333,6 +327,14 @@
                             </div>
                             @endif
                         </div>
+                        @if(($incomeStatement['revenue']['sales_discounts'] ?? 0) > 0)
+                        <div class="flex justify-between text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Revenue', 'Sales Discount', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')"
+                             title="Click to view Sales Discount details">
+                            <span class="hover:underline">Less: Sales Discounts</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['revenue']['sales_discounts'], 2) }}</span>
+                        </div>
+                        @endif
                         @if($incomeStatement['operating_expenses']['breakdown']['salaries'] > 0)
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Expense', 'Salaries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">

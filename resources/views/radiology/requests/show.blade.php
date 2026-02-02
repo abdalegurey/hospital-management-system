@@ -77,12 +77,12 @@
                     <i class="fas fa-file-medical-alt mr-2"></i>Print Result PDF
                 </a>
                 @endif
-                @can('is_admin')
+                @if(in_array(strtolower(auth()->user()->role), ['receptionist', 'admin']))
                 <a href="{{ route('radiology.requests.edit', $request) }}" 
                    class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 shadow">
                     <i class="fas fa-edit mr-2"></i>Edit
                 </a>
-                @endcan
+                @endif
                 {{-- Cancel button - Only for Receptionist, only if can be cancelled --}}
                 @if(auth()->user()->role === 'Receptionist' && $request->canBeCancelled())
                 <button onclick="openCancelModal({{ $request->id }}, 'radiology-request')" 

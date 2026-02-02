@@ -1164,7 +1164,8 @@ class AccountingController extends Controller
         }
         
         // Total Accounts Receivable = service receivables + ledger AR (both are real)
-        $ledgerReceivables = $receivableAccounts->sum('current_balance');
+        $cancelledReceivableAdjustments = $this->calculateCancelledReceivableAdjustment($asOfDateTime, $receivableAccounts);
+        $ledgerReceivables = $receivableAccounts->sum('current_balance') - $cancelledReceivableAdjustments;
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
@@ -1903,7 +1904,8 @@ class AccountingController extends Controller
         $serviceReceivables = $debtService->getTotalOutstandingBalance([
             'date_to' => $asOfDate,
         ]);
-        $ledgerReceivables = $receivableAccounts->sum('current_balance');
+        $cancelledReceivableAdjustments = $this->calculateCancelledReceivableAdjustment($asOfDateTime, $receivableAccounts);
+        $ledgerReceivables = $receivableAccounts->sum('current_balance') - $cancelledReceivableAdjustments;
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
@@ -3202,6 +3204,119 @@ class AccountingController extends Controller
         
         // Get transactions from FinancialTransaction based on account type and name
         if ($accountType === 'Revenue') {
+            if (in_array($accountName, ['Sales Discount', 'Sales Discounts'], true)) {
+                $salesDiscountAccount = \App\Models\FinancialAccount::where('account_category', 'Income')
+                    ->whereIn('account_name', ['Sales Discount', 'Sales Discounts'])
+                    ->where('status', 'active')
+                    ->first();
+
+                $transactions = collect();
+                if ($salesDiscountAccount) {
+                    $lines = \App\Models\AccountingTransactionLine::where('account_id', $salesDiscountAccount->id)
+                        ->whereHas('transaction', function($query) use ($startDateTime, $endDateTime) {
+                            $query->where('status', 'posted')
+                                ->whereBetween('transaction_date', [$startDateTime, $endDateTime]);
+                        })
+                        ->with('transaction')
+                        ->get();
+
+                    $transactions = $lines->map(function($line) {
+                        $transaction = $line->transaction;
+                        $sourceType = $transaction->source_type ?? null;
+                        $sourceId = $transaction->source_id ?? null;
+                        $sourceLabel = $sourceType ? class_basename($sourceType) : null;
+                        $patientName = null;
+
+                        if ($sourceType && class_exists($sourceType)) {
+                            $sourceModel = $sourceType::find($sourceId);
+                            if ($sourceModel && (isset($sourceModel->patient) || method_exists($sourceModel, 'patient'))) {
+                                $sourceModel->loadMissing('patient');
+                                if ($sourceModel->patient) {
+                                    $patientName = trim(($sourceModel->patient->first_name ?? '') . ' ' . ($sourceModel->patient->last_name ?? ''));
+                                }
+                            }
+                        }
+
+                        if ($sourceLabel === 'LabRequest') {
+                            $sourceLabel = 'Lab Request';
+                        } elseif ($sourceLabel === 'RadiologyRequest') {
+                            $sourceLabel = 'Radiology Request';
+                        } elseif ($sourceLabel === 'EmergencyBilling') {
+                            $sourceLabel = 'Emergency Billing';
+                        } elseif ($sourceLabel === 'PharmacyInvoice') {
+                            $sourceLabel = 'Pharmacy Invoice';
+                        } elseif ($sourceLabel === 'PharmacySale') {
+                            $sourceLabel = 'Pharmacy Sale';
+                        }
+
+                        $descriptionParts = [];
+                        if ($sourceLabel && $sourceId) {
+                            $descriptionParts[] = "{$sourceLabel} #{$sourceId}";
+                        } else {
+                            $descriptionParts[] = 'Sales Discount';
+                        }
+                        if ($patientName) {
+                            $descriptionParts[] = $patientName;
+                        }
+                        $description = implode(' - ', $descriptionParts) . ' Discount';
+
+                        return [
+                            'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
+                            'description' => $description,
+                            'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'N/A',
+                            'debit' => floatval($line->debit ?? 0),
+                            'credit' => floatval($line->credit ?? 0),
+                            'journal_entry_id' => $transaction->source_type === \App\Models\JournalEntry::class ? $transaction->source_id : null,
+                        ];
+                    });
+                }
+
+                if ($transactions->isEmpty() && \Schema::hasTable('emergency_billings')) {
+                    $emergencyDiscounts = \App\Models\EmergencyBilling::whereBetween('created_at', [$startDateTime, $endDateTime])
+                        ->where('discount', '>', 0)
+                        ->get();
+
+                    $fallback = $emergencyDiscounts->map(function($billing) {
+                        return [
+                            'date' => $billing->created_at ? $billing->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                            'description' => 'Emergency Billing Discount',
+                            'reference' => 'EMG-DISC-' . $billing->id,
+                            'debit' => floatval($billing->discount ?? 0),
+                            'credit' => 0,
+                            'journal_entry_id' => null,
+                        ];
+                    });
+
+                    $transactions = $transactions->merge($fallback);
+                }
+
+                if (\Schema::hasTable('accounting_ledger')) {
+                    $ledgerDiscounts = \App\Models\AccountingLedger::where('account_name', 'Sales Discount')
+                        ->whereBetween('entry_date', [$startDateTime, $endDateTime])
+                        ->get()
+                        ->map(function($entry) {
+                            $amount = floatval($entry->amount ?? 0);
+                            return [
+                                'date' => $entry->entry_date ? \Carbon\Carbon::parse($entry->entry_date)->format('Y-m-d') : now()->format('Y-m-d'),
+                                'description' => $entry->description ?? 'Sales Discount',
+                                'reference' => $entry->reference_id ? ('LEDGER-' . $entry->reference_id) : 'LEDGER-' . ($entry->id ?? 'N/A'),
+                                'debit' => $entry->entry_type === 'Debit' ? $amount : 0,
+                                'credit' => $entry->entry_type === 'Credit' ? $amount : 0,
+                                'journal_entry_id' => null,
+                            ];
+                        });
+
+                    $transactions = $transactions->merge($ledgerDiscounts);
+                }
+
+                return response()->json([
+                    'success' => true,
+                    'transactions' => $transactions->values(),
+                    'total_debit' => $transactions->sum('debit'),
+                    'total_credit' => $transactions->sum('credit'),
+                ]);
+            }
+
             // First, try to get from Chart of Accounts income account
             $accountNameMapping = [
                 'Appointments' => 'appointment',
@@ -3738,7 +3853,7 @@ class AccountingController extends Controller
                     
                     foreach ($pharmacyInvoices as $invoice) {
                         $totalAmount = floatval($invoice->grand_total ?? $invoice->total_amount ?? 0);
-                        $discount = floatval($invoice->discount ?? 0);
+                        $discount = floatval($invoice->payments()->sum('discount') ?? 0);
                         $netAmount = max(0, $totalAmount - $discount);
                         $paidAmount = floatval($invoice->amount_paid ?? 0);
                         $balanceAmount = max(0, $netAmount - $paidAmount);
@@ -4531,6 +4646,7 @@ class AccountingController extends Controller
                     ->with('transaction')
                     ->get();
 
+                $cancelledSourceKeys = $this->getCancelledReceivableSourceKeys($ledgerLines);
                 $ledgerSourceKeySet = $ledgerLines
                     ->map(function($line) {
                         $transaction = $line->transaction;
@@ -4540,12 +4656,18 @@ class AccountingController extends Controller
                         return $transaction->source_type . '|' . $transaction->source_id;
                     })
                     ->filter()
+                    ->reject(function($key) use ($cancelledSourceKeys) {
+                        return isset($cancelledSourceKeys[$key]);
+                    })
                     ->unique()
                     ->flip()
                     ->all();
 
                 foreach ($ledgerLines as $line) {
                     $transaction = $line->transaction;
+                    if ($transaction && isset($cancelledSourceKeys[$transaction->source_type . '|' . $transaction->source_id])) {
+                        continue;
+                    }
                     $dateStr = $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d');
                     $debit = floatval($line->debit ?? 0);
                     $credit = floatval($line->credit ?? 0);
@@ -4839,6 +4961,99 @@ class AccountingController extends Controller
                 description: "Emergency Billing #{$billing->id} Discount"
             );
         }
+    }
+
+    private function getCancelledReceivableSourceKeys($ledgerLines): array
+    {
+        $sourceIdsByType = [
+            \App\Models\Appointment::class => [],
+            \App\Models\LabRequest::class => [],
+            \App\Models\RadiologyRequest::class => [],
+            \App\Models\Surgery::class => [],
+        ];
+
+        foreach ($ledgerLines as $line) {
+            $transaction = $line->transaction;
+            if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                continue;
+            }
+            if (array_key_exists($transaction->source_type, $sourceIdsByType)) {
+                $sourceIdsByType[$transaction->source_type][] = $transaction->source_id;
+            }
+        }
+
+        $cancelledKeys = [];
+
+        if (!empty($sourceIdsByType[\App\Models\Appointment::class])) {
+            $cancelled = \App\Models\Appointment::whereIn('id', array_unique($sourceIdsByType[\App\Models\Appointment::class]))
+                ->where('status', \App\Models\Appointment::STATUS_CANCELLED)
+                ->pluck('id');
+            foreach ($cancelled as $id) {
+                $cancelledKeys[\App\Models\Appointment::class . '|' . $id] = true;
+            }
+        }
+
+        if (!empty($sourceIdsByType[\App\Models\LabRequest::class])) {
+            $cancelled = \App\Models\LabRequest::whereIn('id', array_unique($sourceIdsByType[\App\Models\LabRequest::class]))
+                ->where('status', \App\Models\LabRequest::STATUS_CANCELLED)
+                ->pluck('id');
+            foreach ($cancelled as $id) {
+                $cancelledKeys[\App\Models\LabRequest::class . '|' . $id] = true;
+            }
+        }
+
+        if (!empty($sourceIdsByType[\App\Models\RadiologyRequest::class])) {
+            $cancelled = \App\Models\RadiologyRequest::whereIn('id', array_unique($sourceIdsByType[\App\Models\RadiologyRequest::class]))
+                ->where('status', \App\Models\RadiologyRequest::STATUS_CANCELLED)
+                ->pluck('id');
+            foreach ($cancelled as $id) {
+                $cancelledKeys[\App\Models\RadiologyRequest::class . '|' . $id] = true;
+            }
+        }
+
+        if (!empty($sourceIdsByType[\App\Models\Surgery::class])) {
+            $cancelled = \App\Models\Surgery::whereIn('id', array_unique($sourceIdsByType[\App\Models\Surgery::class]))
+                ->whereIn('status', ['Cancelled', 'cancelled'])
+                ->pluck('id');
+            foreach ($cancelled as $id) {
+                $cancelledKeys[\App\Models\Surgery::class . '|' . $id] = true;
+            }
+        }
+
+        return $cancelledKeys;
+    }
+
+    private function calculateCancelledReceivableAdjustment(Carbon $asOfDateTime, $receivableAccounts): float
+    {
+        $accountIds = $receivableAccounts->pluck('id')->all();
+        if (empty($accountIds)) {
+            return 0.0;
+        }
+
+        $ledgerLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $accountIds)
+            ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                $query->where('status', 'posted')
+                    ->whereDate('transaction_date', '<=', $asOfDateTime);
+            })
+            ->with('transaction')
+            ->get();
+
+        $cancelledKeys = $this->getCancelledReceivableSourceKeys($ledgerLines);
+        if (empty($cancelledKeys)) {
+            return 0.0;
+        }
+
+        return $ledgerLines->sum(function($line) use ($cancelledKeys) {
+            $transaction = $line->transaction;
+            if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                return 0;
+            }
+            $key = $transaction->source_type . '|' . $transaction->source_id;
+            if (!isset($cancelledKeys[$key])) {
+                return 0;
+            }
+            return floatval($line->debit ?? 0) - floatval($line->credit ?? 0);
+        });
     }
 
     /**

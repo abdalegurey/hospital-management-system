@@ -71,19 +71,37 @@ class LabRequestPolicy
      */
     public function update(User $user, LabRequest $labRequest): Response
     {
-        // Only doctors can update
+        // Admin can update unpaid requests
+        if ($user->role === 'Admin') {
+            if ($labRequest->payment_status === 'Paid' || $labRequest->status === LabRequest::STATUS_CANCELLED) {
+                return Response::deny('Cannot edit lab requests that are paid or cancelled.');
+            }
+            return Response::allow();
+        }
+
+        // Receptionist can update unpaid requests
+        if (in_array($user->role, ['Receptionist', 'Receptionalist'], true)) {
+            if ($labRequest->payment_status === 'Paid' || $labRequest->status === LabRequest::STATUS_CANCELLED) {
+                return Response::deny('Cannot edit lab requests that are paid or cancelled.');
+            }
+            return Response::allow();
+        }
+
+        // Doctors can update their own unpaid requests
         if ($user->role !== 'Doctor' || !$user->doctor) {
             return Response::deny('Only doctors can edit lab requests.');
         }
 
-        // Check if doctor owns this request
         if ($labRequest->doctor_id !== $user->doctor->id) {
             return Response::deny('You can only edit your own lab requests.');
         }
 
-        // Check if request has been paid or completed
         if ($labRequest->payment_status === 'Paid') {
             return Response::deny('Cannot edit lab requests that have been paid or processed.');
+        }
+
+        if ($labRequest->status === LabRequest::STATUS_CANCELLED) {
+            return Response::deny('Cannot edit cancelled lab requests.');
         }
 
         return Response::allow();

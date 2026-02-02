@@ -1200,7 +1200,7 @@ class LabRequestController extends Controller
             $message .= " Follow-up to review results set for {$followUpDate}.";
         }
 
-        return redirect()->route('lab-requests.my-requests')
+        return redirect()->route('lab-requests.index')
             ->with('success', '✅ ' . $message);
     }
 

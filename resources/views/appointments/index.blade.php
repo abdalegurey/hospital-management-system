@@ -356,7 +356,7 @@
                                                     @method('PUT')
                                                     <div class="text-xs font-semibold text-yellow-800 mb-2">Update Payment Status</div>
                                                     <div class="flex gap-2 items-end">
-                                                        <div class="flex-1">
+                                                        <!-- <div class="flex-1">
                                                             <label class="text-xs text-gray-600 mb-1 block">Payment Status</label>
                                                             <select name="payment_status" class="w-full px-2 py-1 text-xs border border-gray-300 rounded" required>
                                                                 <option value="Unpaid" @selected($appointment->payment_status === 'Unpaid')>Unpaid</option>
@@ -364,10 +364,10 @@
                                                                 <option value="Partial" @selected($appointment->payment_status === 'Partial')>Partial</option>
                                                                 <option value="Free" @selected($appointment->payment_status === 'Free')>Free</option>
                                                             </select>
-                                                        </div>
-                                                        <button type="submit" class="px-3 py-1 bg-green-600 text-white text-xs font-semibold rounded hover:bg-green-700 whitespace-nowrap">
+                                                        </div> -->
+                                                        <!-- <button type="submit" class="px-3 py-1 bg-green-600 text-white text-xs font-semibold rounded hover:bg-green-700 whitespace-nowrap">
                                                             Update
-                                                        </button>
+                                                        </button> -->
                                                     </div>
                                                     @if($appointment->doctor)
                                                         <div class="text-xs text-gray-500 mt-1">
@@ -377,12 +377,12 @@
                                                 </form>
                                                 
                                                 <!-- Print PDF Invoice Button -->
-                                                <div class="mt-2 pt-2 border-t border-yellow-300">
+                                                <!-- <div class="mt-2 pt-2 border-t border-yellow-300">
                                                     <a href="{{ route('appointments.invoice-pdf', $appointment) }}" target="_blank"
                                                        class="inline-flex items-center justify-center w-full px-3 py-2 bg-red-600 text-white text-xs font-semibold rounded hover:bg-red-700 transition">
                                                         <i class="fas fa-file-pdf mr-2"></i>Print PDF Invoice
                                                     </a>
-                                                </div>
+                                                </div> -->
                                             </div>
                                             @endcan
                                         @endif

@@ -334,6 +334,12 @@
                                     @endif
                                     {{-- Don't show payment actions for cancelled requests --}}
                                     @if($radiologyRequest->status !== 'Cancelled' && $radiologyRequest->status !== 'cancelled')
+                                        @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']) && !in_array($radiologyRequest->payment_status, ['Paid', 'paid']))
+                                        <a href="{{ route('radiology.requests.edit', $radiologyRequest) }}" 
+                                           class="text-blue-600 hover:text-blue-900" title="Edit Request">
+                                            <i class="fas fa-edit"></i> Edit
+                                        </a>
+                                        @endif
                                         @if(in_array($radiologyRequest->payment_status, ['Unpaid', 'Partial', 'Pending Payment']) && in_array(auth()->user()->role, ['Receptionist', 'Admin']))
                                         <a href="{{ route('radiology.requests.payment', $radiologyRequest) }}" 
                                            class="text-green-600 hover:text-green-900" title="Process Payment">

@@ -519,6 +519,18 @@ class RadiologyRequestController extends Controller
      */
     public function edit(RadiologyRequest $radiologyRequest)
     {
+        if (!in_array(auth()->user()->role, ['Receptionist', 'Admin', 'Doctor'], true)) {
+            abort(403, 'You do not have permission to edit radiology requests.');
+        }
+
+        if ($radiologyRequest->status === \App\Models\RadiologyRequest::STATUS_CANCELLED) {
+            abort(403, 'Cannot edit cancelled radiology requests.');
+        }
+
+        if (in_array($radiologyRequest->payment_status, ['Paid', 'paid'], true)) {
+            abort(403, 'Cannot edit radiology requests that have been paid.');
+        }
+
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::where('is_available', true)->orderBy('first_name')->get();
         $allTests = RadiologyTest::where('is_active', true)->with('department')->orderBy('name')->get();
@@ -560,6 +572,18 @@ class RadiologyRequestController extends Controller
      */
     public function update(Request $request, RadiologyRequest $radiologyRequest)
     {
+        if (!in_array(auth()->user()->role, ['Receptionist', 'Admin', 'Doctor'], true)) {
+            abort(403, 'You do not have permission to edit radiology requests.');
+        }
+
+        if ($radiologyRequest->status === \App\Models\RadiologyRequest::STATUS_CANCELLED) {
+            abort(403, 'Cannot edit cancelled radiology requests.');
+        }
+
+        if (in_array($radiologyRequest->payment_status, ['Paid', 'paid'], true)) {
+            abort(403, 'Cannot edit radiology requests that have been paid.');
+        }
+
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
             'appointment_id' => 'nullable|exists:appointments,id',
