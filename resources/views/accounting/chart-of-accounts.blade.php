@@ -16,25 +16,34 @@
             </div>
         </div>
 
-        <!-- Date Filter -->
+        <!-- Date Filter and Search -->
         <div class="bg-white rounded-lg shadow p-4 mb-6">
-            <form method="GET" action="{{ route('accounting.chart-of-accounts') }}" class="flex items-end gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                <form method="GET" action="{{ route('accounting.chart-of-accounts') }}" class="flex items-end gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">As of Date</label>
+                        <input type="date" name="as_of_date" value="{{ $asOfDate }}" 
+                               class="px-4 py-2 border border-gray-300 rounded-md">
+                    </div>
+                    <div>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                            <i class="fas fa-filter mr-2"></i>Filter
+                        </button>
+                    </div>
+                </form>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">As of Date</label>
-                    <input type="date" name="as_of_date" value="{{ $asOfDate }}" 
-                           class="px-4 py-2 border border-gray-300 rounded-md">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">
+                        <i class="fas fa-search mr-2 text-blue-600"></i>Search Account Name
+                    </label>
+                    <input type="text" id="accountSearch" placeholder="Type account name to search..." 
+                           class="w-full px-4 py-2 border-2 border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
                 </div>
-                <div>
-                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
-                        <i class="fas fa-filter mr-2"></i>Filter
-                    </button>
-                </div>
-            </form>
+            </div>
         </div>
 
         <!-- Chart of Accounts by Type -->
         @foreach($accounts as $accountType => $typeAccounts)
-        <div class="bg-white rounded-lg shadow mb-6">
+        <div class="bg-white rounded-lg shadow mb-6 account-type-section">
             <div class="px-6 py-4 border-b border-gray-200 bg-gray-50">
                 <div class="flex items-center justify-between">
                     <h2 class="text-xl font-bold text-gray-800">
@@ -63,7 +72,7 @@
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         @foreach($typeAccounts as $account)
-                        <tr class="hover:bg-gray-50">
+                        <tr class="hover:bg-gray-50 account-row" data-account-name="{{ strtolower($account->account_name) }}">
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <span class="text-sm font-mono text-gray-600">{{ $account->account_code ?? 'N/A' }}</span>
                             </td>
@@ -211,10 +220,18 @@ function showAccountDetails(accountId, accountName, isIncome = false) {
             html += '</div>';
             
             if (data.transactions && data.transactions.length > 0) {
+                // Check if any transaction has patient_name or supplier_name to determine if we need Name/Phone columns
+                const hasPatientInfo = data.transactions.some(t => t.patient_name || t.supplier_name);
+                
+                html += '<div class="overflow-x-auto">';
                 html += '<table class="min-w-full divide-y divide-gray-200">';
                 html += '<thead class="bg-gray-50"><tr>';
                 html += '<th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>';
                 html += '<th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Description</th>';
+                if (hasPatientInfo) {
+                    html += '<th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Name</th>';
+                    html += '<th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Phone</th>';
+                }
                 html += '<th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Debit</th>';
                 html += '<th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Credit</th>';
                 html += '<th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Balance</th>';
@@ -226,10 +243,16 @@ function showAccountDetails(accountId, accountName, isIncome = false) {
                     const balance = parseFloat(transaction.balance || 0);
                     const date = transaction.date || 'N/A';
                     const description = transaction.description || 'N/A';
+                    const name = transaction.patient_name || transaction.supplier_name || '';
+                    const phone = transaction.patient_phone || transaction.supplier_phone || '';
                     
                     html += '<tr class="hover:bg-gray-50">';
                     html += '<td class="px-4 py-3 text-sm text-gray-600">' + date + '</td>';
                     html += '<td class="px-4 py-3 text-sm text-gray-900">' + description + '</td>';
+                    if (hasPatientInfo) {
+                        html += '<td class="px-4 py-3 text-sm text-gray-700">' + (name || '—') + '</td>';
+                        html += '<td class="px-4 py-3 text-sm text-gray-600">' + (phone || '—') + '</td>';
+                    }
                     html += '<td class="px-4 py-3 text-sm text-right ' + (debit > 0 ? 'text-blue-600 font-semibold' : 'text-gray-400') + '">' + (debit > 0 ? '$' + debit.toFixed(2) : '$0.00') + '</td>';
                     html += '<td class="px-4 py-3 text-sm text-right ' + (credit > 0 ? 'text-red-600 font-semibold' : 'text-gray-400') + '">' + (credit > 0 ? '$' + credit.toFixed(2) : '$0.00') + '</td>';
                     html += '<td class="px-4 py-3 text-sm text-right font-semibold ' + (balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + Math.abs(balance).toFixed(2) + '</td>';
@@ -237,6 +260,7 @@ function showAccountDetails(accountId, accountName, isIncome = false) {
                 });
                 
                 html += '</tbody></table>';
+                html += '</div>';
             } else {
                 html += '<p class="text-center text-gray-500 py-8">No transactions found for this account.</p>';
             }
@@ -261,6 +285,64 @@ function closeAccountModal() {
 document.getElementById('accountModal').addEventListener('click', function(e) {
     if (e.target === this) {
         closeAccountModal();
+    }
+});
+
+// Account Search Functionality
+document.getElementById('accountSearch').addEventListener('input', function(e) {
+    const searchTerm = e.target.value.toLowerCase().trim();
+    const accountRows = document.querySelectorAll('.account-row');
+    // Only target account type sections, NOT the filter card
+    const accountSections = document.querySelectorAll('.account-type-section');
+    
+    let visibleCount = 0;
+    
+    accountRows.forEach(row => {
+        const accountName = row.getAttribute('data-account-name');
+        if (accountName && accountName.includes(searchTerm)) {
+            row.style.display = '';
+            visibleCount++;
+        } else {
+            row.style.display = 'none';
+        }
+    });
+    
+    // Hide/show entire account type sections if no accounts are visible
+    // This will NOT affect the filter/search card
+    accountSections.forEach(section => {
+        const rowsInSection = section.querySelectorAll('.account-row');
+        const visibleRowsInSection = Array.from(rowsInSection).filter(row => row.style.display !== 'none');
+        
+        if (visibleRowsInSection.length === 0 && searchTerm !== '') {
+            section.style.display = 'none';
+        } else {
+            section.style.display = '';
+        }
+    });
+    
+    // Show message if no results (insert after the filter card, before account sections)
+    if (searchTerm !== '' && visibleCount === 0) {
+        if (!document.getElementById('noResultsMessage')) {
+            const noResults = document.createElement('div');
+            noResults.id = 'noResultsMessage';
+            noResults.className = 'bg-white rounded-lg shadow p-8 text-center mb-6';
+            noResults.innerHTML = '<p class="text-gray-600 text-lg">No accounts found matching "<strong>' + e.target.value + '</strong>"</p>';
+            // Insert after the filter card (first .bg-white.rounded-lg.shadow.mb-6 that is NOT .account-type-section)
+            const filterCard = document.querySelector('.bg-white.rounded-lg.shadow.mb-6:not(.account-type-section)');
+            if (filterCard && filterCard.nextSibling) {
+                filterCard.parentNode.insertBefore(noResults, filterCard.nextSibling);
+            } else {
+                const firstAccountSection = document.querySelector('.account-type-section');
+                if (firstAccountSection) {
+                    firstAccountSection.parentNode.insertBefore(noResults, firstAccountSection);
+                }
+            }
+        }
+    } else {
+        const noResults = document.getElementById('noResultsMessage');
+        if (noResults) {
+            noResults.remove();
+        }
     }
 });
 </script>

@@ -355,21 +355,29 @@ class AppointmentController extends Controller
             
             $appointment = Appointment::create($validated);
             
-            // Record financial transaction if payment was made (Paid or Partial)
+            // Revenue recognition (gross) and Sales Discount (contra-revenue)
+            $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+            $grossAmount = (float) ($appointment->consultation_fee ?? 0);
+            $discountAmount = (float) ($validated['discount'] ?? 0);
+            $salesDiscountService->recordRevenueRecognitionIfMissing(
+                sourceType: \App\Models\Appointment::class,
+                sourceId: $appointment->id,
+                grossAmount: $grossAmount,
+                discountAmount: $discountAmount,
+                transactionDate: $appointment->appointment_date ?? now(),
+                description: "Appointment #{$appointment->id} Revenue"
+            );
+
+            // Record payment receipt if payment was made
             if (in_array($paymentStatus, ['Paid', 'Partial']) && isset($validated['financial_account_id']) && $validated['amount_paid'] > 0) {
                 $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
-                
-                $transactionService = app(\App\Services\FinancialTransactionService::class);
-                $transactionService->recordIncome(
-                    account: $account,
-                    amount: $validated['amount_paid'],
-                    sourceType: 'App\\Models\\Appointment',
+                $salesDiscountService->recordPaymentReceipt(
+                    cashAccount: $account,
+                    sourceType: \App\Models\Appointment::class,
                     sourceId: $appointment->id,
-                    patientId: $appointment->patient_id,
-                    doctorId: $appointment->doctor_id,
-                    paymentMethod: strtolower($validated['payment_method'] ?? 'cash'),
-                    description: "Appointment #{$appointment->id} Payment",
-                    notes: "Appointment payment on creation"
+                    amount: $validated['amount_paid'],
+                    transactionDate: now(),
+                    description: "Appointment #{$appointment->id} Payment"
                 );
             }
             
@@ -616,19 +624,27 @@ class AppointmentController extends Controller
                     }
                 }
             } elseif ($newAccountId && $newAmountPaid > 0) {
-                // Create new transaction if it doesn't exist
+                // Create new payment receipt if it doesn't exist
                 $newAccount = \App\Models\FinancialAccount::findOrFail($newAccountId);
-                $transactionService = app(\App\Services\FinancialTransactionService::class);
-                $transactionService->recordIncome(
-                    account: $newAccount,
-                    amount: $newAmountPaid,
+                $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+                $grossAmount = (float) ($appointment->consultation_fee ?? 0);
+                $discountAmount = (float) ($appointment->discount ?? 0);
+                $salesDiscountService->recordRevenueRecognitionIfMissing(
                     sourceType: Appointment::class,
                     sourceId: $appointment->id,
-                    patientId: $appointment->patient_id,
-                    doctorId: $appointment->doctor_id,
-                    paymentMethod: $appointment->payment_method ?? null,
-                    description: "Appointment #{$appointment->id} Payment (Updated)",
-                    notes: 'Payment recorded via appointment edit'
+                    grossAmount: $grossAmount,
+                    discountAmount: $discountAmount,
+                    transactionDate: $appointment->appointment_date ?? now(),
+                    description: "Appointment #{$appointment->id} Revenue"
+                );
+
+                $salesDiscountService->recordPaymentReceipt(
+                    cashAccount: $newAccount,
+                    sourceType: Appointment::class,
+                    sourceId: $appointment->id,
+                    amount: $newAmountPaid,
+                    transactionDate: now(),
+                    description: "Appointment #{$appointment->id} Payment (Updated)"
                 );
             }
         } elseif (in_array($oldPaymentStatus, ['Paid', 'Partial']) && !in_array($paymentStatus, ['Paid', 'Partial'])) {
@@ -740,18 +756,25 @@ class AppointmentController extends Controller
             $appointment->discount = $discount;
             $appointment->save();
 
-            // Record financial transaction
-            $transactionService = app(\App\Services\FinancialTransactionService::class);
-            $transactionService->recordIncome(
-                account: $account,
-                amount: $amountPaid,
-                sourceType: 'App\\Models\\Appointment',
+            // Record revenue recognition and payment receipt (Sales Discount as contra-revenue)
+            $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+            $grossAmount = (float) $appointment->consultation_fee;
+            $salesDiscountService->recordRevenueRecognitionIfMissing(
+                sourceType: Appointment::class,
                 sourceId: $appointment->id,
-                patientId: $appointment->patient_id,
-                doctorId: $appointment->doctor_id,
-                paymentMethod: strtolower($validated['payment_method']),
-                description: "Appointment #{$appointment->id} Payment",
-                notes: "Appointment payment"
+                grossAmount: $grossAmount,
+                discountAmount: $discount,
+                transactionDate: $appointment->appointment_date ?? now(),
+                description: "Appointment #{$appointment->id} Revenue"
+            );
+
+            $salesDiscountService->recordPaymentReceipt(
+                cashAccount: $account,
+                sourceType: Appointment::class,
+                sourceId: $appointment->id,
+                amount: $amountPaid,
+                transactionDate: now(),
+                description: "Appointment #{$appointment->id} Payment"
             );
 
             DB::commit();

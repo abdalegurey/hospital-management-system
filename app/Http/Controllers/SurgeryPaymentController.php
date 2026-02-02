@@ -198,18 +198,25 @@ class SurgeryPaymentController extends Controller
                 'financial_account_id' => $account->id,
             ]);
 
-            // Record financial transaction
-            $transactionService = app(\App\Services\FinancialTransactionService::class);
-            $transactionService->recordIncome(
-                account: $account,
-                amount: $newPayment,
-                sourceType: 'App\\Models\\Surgery',
+            // Revenue recognition (gross) and Sales Discount (contra-revenue)
+            $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+            $salesDiscountService->recordRevenueRecognitionIfMissing(
+                sourceType: \App\Models\Surgery::class,
                 sourceId: $surgery->id,
-                patientId: $surgery->patient_id,
-                doctorId: $surgery->doctor_id,
-                paymentMethod: $validated['payment_method'],
-                description: "Surgery #{$surgery->id} Payment",
-                notes: $validated['payment_notes'] ?? null
+                grossAmount: $surgeryCost,
+                discountAmount: $discount,
+                transactionDate: $surgery->surgery_date ?? now(),
+                description: "Surgery #{$surgery->id} Revenue"
+            );
+
+            // Record payment receipt (Cash/AR)
+            $salesDiscountService->recordPaymentReceipt(
+                cashAccount: $account,
+                sourceType: \App\Models\Surgery::class,
+                sourceId: $surgery->id,
+                amount: $newPayment,
+                transactionDate: now(),
+                description: "Surgery #{$surgery->id} Payment"
             );
 
             // Create revenue record

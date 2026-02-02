@@ -807,19 +807,28 @@ class AdmissionController extends Controller
                 'financial_account_id' => $account->id,
             ]);
 
-            // Record financial transaction if payment was made
+            // Revenue recognition (gross) and Sales Discount (contra-revenue)
+            $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+            $grossAmount = (float) ($billing['subtotal'] ?? $totalAmount);
+            $discountAmount = (float) ($billing['discount'] ?? 0);
+            $salesDiscountService->recordRevenueRecognitionIfMissing(
+                sourceType: \App\Models\Admission::class,
+                sourceId: $admission->id,
+                grossAmount: $grossAmount,
+                discountAmount: $discountAmount,
+                transactionDate: $admission->admission_date ?? now(),
+                description: "Admission #{$admission->id} Revenue"
+            );
+
+            // Record payment receipt (Cash/AR)
             if ($validated['amount_paid'] > 0) {
-                $transactionService = app(\App\Services\FinancialTransactionService::class);
-                $transactionService->recordIncome(
-                    account: $account,
-                    amount: $validated['amount_paid'],
-                    sourceType: 'App\\Models\\Admission',
+                $salesDiscountService->recordPaymentReceipt(
+                    cashAccount: $account,
+                    sourceType: \App\Models\Admission::class,
                     sourceId: $admission->id,
-                    patientId: $admission->patient_id,
-                    doctorId: $admission->doctor_id,
-                    paymentMethod: $validated['payment_method'],
-                    description: "Admission #{$admission->id} Payment",
-                    notes: $validated['payment_notes'] ?? null
+                    amount: $validated['amount_paid'],
+                    transactionDate: now(),
+                    description: "Admission #{$admission->id} Payment"
                 );
             }
 

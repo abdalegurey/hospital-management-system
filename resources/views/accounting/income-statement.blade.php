@@ -267,6 +267,24 @@
                         </div>
                     </div>
                     
+                    <!-- Revenue Summary (Gross, Discounts, Net) -->
+                    <div class="mt-3 space-y-1">
+                        <div class="flex justify-between text-gray-700 px-2 py-1 rounded">
+                            <span>Gross Revenue</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['gross'] ?? $incomeStatement['revenue']['total'], 2) }}</span>
+                        </div>
+                        @if(($incomeStatement['revenue']['sales_discounts'] ?? 0) > 0)
+                        <div class="flex justify-between text-gray-700 px-2 py-1 rounded">
+                            <span>Less: Sales Discounts</span>
+                            <span class="font-mono">-${{ number_format($incomeStatement['revenue']['sales_discounts'], 2) }}</span>
+                        </div>
+                        @endif
+                        <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded">
+                            <span>Net Revenue</span>
+                            <span class="font-mono">${{ number_format($incomeStatement['revenue']['net'] ?? $incomeStatement['revenue']['total'], 2) }}</span>
+                        </div>
+                    </div>
+
                     <!-- Income Total -->
                     <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mt-2">
                         <span>Income</span>
@@ -274,9 +292,10 @@
                     </div>
                     
                     <!-- Cost of Sales -->
-                    <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer mt-2"
-                         onclick="showAccountDetails('Cost of Sales', 'Cost of Goods Sold', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
-                        <span>Cost of Sales</span>
+                    <div class="flex justify-between text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-2 py-1 rounded cursor-pointer mt-2 transition-colors"
+                         onclick="showAccountDetails('Cost of Sales', 'Cost of Goods Sold', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')"
+                         title="Click to view Cost of Sales details">
+                        <span class="hover:underline">Cost of Sales</span>
                         <span class="font-mono">${{ number_format($incomeStatement['cost_of_sales'], 2) }}</span>
                     </div>
                     
@@ -611,17 +630,81 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                         const row = document.createElement('tr');
                         row.className = 'hover:bg-gray-50';
                         
-                        // Make reference clickable if it's a journal entry
+                        // Make reference clickable based on type
                         let referenceCell = transaction.reference || 'N/A';
-                        if (transaction.journal_entry_id && transaction.reference) {
-                            // Check if reference looks like a journal entry (JE/YYYY/MM/NNNN format)
+                        const reference = String(transaction.reference || '');
+                        
+                        // Journal Entry links
+                        if (transaction.journal_entry_id && reference) {
                             const jePattern = /^JE\/\d{4}\/\d{2}\/\d+$/;
-                            if (jePattern.test(transaction.reference) || transaction.reference.includes('Journal:')) {
+                            if (jePattern.test(reference) || reference.includes('Journal:')) {
                                 referenceCell = `<a href="#" 
                                     data-journal-entry-id="${transaction.journal_entry_id}" 
                                     class="text-blue-600 hover:text-blue-800 underline cursor-pointer"
                                     onclick="event.preventDefault(); if(typeof window.showJournalEntryDetails === 'function') { window.showJournalEntryDetails(${transaction.journal_entry_id}); } return false;">
-                                    ${transaction.reference}
+                                    ${reference}
+                                </a>`;
+                            }
+                        }
+                        // Pharmacy Sale links (SALE-123)
+                        else if (reference && reference.startsWith('SALE-')) {
+                            const saleId = transaction.sale_id || reference.replace('SALE-', '');
+                            if (saleId && saleId !== 'N/A') {
+                                const saleUrl = `/inventory/sales/${saleId}`;
+                                referenceCell = `<a href="${saleUrl}" 
+                                    target="_blank"
+                                    class="text-blue-600 hover:text-blue-800 underline cursor-pointer"
+                                    title="View Sale Details">
+                                    ${reference}
+                                </a>`;
+                            }
+                        }
+                        // Pharmacy Return links (RET-123)
+                        else if (reference && reference.startsWith('RET-')) {
+                            const returnId = transaction.return_id || reference.replace('RET-', '');
+                            if (returnId && returnId !== 'N/A') {
+                                // Returns are typically viewed through the sale, but we can link to pharmacy returns if route exists
+                                referenceCell = `<a href="/pharmacist/returns" 
+                                    target="_blank"
+                                    class="text-blue-600 hover:text-blue-800 underline cursor-pointer"
+                                    title="View Returns">
+                                    ${reference}
+                                </a>`;
+                            }
+                        }
+                        // Expense links (EXP-123 or EXP-2026-000001)
+                        else if (reference && reference.startsWith('EXP-')) {
+                            const expenseId = transaction.expense_id || transaction.source_id || null;
+                            if (expenseId) {
+                                const debit = parseFloat(transaction.debit || 0).toFixed(2);
+                                const credit = parseFloat(transaction.credit || 0).toFixed(2);
+                                const description = (transaction.description || 'Expense').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                                const date = transaction.date || 'N/A';
+                                const expenseUrl = '/finance/expenses/' + expenseId;
+                                // Create clickable link that shows details in a modal
+                                referenceCell = `<a href="#" 
+                                    class="text-blue-600 hover:text-blue-800 underline cursor-pointer"
+                                    onclick="event.preventDefault(); showTransactionDetails('${reference.replace(/'/g, "\\'").replace(/"/g, '&quot;')}', '${description}', '${date}', ${debit}, ${credit}, '${expenseUrl}'); return false;"
+                                    title="Click to view expense details">
+                                    ${reference}
+                                </a>`;
+                            }
+                        }
+                        // Inventory Adjustment links (INV-ADJ-123)
+                        else if (reference && reference.startsWith('INV-ADJ-')) {
+                            const adjId = transaction.source_id || reference.replace('INV-ADJ-', '');
+                            if (adjId && adjId !== 'N/A') {
+                                const debit = parseFloat(transaction.debit || 0).toFixed(2);
+                                const credit = parseFloat(transaction.credit || 0).toFixed(2);
+                                const description = (transaction.description || 'Inventory Adjustment').replace(/'/g, "\\'");
+                                const date = transaction.date || 'N/A';
+                                const adjustmentUrl = '{{ route("pharmacist.inventory.adjustment") }}';
+                                // Create clickable link that shows details in a modal
+                                referenceCell = `<a href="#" 
+                                    class="text-blue-600 hover:text-blue-800 underline cursor-pointer"
+                                    onclick="event.preventDefault(); showTransactionDetails('${reference.replace(/'/g, "\\'")}', '${description}', '${date}', ${debit}, ${credit}, '${adjustmentUrl}'); return false;"
+                                    title="Click to view details">
+                                    ${reference}
                                 </a>`;
                             }
                         }
@@ -685,6 +768,89 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
 
 function closeModal() {
     document.getElementById('accountDetailsModal').classList.add('hidden');
+}
+
+// Function to show transaction details (for inventory adjustments, sales, etc.)
+function showTransactionDetails(reference, description, date, debit, credit, url) {
+    // Create or get the details modal
+    let detailsModal = document.getElementById('transactionDetailsModal');
+    if (!detailsModal) {
+        // Create the modal if it doesn't exist
+        detailsModal = document.createElement('div');
+        detailsModal.id = 'transactionDetailsModal';
+        detailsModal.className = 'hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50';
+        detailsModal.innerHTML = `
+            <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+                <div class="mt-3">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-bold text-gray-900">Transaction Details</h3>
+                        <button onclick="closeTransactionDetailsModal()" class="text-gray-400 hover:text-gray-600">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                    <div class="mt-2 px-4 py-3 bg-gray-50 rounded-lg">
+                        <div class="space-y-2">
+                            <div class="flex justify-between">
+                                <span class="text-sm font-medium text-gray-700">Reference:</span>
+                                <span class="text-sm text-gray-900" id="transactionDetailsReference"></span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-sm font-medium text-gray-700">Description:</span>
+                                <span class="text-sm text-gray-900 text-right" id="transactionDetailsDescription"></span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-sm font-medium text-gray-700">Date:</span>
+                                <span class="text-sm text-gray-900" id="transactionDetailsDate"></span>
+                            </div>
+                            <div class="flex justify-between border-t pt-2 mt-2">
+                                <span class="text-sm font-bold text-gray-700">Debit:</span>
+                                <span class="text-sm font-bold font-mono text-red-600" id="transactionDetailsDebit"></span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-sm font-bold text-gray-700">Credit:</span>
+                                <span class="text-sm font-bold font-mono text-green-600" id="transactionDetailsCredit"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-4 flex justify-end gap-2">
+                        <button onclick="closeTransactionDetailsModal()" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
+                            Close
+                        </button>
+                        <a href="#" id="transactionDetailsLink" target="_blank" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 hidden">
+                            View Details
+                        </a>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(detailsModal);
+    }
+    
+    // Populate the modal with transaction details
+    document.getElementById('transactionDetailsReference').textContent = reference;
+    document.getElementById('transactionDetailsDescription').textContent = description;
+    document.getElementById('transactionDetailsDate').textContent = date;
+    document.getElementById('transactionDetailsDebit').textContent = '$' + parseFloat(debit).toFixed(2);
+    document.getElementById('transactionDetailsCredit').textContent = '$' + parseFloat(credit).toFixed(2);
+    
+    // Show/hide and set the link if URL is provided
+    const linkElement = document.getElementById('transactionDetailsLink');
+    if (url) {
+        linkElement.href = url;
+        linkElement.classList.remove('hidden');
+    } else {
+        linkElement.classList.add('hidden');
+    }
+    
+    // Show the modal
+    detailsModal.classList.remove('hidden');
+}
+
+function closeTransactionDetailsModal() {
+    const modal = document.getElementById('transactionDetailsModal');
+    if (modal) {
+        modal.classList.add('hidden');
+    }
 }
 
 // Journal Entry Details Functions (similar to Balance Sheet)

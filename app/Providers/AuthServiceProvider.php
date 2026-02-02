@@ -257,16 +257,14 @@ class AuthServiceProvider extends ServiceProvider
         // ========================================
         // PATIENT CONTROLLER PERMISSIONS (Resource Gates)
         // ========================================
-        // For PatientController: index, show
+        // For PatientController: index, show - Only Admin and Receptionist
         Gate::define('patients.view-any', function($user) {
             $role = $user->role ?? '';
             $hasSpatie = method_exists($user, 'hasRole');
             $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
                 ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
             $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
-            $isDoctor = in_array($role, ['Doctor', 'doctor'], true) || ($hasSpatie && $user->hasRole('Doctor'));
-            $isNurse = in_array($role, ['Nurse', 'nurse'], true) || ($hasSpatie && $user->hasRole('Nurse'));
-            return $isReceptionist || $isAdmin || $isDoctor || $isNurse;
+            return $isReceptionist || $isAdmin;
         });
         // For PatientController: create, store, edit, update, destroy, generatePdf
         Gate::define('patients.manage', function($user) {

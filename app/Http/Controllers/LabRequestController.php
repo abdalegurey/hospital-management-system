@@ -719,62 +719,27 @@ class LabRequestController extends Controller
             $updateData['result_status'] = 'Processing';
         }
 
-        // Record financial transaction if payment was made and account is selected
-        // CRITICAL: Handle existing transactions to prevent double-counting and ensure correct amounts
+        // Record revenue recognition and payment receipt (Sales Discount as contra-revenue)
+        $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+        $grossAmount = (float) ($labRequest->total_amount ?? 0);
+        $salesDiscountService->recordRevenueRecognitionIfMissing(
+            sourceType: \App\Models\LabRequest::class,
+            sourceId: $labRequest->id,
+            grossAmount: $grossAmount,
+            discountAmount: $discount ?? 0,
+            transactionDate: $labRequest->created_at ?? now(),
+            description: "Lab Request #{$labRequest->id} Revenue"
+        );
+
         if ($paidAmount > 0 && $account) {
-            $transactionService = app(\App\Services\FinancialTransactionService::class);
-            
-            // Check if there are existing transactions for this lab request
-            // CRITICAL: Get ALL existing transactions, not just one, to prevent double-counting
-            $existingTransactions = \App\Models\FinancialTransaction::with('account')
-                ->where('source_type', 'App\\Models\\LabRequest')
-                ->where('source_id', $labRequest->id)
-                ->where('transaction_type', 'income')
-                ->get();
-            
-            // If updating payment and there are existing transactions, reverse ALL of them first
-            if ($existingTransactions->count() > 0) {
-                foreach ($existingTransactions as $existingTransaction) {
-                    // Get the account from the existing transaction (might be different from current)
-                    $oldAccount = $existingTransaction->account;
-                    $oldTransactionAmount = (float)($existingTransaction->amount ?? 0);
-                    
-                    if ($oldAccount && $oldTransactionAmount > 0) {
-                        // Reverse the old transaction from the account it was originally recorded in
-                        // Use the transaction amount (not lab request paid_amount) to ensure accurate reversal
-                        $oldAccount->refresh();
-                        $oldAccount->debit($oldTransactionAmount); // Remove the old transaction amount
-                        $oldAccount->save();
-                    }
-                    
-                    // Mark the old transaction as reversed
-                    $existingTransaction->update([
-                        'notes' => ($existingTransaction->notes ?? '') . ' | Reversed: Payment updated with discount on ' . now()->format('Y-m-d H:i:s'),
-                    ]);
-                }
-            }
-            
-            // CRITICAL FIX: Always use the amount after discount for the transaction
-            // If user enters more than amountAfterDiscount, cap it to amountAfterDiscount
-            // This ensures the financial account balance matches the actual discounted amount
             $transactionAmount = min($paidAmount, $amountAfterDiscount);
-            
-            // Additional safety: If this is a full payment, use exact amountAfterDiscount
-            if ($paymentStatus === 'Paid' && $newPaidAmount >= $amountAfterDiscount - 0.01) {
-                $transactionAmount = $amountAfterDiscount; // Use exact discounted amount for full payments
-            }
-            
-            // Create new transaction with correct discounted amount
-            $transactionService->recordIncome(
-                account: $account,
-                amount: $transactionAmount, // Actual amount being paid (after discount) - NEVER more than discounted amount
-                sourceType: 'App\\Models\\LabRequest',
+            $salesDiscountService->recordPaymentReceipt(
+                cashAccount: $account,
+                sourceType: \App\Models\LabRequest::class,
                 sourceId: $labRequest->id,
-                patientId: $labRequest->patient_id,
-                doctorId: $labRequest->doctor_id,
-                paymentMethod: $validated['payment_method'] ?? null,
-                description: "Lab Request #{$labRequest->id} Payment" . ($discount > 0 ? " (Original: ₹" . number_format($labRequest->total_amount ?? 0, 2) . ", Discount: -₹" . number_format($discount ?? 0, 2) . ", Final: ₹" . number_format($transactionAmount ?? 0, 2) . ")" : ""),
-                notes: ($validated['payment_notes'] ?? '') . ($existingTransactions->count() > 0 ? ' (Updated - ' . $existingTransactions->count() . ' previous transaction(s) reversed)' : '')
+                amount: $transactionAmount,
+                transactionDate: now(),
+                description: "Lab Request #{$labRequest->id} Payment"
             );
         }
 

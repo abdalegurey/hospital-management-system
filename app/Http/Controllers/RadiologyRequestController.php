@@ -634,8 +634,45 @@ class RadiologyRequestController extends Controller
             ]);
         }
 
+        // Handle follow-up update/create
+        $followUpMessage = null;
+        if (auth()->user()->role === 'Doctor') {
+            $followUpService = app(\App\Services\FollowUpService::class);
+            
+            if ($validated['follow_up_days'] ?? null) {
+                // Update or create follow-up
+                $radiologyRequest->load('followUp');
+                if ($radiologyRequest->followUp) {
+                    // Update existing follow-up
+                    $radiologyRequest->followUp->update([
+                        'follow_up_days' => $validated['follow_up_days'],
+                        'follow_up_instructions' => $validated['follow_up_instructions'] ?? null,
+                        'follow_up_date' => $radiologyRequest->requested_at->copy()->addDays($validated['follow_up_days']),
+                    ]);
+                } else {
+                    // Create new follow-up
+                    $followUpService->createFollowUp(
+                        action: $radiologyRequest,
+                        patientId: $radiologyRequest->patient_id,
+                        doctorId: $radiologyRequest->doctor_id,
+                        followUpDays: $validated['follow_up_days'],
+                        instructions: $validated['follow_up_instructions'] ?? null,
+                        actionDate: $radiologyRequest->requested_at
+                    );
+                }
+                $followUpDate = $radiologyRequest->requested_at->copy()->addDays($validated['follow_up_days'])->format('M d, Y');
+                $followUpMessage = " Follow-up to review results set for {$followUpDate}.";
+            } else {
+                // Remove follow-up if days is empty
+                $radiologyRequest->load('followUp');
+                if ($radiologyRequest->followUp) {
+                    $radiologyRequest->followUp->delete();
+                }
+            }
+        }
+
         return redirect()->route('radiology.requests.show', $radiologyRequest)
-            ->with('success', '✅ Radiology request updated successfully!');
+            ->with('success', '✅ Radiology request updated successfully!' . ($followUpMessage ?? ''));
     }
 
     /**
@@ -1131,42 +1168,33 @@ class RadiologyRequestController extends Controller
             // Update the Radiology Request record
             $radiologyRequest->update($updateData);
             
-            // CRITICAL: Create NEW financial transaction for THIS payment
-            // NEVER reverse old transactions - each payment creates a new transaction record
-            // This matches Lab Request payment logic exactly
+            // Revenue recognition (gross) and Sales Discount (contra-revenue)
+            $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+            $salesDiscountService->recordRevenueRecognitionIfMissing(
+                sourceType: \App\Models\RadiologyRequest::class,
+                sourceId: $radiologyRequest->id,
+                grossAmount: $totalAmount,
+                discountAmount: $discount,
+                transactionDate: $radiologyRequest->created_at ?? now(),
+                description: "Radiology Request #{$radiologyRequest->id} Revenue"
+            );
+
+            // Record payment receipt (Cash/AR)
             if ($newPaymentAmount > 0 && $account) {
-                // Ensure account is valid and active
                 if (!$account || $account->status !== 'active') {
                     throw new \Exception('Selected financial account is not active or does not exist.');
                 }
-                
-                // CRITICAL: Transaction amount is the NEW payment amount (incremental)
-                // NOT the cumulative total - each payment creates its own transaction
-                // We've already validated that $newPaymentAmount doesn't exceed remaining balance
-                // So we can use it directly, but cap it to remaining balance for safety
+
                 $transactionAmount = min($newPaymentAmount, $remainingBeforePayment);
-                
-                // Only create transaction if amount is greater than 0
                 if ($transactionAmount > 0) {
-                    $transactionService = app(\App\Services\FinancialTransactionService::class);
-                    try {
-                        $transactionService->recordIncome(
-                            account: $account,
-                            amount: $transactionAmount, // NEW payment amount (incremental)
-                            sourceType: 'App\\Models\\RadiologyRequest',
-                            sourceId: $radiologyRequest->id,
-                            patientId: $radiologyRequest->patient_id,
-                            doctorId: $radiologyRequest->doctor_id,
-                            paymentMethod: $validated['payment_method'] ?? null,
-                            description: "Radiology Request #{$radiologyRequest->id} Payment" . 
-                                ($discount > 0 ? " (Total: $" . number_format($totalAmount, 2) . ", Discount: -$" . number_format($discount, 2) . ", This Payment: $" . number_format($transactionAmount, 2) . ", Total Paid: $" . number_format($newTotalPaid, 2) . ")" : 
-                                " (This Payment: $" . number_format($transactionAmount, 2) . ", Total Paid: $" . number_format($newTotalPaid, 2) . ")"),
-                            notes: trim($validated['payment_notes'] ?? '')
-                        );
-                    } catch (\Exception $e) {
-                        // If account update fails, rollback entire transaction
-                        throw new \Exception('Failed to update financial account: ' . $e->getMessage());
-                    }
+                    $salesDiscountService->recordPaymentReceipt(
+                        cashAccount: $account,
+                        sourceType: \App\Models\RadiologyRequest::class,
+                        sourceId: $radiologyRequest->id,
+                        amount: $transactionAmount,
+                        transactionDate: now(),
+                        description: "Radiology Request #{$radiologyRequest->id} Payment"
+                    );
                 }
             }
             

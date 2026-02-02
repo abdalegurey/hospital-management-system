@@ -143,21 +143,30 @@ class EmergencyBillingController extends Controller
                 ]);
             }
 
-            // If payment was made, record financial transaction
+            // Revenue recognition (gross) and Sales Discount (contra-revenue)
+            $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+            $salesDiscountService->recordRevenueRecognitionIfMissing(
+                sourceType: \App\Models\EmergencyBilling::class,
+                sourceId: $billing->id,
+                grossAmount: $subtotal,
+                discountAmount: $discount,
+                transactionDate: $billing->created_at ?? now(),
+                description: "Emergency Billing #{$billing->id} Revenue"
+            );
+
+            // Record payment receipt (Cash/AR)
             if ($amountPaid > 0 && !empty($validated['financial_account_id'])) {
                 $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
-                
-                $this->transactionService->recordIncome(
-                    account: $account,
-                    amount: $amountPaid,
-                    sourceType: 'App\\Models\\EmergencyBilling',
+                $salesDiscountService->recordPaymentReceipt(
+                    cashAccount: $account,
+                    sourceType: \App\Models\EmergencyBilling::class,
                     sourceId: $billing->id,
-                    patientId: $validated['patient_id'],
-                    description: "Emergency Billing #{$billing->id}",
-                    notes: $validated['notes'] ?? null
+                    amount: $amountPaid,
+                    transactionDate: $validated['payment_date'] ? \Carbon\Carbon::parse($validated['payment_date']) : now(),
+                    description: "Emergency Billing #{$billing->id} Payment"
                 );
 
-                // Create revenue record
+                // Create revenue record (net cash receipt only)
                 $paymentDate = $validated['payment_date'] ? \Carbon\Carbon::parse($validated['payment_date']) : now();
                 Revenue::create([
                     'receptionist_id' => Auth::id(),
@@ -274,17 +283,26 @@ class EmergencyBillingController extends Controller
                 'financial_account_id' => $validated['financial_account_id'],
             ]);
 
-            // Record financial transaction
+            // Revenue recognition (gross) and Sales Discount (contra-revenue)
             $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
-            
-            $this->transactionService->recordIncome(
-                account: $account,
-                amount: $amountToCollect,
-                sourceType: 'App\\Models\\EmergencyBilling',
+            $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+            $salesDiscountService->recordRevenueRecognitionIfMissing(
+                sourceType: \App\Models\EmergencyBilling::class,
                 sourceId: $emergencyBilling->id,
-                patientId: $emergencyBilling->patient_id,
-                description: "Emergency Billing #{$emergencyBilling->id} Payment",
-                notes: $validated['payment_notes'] ?? null
+                grossAmount: $subtotal,
+                discountAmount: $newDiscount,
+                transactionDate: $emergencyBilling->created_at ?? now(),
+                description: "Emergency Billing #{$emergencyBilling->id} Revenue"
+            );
+
+            // Record payment receipt (Cash/AR)
+            $salesDiscountService->recordPaymentReceipt(
+                cashAccount: $account,
+                sourceType: \App\Models\EmergencyBilling::class,
+                sourceId: $emergencyBilling->id,
+                amount: $amountToCollect,
+                transactionDate: now(),
+                description: "Emergency Billing #{$emergencyBilling->id} Payment"
             );
 
             // Create revenue record
@@ -373,20 +391,28 @@ class EmergencyBillingController extends Controller
                     $validated['financial_account_id']
                 );
             } elseif ($newAmountPaid > 0 && !empty($validated['financial_account_id'])) {
-                // No existing transaction, create a new one (first time payment)
+                // No existing transaction, create revenue recognition and receipt
                 $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
-                
-                $this->transactionService->recordIncome(
-                    account: $account,
-                    amount: $newAmountPaid,
-                    sourceType: 'App\\Models\\EmergencyBilling',
+                $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+                $salesDiscountService->recordRevenueRecognitionIfMissing(
+                    sourceType: \App\Models\EmergencyBilling::class,
                     sourceId: $emergencyBilling->id,
-                    patientId: $emergencyBilling->patient_id,
-                    description: "Emergency Billing #{$emergencyBilling->id}",
-                    notes: $validated['notes'] ?? null
+                    grossAmount: $subtotal,
+                    discountAmount: $discount,
+                    transactionDate: $emergencyBilling->created_at ?? now(),
+                    description: "Emergency Billing #{$emergencyBilling->id} Revenue"
                 );
 
-                // Create revenue record
+                $salesDiscountService->recordPaymentReceipt(
+                    cashAccount: $account,
+                    sourceType: \App\Models\EmergencyBilling::class,
+                    sourceId: $emergencyBilling->id,
+                    amount: $newAmountPaid,
+                    transactionDate: now(),
+                    description: "Emergency Billing #{$emergencyBilling->id} Payment"
+                );
+
+                // Create revenue record (net cash receipt)
                 $paymentDate = $emergencyBilling->payment_date ?? now();
                 Revenue::create([
                     'receptionist_id' => Auth::id(),

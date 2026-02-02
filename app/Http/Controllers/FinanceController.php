@@ -1166,6 +1166,18 @@ class FinanceController extends Controller
             return 'Expenses'; // Default expense account
         }
 
+        // FIRST: Check category field - this is the primary mapping
+        $category = strtolower($expenseType->category ?? '');
+        if ($category === 'utilities') {
+            return 'Utility Expenses';
+        }
+        if ($category === 'salary') {
+            return 'Salaries & wages Expenses';
+        }
+        if ($category === 'maintenance') {
+            return 'Repaires & Maintainance';
+        }
+
         $expenseTypeName = strtolower($expenseType->expense_name ?? '');
         
         // Map expense types to Chart of Accounts account names
@@ -1186,6 +1198,11 @@ class FinanceController extends Controller
             'office supplies' => 'Office Supplies',
             'utility' => 'Utility Expenses',
             'utilities' => 'Utility Expenses',
+            'electricity' => 'Utility Expenses',
+            'electricity (utilities)' => 'Utility Expenses',
+            'internet' => 'Utility Expenses',
+            'water' => 'Utility Expenses',
+            'phone' => 'Utility Expenses',
             'maintenance' => 'Repaires & Maintainance',
             'repair' => 'Repaires & Maintainance',
             'repairs' => 'Repaires & Maintainance',

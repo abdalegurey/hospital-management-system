@@ -40,6 +40,15 @@
             </div>
         </div>
 
+        <!-- Search Input -->
+        <div class="bg-white rounded-lg shadow p-4 mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-1">
+                <i class="fas fa-search mr-2 text-blue-600"></i>Search Account Name
+            </label>
+            <input type="text" id="accountSearch" placeholder="Type account name to search..." 
+                   class="w-full px-4 py-2 border-2 border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+        </div>
+
         <!-- Accounts Table -->
         <div class="bg-white rounded-lg shadow overflow-hidden">
             <div class="overflow-x-auto">
@@ -57,7 +66,7 @@
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse($accounts as $account)
-                        <tr class="hover:bg-gray-50">
+                        <tr class="hover:bg-gray-50 account-row" data-account-name="{{ strtolower($account->account_name) }}">
                             <td class="px-6 py-4">
                                 <div class="font-semibold text-gray-900">{{ $account->account_name }}</div>
                                 @if($account->account_number)
@@ -107,5 +116,66 @@
         </div>
     </div>
 </div>
+
+<script>
+// Account Search Functionality
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('accountSearch');
+    if (searchInput) {
+        const tbody = document.querySelector('tbody');
+        const emptyRow = tbody ? tbody.querySelector('tr:not(.account-row)') : null;
+        
+        searchInput.addEventListener('input', function(e) {
+            const searchTerm = e.target.value.toLowerCase().trim();
+            const accountRows = document.querySelectorAll('.account-row');
+            
+            let visibleCount = 0;
+            
+            accountRows.forEach(row => {
+                const accountName = row.getAttribute('data-account-name');
+                if (accountName && accountName.includes(searchTerm)) {
+                    row.style.display = '';
+                    visibleCount++;
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+            
+            // Hide/show empty message
+            if (emptyRow) {
+                if (searchTerm === '') {
+                    // Show original empty message only if there are no accounts at all
+                    if (accountRows.length === 0) {
+                        emptyRow.style.display = '';
+                    } else {
+                        emptyRow.style.display = 'none';
+                    }
+                } else {
+                    // Hide original empty message when searching
+                    emptyRow.style.display = 'none';
+                    
+                    // Show custom no results message if search has no matches
+                    if (visibleCount === 0) {
+                        if (!document.getElementById('noResultsMessage')) {
+                            const noResults = document.createElement('tr');
+                            noResults.id = 'noResultsMessage';
+                            noResults.className = 'account-row';
+                            noResults.innerHTML = '<td colspan="7" class="px-6 py-4 text-center text-gray-500">No accounts found matching "<strong>' + e.target.value + '</strong>"</td>';
+                            if (tbody) {
+                                tbody.appendChild(noResults);
+                            }
+                        }
+                    } else {
+                        const noResults = document.getElementById('noResultsMessage');
+                        if (noResults) {
+                            noResults.remove();
+                        }
+                    }
+                }
+            }
+        });
+    }
+});
+</script>
 @endsection
 

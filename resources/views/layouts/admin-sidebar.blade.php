@@ -350,14 +350,6 @@
         </li>
         @endif
         @endcan
-
-        <!-- Reset / Delete All Transactions (Testing) -->
-        <li class="relative">
-          <a href="{{ route('financial-reset.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-red-300 hover:bg-red-900 transition">
-            <i class="fas fa-trash-alt text-xl mr-4"></i>
-            <span>Reset / Delete All Transactions (Testing)</span>
-          </a>
-        </li>
       @endif
 
       @if(in_array(auth()->user()->role, ['Admin', 'Receptionist']))

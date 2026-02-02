@@ -251,6 +251,8 @@ class FinancialAccount extends Model
         
         // Also include FinancialTransaction entries that aren't already represented
         // This captures supplier payments, expenses, and other transactions
+        // IMPORTANT: For expense accounts, only count FinancialTransaction entries on expense accounts
+        // (not on cash/bank accounts - those are the payment side, not the expense side)
         $financialTransactions = $this->transactions()
             ->where('status', 'completed')
             ->get();
@@ -268,11 +270,24 @@ class FinancialAccount extends Model
                 }
             }
             
-            // Add to totals based on transaction type
-            if (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
-                $totalDebit += (float) $transaction->amount;
-            } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment', 'refund'])) {
-                $totalCredit += (float) $transaction->amount;
+            // For expense accounts: expense transactions should be debits (increase expense)
+            // For other accounts: follow normal rules
+            if ($category === 'Expense') {
+                // For expense accounts, expense transactions are debits
+                if ($transaction->transaction_type === 'expense') {
+                    $totalDebit += (float) $transaction->amount;
+                } elseif (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
+                    $totalDebit += (float) $transaction->amount;
+                } elseif (in_array($transaction->transaction_type, ['transfer_out', 'liability_payment', 'refund'])) {
+                    $totalCredit += (float) $transaction->amount;
+                }
+            } else {
+                // For non-expense accounts, follow normal rules
+                if (in_array($transaction->transaction_type, ['income', 'transfer_in'])) {
+                    $totalDebit += (float) $transaction->amount;
+                } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment', 'refund'])) {
+                    $totalCredit += (float) $transaction->amount;
+                }
             }
         }
         

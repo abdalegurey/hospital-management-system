@@ -46,7 +46,9 @@ class PharmacySaleAccountingService
             // Debit: Cash or Accounts Receivable (if credit sale)
             // Credit: Revenue
             
-            $revenueAmount = $sale->total_amount;
+            $grossRevenueAmount = (float) ($sale->total_amount ?? 0);
+            $discountAmount = (float) ($sale->discount ?? 0);
+            $netRevenueAmount = max(0, $grossRevenueAmount - $discountAmount);
             
             if ($sale->financial_account_id) {
                 // Cash sale - Debit Cash Account
@@ -58,7 +60,7 @@ class PharmacySaleAccountingService
                         'account_type' => 'Asset',
                         'account_name' => $cashAccount->account_name,
                         'entry_type' => 'Debit',
-                        'amount' => $revenueAmount,
+                        'amount' => $netRevenueAmount,
                         'reference_type' => 'App\\Models\\PharmacySale',
                         'reference_id' => $sale->id,
                         'description' => "Sale of {$sale->medicine_name} (Qty: {$sale->quantity}) - Cash Receipt",
@@ -73,10 +75,26 @@ class PharmacySaleAccountingService
                     'account_type' => 'Asset',
                     'account_name' => 'Accounts Receivable',
                     'entry_type' => 'Debit',
-                    'amount' => $revenueAmount,
+                    'amount' => $netRevenueAmount,
                     'reference_type' => 'App\\Models\\PharmacySale',
                     'reference_id' => $sale->id,
                     'description' => "Sale of {$sale->medicine_name} (Qty: {$sale->quantity}) - Credit Sale",
+                    'balance' => 0,
+                    'created_by' => Auth::id() ?? $sale->pharmacist_id,
+                ]);
+            }
+
+            // Debit: Sales Discount (Contra-Revenue) if applicable
+            if ($discountAmount > 0) {
+                $entries[] = AccountingLedger::create([
+                    'entry_date' => $entryDateFormatted,
+                    'account_type' => 'Revenue',
+                    'account_name' => 'Sales Discount',
+                    'entry_type' => 'Debit',
+                    'amount' => $discountAmount,
+                    'reference_type' => 'App\\Models\\PharmacySale',
+                    'reference_id' => $sale->id,
+                    'description' => "Sales discount for {$sale->medicine_name} (Qty: {$sale->quantity})",
                     'balance' => 0,
                     'created_by' => Auth::id() ?? $sale->pharmacist_id,
                 ]);
@@ -88,7 +106,7 @@ class PharmacySaleAccountingService
                 'account_type' => 'Revenue',
                 'account_name' => 'Pharmacy Sales Revenue',
                 'entry_type' => 'Credit',
-                'amount' => $revenueAmount,
+                'amount' => $grossRevenueAmount,
                 'reference_type' => 'App\\Models\\PharmacySale',
                 'reference_id' => $sale->id,
                 'description' => "Revenue from sale of {$sale->medicine_name} (Qty: {$sale->quantity})",
