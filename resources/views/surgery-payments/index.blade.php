@@ -175,6 +175,13 @@
                                            class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
                                             <i class="fas fa-money-bill-wave mr-1"></i>{{ $paymentStatus === 'paid' ? 'View' : 'Collect Payment' }}
                                         </a>
+                                        @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
+                                            <a href="{{ route('surgeries.edit', $surgery) }}" 
+                                               class="px-3 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+                                               title="Edit Surgery">
+                                                <i class="fas fa-edit"></i>
+                                            </a>
+                                        @endif
                                         <a href="{{ route('surgeries.patient-letter-pdf', $surgery) }}" 
                                            target="_blank"
                                            class="px-3 py-2 bg-green-600 text-white rounded hover:bg-green-700"

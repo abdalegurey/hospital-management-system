@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AccountingTransaction;
 use App\Models\FinancialAccount;
+use Illuminate\Database\QueryException;
 
 class SalesDiscountAccountingService
 {
@@ -115,6 +116,74 @@ class SalesDiscountAccountingService
         );
     }
 
+    public function applyDiscountAdjustmentIfNeeded(
+        string $sourceType,
+        int|string $sourceId,
+        float $discountAmount,
+        $transactionDate = null,
+        ?string $description = null
+    ): ?AccountingTransaction {
+        $discountAmount = max(0, (float) $discountAmount);
+        if ($discountAmount <= 0.0001) {
+            return null;
+        }
+
+        $existingAdjustment = AccountingTransaction::where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('reference', $this->makeReference('DISC', $sourceType, $sourceId))
+            ->orderBy('id', 'desc')
+            ->first();
+
+        if ($existingAdjustment) {
+            return $existingAdjustment;
+        }
+
+        $salesDiscountAccount = $this->getOrCreateSalesDiscountAccount(
+            $this->getRevenueAccountForSource($sourceType)
+        );
+        $accountsReceivable = $this->getOrCreateAccountsReceivableAccount($salesDiscountAccount);
+
+        $existingDiscount = \App\Models\AccountingTransactionLine::whereHas('transaction', function($query) use ($sourceType, $sourceId) {
+                $query->where('source_type', $sourceType)
+                    ->where('source_id', $sourceId)
+                    ->where('reference', 'like', 'REV-%')
+                    ->where('status', 'posted');
+            })
+            ->where('account_id', $salesDiscountAccount->id)
+            ->sum('debit');
+
+        $difference = $discountAmount - (float) $existingDiscount;
+        if ($difference <= 0.0001) {
+            return null;
+        }
+
+        $entries = [
+            [
+                'account_id' => $salesDiscountAccount->id,
+                'debit' => $difference,
+                'credit' => 0,
+                'description' => $description ?? 'Sales Discount Adjustment',
+            ],
+            [
+                'account_id' => $accountsReceivable->id,
+                'debit' => 0,
+                'credit' => $difference,
+                'description' => $description ?? 'Accounts Receivable Adjustment',
+            ],
+        ];
+
+        $accountingService = app(DoubleEntryAccountingService::class);
+
+        return $accountingService->createJournalEntry(
+            $entries,
+            $description ?? 'Sales Discount Adjustment',
+            $this->makeReference('DISC', $sourceType, $sourceId),
+            $sourceType,
+            $sourceId,
+            $transactionDate
+        );
+    }
+
     private function findRevenueRecognitionEntry(string $sourceType, int|string $sourceId): ?AccountingTransaction
     {
         return AccountingTransaction::where('source_type', $sourceType)
@@ -141,14 +210,10 @@ class SalesDiscountAccountingService
 
         $accountName = $mapping[$sourceType] ?? 'Other Service Income';
 
-        $account = FinancialAccount::where('account_category', 'Income')
-            ->where('account_name', $accountName)
-            ->where('status', 'active')
-            ->first();
+        $account = FinancialAccount::where('account_name', $accountName)->first();
 
         if (!$account) {
-            $account = FinancialAccount::create([
-                'account_name' => $accountName,
+            $account = $this->firstOrCreateAccountByName($accountName, [
                 'account_type' => 'Revenue',
                 'account_category' => 'Income',
                 'current_balance' => 0,
@@ -157,6 +222,14 @@ class SalesDiscountAccountingService
                 'status' => 'active',
                 'description' => 'Auto-created revenue account',
                 'created_by' => auth()->id(),
+            ]);
+        }
+
+        if ($account->status !== 'active' || $account->account_category !== 'Income') {
+            $account->update([
+                'account_type' => 'Revenue',
+                'account_category' => 'Income',
+                'status' => 'active',
             ]);
         }
 
@@ -169,19 +242,16 @@ class SalesDiscountAccountingService
             ->first();
 
         if (!$account) {
-            $account = FinancialAccount::firstOrCreate(
-                ['account_name' => 'Sales Discount'],
-                [
-                    'account_type' => 'Contra Revenue',
-                    'account_category' => 'Income',
-                    'current_balance' => 0,
-                    'opening_balance' => 0,
-                    'currency' => $referenceAccount->currency ?? 'USD',
-                    'status' => 'active',
-                    'description' => 'Contra-revenue account for sales discounts',
-                    'created_by' => auth()->id(),
-                ]
-            );
+            $account = $this->firstOrCreateAccountByName('Sales Discount', [
+                'account_type' => 'Contra Revenue',
+                'account_category' => 'Income',
+                'current_balance' => 0,
+                'opening_balance' => 0,
+                'currency' => $referenceAccount->currency ?? 'USD',
+                'status' => 'active',
+                'description' => 'Contra-revenue account for sales discounts',
+                'created_by' => auth()->id(),
+            ]);
         }
 
         if ($account->status !== 'active' || $account->account_category !== 'Income') {
@@ -201,19 +271,16 @@ class SalesDiscountAccountingService
             ->first();
 
         if (!$account) {
-            $account = FinancialAccount::firstOrCreate(
-                ['account_name' => 'Account Receivable'],
-                [
-                    'account_type' => 'Accounts Receivable',
-                    'account_category' => 'Asset',
-                    'current_balance' => 0,
-                    'opening_balance' => 0,
-                    'currency' => $referenceAccount->currency ?? 'USD',
-                    'status' => 'active',
-                    'description' => 'Auto-created Accounts Receivable account',
-                    'created_by' => auth()->id(),
-                ]
-            );
+            $account = $this->firstOrCreateAccountByName('Account Receivable', [
+                'account_type' => 'Accounts Receivable',
+                'account_category' => 'Asset',
+                'current_balance' => 0,
+                'opening_balance' => 0,
+                'currency' => $referenceAccount->currency ?? 'USD',
+                'status' => 'active',
+                'description' => 'Auto-created Accounts Receivable account',
+                'created_by' => auth()->id(),
+            ]);
         }
 
         if ($account->status !== 'active' || $account->account_category !== 'Asset') {
@@ -233,6 +300,23 @@ class SalesDiscountAccountingService
         $short = $short !== '' ? $short : 'SRC';
 
         return "{$prefix}-{$short}-{$sourceId}";
+    }
+
+    private function firstOrCreateAccountByName(string $accountName, array $defaults): FinancialAccount
+    {
+        try {
+            return FinancialAccount::firstOrCreate(['account_name' => $accountName], $defaults);
+        } catch (QueryException $exception) {
+            $errorCode = (int) ($exception->errorInfo[1] ?? 0);
+            if ($errorCode === 1062) {
+                $existing = FinancialAccount::where('account_name', $accountName)->first();
+                if ($existing) {
+                    return $existing;
+                }
+            }
+
+            throw $exception;
+        }
     }
 }
 

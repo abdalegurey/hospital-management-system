@@ -251,149 +251,68 @@ class AccountingController extends Controller
     }
     
     /**
-     * Calculate service receivables (appointments, lab, etc.) - same logic as Balance Sheet
+     * Calculate service receivables (appointments, lab, etc.) excluding items
+     * already represented in posted AR ledger entries to avoid double counting.
      */
     private function calculateServiceReceivables(Carbon $asOfDateTime): float
     {
-        // 1. Appointments (unpaid/partial)
-        $appointmentReceivables = \App\Models\Appointment::whereDate('appointment_date', '<=', $asOfDateTime)
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['Unpaid', 'Partial'])
-                  ->orWhere(function($q2) {
-                      $q2->whereColumn('amount_paid', '<', \DB::raw('COALESCE(consultation_fee, 0)'))
-                         ->orWhere('amount_paid', 0);
-                  });
-            })
-            ->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
-            ->get()
-            ->sum(function($appointment) {
-                if ($appointment->is_free) return 0;
-                $fee = floatval($appointment->consultation_fee ?? 0);
-                if ($fee <= 0) {
-                    if (!$appointment->relationLoaded('doctor')) {
-                        $appointment->load('doctor');
-                    }
-                    $fee = floatval($appointment->doctor->consultation_fee ?? 0);
-                }
-                $paid = floatval($appointment->amount_paid ?? 0);
-                return max(0, $fee - $paid);
-            });
-        
-        // 2. Lab Requests (unpaid/partial)
-        $labReceivables = \App\Models\LabRequest::whereDate('created_at', '<=', $asOfDateTime)
-            ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
-                  ->orWhere(function($q2) {
-                      $q2->whereColumn('paid_amount', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
-                         ->orWhere('paid_amount', 0);
-                  });
-            })
-            ->get()
-            ->sum(function($lab) {
-                $total = floatval($lab->total_amount ?? 0);
-                $discount = floatval($lab->discount ?? 0);
-                $paid = floatval($lab->paid_amount ?? 0);
-                return max(0, ($total - $discount) - $paid);
-            });
-        
-        // 3. Radiology Requests (unpaid/partial)
-        $radiologyReceivables = \App\Models\RadiologyRequest::whereDate('created_at', '<=', $asOfDateTime)
-            ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment'])
-                  ->orWhere(function($q2) {
-                      $q2->whereColumn('amount_paid', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
-                         ->orWhere('amount_paid', 0);
-                  });
-            })
-            ->get()
-            ->sum(function($rad) {
-                $total = floatval($rad->total_amount ?? 0);
-                $discount = floatval($rad->discount ?? 0);
-                $paid = floatval($rad->amount_paid ?? 0);
-                return max(0, ($total - $discount) - $paid);
-            });
-        
-        // 4. Surgeries (unpaid/partial)
-        $surgeryReceivables = \App\Models\Surgery::whereDate('surgery_date', '<=', $asOfDateTime)
-            ->whereNotIn('status', ['Cancelled', 'cancelled'])
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['pending', 'partially_paid', 'Pending', 'Partial'])
-                  ->orWhere(function($q2) {
-                      $q2->whereColumn('amount_paid', '<', \DB::raw('(COALESCE(surgery_cost, 0) - COALESCE(discount, 0))'))
-                         ->orWhere('amount_paid', 0);
-                  });
-            })
-            ->get()
-            ->sum(function($surgery) {
-                $cost = floatval($surgery->surgery_cost ?? $surgery->price ?? 0);
-                $discount = floatval($surgery->discount ?? 0);
-                $paid = floatval($surgery->amount_paid ?? 0);
-                return max(0, ($cost - $discount) - $paid);
-            });
-        
-        // 5. Admissions (unpaid/partial)
-        $admissionReceivables = 0;
-        $billingService = app(\App\Services\AdmissionBillingService::class);
-        $admissions = \App\Models\Admission::whereDate('admission_date', '<=', $asOfDateTime)
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment'])
-                  ->orWhere(function($q2) {
-                      $q2->whereColumn('amount_paid', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
-                         ->orWhere('amount_paid', 0);
-                  });
+        $this->reconcileAppointmentDiscountAdjustments($asOfDateTime);
+
+        $debtService = new \App\Services\PatientDebtService();
+        $debts = $debtService->getAllDebts([
+            'date_to' => $asOfDateTime->format('Y-m-d'),
+        ]);
+
+        $receivableAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->where('account_name', 'like', '%Receivable%')
+                      ->orWhere('account_name', 'like', '%Account Receivable%')
+                      ->orWhere('account_type', 'Receivable')
+                      ->orWhere('account_type', 'Accounts Receivable');
             })
             ->get();
-        foreach ($admissions as $admission) {
-            $billing = $billingService->calculateBill($admission);
-            $total = floatval($billing['total_amount'] ?? 0);
-            $paid = floatval($admission->amount_paid ?? 0);
-            $admissionReceivables += max(0, $total - $paid);
-        }
-        
-        // 6. Pharmacy Invoices (unpaid/partial)
-        $pharmacyReceivables = 0;
-        if (\Schema::hasTable('pharmacy_invoices')) {
-            $pharmacyInvoices = \App\Models\PharmacyInvoice::whereDate('created_at', '<=', $asOfDateTime)
-                ->where(function($q) {
-                    $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'unpaid', 'partial'])
-                      ->orWhere(function($q2) {
-                          $q2->whereColumn('amount_paid', '<', \DB::raw('(COALESCE(grand_total, 0) - COALESCE(discount, 0))'))
-                             ->orWhere('amount_paid', 0);
-                      });
+
+        $ledgerSourceKeySet = [];
+        $receivableAccountIds = $receivableAccounts->pluck('id')->all();
+        if (!empty($receivableAccountIds)) {
+            $ledgerLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $receivableAccountIds)
+                ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                    $query->where('status', 'posted')
+                        ->whereDate('transaction_date', '<=', $asOfDateTime);
                 })
+                ->with('transaction')
                 ->get();
-            foreach ($pharmacyInvoices as $invoice) {
-                $total = floatval($invoice->grand_total ?? 0);
-                $discount = floatval($invoice->discount ?? 0);
-                $paid = floatval($invoice->amount_paid ?? 0);
-                $pharmacyReceivables += max(0, ($total - $discount) - $paid);
-            }
-        }
-        
-        // 7. Emergency Billings (unpaid/partial)
-        $emergencyReceivables = 0;
-        if (\Schema::hasTable('emergency_billings')) {
-            $emergencyBillings = \App\Models\EmergencyBilling::whereDate('created_at', '<=', $asOfDateTime)
-                ->where(function($q) {
-                    $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'unpaid', 'partial'])
-                      ->orWhere(function($q2) {
-                          $q2->whereColumn('amount_paid', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
-                             ->orWhere('amount_paid', 0);
-                      });
+
+            $ledgerSourceKeySet = $ledgerLines
+                ->map(function($line) {
+                    $transaction = $line->transaction;
+                    if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                        return null;
+                    }
+                    return $transaction->source_type . '|' . $transaction->source_id;
                 })
-                ->get();
-            foreach ($emergencyBillings as $billing) {
-                $total = floatval($billing->total_amount ?? 0);
-                $discount = floatval($billing->discount ?? 0);
-                $paid = floatval($billing->amount_paid ?? 0);
-                $emergencyReceivables += max(0, ($total - $discount) - $paid);
-            }
+                ->filter()
+                ->unique()
+                ->flip()
+                ->all();
         }
-        
-        return $appointmentReceivables + $labReceivables + $radiologyReceivables +
-               $surgeryReceivables + $admissionReceivables + $pharmacyReceivables + $emergencyReceivables;
+
+        return $debts->reduce(function($total, $debt) use ($ledgerSourceKeySet) {
+            $balance = (float) ($debt['balance'] ?? 0);
+            if ($balance <= 0.01) {
+                return $total;
+            }
+
+            $model = $debt['model'] ?? null;
+            if ($model) {
+                $sourceKey = get_class($model) . '|' . $model->getKey();
+                if (isset($ledgerSourceKeySet[$sourceKey])) {
+                    return $total;
+                }
+            }
+
+            return $total + $balance;
+        }, 0.0);
     }
 
     /**
@@ -1225,149 +1144,9 @@ class AccountingController extends Controller
         
         $totalCash = $allCashAccounts->sum('current_balance');
         
-        // Accounts Receivable - ACCOUNTING RULE: Use ledger-based account balances
-        // Balance Sheet must be derived from posted ledger balances.
-        
-        // 1. Appointments (unpaid/partial) - Use 'amount_paid' column (not 'paid_amount')
-        $appointmentReceivables = \App\Models\Appointment::whereDate('appointment_date', '<=', $asOfDateTime)
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['Unpaid', 'Partial'])
-                  ->orWhere(function($q2) {
-                      $q2->whereColumn('amount_paid', '<', \DB::raw('COALESCE(consultation_fee, 0)'))
-                         ->orWhere('amount_paid', 0);
-                  });
-            })
-            ->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
-            ->get()
-            ->sum(function($appointment) {
-                if ($appointment->is_free) return 0;
-                $fee = floatval($appointment->consultation_fee ?? 0);
-                if ($fee <= 0) {
-                    if (!$appointment->relationLoaded('doctor')) {
-                        $appointment->load('doctor');
-                    }
-                    $fee = floatval($appointment->doctor->consultation_fee ?? 0);
-                }
-                $paid = floatval($appointment->amount_paid ?? 0);
-                return max(0, $fee - $paid);
-            });
-        
-        // 2. Lab Requests (unpaid/partial)
-        $labReceivables = \App\Models\LabRequest::whereDate('created_at', '<=', $asOfDateTime)
-            ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'Unpaid Allowed'])
-                  ->orWhere(function($q2) {
-                      $q2->whereColumn('paid_amount', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
-                         ->orWhere('paid_amount', 0);
-                  });
-            })
-            ->get()
-            ->sum(function($lab) {
-                $total = floatval($lab->total_amount ?? 0);
-                $discount = floatval($lab->discount ?? 0);
-                $paid = floatval($lab->paid_amount ?? 0);
-                return max(0, ($total - $discount) - $paid);
-            });
-        
-        // 3. Radiology Requests (unpaid/partial) - Uses 'amount_paid'
-        $radiologyReceivables = \App\Models\RadiologyRequest::whereDate('created_at', '<=', $asOfDateTime)
-            ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment'])
-                  ->orWhere(function($q2) {
-                      $q2->whereColumn('amount_paid', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
-                         ->orWhere('amount_paid', 0);
-                  });
-            })
-            ->get()
-            ->sum(function($rad) {
-                $total = floatval($rad->total_amount ?? 0);
-                $discount = floatval($rad->discount ?? 0);
-                $paid = floatval($rad->amount_paid ?? 0);
-                return max(0, ($total - $discount) - $paid);
-            });
-        
-        // 4. Surgeries (unpaid/partial) - Use 'surgery_cost' only (price column doesn't exist in DB)
-        $surgeryReceivables = \App\Models\Surgery::whereDate('surgery_date', '<=', $asOfDateTime)
-            ->whereNotIn('status', ['Cancelled', 'cancelled'])
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['pending', 'partially_paid', 'Pending', 'Partial'])
-                  ->orWhere(function($q2) {
-                      // Only use surgery_cost in SQL query (price column doesn't exist in database)
-                      $q2->whereColumn('amount_paid', '<', \DB::raw('(COALESCE(surgery_cost, 0) - COALESCE(discount, 0))'))
-                         ->orWhere('amount_paid', 0);
-                  });
-            })
-            ->get()
-            ->sum(function($surgery) {
-                // In PHP, we can still check price as model attribute fallback
-                $cost = floatval($surgery->surgery_cost ?? $surgery->price ?? 0);
-                $discount = floatval($surgery->discount ?? 0);
-                $paid = floatval($surgery->amount_paid ?? 0);
-                return max(0, ($cost - $discount) - $paid);
-            });
-        
-        // 5. Admissions (unpaid/partial)
-        $admissionReceivables = 0;
-        $billingService = app(\App\Services\AdmissionBillingService::class);
-        $admissions = \App\Models\Admission::whereDate('admission_date', '<=', $asOfDateTime)
-            ->where(function($q) {
-                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment'])
-                  ->orWhere(function($q2) {
-                      $q2->whereColumn('amount_paid', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
-                         ->orWhere('amount_paid', 0);
-                  });
-            })
-            ->get();
-        foreach ($admissions as $admission) {
-            $billing = $billingService->calculateBill($admission);
-            $total = floatval($billing['total_amount'] ?? 0);
-            $paid = floatval($admission->amount_paid ?? 0);
-            $admissionReceivables += max(0, $total - $paid);
-        }
-        
-        // 6. Pharmacy Invoices (unpaid/partial) - Uses 'grand_total' (not 'total_amount')
-        $pharmacyReceivables = 0;
-        if (\Schema::hasTable('pharmacy_invoices')) {
-            $pharmacyInvoices = \App\Models\PharmacyInvoice::whereDate('created_at', '<=', $asOfDateTime)
-                ->where(function($q) {
-                    $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'unpaid', 'partial'])
-                      ->orWhere(function($q2) {
-                          // Only use grand_total in SQL query (total_amount column doesn't exist)
-                          $q2->whereColumn('amount_paid', '<', \DB::raw('(COALESCE(grand_total, 0) - COALESCE(discount, 0))'))
-                             ->orWhere('amount_paid', 0);
-                      });
-                })
-                ->get();
-            foreach ($pharmacyInvoices as $invoice) {
-                // Use grand_total (the correct column name for pharmacy_invoices)
-                $total = floatval($invoice->grand_total ?? 0);
-                $discount = floatval($invoice->discount ?? 0);
-                $paid = floatval($invoice->amount_paid ?? 0);
-                $pharmacyReceivables += max(0, ($total - $discount) - $paid);
-            }
-        }
-        
-        // 7. Emergency Billings (unpaid/partial) - Uses 'amount_paid'
-        $emergencyReceivables = 0;
-        if (\Schema::hasTable('emergency_billings')) {
-            $emergencyBillings = \App\Models\EmergencyBilling::whereDate('created_at', '<=', $asOfDateTime)
-                ->where(function($q) {
-                    $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment', 'unpaid', 'partial'])
-                      ->orWhere(function($q2) {
-                          $q2->whereColumn('amount_paid', '<', \DB::raw('(total_amount - COALESCE(discount, 0))'))
-                             ->orWhere('amount_paid', 0);
-                      });
-                })
-                ->get();
-            foreach ($emergencyBillings as $billing) {
-                $total = floatval($billing->total_amount ?? 0);
-                $discount = floatval($billing->discount ?? 0);
-                $paid = floatval($billing->amount_paid ?? 0);
-                $emergencyReceivables += max(0, ($total - $discount) - $paid);
-            }
-        }
+        // Accounts Receivable - combine ledger AR with service receivables
+        // (service receivables exclude items already in the AR ledger).
+        $serviceReceivables = $this->calculateServiceReceivables($asOfDateTime);
         
         // Get AR account balances from chart of accounts (ledger-based)
         $receivableAccounts = \App\Models\FinancialAccount::where('status', 'active')
@@ -1385,8 +1164,6 @@ class AccountingController extends Controller
         }
         
         // Total Accounts Receivable = service receivables + ledger AR (both are real)
-        $serviceReceivables = $appointmentReceivables + $labReceivables + $radiologyReceivables +
-            $surgeryReceivables + $admissionReceivables + $pharmacyReceivables + $emergencyReceivables;
         $ledgerReceivables = $receivableAccounts->sum('current_balance');
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
@@ -1771,7 +1548,9 @@ class AccountingController extends Controller
                 $fee = floatval($appointment->doctor->consultation_fee ?? 0);
             }
             
-            return $fee > 0 ? $fee : 0;
+            $discount = floatval($appointment->discount ?? 0);
+
+            return $fee > 0 ? max(0, $fee - $discount) : 0;
         });
         
         $currentYearLabRevenue = \App\Models\LabRequest::whereBetween('created_at', [$currentYearStart, $asOfDateTime])
@@ -1803,7 +1582,12 @@ class AccountingController extends Controller
         }
         
         $currentYearPharmacyRevenue = \App\Models\PharmacySale::whereBetween('sold_at', [$currentYearStart, $asOfDateTime])
-            ->sum('total_amount');
+            ->get()
+            ->sum(function($sale) {
+                $total = floatval($sale->total_amount ?? 0);
+                $discount = floatval($sale->discount ?? 0);
+                return max(0, $total - $discount);
+            });
         
         // Subtract current year pharmacy returns from revenue
         if (\Schema::hasTable('pharmacy_returns')) {
@@ -1819,7 +1603,9 @@ class AccountingController extends Controller
             $currentYearEmergencyRevenue = \App\Models\EmergencyBilling::whereBetween('created_at', [$currentYearStart, $asOfDateTime])
                 ->get()
                 ->sum(function($billing) {
-                    return floatval($billing->total_amount ?? 0);
+                    $total = floatval($billing->total_amount ?? 0);
+                    $discount = floatval($billing->discount ?? 0);
+                    return max(0, $total - $discount);
                 });
         }
         
@@ -1966,8 +1752,8 @@ class AccountingController extends Controller
         $previousYearsExpenses = $totalExpenses - $currentYearExpenses;
         $previousYearsCostOfSales = $costOfSales - $currentYearCostOfSales;
         
-        // Current year retained earnings (use for balance sheet equity)
-        $currentYearRetainedEarnings = $currentYearRevenue - $currentYearExpenses - $currentYearCostOfSales;
+        // Current year retained earnings (use income statement net income for same period)
+        $currentYearRetainedEarnings = $this->getIncomeStatementNetIncome($currentYearStart, $asOfDateTime);
         
         // Use current year retained earnings for display and totals to match Income Statement
         $retainedEarnings = $currentYearRetainedEarnings;
@@ -2050,6 +1836,22 @@ class AccountingController extends Controller
         ];
         
         return view('accounting.balance-sheet', compact('balanceSheet'));
+    }
+
+    private function getIncomeStatementNetIncome(Carbon $startDateTime, Carbon $endDateTime): float
+    {
+        $request = new Request([
+            'start_date' => $startDateTime->toDateString(),
+            'end_date' => $endDateTime->toDateString(),
+        ]);
+
+        $view = $this->incomeStatement($request);
+        if ($view instanceof \Illuminate\View\View) {
+            $data = $view->getData();
+            return floatval($data['incomeStatement']['net_income'] ?? 0);
+        }
+
+        return 0.0;
     }
 
     /**
@@ -2576,6 +2378,13 @@ class AccountingController extends Controller
                 }
             }
         }
+
+        // Include Emergency Services discounts even if not posted to Sales Discount account
+        if (\Schema::hasTable('emergency_billings')) {
+            $emergencyDiscounts = \App\Models\EmergencyBilling::whereBetween('created_at', [$startDateTime, $endDateTime])
+                ->sum('discount');
+            $salesDiscountTotal += floatval($emergencyDiscounts);
+        }
         
         // ===== REVENUE (ACCRUAL BASIS) - FROM CHART OF ACCOUNTS =====
         // ACCRUAL BASIS RULE: Revenue is recognized when service is PROVIDED, not when payment is received
@@ -2738,8 +2547,10 @@ class AccountingController extends Controller
                         $fee = floatval($appointment->doctor->consultation_fee ?? 0);
                     }
                     if ($fee > 0) {
+                        $discount = floatval($appointment->discount ?? 0);
+                        $netAmount = max(0, $fee - $discount);
                         $paid = floatval($appointment->amount_paid ?? 0);
-                        $unpaid = max(0, $fee - $paid);
+                        $unpaid = max(0, $netAmount - $paid);
                         $paidAmount += $paid;
                         if ($unpaid > 0) {
                             if ($paid > 0) $partialAmount += $unpaid;
@@ -2810,11 +2621,13 @@ class AccountingController extends Controller
                 $pharmacySales = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])->get();
                 foreach ($pharmacySales as $sale) {
                     $total = floatval($sale->total_amount ?? 0);
-                    $paid = $total;
+                    $discount = floatval($sale->discount ?? 0);
+                    $netAmount = max(0, $total - $discount);
+                    $paid = $netAmount;
                     if (isset($sale->payment_status) && in_array($sale->payment_status, ['Unpaid', 'Partial'])) {
                         $paid = floatval($sale->amount_paid ?? 0);
                     }
-                    $unpaid = max(0, $total - $paid);
+                    $unpaid = max(0, $netAmount - $paid);
                     $paidAmount += $paid;
                     if ($unpaid > 0) {
                         if ($paid > 0) $partialAmount += $unpaid;
@@ -2832,8 +2645,10 @@ class AccountingController extends Controller
                     $emergencyBillings = \App\Models\EmergencyBilling::whereBetween('created_at', [$startDateTime, $endDateTime])->get();
                     foreach ($emergencyBillings as $billing) {
                         $total = floatval($billing->total_amount ?? 0);
+                        $discount = floatval($billing->discount ?? 0);
+                        $netAmount = max(0, $total - $discount);
                         $paid = floatval($billing->amount_paid ?? 0);
-                        $unpaid = max(0, $total - $paid);
+                        $unpaid = max(0, $netAmount - $paid);
                         $paidAmount += $paid;
                         if ($unpaid > 0) {
                             if ($paid > 0) $partialAmount += $unpaid;
@@ -3422,9 +3237,13 @@ class AccountingController extends Controller
             
             $breakdown = [
                 'total_revenue' => 0,
+                'total_discount' => 0,
                 'total_paid' => 0,
                 'total_unpaid' => 0,
                 'total_partial' => 0,
+                'total_balance' => 0,
+                'total_debit' => 0,
+                'total_credit' => 0,
                 'details' => [],
             ];
             
@@ -3462,37 +3281,46 @@ class AccountingController extends Controller
                         continue; // Skip if no fee
                     }
                     
+                    $discountAmount = floatval($appointment->discount ?? 0);
+                    $netAmount = max(0, $totalAmount - $discountAmount);
                     $paidAmount = floatval($appointment->amount_paid ?? 0);
-                    $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                    $balanceAmount = max(0, $netAmount - $paidAmount);
                     
                     // Determine payment status
                     $paymentStatus = 'Unpaid';
-                    if ($paidAmount >= $totalAmount) {
+                    if ($balanceAmount <= 0.01) {
                         $paymentStatus = 'Paid';
                     } elseif ($paidAmount > 0) {
                         $paymentStatus = 'Partial';
                     }
                     
                     $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_discount'] += $discountAmount;
                     $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_balance'] += $balanceAmount;
+                    $breakdown['total_debit'] += $discountAmount;
+                    $breakdown['total_credit'] += $totalAmount;
                     
-                    if ($unpaidAmount > 0) {
+                    if ($balanceAmount > 0) {
                         if ($paidAmount > 0) {
-                            $breakdown['total_partial'] += $unpaidAmount;
+                            $breakdown['total_partial'] += $balanceAmount;
                         } else {
-                            $breakdown['total_unpaid'] += $unpaidAmount;
+                            $breakdown['total_unpaid'] += $balanceAmount;
                         }
                     }
                     
                     $breakdown['details'][] = [
                         'patient_name' => $appointment->patient ? ($appointment->patient->first_name . ' ' . $appointment->patient->last_name) : 'N/A',
                         'service_code' => $appointment->global_appointment_code ?? 'APT-' . $appointment->id,
+                        'debit' => $discountAmount,
+                        'credit' => $totalAmount,
                         'total' => $totalAmount,
+                        'discount' => $discountAmount,
                         'paid' => $paidAmount,
-                        'unpaid' => $unpaidAmount,
-                        'partial' => ($paidAmount > 0 && $unpaidAmount > 0) ? $unpaidAmount : 0,
+                        'unpaid' => $balanceAmount,
+                        'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
                         'payment_status' => $paymentStatus,
-                        'balance' => $unpaidAmount,
+                        'balance' => $balanceAmount,
                         'date' => $appointment->appointment_date ? $appointment->appointment_date->format('Y-m-d') : now()->format('Y-m-d'),
                     ];
                 }
@@ -3508,35 +3336,42 @@ class AccountingController extends Controller
                     $amountAfterDiscount = max(0, $totalAmount - $discount);
                     // LabRequest uses 'paid_amount' field
                     $paidAmount = floatval($labRequest->paid_amount ?? $labRequest->amount_paid ?? 0);
-                    $unpaidAmount = max(0, $amountAfterDiscount - $paidAmount);
+                    $balanceAmount = max(0, $amountAfterDiscount - $paidAmount);
                     
                     $paymentStatus = 'Unpaid';
-                    if ($paidAmount >= $amountAfterDiscount) {
+                    if ($balanceAmount <= 0.01) {
                         $paymentStatus = 'Paid';
                     } elseif ($paidAmount > 0) {
                         $paymentStatus = 'Partial';
                     }
                     
-                    $breakdown['total_revenue'] += $amountAfterDiscount;
+                    $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_discount'] += $discount;
                     $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_balance'] += $balanceAmount;
+                    $breakdown['total_debit'] += $discount;
+                    $breakdown['total_credit'] += $totalAmount;
                     
-                    if ($unpaidAmount > 0) {
+                    if ($balanceAmount > 0) {
                         if ($paidAmount > 0) {
-                            $breakdown['total_partial'] += $unpaidAmount;
+                            $breakdown['total_partial'] += $balanceAmount;
                         } else {
-                            $breakdown['total_unpaid'] += $unpaidAmount;
+                            $breakdown['total_unpaid'] += $balanceAmount;
                         }
                     }
                     
                     $breakdown['details'][] = [
                         'patient_name' => $labRequest->patient ? ($labRequest->patient->first_name . ' ' . $labRequest->patient->last_name) : 'N/A',
                         'service_code' => 'LAB-' . $labRequest->id,
-                        'total' => $amountAfterDiscount,
+                        'debit' => $discount,
+                        'credit' => $totalAmount,
+                        'total' => $totalAmount,
+                        'discount' => $discount,
                         'paid' => $paidAmount,
-                        'unpaid' => $unpaidAmount,
-                        'partial' => ($paidAmount > 0 && $unpaidAmount > 0) ? $unpaidAmount : 0,
+                        'unpaid' => $balanceAmount,
+                        'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
                         'payment_status' => $paymentStatus,
-                        'balance' => $unpaidAmount,
+                        'balance' => $balanceAmount,
                         'date' => $labRequest->created_at ? $labRequest->created_at->format('Y-m-d') : now()->format('Y-m-d'),
                     ];
                 }
@@ -3551,35 +3386,42 @@ class AccountingController extends Controller
                     $discount = floatval($radiologyRequest->discount ?? 0);
                     $amountAfterDiscount = max(0, $totalAmount - $discount);
                     $paidAmount = floatval($radiologyRequest->amount_paid ?? 0);
-                    $unpaidAmount = max(0, $amountAfterDiscount - $paidAmount);
+                    $balanceAmount = max(0, $amountAfterDiscount - $paidAmount);
                     
                     $paymentStatus = 'Unpaid';
-                    if ($paidAmount >= $amountAfterDiscount) {
+                    if ($balanceAmount <= 0.01) {
                         $paymentStatus = 'Paid';
                     } elseif ($paidAmount > 0) {
                         $paymentStatus = 'Partial';
                     }
                     
-                    $breakdown['total_revenue'] += $amountAfterDiscount;
+                    $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_discount'] += $discount;
                     $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_balance'] += $balanceAmount;
+                    $breakdown['total_debit'] += $discount;
+                    $breakdown['total_credit'] += $totalAmount;
                     
-                    if ($unpaidAmount > 0) {
+                    if ($balanceAmount > 0) {
                         if ($paidAmount > 0) {
-                            $breakdown['total_partial'] += $unpaidAmount;
+                            $breakdown['total_partial'] += $balanceAmount;
                         } else {
-                            $breakdown['total_unpaid'] += $unpaidAmount;
+                            $breakdown['total_unpaid'] += $balanceAmount;
                         }
                     }
                     
                     $breakdown['details'][] = [
                         'patient_name' => $radiologyRequest->patient ? ($radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name) : 'N/A',
                         'service_code' => $radiologyRequest->request_number ?? 'RAD-' . $radiologyRequest->id,
-                        'total' => $amountAfterDiscount,
+                        'debit' => $discount,
+                        'credit' => $totalAmount,
+                        'total' => $totalAmount,
+                        'discount' => $discount,
                         'paid' => $paidAmount,
-                        'unpaid' => $unpaidAmount,
-                        'partial' => ($paidAmount > 0 && $unpaidAmount > 0) ? $unpaidAmount : 0,
+                        'unpaid' => $balanceAmount,
+                        'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
                         'payment_status' => $paymentStatus,
-                        'balance' => $unpaidAmount,
+                        'balance' => $balanceAmount,
                         'date' => $radiologyRequest->created_at ? $radiologyRequest->created_at->format('Y-m-d') : now()->format('Y-m-d'),
                     ];
                 }
@@ -3592,37 +3434,45 @@ class AccountingController extends Controller
                 foreach ($surgeries as $surgery) {
                     $surgeryCost = floatval($surgery->surgery_cost ?? $surgery->price ?? 0);
                     $discount = floatval($surgery->discount ?? 0);
-                    $totalAmount = max(0, $surgeryCost - $discount);
+                    $totalAmount = $surgeryCost;
+                    $netAmount = max(0, $totalAmount - $discount);
                     $paidAmount = floatval($surgery->amount_paid ?? 0);
-                    $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                    $balanceAmount = max(0, $netAmount - $paidAmount);
                     
                     $paymentStatus = 'Unpaid';
-                    if ($paidAmount >= $totalAmount) {
+                    if ($balanceAmount <= 0.01) {
                         $paymentStatus = 'Paid';
                     } elseif ($paidAmount > 0) {
                         $paymentStatus = 'Partial';
                     }
                     
                     $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_discount'] += $discount;
                     $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_balance'] += $balanceAmount;
+                    $breakdown['total_debit'] += $discount;
+                    $breakdown['total_credit'] += $totalAmount;
                     
-                    if ($unpaidAmount > 0) {
+                    if ($balanceAmount > 0) {
                         if ($paidAmount > 0) {
-                            $breakdown['total_partial'] += $unpaidAmount;
+                            $breakdown['total_partial'] += $balanceAmount;
                         } else {
-                            $breakdown['total_unpaid'] += $unpaidAmount;
+                            $breakdown['total_unpaid'] += $balanceAmount;
                         }
                     }
                     
                     $breakdown['details'][] = [
                         'patient_name' => $surgery->patient ? ($surgery->patient->first_name . ' ' . $surgery->patient->last_name) : 'N/A',
                         'service_code' => $surgery->global_appointment_code ?? 'SUR-' . $surgery->id,
+                        'debit' => $discount,
+                        'credit' => $totalAmount,
                         'total' => $totalAmount,
+                        'discount' => $discount,
                         'paid' => $paidAmount,
-                        'unpaid' => $unpaidAmount,
-                        'partial' => ($paidAmount > 0 && $unpaidAmount > 0) ? $unpaidAmount : 0,
+                        'unpaid' => $balanceAmount,
+                        'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
                         'payment_status' => $paymentStatus,
-                        'balance' => $unpaidAmount,
+                        'balance' => $balanceAmount,
                         'date' => $surgery->surgery_date ? $surgery->surgery_date->format('Y-m-d') : now()->format('Y-m-d'),
                     ];
                 }
@@ -3635,36 +3485,45 @@ class AccountingController extends Controller
                 foreach ($admissions as $admission) {
                     $billing = $billingService->calculateBill($admission);
                     $totalAmount = floatval($billing['total_amount'] ?? 0);
+                    $discount = floatval($billing['discount'] ?? ($admission->discount ?? 0));
+                    $grossAmount = floatval($billing['subtotal'] ?? ($totalAmount + $discount));
                     $paidAmount = floatval($billing['amount_paid'] ?? 0);
-                    $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                    $balanceAmount = max(0, $totalAmount - $paidAmount);
                     
                     $paymentStatus = 'Unpaid';
-                    if ($paidAmount >= $totalAmount) {
+                    if ($balanceAmount <= 0.01) {
                         $paymentStatus = 'Paid';
                     } elseif ($paidAmount > 0) {
                         $paymentStatus = 'Partial';
                     }
                     
-                    $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_revenue'] += $grossAmount;
+                    $breakdown['total_discount'] += $discount;
                     $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_balance'] += $balanceAmount;
+                    $breakdown['total_debit'] += $discount;
+                    $breakdown['total_credit'] += $grossAmount;
                     
-                    if ($unpaidAmount > 0) {
+                    if ($balanceAmount > 0) {
                         if ($paidAmount > 0) {
-                            $breakdown['total_partial'] += $unpaidAmount;
+                            $breakdown['total_partial'] += $balanceAmount;
                         } else {
-                            $breakdown['total_unpaid'] += $unpaidAmount;
+                            $breakdown['total_unpaid'] += $balanceAmount;
                         }
                     }
                     
                     $breakdown['details'][] = [
                         'patient_name' => $admission->patient ? ($admission->patient->first_name . ' ' . $admission->patient->last_name) : 'N/A',
                         'service_code' => $admission->admission_number ?? 'ADM-' . $admission->id,
-                        'total' => $totalAmount,
+                        'debit' => $discount,
+                        'credit' => $grossAmount,
+                        'total' => $grossAmount,
+                        'discount' => $discount,
                         'paid' => $paidAmount,
-                        'unpaid' => $unpaidAmount,
-                        'partial' => ($paidAmount > 0 && $unpaidAmount > 0) ? $unpaidAmount : 0,
+                        'unpaid' => $balanceAmount,
+                        'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
                         'payment_status' => $paymentStatus,
-                        'balance' => $unpaidAmount,
+                        'balance' => $balanceAmount,
                         'date' => $admission->admission_date ? $admission->admission_date->format('Y-m-d') : now()->format('Y-m-d'),
                     ];
                 }
@@ -3693,11 +3552,16 @@ class AccountingController extends Controller
 
                         $breakdown['total_revenue'] += $amount;
                         $breakdown['total_paid'] += $amount;
+                        $breakdown['total_credit'] += $amount > 0 ? $amount : 0;
+                        $breakdown['total_debit'] += $amount < 0 ? abs($amount) : 0;
 
                         $breakdown['details'][] = [
                             'patient_name' => 'Journal Entry',
                             'service_code' => $transaction->reference ?? $transaction->transaction_number ?? 'JRN',
+                            'debit' => $amount < 0 ? abs($amount) : 0,
+                            'credit' => $amount > 0 ? $amount : 0,
                             'total' => $amount,
+                            'discount' => 0,
                             'paid' => $amount,
                             'unpaid' => 0,
                             'partial' => 0,
@@ -3715,36 +3579,45 @@ class AccountingController extends Controller
                     
                     foreach ($emergencyBillings as $billing) {
                         $totalAmount = floatval($billing->total_amount ?? 0);
+                        $discount = floatval($billing->discount ?? 0);
+                        $netAmount = max(0, $totalAmount - $discount);
                         $paidAmount = floatval($billing->amount_paid ?? 0);
-                        $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                        $balanceAmount = max(0, $netAmount - $paidAmount);
                         
                         $paymentStatus = 'Unpaid';
-                        if ($paidAmount >= $totalAmount) {
+                        if ($balanceAmount <= 0.01) {
                             $paymentStatus = 'Paid';
                         } elseif ($paidAmount > 0) {
                             $paymentStatus = 'Partial';
                         }
                         
                         $breakdown['total_revenue'] += $totalAmount;
+                        $breakdown['total_discount'] += $discount;
                         $breakdown['total_paid'] += $paidAmount;
+                        $breakdown['total_balance'] += $balanceAmount;
+                        $breakdown['total_debit'] += $discount;
+                        $breakdown['total_credit'] += $totalAmount;
                         
-                        if ($unpaidAmount > 0) {
+                        if ($balanceAmount > 0) {
                             if ($paidAmount > 0) {
-                                $breakdown['total_partial'] += $unpaidAmount;
+                                $breakdown['total_partial'] += $balanceAmount;
                             } else {
-                                $breakdown['total_unpaid'] += $unpaidAmount;
+                                $breakdown['total_unpaid'] += $balanceAmount;
                             }
                         }
                         
                         $breakdown['details'][] = [
                             'patient_name' => $billing->patient ? ($billing->patient->first_name . ' ' . $billing->patient->last_name) : 'N/A',
                             'service_code' => 'EMR-' . $billing->id,
+                            'debit' => $discount,
+                            'credit' => $totalAmount,
                             'total' => $totalAmount,
+                            'discount' => $discount,
                             'paid' => $paidAmount,
-                            'unpaid' => $unpaidAmount,
-                            'partial' => ($paidAmount > 0 && $unpaidAmount > 0) ? $unpaidAmount : 0,
+                            'unpaid' => $balanceAmount,
+                            'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
                             'payment_status' => $paymentStatus,
-                            'balance' => $unpaidAmount,
+                            'balance' => $balanceAmount,
                             'date' => $billing->created_at ? $billing->created_at->format('Y-m-d') : now()->format('Y-m-d'),
                         ];
                     }
@@ -3756,28 +3629,34 @@ class AccountingController extends Controller
                 
                 foreach ($pharmacySales as $sale) {
                     $totalAmount = floatval($sale->total_amount ?? 0);
+                    $discount = floatval($sale->discount ?? 0);
+                    $netAmount = max(0, $totalAmount - $discount);
                     // For pharmacy sales, payment is typically immediate, but check if there's a payment_status
-                    $paidAmount = $totalAmount; // Assume paid unless there's a payment_status field
+                    $paidAmount = $netAmount; // Assume paid unless there's a payment_status field
                     if (isset($sale->payment_status) && in_array($sale->payment_status, ['Unpaid', 'Partial'])) {
                         $paidAmount = floatval($sale->amount_paid ?? 0);
                     }
-                    $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                    $balanceAmount = max(0, $netAmount - $paidAmount);
                     
                     $paymentStatus = 'Unpaid';
-                    if ($paidAmount >= $totalAmount) {
+                    if ($balanceAmount <= 0.01) {
                         $paymentStatus = 'Paid';
                     } elseif ($paidAmount > 0) {
                         $paymentStatus = 'Partial';
                     }
                     
                     $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_discount'] += $discount;
                     $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_balance'] += $balanceAmount;
+                    $breakdown['total_debit'] += $discount;
+                    $breakdown['total_credit'] += $totalAmount;
                     
-                    if ($unpaidAmount > 0) {
+                    if ($balanceAmount > 0) {
                         if ($paidAmount > 0) {
-                            $breakdown['total_partial'] += $unpaidAmount;
+                            $breakdown['total_partial'] += $balanceAmount;
                         } else {
-                            $breakdown['total_unpaid'] += $unpaidAmount;
+                            $breakdown['total_unpaid'] += $balanceAmount;
                         }
                     }
                     
@@ -3792,12 +3671,15 @@ class AccountingController extends Controller
                     $breakdown['details'][] = [
                         'patient_name' => $customerName,
                         'service_code' => 'SALE-' . $sale->id,
+                        'debit' => $discount,
+                        'credit' => $totalAmount,
                         'total' => $totalAmount,
+                        'discount' => $discount,
                         'paid' => $paidAmount,
-                        'unpaid' => $unpaidAmount,
-                        'partial' => ($paidAmount > 0 && $unpaidAmount > 0) ? $unpaidAmount : 0,
+                        'unpaid' => $balanceAmount,
+                        'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
                         'payment_status' => $paymentStatus,
-                        'balance' => $unpaidAmount,
+                        'balance' => $balanceAmount,
                         'date' => $sale->sold_at ? $sale->sold_at->format('Y-m-d') : now()->format('Y-m-d'),
                     ];
                 }
@@ -3814,6 +3696,7 @@ class AccountingController extends Controller
                         // Subtract return from total revenue
                         $breakdown['total_revenue'] -= $returnAmount;
                         $breakdown['total_paid'] -= $returnAmount; // Returns are refunded
+                        $breakdown['total_credit'] -= $returnAmount;
                         
                         // Get customer name
                         $customerName = 'Walk-in';
@@ -3828,8 +3711,14 @@ class AccountingController extends Controller
                         $breakdown['details'][] = [
                             'patient_name' => $customerName,
                             'service_code' => 'RETURN-' . $return->id,
+                            'debit' => 0,
+                            'credit' => -$returnAmount,
                             'total' => -$returnAmount, // Negative to show it's a return
+                            'discount' => 0,
                             'paid' => -$returnAmount,
+                            'unpaid' => 0,
+                            'partial' => 0,
+                            'payment_status' => 'Paid',
                             'balance' => 0,
                             'date' => $return->returned_at ? $return->returned_at->format('Y-m-d') : now()->format('Y-m-d'),
                         ];
@@ -3849,24 +3738,30 @@ class AccountingController extends Controller
                     
                     foreach ($pharmacyInvoices as $invoice) {
                         $totalAmount = floatval($invoice->grand_total ?? $invoice->total_amount ?? 0);
+                        $discount = floatval($invoice->discount ?? 0);
+                        $netAmount = max(0, $totalAmount - $discount);
                         $paidAmount = floatval($invoice->amount_paid ?? 0);
-                        $unpaidAmount = max(0, $totalAmount - $paidAmount);
+                        $balanceAmount = max(0, $netAmount - $paidAmount);
                         
                         $paymentStatus = 'Unpaid';
-                        if ($paidAmount >= $totalAmount) {
+                        if ($balanceAmount <= 0.01) {
                             $paymentStatus = 'Paid';
                         } elseif ($paidAmount > 0) {
                             $paymentStatus = 'Partial';
                         }
                         
                         $breakdown['total_revenue'] += $totalAmount;
+                        $breakdown['total_discount'] += $discount;
                         $breakdown['total_paid'] += $paidAmount;
+                        $breakdown['total_balance'] += $balanceAmount;
+                        $breakdown['total_debit'] += $discount;
+                        $breakdown['total_credit'] += $totalAmount;
                         
-                        if ($unpaidAmount > 0) {
+                        if ($balanceAmount > 0) {
                             if ($paidAmount > 0) {
-                                $breakdown['total_partial'] += $unpaidAmount;
+                                $breakdown['total_partial'] += $balanceAmount;
                             } else {
-                                $breakdown['total_unpaid'] += $unpaidAmount;
+                                $breakdown['total_unpaid'] += $balanceAmount;
                             }
                         }
                         
@@ -3878,12 +3773,15 @@ class AccountingController extends Controller
                         $breakdown['details'][] = [
                             'patient_name' => $customerName,
                             'service_code' => $invoice->invoice_number ?? 'PHARM-' . $invoice->id,
+                            'debit' => $discount,
+                            'credit' => $totalAmount,
                             'total' => $totalAmount,
+                            'discount' => $discount,
                             'paid' => $paidAmount,
-                            'unpaid' => $unpaidAmount,
-                            'partial' => ($paidAmount > 0 && $unpaidAmount > 0) ? $unpaidAmount : 0,
+                            'unpaid' => $balanceAmount,
+                            'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
                             'payment_status' => $paymentStatus,
-                            'balance' => $unpaidAmount,
+                            'balance' => $balanceAmount,
                             'date' => $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : now()->format('Y-m-d'),
                         ];
                     }
@@ -4575,6 +4473,8 @@ class AccountingController extends Controller
             }
             
             $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+
+            $this->reconcileAppointmentDiscountAdjustments($asOfDateTime);
             
             // CRITICAL: Use PatientDebtService to ensure consistency with Balance Sheet calculation
             // This ensures the modal total matches the Balance Sheet total exactly
@@ -4601,6 +4501,8 @@ class AccountingController extends Controller
             
             // Convert debts to receivables format for the modal
             $receivables = [];
+            $ledgerSourceKeySet = [];
+            $sourceModelCache = [];
 
             // If ledger AR exists, show ledger-based receivables only
             $receivableAccounts = \App\Models\FinancialAccount::where('status', 'active')
@@ -4629,6 +4531,19 @@ class AccountingController extends Controller
                     ->with('transaction')
                     ->get();
 
+                $ledgerSourceKeySet = $ledgerLines
+                    ->map(function($line) {
+                        $transaction = $line->transaction;
+                        if (!$transaction || !$transaction->source_type || !$transaction->source_id) {
+                            return null;
+                        }
+                        return $transaction->source_type . '|' . $transaction->source_id;
+                    })
+                    ->filter()
+                    ->unique()
+                    ->flip()
+                    ->all();
+
                 foreach ($ledgerLines as $line) {
                     $transaction = $line->transaction;
                     $dateStr = $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d');
@@ -4636,7 +4551,23 @@ class AccountingController extends Controller
                     $credit = floatval($line->credit ?? 0);
                     $balance = $debit - $credit;
                     $customerName = null;
+                    $partnerName = null;
                     $patientName = null;
+                    $patientPhone = null;
+                    $customerPhone = null;
+                    $discountAmount = 0.0;
+                    $grossTotalAmount = $debit > 0 ? $debit : ($credit > 0 ? $credit : 0);
+
+                    $sourceModel = null;
+                    if ($transaction->source_type && $transaction->source_id) {
+                        $sourceKey = $transaction->source_type . '|' . $transaction->source_id;
+                        if (array_key_exists($sourceKey, $sourceModelCache)) {
+                            $sourceModel = $sourceModelCache[$sourceKey];
+                        } elseif (class_exists($transaction->source_type)) {
+                            $sourceModel = $transaction->source_type::find($transaction->source_id);
+                            $sourceModelCache[$sourceKey] = $sourceModel;
+                        }
+                    }
 
                     if ($transaction->source_type === \App\Models\JournalEntry::class && $transaction->source_id) {
                         if (!array_key_exists($transaction->source_id, $journalEntryCache)) {
@@ -4654,9 +4585,36 @@ class AccountingController extends Controller
                                     return $sameAccount && $sameDebit && $sameCredit;
                                 });
                             if ($matchedItem) {
+                                $partnerName = $matchedItem->partner ?? null;
                                 $customerName = $matchedItem->partner ?? null;
                             }
                         }
+                    }
+
+                    if ($sourceModel) {
+                        if (isset($sourceModel->patient) || method_exists($sourceModel, 'patient')) {
+                            $sourceModel->loadMissing('patient');
+                            if ($sourceModel->patient) {
+                                $patientName = trim(($sourceModel->patient->first_name ?? '') . ' ' . ($sourceModel->patient->last_name ?? '')) ?: $patientName;
+                                $patientPhone = $sourceModel->patient->phone ?? $sourceModel->patient->mobile ?? null;
+                            }
+                        }
+
+                        $customerName = $customerName ?? ($sourceModel->customer_name ?? null);
+                        $customerPhone = $customerPhone ?? ($sourceModel->customer_phone ?? null);
+
+                        if (property_exists($sourceModel, 'discount') || isset($sourceModel->discount)) {
+                            $discountAmount = floatval($sourceModel->discount ?? 0);
+                        }
+                    }
+
+                    $reference = $transaction->reference ?? $transaction->transaction_number ?? 'N/A';
+                    $isRevenueLine = is_string($reference) && str_starts_with($reference, 'REV-');
+                    if ($isRevenueLine && $discountAmount > 0) {
+                        $grossTotalAmount = $debit + $discountAmount;
+                    } else {
+                        $discountAmount = 0.0;
+                        $grossTotalAmount = $debit > 0 ? $debit : ($credit > 0 ? $credit : 0);
                     }
 
                     $receivables[] = [
@@ -4664,18 +4622,28 @@ class AccountingController extends Controller
                         'type' => $transaction->source_type === \App\Models\JournalEntry::class ? 'Journal Entry' : 'Ledger',
                         'patient_name' => $patientName,
                         'customer_name' => $customerName,
-                        'phone' => null,
-                        'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'N/A',
-                        'total_amount' => $debit > 0 ? $debit : $credit,
+                        'partner_name' => $partnerName,
+                        'patient_phone' => $patientPhone,
+                        'customer_phone' => $customerPhone,
+                        'phone' => $patientPhone ?? $customerPhone,
+                        'reference' => $reference,
+                        'total_amount' => $grossTotalAmount,
+                        'discount' => $discountAmount,
                         'paid' => 0,
                         'balance' => $balance,
                         'debit' => $debit,
                         'credit' => $credit,
                         'journal_entry_id' => $transaction->source_type === \App\Models\JournalEntry::class ? $transaction->source_id : null,
+                        'include_in_totals' => $isRevenueLine,
                     ];
                 }
             }
             foreach ($debts as $debt) {
+                $debtModel = $debt['model'] ?? null;
+                if ($debtModel && isset($ledgerSourceKeySet[get_class($debtModel) . '|' . $debtModel->getKey()])) {
+                    continue;
+                }
+
                 // Skip if balance is zero or negative
                 $balance = floatval($debt['balance'] ?? 0);
                 if ($balance <= 0.01) {
@@ -4697,13 +4665,22 @@ class AccountingController extends Controller
                 
                 $totalAmount = floatval($debt['total_amount'] ?? 0);
                 $paidAmount = floatval($debt['paid_amount'] ?? 0);
+                $discountAmount = 0.0;
+                $grossTotalAmount = $totalAmount;
+                if ($debtModel) {
+                    if (property_exists($debtModel, 'discount') || isset($debtModel->discount)) {
+                        $discountAmount = floatval($debtModel->discount ?? 0);
+                    }
+                    $grossTotalAmount = $totalAmount + $discountAmount;
+                }
                 
                 // Get patient/customer name
                 $patientName = $debt['patient_name'] ?? 'N/A';
-                $customerName = $debt['customer_name'] ?? null;
+                $customerName = $debt['customer_name'] ?? ($debtModel->customer_name ?? null);
+                $partnerName = null;
                 
                 // Get phone
-                $phone = $debt['patient_phone'] ?? $debt['phone'] ?? null;
+                $phone = $debt['patient_phone'] ?? $debt['phone'] ?? ($debtModel->customer_phone ?? null);
                 if ($phone === 'N/A') {
                     $phone = null;
                 }
@@ -4719,14 +4696,19 @@ class AccountingController extends Controller
                     'type' => $type,
                     'patient_name' => $patientName,
                     'customer_name' => $customerName,
+                    'partner_name' => $partnerName,
+                    'patient_phone' => $debt['patient_phone'] ?? null,
+                    'customer_phone' => $debtModel->customer_phone ?? null,
                     'phone' => $phone,
                     'reference' => $reference,
-                    'total_amount' => $totalAmount,
+                    'total_amount' => $grossTotalAmount,
+                    'discount' => $discountAmount,
                     'paid' => $paidAmount,
                     'balance' => $balance,
                     'debit' => $balance,
                     'credit' => $paidAmount,
                     'journal_entry_id' => null,
+                    'include_in_totals' => true,
                 ];
             }
             
@@ -4737,9 +4719,10 @@ class AccountingController extends Controller
             });
             
             // Calculate totals
-            $totalAmount = collect($receivables)->sum('total_amount');
-            $totalPaid = collect($receivables)->sum('paid');
-            $totalBalance = collect($receivables)->sum('balance');
+            $totalAmount = collect($receivables)->filter(fn($item) => $item['include_in_totals'] ?? false)->sum('total_amount');
+            $totalDiscount = collect($receivables)->filter(fn($item) => $item['include_in_totals'] ?? false)->sum('discount');
+            $totalPaid = collect($receivables)->filter(fn($item) => $item['include_in_totals'] ?? false)->sum('paid');
+            $totalBalance = collect($receivables)->filter(fn($item) => $item['include_in_totals'] ?? false)->sum('balance');
             $totalDebit = collect($receivables)->sum('debit');
             $totalCredit = collect($receivables)->sum('credit');
             
@@ -4756,6 +4739,7 @@ class AccountingController extends Controller
                 'success' => true,
                 'receivables' => $receivables,
                 'total_amount' => $totalAmount,
+                'total_discount' => $totalDiscount,
                 'total_paid' => $totalPaid,
                 'total_balance' => $totalBalance,
                 'total_debit' => $totalDebit,
@@ -4772,11 +4756,88 @@ class AccountingController extends Controller
                 'message' => 'Error loading receivables: ' . $e->getMessage(),
                 'receivables' => [],
                 'total_amount' => 0,
+                'total_discount' => 0,
                 'total_paid' => 0,
                 'total_balance' => 0,
                 'total_debit' => 0,
                 'total_credit' => 0,
             ], 500);
+        }
+    }
+
+    private function reconcileAppointmentDiscountAdjustments(Carbon $asOfDateTime): void
+    {
+        if (!\Schema::hasTable('appointments')) {
+            return;
+        }
+
+        $appointments = \App\Models\Appointment::whereDate('appointment_date', '<=', $asOfDateTime)
+            ->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
+            ->where('discount', '>', 0)
+            ->get(['id', 'consultation_fee', 'discount', 'appointment_date']);
+
+        if ($appointments->isEmpty()) {
+            return;
+        }
+
+        $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
+
+        foreach ($appointments as $appointment) {
+            $grossAmount = (float) ($appointment->consultation_fee ?? 0);
+            $discountAmount = (float) ($appointment->discount ?? 0);
+            if ($grossAmount <= 0 || $discountAmount <= 0) {
+                continue;
+            }
+
+            $salesDiscountService->recordRevenueRecognitionIfMissing(
+                sourceType: \App\Models\Appointment::class,
+                sourceId: $appointment->id,
+                grossAmount: $grossAmount,
+                discountAmount: $discountAmount,
+                transactionDate: $appointment->appointment_date ?? now(),
+                description: "Appointment #{$appointment->id} Revenue"
+            );
+
+            $salesDiscountService->applyDiscountAdjustmentIfNeeded(
+                sourceType: \App\Models\Appointment::class,
+                sourceId: $appointment->id,
+                discountAmount: $discountAmount,
+                transactionDate: $appointment->appointment_date ?? now(),
+                description: "Appointment #{$appointment->id} Discount"
+            );
+        }
+
+        if (!\Schema::hasTable('emergency_billings')) {
+            return;
+        }
+
+        $emergencyBillings = \App\Models\EmergencyBilling::whereDate('created_at', '<=', $asOfDateTime)
+            ->where('discount', '>', 0)
+            ->get(['id', 'subtotal', 'discount', 'created_at']);
+
+        foreach ($emergencyBillings as $billing) {
+            $grossAmount = (float) ($billing->subtotal ?? 0);
+            $discountAmount = (float) ($billing->discount ?? 0);
+            if ($grossAmount <= 0 || $discountAmount <= 0) {
+                continue;
+            }
+
+            $salesDiscountService->recordRevenueRecognitionIfMissing(
+                sourceType: \App\Models\EmergencyBilling::class,
+                sourceId: $billing->id,
+                grossAmount: $grossAmount,
+                discountAmount: $discountAmount,
+                transactionDate: $billing->created_at ?? now(),
+                description: "Emergency Billing #{$billing->id} Revenue"
+            );
+
+            $salesDiscountService->applyDiscountAdjustmentIfNeeded(
+                sourceType: \App\Models\EmergencyBilling::class,
+                sourceId: $billing->id,
+                discountAmount: $discountAmount,
+                transactionDate: $billing->created_at ?? now(),
+                description: "Emergency Billing #{$billing->id} Discount"
+            );
         }
     }
 
@@ -6979,9 +7040,7 @@ class AccountingController extends Controller
             $account->recalculateBalance();
         }
         
-        $serviceReceivables = $debtService->getTotalOutstandingBalance([
-            'date_to' => $asOfDateTime->format('Y-m-d'),
-        ]);
+        $serviceReceivables = $this->calculateServiceReceivables($asOfDateTime);
         $ledgerReceivables = $receivableAccounts->sum('current_balance');
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         

@@ -154,6 +154,14 @@ class EmergencyBillingController extends Controller
                 description: "Emergency Billing #{$billing->id} Revenue"
             );
 
+            $salesDiscountService->applyDiscountAdjustmentIfNeeded(
+                sourceType: \App\Models\EmergencyBilling::class,
+                sourceId: $billing->id,
+                discountAmount: $discount,
+                transactionDate: $billing->created_at ?? now(),
+                description: "Emergency Billing #{$billing->id} Discount"
+            );
+
             // Record payment receipt (Cash/AR)
             if ($amountPaid > 0 && !empty($validated['financial_account_id'])) {
                 $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
@@ -295,6 +303,14 @@ class EmergencyBillingController extends Controller
                 description: "Emergency Billing #{$emergencyBilling->id} Revenue"
             );
 
+            $salesDiscountService->applyDiscountAdjustmentIfNeeded(
+                sourceType: \App\Models\EmergencyBilling::class,
+                sourceId: $emergencyBilling->id,
+                discountAmount: $newDiscount,
+                transactionDate: $emergencyBilling->created_at ?? now(),
+                description: "Emergency Billing #{$emergencyBilling->id} Discount"
+            );
+
             // Record payment receipt (Cash/AR)
             $salesDiscountService->recordPaymentReceipt(
                 cashAccount: $account,
@@ -401,6 +417,14 @@ class EmergencyBillingController extends Controller
                     discountAmount: $discount,
                     transactionDate: $emergencyBilling->created_at ?? now(),
                     description: "Emergency Billing #{$emergencyBilling->id} Revenue"
+                );
+
+                $salesDiscountService->applyDiscountAdjustmentIfNeeded(
+                    sourceType: \App\Models\EmergencyBilling::class,
+                    sourceId: $emergencyBilling->id,
+                    discountAmount: $discount,
+                    transactionDate: $emergencyBilling->created_at ?? now(),
+                    description: "Emergency Billing #{$emergencyBilling->id} Discount"
                 );
 
                 $salesDiscountService->recordPaymentReceipt(

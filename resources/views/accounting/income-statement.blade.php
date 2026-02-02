@@ -520,10 +520,14 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Patient</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Service Code</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Total</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Discount</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Paid</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Unpaid</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Partial</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Balance</th>
                         </tr>
                     `;
                 }
@@ -533,10 +537,14 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                 summaryRow.className = 'bg-blue-50 font-semibold border-b-2 border-blue-300';
                 summaryRow.innerHTML = `
                     <td colspan="3" class="px-6 py-3 text-sm text-blue-800 font-bold">${accountName} Revenue Breakdown (Accrual Basis):</td>
+                    <td class="px-6 py-3 text-sm text-right font-mono text-red-600 font-bold">$${parseFloat(breakdown.total_debit || 0).toFixed(2)}</td>
+                    <td class="px-6 py-3 text-sm text-right font-mono text-green-600 font-bold">$${parseFloat(breakdown.total_credit || 0).toFixed(2)}</td>
                     <td class="px-6 py-3 text-sm text-right font-mono text-blue-800 font-bold">$${parseFloat(breakdown.total_revenue || 0).toFixed(2)}</td>
+                    <td class="px-6 py-3 text-sm text-right font-mono text-purple-600 font-bold">$${parseFloat(breakdown.total_discount || 0).toFixed(2)}</td>
                     <td class="px-6 py-3 text-sm text-right font-mono text-green-600 font-bold">$${parseFloat(breakdown.total_paid || 0).toFixed(2)}</td>
                     <td class="px-6 py-3 text-sm text-right font-mono text-red-600 font-bold">$${parseFloat(breakdown.total_unpaid || 0).toFixed(2)}</td>
                     <td class="px-6 py-3 text-sm text-right font-mono text-orange-600 font-bold">$${parseFloat(breakdown.total_partial || 0).toFixed(2)}</td>
+                    <td class="px-6 py-3 text-sm text-right font-mono text-gray-700 font-bold">$${parseFloat(breakdown.total_balance || 0).toFixed(2)}</td>
                 `;
                 tbody.appendChild(summaryRow);
                 
@@ -563,34 +571,22 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                                 <div class="mt-1">${statusBadge}</div>
                             </td>
                             <td class="px-6 py-3 text-sm text-gray-500">${detail.service_code || 'N/A'}</td>
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(detail.debit || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(detail.credit || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(detail.total || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-purple-600">$${parseFloat(detail.discount || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(detail.paid || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(detail.unpaid || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-orange-600">$${parseFloat(detail.partial || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 whitespace-nowrap text-sm text-right font-mono text-gray-700">$${parseFloat(detail.balance || 0).toFixed(2)}</td>
                         `;
                         tbody.appendChild(row);
                     });
                 } else {
                     const noDataRow = document.createElement('tr');
-                    noDataRow.innerHTML = '<td colspan="7" class="px-6 py-4 text-center text-sm text-gray-500">No records found</td>';
+                    noDataRow.innerHTML = '<td colspan="11" class="px-6 py-4 text-center text-sm text-gray-500">No records found</td>';
                     tbody.appendChild(noDataRow);
                 }
-                
-                // Reset header for next time (non-Revenue accounts)
-                setTimeout(() => {
-                    const tableHeader = document.getElementById('tableHeader');
-                    if (tableHeader) {
-                        tableHeader.innerHTML = `
-                            <tr>
-                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
-                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
-                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
-                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
-                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
-                            </tr>
-                        `;
-                    }
-                }, 100);
                 
                 // Update totals - for Revenue breakdown, show footer with 7 columns
                 const footer = document.getElementById('tableFooter');
@@ -598,10 +594,14 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
                     footer.innerHTML = `
                         <tr>
                             <td colspan="3" class="px-6 py-3 text-right font-bold">Totals:</td>
+                            <td class="px-6 py-3 text-right font-bold font-mono text-red-600">$${parseFloat(breakdown.total_debit || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 text-right font-bold font-mono text-green-600">$${parseFloat(breakdown.total_credit || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 text-right font-bold font-mono">$${parseFloat(breakdown.total_revenue || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 text-right font-bold font-mono text-purple-600">$${parseFloat(breakdown.total_discount || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 text-right font-bold font-mono text-green-600">$${parseFloat(breakdown.total_paid || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 text-right font-bold font-mono text-red-600">$${parseFloat(breakdown.total_unpaid || 0).toFixed(2)}</td>
                             <td class="px-6 py-3 text-right font-bold font-mono text-orange-600">$${parseFloat(breakdown.total_partial || 0).toFixed(2)}</td>
+                            <td class="px-6 py-3 text-right font-bold font-mono text-gray-700">$${parseFloat(breakdown.total_balance || 0).toFixed(2)}</td>
                         </tr>
                     `;
                 }
@@ -768,6 +768,33 @@ function showAccountDetails(accountType, accountName, startDate, endDate) {
 
 function closeModal() {
     document.getElementById('accountDetailsModal').classList.add('hidden');
+    resetAccountDetailsTable();
+}
+
+function resetAccountDetailsTable() {
+    const tableHeader = document.getElementById('tableHeader');
+    if (tableHeader) {
+        tableHeader.innerHTML = `
+            <tr>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
+                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
+                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
+            </tr>
+        `;
+    }
+
+    const footer = document.getElementById('tableFooter');
+    if (footer) {
+        footer.innerHTML = `
+            <tr>
+                <td colspan="3" class="px-6 py-3 text-right font-bold">Total:</td>
+                <td id="totalDebit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                <td id="totalCredit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+            </tr>
+        `;
+    }
 }
 
 // Function to show transaction details (for inventory adjustments, sales, etc.)

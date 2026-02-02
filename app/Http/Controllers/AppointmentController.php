@@ -638,6 +638,14 @@ class AppointmentController extends Controller
                     description: "Appointment #{$appointment->id} Revenue"
                 );
 
+                $salesDiscountService->applyDiscountAdjustmentIfNeeded(
+                    sourceType: Appointment::class,
+                    sourceId: $appointment->id,
+                    discountAmount: $discountAmount,
+                    transactionDate: $appointment->appointment_date ?? now(),
+                    description: "Appointment #{$appointment->id} Discount"
+                );
+
                 $salesDiscountService->recordPaymentReceipt(
                     cashAccount: $newAccount,
                     sourceType: Appointment::class,
@@ -766,6 +774,14 @@ class AppointmentController extends Controller
                 discountAmount: $discount,
                 transactionDate: $appointment->appointment_date ?? now(),
                 description: "Appointment #{$appointment->id} Revenue"
+            );
+
+            $salesDiscountService->applyDiscountAdjustmentIfNeeded(
+                sourceType: Appointment::class,
+                sourceId: $appointment->id,
+                discountAmount: $discount,
+                transactionDate: $appointment->appointment_date ?? now(),
+                description: "Appointment #{$appointment->id} Discount"
             );
 
             $salesDiscountService->recordPaymentReceipt(

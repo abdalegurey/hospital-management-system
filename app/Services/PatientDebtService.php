@@ -530,8 +530,10 @@ class PatientDebtService
 
         return $query->get()->map(function ($emergencyBilling) {
             $totalAmount = (float)($emergencyBilling->total_amount ?? 0);
+            $discount = (float)($emergencyBilling->discount ?? 0);
+            $netAmount = max(0, $totalAmount - $discount);
             $paidAmount = (float)($emergencyBilling->amount_paid ?? 0);
-            $balance = (float)($emergencyBilling->remaining_balance ?? max(0, $totalAmount - $paidAmount));
+            $balance = (float)($emergencyBilling->remaining_balance ?? max(0, $netAmount - $paidAmount));
 
             // Get services summary
             $servicesSummary = $emergencyBilling->services->pluck('service_name')->join(', ');
@@ -544,7 +546,7 @@ class PatientDebtService
                 'patient_id' => $emergencyBilling->patient_id,
                 'patient_name' => $emergencyBilling->patient ? $emergencyBilling->patient->first_name . ' ' . $emergencyBilling->patient->last_name : 'N/A',
                 'patient_phone' => $emergencyBilling->patient ? ($emergencyBilling->patient->phone ?? $emergencyBilling->patient->mobile ?? 'N/A') : 'N/A',
-                'total_amount' => $totalAmount,
+                'total_amount' => $netAmount,
                 'paid_amount' => $paidAmount,
                 'balance' => max(0, $balance),
                 'payment_status' => $this->normalizePaymentStatus($emergencyBilling->payment_status),

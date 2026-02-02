@@ -8,6 +8,9 @@
             </button>
         </div>
         <div class="mb-4 bg-gray-50 p-3 rounded">
+            <div class="text-xs text-gray-600 mb-2">
+                <span class="font-semibold">Legend:</span> REV = Invoice, RCPT = Payment, DISC = Discount
+            </div>
             <div class="flex items-end gap-3 mb-3">
                 <div>
                     <label class="block text-xs font-medium text-gray-700 mb-1">From Date</label>
@@ -33,11 +36,12 @@
                 <thead class="bg-gray-50">
                     <tr>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Entry</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Patient/Customer</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Total Amount</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Discount</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Paid</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Debit</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Credit</th>
@@ -46,13 +50,14 @@
                 </thead>
                 <tbody id="accountsReceivableTableBody" class="bg-white divide-y divide-gray-200">
                     <tr>
-                        <td colspan="10" class="text-center py-4">Loading...</td>
+                        <td colspan="11" class="text-center py-4">Loading...</td>
                     </tr>
                 </tbody>
                 <tfoot class="bg-gray-50">
                     <tr>
                         <td colspan="5" class="px-6 py-3 text-right font-bold">Total:</td>
                         <td id="arTotalAmount" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
+                        <td id="arTotalDiscount" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                         <td id="arTotalPaid" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                         <td id="arTotalDebit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>
                         <td id="arTotalCredit" class="px-6 py-3 text-right font-bold font-mono">$0.00</td>

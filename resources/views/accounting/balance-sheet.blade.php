@@ -411,6 +411,7 @@ function showAccountsReceivable(asOfDate) {
     const modal = document.getElementById('accountsReceivableModal');
     const tbody = document.getElementById('accountsReceivableTableBody');
     const arTotalAmount = document.getElementById('arTotalAmount');
+    const arTotalDiscount = document.getElementById('arTotalDiscount');
     const arTotalPaid = document.getElementById('arTotalPaid');
     const arTotalBalance = document.getElementById('arTotalBalance');
     const arTotalDebit = document.getElementById('arTotalDebit');
@@ -418,7 +419,7 @@ function showAccountsReceivable(asOfDate) {
     
     console.log('showAccountsReceivable called with date:', asOfDate);
     
-    tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" class="text-center py-4">Loading...</td></tr>';
     modal.classList.remove('hidden');
     
     fetch('{{ route("accounting.accounts-receivable-details") }}', {
@@ -439,7 +440,7 @@ function showAccountsReceivable(asOfDate) {
             
             if (!data.receivables || data.receivables.length === 0) {
                 console.log('No receivables found. Total balance:', data.total_balance);
-                tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-gray-500">No outstanding receivables found</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-gray-500">No outstanding receivables found</td></tr>';
             } else {
                 console.log('Found receivables:', data.receivables.length);
                 data.receivables.forEach(item => {
@@ -456,13 +457,26 @@ function showAccountsReceivable(asOfDate) {
                     
                     const row = document.createElement('tr');
                     row.className = 'hover:bg-gray-50';
+                    const displayName = item.patient_name || item.customer_name || item.partner_name || 'N/A';
+                    const displayPhone = item.patient_phone || item.customer_phone || item.phone || 'N/A';
+                    const refText = String(item.reference || '');
+                    let entryLabel = item.type || 'Ledger';
+                    if (refText.startsWith('REV-')) {
+                        entryLabel = 'Invoice';
+                    } else if (refText.startsWith('RCPT-')) {
+                        entryLabel = 'Payment';
+                    } else if (refText.startsWith('DISC-')) {
+                        entryLabel = 'Discount';
+                    }
+
                     row.innerHTML = `
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.type}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900">${item.patient_name || item.customer_name || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.phone || 'N/A'}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${entryLabel}</td>
+                        <td class="px-6 py-4 text-sm text-gray-900">${displayName}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${displayPhone}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-purple-600">$${parseFloat(item.discount || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
@@ -474,23 +488,25 @@ function showAccountsReceivable(asOfDate) {
             
             // Use backend-calculated totals to ensure consistency with Balance Sheet
             const totalAmount = parseFloat(data.total_amount || 0);
+            const totalDiscount = parseFloat(data.total_discount || 0);
             const totalPaid = parseFloat(data.total_paid || 0);
             const totalBalance = parseFloat(data.total_balance || 0);
             const totalDebit = parseFloat(data.total_debit || 0);
             const totalCredit = parseFloat(data.total_credit || 0);
             
             arTotalAmount.textContent = '$' + totalAmount.toFixed(2);
+            arTotalDiscount.textContent = '$' + totalDiscount.toFixed(2);
             arTotalPaid.textContent = '$' + totalPaid.toFixed(2);
             arTotalBalance.textContent = '$' + totalBalance.toFixed(2);
             arTotalDebit.textContent = '$' + totalDebit.toFixed(2);
             arTotalCredit.textContent = '$' + totalCredit.toFixed(2);
         } else {
-            tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-red-500">Error loading data</td></tr>';
         }
     })
     .catch(error => {
         console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-red-500">Error loading data</td></tr>';
     });
 }
 
