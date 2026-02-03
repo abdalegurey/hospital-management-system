@@ -58,6 +58,13 @@
             <form action="{{ route('radiology.requests.store') }}" method="POST" id="radiology-request-form" onsubmit="return preventDoubleSubmit(this)">
                 @csrf
 
+                @if(!empty($returnedLabResultId))
+                    <input type="hidden" name="returned_lab_result_id" value="{{ $returnedLabResultId }}">
+                @endif
+                @if(!empty($returnedRadiologyResultId))
+                    <input type="hidden" name="returned_radiology_result_id" value="{{ $returnedRadiologyResultId }}">
+                @endif
+
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <!-- Patient Selection -->
                     <div>
@@ -103,7 +110,7 @@
                         <select name="doctor_id" id="doctor_id" class="w-full px-3 py-2 border border-gray-300 rounded-md">
                             <option value="">No Doctor Assigned</option>
                             @foreach($doctors as $doctor)
-                                <option value="{{ $doctor->id }}" @selected(old('doctor_id') == $doctor->id)>
+                                <option value="{{ $doctor->id }}" @selected(old('doctor_id', $doctorId ?? null) == $doctor->id)>
                                     Dr. {{ $doctor->first_name }} {{ $doctor->last_name }} - {{ $doctor->specialization }}
                                 </option>
                             @endforeach

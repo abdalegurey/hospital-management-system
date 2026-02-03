@@ -45,8 +45,19 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('surgeries-ordered', [App\Http\Controllers\DoctorController::class, 'surgeriesOrdered'])->name('surgeries-ordered');
         Route::get('additional-labs', [App\Http\Controllers\DoctorController::class, 'additionalLabs'])->name('additional-labs');
         Route::get('admissions-created', [App\Http\Controllers\DoctorController::class, 'admissionsCreated'])->name('admissions-created');
+        // Radiology requests created after lab results were returned
+        Route::get('radiologyrequestafterreturnlabresult', [App\Http\Controllers\DoctorController::class, 'radiologyRequestsAfterLabResult'])->name('radiology-requests-after-lab-result');
+        
+        // Returned radiology results (completed by radiologist)
         Route::get('returned-radiology-results', [App\Http\Controllers\DoctorController::class, 'returnedRadiologyResults'])->name('returned-radiology-results');
         Route::get('radiology-requests', [App\Http\Controllers\DoctorController::class, 'radiologyRequests'])->name('radiology-requests');
+        
+        // Actions after returned radiology results (sub-menu items)
+        Route::get('additional-labs-after-radiology', [App\Http\Controllers\DoctorController::class, 'additionalLabsAfterRadiology'])->name('additional-labs-after-radiology');
+        Route::get('surgeries-after-radiology', [App\Http\Controllers\DoctorController::class, 'surgeriesAfterRadiology'])->name('surgeries-after-radiology');
+        Route::get('admissions-after-radiology', [App\Http\Controllers\DoctorController::class, 'admissionsAfterRadiology'])->name('admissions-after-radiology');
+        Route::get('prescriptions-after-radiology', [App\Http\Controllers\DoctorController::class, 'prescriptionsAfterRadiology'])->name('prescriptions-after-radiology');
+        Route::get('new-radiology-after-radiology', [App\Http\Controllers\DoctorController::class, 'newRadiologyAfterRadiology'])->name('new-radiology-after-radiology');
         
         // API Routes for JSON responses
         Route::get('api/returned-labs', [App\Http\Controllers\DoctorController::class, 'returnedLabsApi'])->name('api.returned-labs');
@@ -165,6 +176,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('requests/{radiologyRequest}/pdf', [App\Http\Controllers\RadiologyRequestController::class, 'generatePdf'])->name('requests.pdf');
         Route::get('requests/{radiologyRequest}/doctor-pdf', [App\Http\Controllers\RadiologyRequestController::class, 'generateDoctorPdf'])->name('requests.doctor-pdf');
         Route::get('requests/{radiologyRequest}/result-pdf', [App\Http\Controllers\RadiologyRequestController::class, 'generateResultPdf'])->name('requests.result-pdf');
+        Route::get('images/{radiologyImage}', [App\Http\Controllers\RadiologyRequestController::class, 'serveImage'])->name('images.serve');
         
         // Radiology Results Routes
         Route::get('requests/{radiologyRequest}/results/create', [App\Http\Controllers\RadiologyResultController::class, 'create'])->name('results.create');

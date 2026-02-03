@@ -73,7 +73,9 @@ class SurgeryController extends Controller
         // Get appointment_id from URL parameter FIRST
         $appointmentIdFromUrl = $request->get('appointment_id');
         $returnedLabResultId = $request->get('returned_lab_result_id');
+        $returnedRadiologyResultId = $request->get('returned_radiology_result_id');
 
+        // If no appointment_id in URL, try to get it from returned lab result
         if (!$appointmentIdFromUrl && $returnedLabResultId) {
             $returnedLabRequest = \App\Models\LabRequest::find($returnedLabResultId);
             if ($returnedLabRequest && $returnedLabRequest->appointment_id) {
@@ -84,6 +86,21 @@ class SurgeryController extends Controller
                 }
                 if (!$request->get('doctor_id') && $returnedLabRequest->doctor_id) {
                     $request->merge(['doctor_id' => $returnedLabRequest->doctor_id]);
+                }
+            }
+        }
+
+        // If no appointment_id yet, try to get it from returned radiology result
+        if (!$appointmentIdFromUrl && $returnedRadiologyResultId) {
+            $returnedRadiologyResult = \App\Models\RadiologyResult::with('request')->find($returnedRadiologyResultId);
+            if ($returnedRadiologyResult && $returnedRadiologyResult->request && $returnedRadiologyResult->request->appointment_id) {
+                $appointmentIdFromUrl = $returnedRadiologyResult->request->appointment_id;
+                $request->merge(['appointment_id' => $appointmentIdFromUrl]);
+                if (!$request->get('patient_id')) {
+                    $request->merge(['patient_id' => $returnedRadiologyResult->request->patient_id]);
+                }
+                if (!$request->get('doctor_id') && $returnedRadiologyResult->request->doctor_id) {
+                    $request->merge(['doctor_id' => $returnedRadiologyResult->request->doctor_id]);
                 }
             }
         }
@@ -119,6 +136,7 @@ class SurgeryController extends Controller
             'doctor_id' => $request->get('doctor_id'),
             'appointment_id' => $appointmentIdFromUrl,
             'returned_lab_result_id' => $returnedLabResultId,
+            'returned_radiology_result_id' => $request->get('returned_radiology_result_id'), // For surgeries from radiology results
         ];
 
         return view('surgeries.create', compact('patients', 'doctors', 'appointments', 'prefill'));
@@ -137,6 +155,7 @@ class SurgeryController extends Controller
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
             'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
+            'returned_radiology_result_id' => 'nullable|exists:radiology_results,id', // For surgeries from radiology results
             'surgery_type' => 'required|string|max:255',
             'surgery_description' => 'nullable|string',
             'description' => 'nullable|string', // Keep for backward compatibility
@@ -184,6 +203,16 @@ class SurgeryController extends Controller
             }
         } else {
             $validated['appointment_id'] = null;
+        }
+
+        // Handle returned_radiology_result_id if provided (MANDATORY when from radiology result)
+        if ($request->filled('returned_radiology_result_id')) {
+            $validated['returned_radiology_result_id'] = $request->get('returned_radiology_result_id');
+            // Validate that the radiology result exists
+            $radiologyResult = \App\Models\RadiologyResult::find($validated['returned_radiology_result_id']);
+            if (!$radiologyResult) {
+                return back()->withErrors(['returned_radiology_result_id' => 'Invalid radiology result ID.'])->withInput();
+            }
         }
 
         $surgery = Surgery::create($validated);

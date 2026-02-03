@@ -75,6 +75,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Scheduled Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Follow Up</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -160,6 +161,20 @@
                                     {{ $paymentLabel }}
                                 </span>
                             </td>
+                            <td class="px-6 py-4">
+                                @if($surgery->followUp)
+                                    <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                        <i class="fas fa-calendar-check mr-1"></i>Follow Up
+                                    </span>
+                                    @if($surgery->followUp->follow_up_date)
+                                        <div class="text-xs text-gray-500 mt-1">
+                                            {{ $surgery->followUp->follow_up_date->format('M d, Y') }}
+                                        </div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-500 text-sm">No Follow Up</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 text-center">
                                 <div class="inline-flex gap-2">
                                     <a href="{{ route('surgeries.edit', $surgery) }}"
@@ -188,7 +203,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="7" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="8" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-procedures text-4xl mb-2 text-gray-400"></i>
                                 <div>No surgeries found</div>
                             </td>

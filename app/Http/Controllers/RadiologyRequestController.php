@@ -33,12 +33,17 @@ class RadiologyRequestController extends Controller
         if ($user->role === 'Doctor') {
             $query->where('doctor_id', $user->doctor->id ?? 0);
         } elseif ($user->role === 'Radiologist') {
-            // CRITICAL: Radiologist can ONLY see APPROVED requests (approved = true AND status = 'Approved')
-            // Payment status MUST be Paid or Partial (NOT Unpaid)
-            $query->where('approved', true)
-                  ->where('status', 'Approved') // Must be Approved status
-                  ->whereIn('payment_status', ['Paid', 'Partial']) // Only Paid and Partial (NOT Unpaid)
-                  ->whereDoesntHave('result'); // Only requests without results yet
+            // CRITICAL: Radiologist can see APPROVED requests (approved = true AND status = 'Approved')
+            // OR requests with payment_status = Paid or Partial (regardless of approval)
+            // Only show requests without results yet
+            $query->where(function($q) {
+                // Approved requests (approved = true AND status = 'Approved') - regardless of payment
+                $q->where('approved', true)
+                  ->where('status', 'Approved')
+                  // OR Paid/Partial requests (regardless of approval)
+                  ->orWhereIn('payment_status', ['Paid', 'Partial']);
+            })
+            ->whereDoesntHave('result'); // Only requests without results yet
         } elseif ($user->role === 'Receptionist') {
             // Receptionist sees Unpaid, Partial, Pending Payment requests
             // AND also shows Approved requests (approved = true)
@@ -273,6 +278,9 @@ class RadiologyRequestController extends Controller
             'appointments' => $appointments,
             'selectedPatientId' => $patientId,
             'selectedAppointmentId' => $appointmentId,
+            'returnedLabResultId' => $request->get('returned_lab_result_id'),
+            'returnedRadiologyResultId' => $request->get('returned_radiology_result_id'), // For new radiology requests from radiology results
+            'doctorId' => $request->get('doctor_id'),
         ]);
     }
 
@@ -312,6 +320,7 @@ class RadiologyRequestController extends Controller
             'follow_up_days' => 'nullable|integer|min:1|max:365',
             'follow_up_instructions' => 'nullable|string|max:1000',
             'discount' => 'nullable|numeric|min:0',
+            'returned_radiology_result_id' => 'nullable|exists:radiology_results,id',
         ]);
         
         // Get selected test IDs (support both single and multi-test)
@@ -363,11 +372,11 @@ class RadiologyRequestController extends Controller
         }
 
         // Handle returned_radiology_result_id if provided (for additional radiology requests)
-        if ($request->has('returned_radiology_result_id')) {
+        if ($request->filled('returned_radiology_result_id')) {
             $validated['returned_radiology_result_id'] = $request->get('returned_radiology_result_id');
         }
         // Handle returned_lab_result_id if provided (for radiology requests created from lab results)
-        if ($request->has('returned_lab_result_id') && \Illuminate\Support\Facades\Schema::hasColumn('radiology_requests', 'returned_lab_result_id')) {
+        if ($request->filled('returned_lab_result_id') && \Illuminate\Support\Facades\Schema::hasColumn('radiology_requests', 'returned_lab_result_id')) {
             $validated['returned_lab_result_id'] = $request->get('returned_lab_result_id');
         }
 
@@ -420,8 +429,14 @@ class RadiologyRequestController extends Controller
                 'is_stat' => $validated['is_stat'] ?? false,
             ];
 
+            // Add returned_lab_result_id if column exists
             if (\Illuminate\Support\Facades\Schema::hasColumn('radiology_requests', 'returned_lab_result_id')) {
                 $radiologyData['returned_lab_result_id'] = $validated['returned_lab_result_id'] ?? null;
+            }
+            
+            // Add returned_radiology_result_id if column exists
+            if (\Illuminate\Support\Facades\Schema::hasColumn('radiology_requests', 'returned_radiology_result_id')) {
+                $radiologyData['returned_radiology_result_id'] = $validated['returned_radiology_result_id'] ?? null;
             }
 
             $radiologyRequest = RadiologyRequest::create($radiologyData);
@@ -514,6 +529,7 @@ class RadiologyRequestController extends Controller
             'result.radiologist',
             'result.equipment',
             'result.technician',
+            'result.images', // Load radiology images
             'cancelledBy',
             'financialTransactions.account', // Load payment history
             'financialAccount'
@@ -712,9 +728,16 @@ class RadiologyRequestController extends Controller
     /**
      * Remove the specified radiology request.
      */
-    public function destroy(RadiologyRequest $radiologyRequest)
+    public function destroy(RadiologyRequest $radiologyRequest, Request $request)
     {
         $radiologyRequest->delete();
+
+        // Check if redirect_to is provided in the request
+        $redirectTo = $request->input('redirect_to');
+        if ($redirectTo) {
+            return redirect($redirectTo)
+                ->with('success', '✅ Radiology request deleted successfully!');
+        }
 
         return redirect()->route('radiology.requests.index')
             ->with('success', '✅ Radiology request deleted successfully!');
@@ -1425,6 +1448,30 @@ class RadiologyRequestController extends Controller
 
         return redirect()->back()
             ->with('success', 'Radiology request has been approved and is now available for Radiologist to process.');
+    }
+
+    /**
+     * Serve radiology image file (works even without storage symlink)
+     */
+    public function serveImage($radiologyImage)
+    {
+        $image = \App\Models\RadiologyImage::findOrFail($radiologyImage);
+        
+        // Check if file exists
+        if (!\Illuminate\Support\Facades\Storage::disk('public')->exists($image->image_path)) {
+            abort(404, 'Image file not found.');
+        }
+        
+        // Get file path
+        $filePath = \Illuminate\Support\Facades\Storage::disk('public')->path($image->image_path);
+        
+        // Determine content type
+        $contentType = $image->file_type ?? mime_content_type($filePath);
+        
+        // Return file response
+        return response()->file($filePath, [
+            'Content-Type' => $contentType,
+        ]);
     }
 }
 

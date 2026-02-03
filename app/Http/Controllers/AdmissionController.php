@@ -118,6 +118,7 @@ class AdmissionController extends Controller
             'doctor_id' => $request->get('doctor_id'),
             'appointment_id' => $appointmentIdFromUrl,
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
+            'returned_radiology_result_id' => $request->get('returned_radiology_result_id'), // For admissions from radiology results
         ];
 
         return view('admissions.create', compact('patients', 'doctors', 'wards', 'equipmentList', 'appointments', 'prefill'));
@@ -196,6 +197,16 @@ class AdmissionController extends Controller
         $validated['admitted_by'] = Auth::id();
         
         // Get ward to access price per day and check capacity
+        // Handle returned_radiology_result_id if provided (MANDATORY when from radiology result)
+        if ($request->filled('returned_radiology_result_id')) {
+            $validated['returned_radiology_result_id'] = $request->get('returned_radiology_result_id');
+            // Validate that the radiology result exists
+            $radiologyResult = \App\Models\RadiologyResult::find($validated['returned_radiology_result_id']);
+            if (!$radiologyResult) {
+                return back()->withErrors(['returned_radiology_result_id' => 'Invalid radiology result ID.'])->withInput();
+            }
+        }
+
         $ward = Ward::findOrFail($validated['ward_id']);
         if (!$ward->hasAvailableBeds()) {
             return back()->withErrors(['ward_id' => 'Ward is full. No available beds.'])->withInput();

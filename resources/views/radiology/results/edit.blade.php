@@ -184,11 +184,12 @@
                     <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
                         @foreach($radiologyResult->images as $image)
                         <div class="border rounded-lg p-2">
-                            <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($image->image_path) }}" target="_blank" class="block">
-                                @php
-                                    $imageUrl = \Illuminate\Support\Facades\Storage::disk('public')->url($image->image_path);
-                                    $isPdf = pathinfo($image->original_filename, PATHINFO_EXTENSION) === 'pdf';
-                                @endphp
+                            @php
+                                // Use route to serve image (works without storage symlink)
+                                $imageUrl = route('radiology.images.serve', $image->id);
+                                $isPdf = pathinfo($image->original_filename, PATHINFO_EXTENSION) === 'pdf';
+                            @endphp
+                            <a href="{{ $imageUrl }}" target="_blank" class="block">
                                 @if($isPdf)
                                     <div class="w-full h-32 bg-red-100 flex items-center justify-center rounded">
                                         <i class="fas fa-file-pdf text-4xl text-red-600"></i>

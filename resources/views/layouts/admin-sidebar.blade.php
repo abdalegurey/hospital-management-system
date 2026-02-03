@@ -527,26 +527,23 @@
           </a>
         </li>
 
-        <!-- Returned Radiology Results -->
+        <!-- Radiology Requests After Lab Result -->
         <li class="relative">
-          <a href="{{ route('doctor.returned-radiology-results') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+          <a href="{{ route('doctor.radiology-requests-after-lab-result') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-x-ray text-xl mr-4"></i>
-            <span>Returned Radiology Results</span>
+            <span>radiologyrequestafterreturnlabresult</span>
             @php
-              $unservedRadiologyCount = \App\Models\RadiologyResult::whereHas('request', function($q) {
-                  $q->where('doctor_id', auth()->user()->doctor->id ?? 0);
-              })
-              ->where('report_status', 'Final')
-              ->whereDoesntHave('prescriptions')
-              ->whereDoesntHave('surgeries')
-              ->whereDoesntHave('admissions')
-              ->whereDoesntHave('additionalLabRequests')
-              ->whereDoesntHave('additionalRadiologyRequests')
-              ->count();
+              // Count radiology requests created after lab results
+              $radiologyRequestsAfterLabCount = \App\Models\RadiologyRequest::where('doctor_id', auth()->user()->doctor->id ?? 0)
+                  ->whereNotNull('returned_lab_result_id')
+                  ->whereHas('returnedLabResult', function ($q) {
+                      $q->where('lab_status', 'processed');
+                  })
+                  ->count();
             @endphp
-            @if($unservedRadiologyCount > 0)
-              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
-                {{ $unservedRadiologyCount }}
+            @if($radiologyRequestsAfterLabCount > 0)
+              <span class="ml-auto bg-blue-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+                {{ $radiologyRequestsAfterLabCount }}
               </span>
             @endif
           </a>
@@ -593,10 +590,11 @@
             <i class="fas fa-x-ray text-xl mr-4"></i>
             <span>Returned Radiology Results</span>
             @php
-              $unservedRadiologyCount = \App\Models\RadiologyResult::whereHas('request', function($q) {
+              // Count only unserved returned radiology results (Final and Preliminary) for this doctor
+              $returnedRadiologyCount = \App\Models\RadiologyResult::whereHas('request', function($q) {
                   $q->where('doctor_id', auth()->user()->doctor->id ?? 0);
               })
-              ->where('report_status', 'Final')
+              ->whereIn('report_status', ['Final', 'Preliminary'])
               ->whereDoesntHave('prescriptions')
               ->whereDoesntHave('surgeries')
               ->whereDoesntHave('admissions')
@@ -604,12 +602,50 @@
               ->whereDoesntHave('additionalRadiologyRequests')
               ->count();
             @endphp
-            @if($unservedRadiologyCount > 0)
-              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
-                {{ $unservedRadiologyCount }}
+            @if($returnedRadiologyCount > 0)
+              <span class="ml-auto bg-blue-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center" title="Total returned radiology results">
+                {{ $returnedRadiologyCount }}
               </span>
             @endif
           </a>
+          <!-- Sub-menu items for actions after returned radiology -->
+          <ul class="ml-8 mt-2 space-y-1">
+            <!-- Additional Lab Request (after returned radiology) -->
+            <li>
+              <a href="{{ route('doctor.additional-labs-after-radiology') }}" class="flex items-center py-2 pl-4 text-xs text-gray-400 hover:text-white transition">
+                <span class="w-2 h-2 bg-green-500 rounded-full mr-2"></span>
+                Additional Lab Request
+              </a>
+            </li>
+            <!-- Surgery (after returned radiology) -->
+            <li>
+              <a href="{{ route('doctor.surgeries-after-radiology') }}" class="flex items-center py-2 pl-4 text-xs text-gray-400 hover:text-white transition">
+                <span class="w-2 h-2 bg-red-500 rounded-full mr-2"></span>
+                Surgery
+              </a>
+            </li>
+            <!-- Admission (after returned radiology) -->
+            <li>
+              <a href="{{ route('doctor.admissions-after-radiology') }}" class="flex items-center py-2 pl-4 text-xs text-gray-400 hover:text-white transition">
+                <span class="w-2 h-2 bg-orange-500 rounded-full mr-2"></span>
+                Admission
+              </a>
+            </li>
+            <!-- Prescription (after returned radiology) -->
+            <li>
+              <a href="{{ route('doctor.prescriptions-after-radiology') }}" class="flex items-center py-2 pl-4 text-xs text-gray-400 hover:text-white transition">
+                <span class="w-2 h-2 bg-purple-500 rounded-full mr-2"></span>
+                Prescription
+              </a>
+            </li>
+            <!-- New Radiology Request (after returned radiology) -->
+            <li>
+              <a href="{{ route('doctor.new-radiology-after-radiology') }}" class="flex items-center py-2 pl-4 text-xs text-gray-400 hover:text-white transition">
+                <span class="w-2 h-2 bg-teal-500 rounded-full mr-2"></span>
+                New Radiology Request
+              </a>
+            </li>
+          </ul>
         </li>
       @endif
 

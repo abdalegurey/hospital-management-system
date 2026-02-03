@@ -142,15 +142,14 @@
                                         <i class="fas fa-eye mr-1"></i>View
                                     </a>
                                     @if(in_array(auth()->user()->role, ['Radiologist', 'Admin']))
-                                        @if(auth()->user()->role === 'Admin' || (auth()->user()->role === 'Radiologist' && auth()->user()->doctor && $result->radiologist_id == auth()->user()->doctor->id))
+                                        {{-- Admin can edit any result, Radiologist can edit their own results (already filtered in controller) --}}
                                         <a href="{{ route('radiology.results.edit', $result) }}" 
                                            class="px-3 py-1 bg-green-600 text-white text-xs font-medium rounded hover:bg-green-700 transition" 
                                            title="Edit Result">
                                             <i class="fas fa-edit mr-1"></i>Edit
                                         </a>
-                                        @endif
                                     @endif
-                                    @if($result->report_status === 'Final')
+                                    @if(in_array($result->report_status, ['Final', 'Preliminary']))
                                     <a href="{{ route('radiology.requests.result-pdf', ['radiologyRequest' => $result->request->id]) }}" 
                                        target="_blank"
                                        class="px-3 py-1 bg-red-600 text-white text-xs font-medium rounded hover:bg-red-700 transition" 

@@ -202,6 +202,11 @@ class RadiologyRequest extends Model
         return $this->belongsTo(RadiologyResult::class, 'returned_radiology_result_id');
     }
 
+    public function returnedLabResult()
+    {
+        return $this->belongsTo(LabRequest::class, 'returned_lab_result_id');
+    }
+
     public function additionalRadiologyRequests()
     {
         return $this->hasMany(RadiologyRequest::class, 'returned_radiology_result_id');

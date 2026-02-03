@@ -198,6 +198,7 @@ class LabRequestController extends Controller
             'patient_id' => $request->get('patient_id'),
             'appointment_id' => $appointmentIdFromUrl,
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
+            'returned_radiology_result_id' => $request->get('returned_radiology_result_id'), // For lab requests from radiology results
         ];
 
         return view('lab-requests.create', [
@@ -229,6 +230,7 @@ class LabRequestController extends Controller
             'appointment_id' => ($isDoctor ? 'required' : 'nullable') . '|exists:appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
+            'returned_radiology_result_id' => 'nullable|exists:radiology_results,id', // For lab requests from radiology results
             'selected_tests' => 'nullable|array',
             'selected_tests.*' => 'exists:lab_tests_management,id',
             'custom_test_name' => 'nullable|string|max:255',
@@ -250,6 +252,15 @@ class LabRequestController extends Controller
         $validated = $request->validate($rules);
         if (!isset($validated['returned_lab_result_id']) && $request->filled('returned_lab_result_id')) {
             $validated['returned_lab_result_id'] = $request->get('returned_lab_result_id');
+        }
+        // Handle returned_radiology_result_id (MANDATORY when coming from radiology result)
+        if ($request->filled('returned_radiology_result_id')) {
+            $validated['returned_radiology_result_id'] = $request->get('returned_radiology_result_id');
+            // Validate that the radiology result exists
+            $radiologyResult = \App\Models\RadiologyResult::find($validated['returned_radiology_result_id']);
+            if (!$radiologyResult) {
+                return back()->withErrors(['returned_radiology_result_id' => 'Invalid radiology result ID.'])->withInput();
+            }
         }
 
         // CRITICAL FIX: Laravel validation with 'nullable' removes empty strings from $validated
@@ -449,6 +460,8 @@ class LabRequestController extends Controller
                 'created_by' => $user->id,
                 'returned_lab_result_id' => $request->input('returned_lab_result_id')
                     ?? ($validated['returned_lab_result_id'] ?? null),
+                'returned_radiology_result_id' => $request->input('returned_radiology_result_id')
+                    ?? ($validated['returned_radiology_result_id'] ?? null), // MANDATORY when from radiology result
                 'selected_tests' => $selectedIds,
                 'custom_test_name' => $customTestName,
                 'total_amount' => $totalAmount,
@@ -1221,13 +1234,20 @@ class LabRequestController extends Controller
     /**
      * Delete lab request (doctor only)
      */
-    public function destroy(LabRequest $labRequest)
+    public function destroy(LabRequest $labRequest, Request $request)
     {
         // Use policy authorization
         $this->authorize('delete', $labRequest);
 
         $requestId = $labRequest->id;
         $labRequest->delete();
+
+        // Check if redirect_to is provided in the request
+        $redirectTo = $request->input('redirect_to');
+        if ($redirectTo) {
+            return redirect($redirectTo)
+                ->with('success', "✅ Lab request #{$requestId} has been deleted successfully!");
+        }
 
         return redirect()->route('lab-requests.my-requests')
             ->with('success', "✅ Lab request #{$requestId} has been deleted successfully!");

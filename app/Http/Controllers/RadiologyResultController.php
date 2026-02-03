@@ -28,9 +28,14 @@ class RadiologyResultController extends Controller
             abort(403, 'Only Radiologists can enter radiology results.');
         }
 
-        // Check if payment is completed (Paid or Partial)
-        if (!in_array($radiologyRequest->payment_status, ['Paid', 'Partial'])) {
-            return back()->with('error', 'This request is not ready for result entry. Payment must be completed (Paid or Partial).');
+        // Check if payment is completed (Paid or Partial) OR if request is approved
+        $isPaid = in_array($radiologyRequest->payment_status, ['Paid', 'Partial']);
+        $isApproved = $radiologyRequest->approved === true 
+                   || $radiologyRequest->approval_status === 'Approved' 
+                   || $radiologyRequest->status === 'Approved';
+        
+        if (!$isPaid && !$isApproved) {
+            return back()->with('error', 'This request is not ready for result entry. Payment must be completed (Paid or Partial) or the request must be approved.');
         }
 
         // Check if result already exists
@@ -56,9 +61,14 @@ class RadiologyResultController extends Controller
             abort(403, 'Only Radiologists can submit radiology results.');
         }
 
-        // Check if payment is completed
-        if (!in_array($radiologyRequest->payment_status, ['Paid', 'Partial'])) {
-            return back()->with('error', 'Payment must be completed before submitting results.');
+        // Check if payment is completed (Paid or Partial) OR if request is approved
+        $isPaid = in_array($radiologyRequest->payment_status, ['Paid', 'Partial']);
+        $isApproved = $radiologyRequest->approved === true 
+                   || $radiologyRequest->approval_status === 'Approved' 
+                   || $radiologyRequest->status === 'Approved';
+        
+        if (!$isPaid && !$isApproved) {
+            return back()->with('error', 'Payment must be completed (Paid or Partial) or the request must be approved before submitting results.');
         }
 
         // Check if result already exists

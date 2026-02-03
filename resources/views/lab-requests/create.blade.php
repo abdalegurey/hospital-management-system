@@ -42,6 +42,9 @@
             @if(!empty($prefill['returned_lab_result_id']))
                 <input type="hidden" name="returned_lab_result_id" value="{{ $prefill['returned_lab_result_id'] }}">
             @endif
+            @if(!empty($prefill['returned_radiology_result_id']))
+                <input type="hidden" name="returned_radiology_result_id" value="{{ $prefill['returned_radiology_result_id'] }}">
+            @endif
             
             {{-- Ensure appointment_id is always submitted if present in URL or prefill --}}
             @php

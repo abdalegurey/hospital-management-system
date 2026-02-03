@@ -6,7 +6,7 @@
         <div class="flex items-center justify-between mb-6">
             <div>
                 <h1 class="text-3xl font-bold text-gray-900">Returned Radiology Results</h1>
-                <p class="text-gray-600 mt-1">View all completed radiology results for your patients</p>
+                <p class="text-gray-600 mt-1">View all completed radiology results returned by radiologists for your patients</p>
             </div>
             <div>
                 <a href="{{ route('dashboard') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
@@ -94,6 +94,8 @@
                                 <div class="text-sm font-medium text-gray-900">
                                     @if($result->request && $result->request->radiologyTest)
                                         {{ $result->request->radiologyTest->test_name ?? $result->request->radiologyTest->name ?? 'N/A' }}
+                                    @elseif($result->radiologyTest)
+                                        {{ $result->radiologyTest->test_name ?? $result->radiologyTest->name ?? 'N/A' }}
                                     @else
                                         N/A
                                     @endif
@@ -103,11 +105,6 @@
                                         <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded">
                                             {{ $result->request->radiologyTest->department->name }}
                                         </span>
-                                    </div>
-                                @endif
-                                @if($result->request && $result->request->radiologyTest && $result->request->radiologyTest->code)
-                                    <div class="text-xs text-gray-400 mt-1">
-                                        Code: {{ $result->request->radiologyTest->code }}
                                     </div>
                                 @endif
                                 {{-- Show report status badge --}}
@@ -192,7 +189,16 @@
                                 <td colspan="7" class="px-6 py-8 text-center text-gray-500">
                                     <i class="fas fa-x-ray text-4xl mb-3 block opacity-50"></i>
                                     <p class="text-lg font-semibold">No radiology results found</p>
-                                    <p class="text-sm mt-2">No completed radiology results are available for your patients yet.</p>
+                                    <p class="text-sm mt-2">No completed radiology results (Final or Preliminary status) are available for your patients yet.</p>
+                                    @if(isset($allResultsCount) && $allResultsCount > 0)
+                                        <p class="text-xs mt-2 text-orange-600">
+                                            <i class="fas fa-info-circle mr-1"></i>
+                                            You have {{ $allResultsCount }} total radiology result(s), but none with Final or Preliminary status.
+                                            Results with Draft status are not shown here.
+                                        </p>
+                                    @else
+                                        <p class="text-xs mt-2 text-gray-400">Note: Only results with Final or Preliminary status are shown here. Draft results are not included.</p>
+                                    @endif
                                 </td>
                             </tr>
                         @endforelse
@@ -210,4 +216,3 @@
     </div>
 </div>
 @endsection
-

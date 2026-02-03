@@ -63,6 +63,7 @@ class PrescriptionController extends Controller
             'patient_id' => $request->get('patient_id'),
             'doctor_id' => $request->get('doctor_id'),
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
+            'returned_radiology_result_id' => $request->get('returned_radiology_result_id'), // For prescriptions from radiology results
         ];
 
         return view('prescriptions.create', compact('patients', 'doctors', 'medicines', 'typeOfMedicines', 'prefill'));
@@ -78,6 +79,7 @@ class PrescriptionController extends Controller
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
             'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
+            'returned_radiology_result_id' => 'nullable|exists:radiology_results,id', // For prescriptions from radiology results
             'diagnosis' => 'required|string|max:500',
             'notes' => 'nullable|string',
             'medicines' => 'required|array|min:1',
@@ -105,11 +107,22 @@ class PrescriptionController extends Controller
             ];
         }, $validated['medicines']);
 
+        // Handle returned_radiology_result_id if provided (MANDATORY when from radiology result)
+        if ($request->filled('returned_radiology_result_id')) {
+            $validated['returned_radiology_result_id'] = $request->get('returned_radiology_result_id');
+            // Validate that the radiology result exists
+            $radiologyResult = \App\Models\RadiologyResult::find($validated['returned_radiology_result_id']);
+            if (!$radiologyResult) {
+                return back()->withErrors(['returned_radiology_result_id' => 'Invalid radiology result ID.'])->withInput();
+            }
+        }
+
         $prescription = Prescription::create([
             'appointment_id' => $validated['appointment_id'] ?? null,
             'patient_id' => $validated['patient_id'],
             'doctor_id' => $validated['doctor_id'],
             'returned_lab_result_id' => $validated['returned_lab_result_id'] ?? null,
+            'returned_radiology_result_id' => $validated['returned_radiology_result_id'] ?? null, // MANDATORY when from radiology result
             'diagnosis' => $validated['diagnosis'],
             'medicines_data' => $medicinesData,
             'notes' => $validated['notes'],

@@ -70,6 +70,9 @@
                 @if(!empty($prefill['returned_lab_result_id']))
                     <input type="hidden" name="returned_lab_result_id" value="{{ $prefill['returned_lab_result_id'] }}">
                 @endif
+                @if(!empty($prefill['returned_radiology_result_id']))
+                    <input type="hidden" name="returned_radiology_result_id" value="{{ $prefill['returned_radiology_result_id'] }}">
+                @endif
 
                 {{-- Ensure appointment_id is always submitted if present in URL or prefill --}}
                 @php
@@ -288,6 +291,25 @@ document.addEventListener('DOMContentLoaded', function() {
     const appointmentSelect = document.getElementById('appointment_id');
     const patientSelect = document.getElementById('patient_id');
     const doctorSelect = document.getElementById('doctor_id');
+    
+    // Auto-fill patient and doctor when page loads if appointment is pre-selected
+    if (appointmentSelect && patientSelect && doctorSelect) {
+        // Check if appointment is already selected (from URL or prefill)
+        const selectedAppointmentId = appointmentSelect.value;
+        if (selectedAppointmentId) {
+            const selectedOption = appointmentSelect.options[appointmentSelect.selectedIndex];
+            if (selectedOption) {
+                const patientId = selectedOption.getAttribute('data-patient-id');
+                const doctorId = selectedOption.getAttribute('data-doctor-id');
+                if (patientId && patientSelect.value !== patientId) {
+                    patientSelect.value = patientId;
+                }
+                if (doctorId && doctorSelect.value !== doctorId) {
+                    doctorSelect.value = doctorId;
+                }
+            }
+        }
+    }
     
     // Auto-fill patient and doctor when appointment is selected
     if (appointmentSelect && patientSelect && doctorSelect) {

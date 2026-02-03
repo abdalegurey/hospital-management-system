@@ -346,6 +346,7 @@
         </div>
 
         <!-- Payment Information Card -->
+        @if(auth()->user()->role !== 'Radiologist')
         <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
             <h2 class="text-xl font-bold mb-4 text-green-600 flex items-center">
                 <i class="fas fa-dollar-sign mr-2"></i>Payment Information
@@ -583,6 +584,7 @@
                 @endif
             </div>
         </div>
+        @endif
 
         <!-- Radiology Results Section -->
         @if($request->result)
@@ -592,10 +594,19 @@
                     <i class="fas fa-file-medical mr-2"></i>Radiology Results
                 </h2>
                 <div class="flex items-center gap-3">
-                    <span class="px-3 py-1 rounded-full text-sm font-bold bg-green-100 text-green-800">
-                        {{ $request->result->report_status ?? 'Completed' }}
+                    @php
+                        $status = $request->result->report_status ?? 'Draft';
+                        $statusClass = match($status) {
+                            'Final' => 'bg-green-100 text-green-800',
+                            'Preliminary' => 'bg-orange-100 text-orange-800',
+                            'Draft' => 'bg-gray-100 text-gray-800',
+                            default => 'bg-blue-100 text-blue-800',
+                        };
+                    @endphp
+                    <span class="px-3 py-1 rounded-full text-sm font-bold {{ $statusClass }}">
+                        {{ $status }}
                     </span>
-                    @if($request && isset($request->id))
+                    @if($request && isset($request->id) && in_array($status, ['Final', 'Preliminary']))
                     <a href="{{ route('radiology.requests.result-pdf', ['radiologyRequest' => $request->id]) }}" target="_blank"
                        class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 font-medium shadow">
                         <i class="fas fa-file-pdf mr-2"></i>Print Result PDF
@@ -604,23 +615,27 @@
                 </div>
             </div>
 
-            @if($request->result->findings)
             <div class="mb-4">
                 <p class="text-sm font-semibold text-gray-700 mb-2">Findings</p>
                 <div class="bg-gray-50 p-4 rounded-lg">
-                    <p class="text-gray-800 whitespace-pre-wrap">{{ $request->result->findings }}</p>
+                    @if($request->result->findings)
+                        <p class="text-gray-800 whitespace-pre-wrap">{{ $request->result->findings }}</p>
+                    @else
+                        <p class="text-gray-400 italic">No findings entered yet.</p>
+                    @endif
                 </div>
             </div>
-            @endif
 
-            @if($request->result->impression)
             <div class="mb-4">
                 <p class="text-sm font-semibold text-gray-700 mb-2">Impression</p>
                 <div class="bg-blue-50 p-4 rounded-lg">
-                    <p class="text-gray-800 whitespace-pre-wrap">{{ $request->result->impression }}</p>
+                    @if($request->result->impression)
+                        <p class="text-gray-800 whitespace-pre-wrap">{{ $request->result->impression }}</p>
+                    @else
+                        <p class="text-gray-400 italic">No impression entered yet.</p>
+                    @endif
                 </div>
             </div>
-            @endif
 
             @if($request->result->recommendation)
             <div class="mb-4">
@@ -673,22 +688,56 @@
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
                     @foreach($request->result->images as $image)
                     <div class="border rounded-lg overflow-hidden shadow hover:shadow-md transition">
-                        <a href="{{ asset('storage/' . $image->file_path) }}" target="_blank">
-                            <img src="{{ asset('storage/' . $image->file_path) }}" 
-                                 alt="Radiology Image" 
-                                 class="w-full h-32 object-cover">
+                        @php
+                            // Use route to serve image (works without storage symlink)
+                            $imageUrl = route('radiology.images.serve', $image->id);
+                            
+                            $isPdf = pathinfo($image->original_filename ?? '', PATHINFO_EXTENSION) === 'pdf';
+                        @endphp
+                        <a href="{{ $imageUrl }}" target="_blank" class="block">
+                            @if($isPdf)
+                                <div class="w-full h-32 bg-red-100 flex items-center justify-center">
+                                    <i class="fas fa-file-pdf text-4xl text-red-600"></i>
+                                </div>
+                            @else
+                                <img src="{{ $imageUrl }}" 
+                                     alt="{{ $image->original_filename ?? 'Radiology Image' }}" 
+                                     class="w-full h-32 object-cover"
+                                     onerror="this.src='data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'100\' height=\'100\'%3E%3Crect fill=\'%23ddd\' width=\'100\' height=\'100\'/%3E%3Ctext x=\'50%25\' y=\'50%25\' text-anchor=\'middle\' dy=\'.3em\' fill=\'%23999\'%3EImage%3C/text%3E%3C/svg%3E'">
+                            @endif
                         </a>
-                        <p class="text-xs text-center py-2 bg-gray-100">{{ $image->file_name ?? 'Image' }}</p>
+                        <p class="text-xs text-center py-2 bg-gray-100 truncate px-2">{{ $image->original_filename ?? 'Image' }}</p>
                     </div>
                     @endforeach
                 </div>
             </div>
+            @elseif($request->result)
+            <!-- Show placeholder when result exists but no images -->
+            <div class="mt-6 pt-6 border-t border-gray-200">
+                <p class="text-sm font-semibold text-gray-700 mb-4">Radiology Images</p>
+                <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+                    <p class="text-sm text-yellow-800">
+                        <i class="fas fa-info-circle mr-2"></i>No images have been uploaded for this radiology result yet.
+                    </p>
+                </div>
+            </div>
             @endif
 
+        @else
+        <!-- No Results Message - Only show if result doesn't exist -->
+        <div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-6 rounded-lg mb-6">
+            <div class="flex items-center">
+                <i class="fas fa-clock text-2xl mr-3"></i>
+                <div>
+                    <h2 class="font-bold text-xl">Radiology Result Not Available Yet</h2>
+                    <p class="text-sm mt-1">The radiologist is still processing the results for this request. Please check back later.</p>
+                </div>
+            </div>
+        </div>
         @endif
 
         <!-- Doctor's Medical Decisions (After Radiology Results Processed) -->
-        @if(auth()->user()->role === 'Doctor' && $request->result && ($request->result->report_status ?? '') !== '')
+        @if(auth()->user()->role === 'Doctor' && $request->result && in_array($request->result->report_status ?? '', ['Final', 'Preliminary']))
             <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg shadow-lg p-6 border-2 border-blue-200 mb-6">
                 <div class="flex items-center justify-between mb-4">
                     <div class="flex items-center">
@@ -793,17 +842,6 @@
                     </a>
                 </div>
             </div>
-        @else
-        <!-- Pending Results Message -->
-        <div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-6 rounded-lg mb-6">
-            <div class="flex items-center">
-                <i class="fas fa-clock text-2xl mr-3"></i>
-                <div>
-                    <h2 class="font-bold text-xl">Radiology Result Not Available Yet</h2>
-                    <p class="text-sm mt-1">The radiologist is still processing the results for this request. Please check back later.</p>
-                </div>
-            </div>
-        </div>
         @endif
         </div>
     </div>

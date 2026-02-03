@@ -91,6 +91,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Bed Number</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Admission Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Follow Up</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -147,6 +148,20 @@
                                     {{ $admission->status ?? 'N/A' }}
                                 </span>
                             </td>
+                            <td class="px-6 py-4">
+                                @if($admission->followUp)
+                                    <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                        <i class="fas fa-calendar-check mr-1"></i>Follow Up
+                                    </span>
+                                    @if($admission->followUp->follow_up_date)
+                                        <div class="text-xs text-gray-500 mt-1">
+                                            {{ $admission->followUp->follow_up_date->format('M d, Y') }}
+                                        </div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-500 text-sm">No Follow Up</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 text-center">
                                 <div class="inline-flex gap-2">
                                     <a href="{{ route('admissions.show', $admission) }}" 
@@ -175,7 +190,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="{{ auth()->user()->role === 'Admin' ? '8' : '7' }}" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="{{ auth()->user()->role === 'Admin' ? '9' : '8' }}" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-hospital-user text-4xl mb-2 text-gray-400"></i>
                                 <div>No admissions found</div>
                             </td>

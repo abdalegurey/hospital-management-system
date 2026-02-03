@@ -47,7 +47,17 @@ class RadiologyImage extends Model
     // Accessors
     public function getImageUrlAttribute()
     {
-        return Storage::disk('public')->url($this->image_path);
+        if (!$this->image_path) {
+            return null;
+        }
+        
+        // Check if file exists
+        if (Storage::disk('public')->exists($this->image_path)) {
+            return Storage::disk('public')->url($this->image_path);
+        }
+        
+        // Fallback: try direct asset path if storage link exists
+        return asset('storage/' . $this->image_path);
     }
 
     public function getThumbnailUrlAttribute()
