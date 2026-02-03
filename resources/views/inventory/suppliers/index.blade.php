@@ -188,6 +188,11 @@
                                         <i class="fas fa-dollar-sign"></i>
                                     </a>
                                     @endif
+                                    @if($totalPaid > 0)
+                                    <a href="{{ route('inventory.suppliers.payment-history', ['supplier_id' => $supplier->id]) }}" class="text-orange-600 hover:text-orange-800" title="Edit Payment">
+                                        <i class="fas fa-file-invoice-dollar"></i>
+                                    </a>
+                                    @endif
                                     @endcan
                                 </div>
                             </td>

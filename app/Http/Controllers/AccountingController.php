@@ -61,8 +61,12 @@ class AccountingController extends Controller
         $supplierPayables = 0;
         $suppliers = \App\Models\Supplier::where('status', 'active')->get();
         foreach ($suppliers as $supplier) {
+            // Update balance to ensure it's current
             $supplier->updateBalance();
-            $balance = (float)($supplier->balance ?? 0);
+            // Refresh to get the updated total_balance from database
+            $supplier->refresh();
+            // Use total_balance directly from database (most accurate)
+            $balance = (float)($supplier->total_balance ?? $supplier->balance ?? 0);
             if ($balance > 0.01) {
                 $supplierPayables += $balance;
             }
@@ -570,8 +574,12 @@ class AccountingController extends Controller
         $suppliers = \App\Models\Supplier::where('status', 'active')->get();
         
         foreach ($suppliers as $supplier) {
+            // Update balance to ensure it's current
             $supplier->updateBalance();
-            $balance = (float)($supplier->balance ?? 0);
+            // Refresh to get the updated total_balance from database
+            $supplier->refresh();
+            // Use total_balance directly from database (most accurate)
+            $balance = (float)($supplier->total_balance ?? $supplier->balance ?? 0);
             if ($balance > 0.01) {
                 $entries[] = [
                     'date' => $asOfDateTime->format('Y-m-d'),
@@ -1412,8 +1420,12 @@ class AccountingController extends Controller
         $supplierPayables = 0;
         $suppliers = \App\Models\Supplier::where('status', 'active')->get();
         foreach ($suppliers as $supplier) {
+            // Update balance to ensure it's current
             $supplier->updateBalance();
-            $balance = (float)($supplier->balance ?? 0);
+            // Refresh to get the updated total_balance from database
+            $supplier->refresh();
+            // Use total_balance directly from database (most accurate)
+            $balance = (float)($supplier->total_balance ?? $supplier->balance ?? 0);
             if ($balance > 0.01) {
                 $supplierPayables += $balance;
             }
@@ -5261,8 +5273,12 @@ class AccountingController extends Controller
         if (count($payables) === 0) {
             $suppliers = \App\Models\Supplier::where('status', 'active')->get();
             foreach ($suppliers as $supplier) {
+                // Update balance to ensure it's current
                 $supplier->updateBalance();
-                $balance = (float)($supplier->balance ?? 0);
+                // Refresh to get the updated total_balance from database
+                $supplier->refresh();
+                // Use total_balance directly from database (most accurate)
+                $balance = (float)($supplier->total_balance ?? $supplier->balance ?? 0);
                 
                 if ($balance > 0) {
                     // Get medicines from this supplier to calculate totals
@@ -5384,8 +5400,12 @@ class AccountingController extends Controller
         // Get all suppliers with outstanding balances
         $suppliers = \App\Models\Supplier::where('status', 'active')->get();
         foreach ($suppliers as $supplier) {
+            // Update balance to ensure it's current
             $supplier->updateBalance();
-            $balance = (float)($supplier->balance ?? 0);
+            // Refresh to get the updated total_balance from database
+            $supplier->refresh();
+            // Use total_balance directly from database (most accurate)
+            $balance = (float)($supplier->total_balance ?? $supplier->balance ?? 0);
             
             if ($balance > 0.01) {
                 // Get medicines from this supplier to calculate totals
@@ -5997,8 +6017,12 @@ class AccountingController extends Controller
         if ($isPayableAccount) {
             $suppliers = \App\Models\Supplier::where('status', 'active')->get();
             foreach ($suppliers as $supplier) {
+                // Update balance to ensure it's current
                 $supplier->updateBalance();
-                $balance = (float)($supplier->balance ?? 0);
+                // Refresh to get the updated total_balance from database
+                $supplier->refresh();
+                // Use total_balance directly from database (most accurate)
+                $balance = (float)($supplier->total_balance ?? $supplier->balance ?? 0);
                 if ($balance > 0.01) {
                     $supplierPayables += $balance;
                 }

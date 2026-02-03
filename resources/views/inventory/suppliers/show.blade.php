@@ -21,6 +21,11 @@
                     <i class="fas fa-dollar-sign mr-2"></i>Make Payment
                 </a>
                 @endif
+                @if($totalPaid > 0)
+                <a href="{{ route('inventory.suppliers.payment-history', ['supplier_id' => $supplier->id]) }}" class="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700">
+                    <i class="fas fa-file-invoice-dollar mr-2"></i>Edit Payment
+                </a>
+                @endif
                 <a href="{{ route('inventory.suppliers.edit', $supplier) }}" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
                     <i class="fas fa-edit mr-2"></i>Edit
                 </a>
@@ -388,6 +393,9 @@
                                 <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Account</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Method</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Paid By</th>
+                                @can('inventory.manage')
+                                <th class="px-4 py-3 text-center text-xs font-semibold text-gray-700">Actions</th>
+                                @endcan
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-200">
@@ -413,10 +421,19 @@
                                     <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs">{{ ucwords(str_replace('_', ' ', $payment->payment_method)) }}</span>
                                 </td>
                                 <td class="px-4 py-3 text-sm text-gray-700">{{ $payment->createdBy->name ?? 'N/A' }}</td>
+                                @can('inventory.manage')
+                                <td class="px-4 py-3 text-center">
+                                    <a href="{{ route('inventory.suppliers.payment-history', ['supplier_id' => $supplier->id]) }}" 
+                                       class="text-orange-600 hover:text-orange-800" 
+                                       title="Edit Payment">
+                                        <i class="fas fa-edit"></i>
+                                    </a>
+                                </td>
+                                @endcan
                             </tr>
                             @empty
                             <tr>
-                                <td colspan="8" class="px-4 py-8 text-center text-gray-500">No payment history</td>
+                                <td colspan="{{ auth()->user()->can('inventory.view_profit') ? (auth()->user()->can('inventory.manage') ? '9' : '8') : (auth()->user()->can('inventory.manage') ? '5' : '4') }}" class="px-4 py-8 text-center text-gray-500">No payment history</td>
                             </tr>
                             @endforelse
                         </tbody>

@@ -92,6 +92,9 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">New Balance</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Paid By</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Notes</th>
+                            @can('inventory.manage')
+                            <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                            @endcan
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
@@ -124,10 +127,19 @@
                                 <td class="px-6 py-4 text-sm text-gray-600">
                                     {{ $payment->notes ?? '-' }}
                                 </td>
+                                @can('inventory.manage')
+                                <td class="px-6 py-4 whitespace-nowrap text-center">
+                                    <a href="{{ route('inventory.suppliers.payment.edit', $payment) }}" 
+                                       class="text-orange-600 hover:text-orange-800 inline-block px-2 py-1" 
+                                       title="Edit Payment">
+                                        <i class="fas fa-edit"></i>
+                                    </a>
+                                </td>
+                                @endcan
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8" class="px-6 py-4 text-center text-gray-500">
+                                <td colspan="{{ auth()->user()->can('inventory.manage') ? '9' : '8' }}" class="px-6 py-4 text-center text-gray-500">
                                     No payment records found.
                                 </td>
                             </tr>

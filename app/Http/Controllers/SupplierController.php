@@ -165,10 +165,25 @@ class SupplierController extends Controller
         // Payments
         $payments = $supplier->payments()->latest('payment_date')->get();
 
+        // Update supplier balance to ensure it's current (especially after payment edits)
+        $supplier->updateBalance();
+        $supplier->refresh();
+
         // Calculate TOTAL AMOUNT OWED (sum of all inventory items)
         $totalPayable = $itemsBreakdown->sum('total_cost');
         $totalPaid = $itemsBreakdown->sum('amount_paid');
-        $balance = max(0, $totalPayable - $totalPaid);
+        
+        // Use database total_balance if available (most accurate after payment edits)
+        // Otherwise calculate from items breakdown
+        $balance = (float)($supplier->total_balance ?? max(0, $totalPayable - $totalPaid));
+        
+        // Ensure balance matches the calculated value for consistency
+        if (abs($balance - max(0, $totalPayable - $totalPaid)) > 0.01) {
+            // If there's a discrepancy, recalculate and update
+            $balance = max(0, $totalPayable - $totalPaid);
+            $supplier->update(['total_balance' => $balance]);
+        }
+        
         $paymentStatus = $supplier->payment_status;
         
         // Get last payment date & time (IMMEDIATE UPDATE)
@@ -521,6 +536,168 @@ class SupplierController extends Controller
         $totalPayments = $query->sum('amount');
 
         return view('inventory.suppliers.payment-history', compact('payments', 'suppliers', 'accounts', 'totalPayments'));
+    }
+
+    /**
+     * Show edit payment form
+     */
+    public function editPayment(SupplierPayment $supplierPayment)
+    {
+        $this->authorize('supplier.make_payment');
+        
+        $supplierPayment->load(['supplier', 'medicine', 'financialAccount', 'createdBy']);
+        $accounts = FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
+        
+        return view('inventory.suppliers.edit-payment', compact('supplierPayment', 'accounts'));
+    }
+
+    /**
+     * Update supplier payment
+     */
+    public function updatePayment(Request $request, SupplierPayment $supplierPayment)
+    {
+        $this->authorize('supplier.make_payment');
+        
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0.01',
+            'financial_account_id' => 'required|exists:financial_accounts,id',
+            'payment_method' => 'required|string|max:50',
+            'payment_date' => 'nullable|date',
+            'notes' => 'nullable|string|max:1000',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $supplier = $supplierPayment->supplier;
+            $oldAmount = $supplierPayment->amount;
+            $newAmount = $validated['amount'];
+            $oldAccount = $supplierPayment->financialAccount;
+            $newAccount = FinancialAccount::findOrFail($validated['financial_account_id']);
+
+            // Get the financial transaction linked to this payment
+            $transaction = FinancialTransaction::where('source_type', SupplierPayment::class)
+                ->where('source_id', $supplierPayment->id)
+                ->where('transaction_type', 'expense')
+                ->first();
+
+            if ($transaction) {
+                // Refresh accounts to get current balance
+                $oldAccount->refresh();
+                $newAccount->refresh();
+                
+                // Reverse old transaction from old account (credit = add back)
+                if ($oldAmount > 0) {
+                    $oldAccount->credit($oldAmount);
+                    $oldAccount->save();
+                }
+
+                // Apply new transaction to new account (debit = subtract)
+                if ($newAccount->current_balance < $newAmount) {
+                    DB::rollBack();
+                    return back()->with('error', 'Insufficient balance in the selected account. Available: $' . number_format($newAccount->current_balance, 2))->withInput();
+                }
+                
+                $newAccount->debit($newAmount);
+                $newAccount->save();
+                
+                // Get balance after debit
+                $newAccount->refresh();
+
+                // Update transaction
+                $transaction->update([
+                    'account_id' => $newAccount->id,
+                    'amount' => $newAmount,
+                    'previous_balance' => $newAccount->current_balance + $newAmount,
+                    'new_balance' => $newAccount->current_balance,
+                    'description' => 'Payment to supplier: ' . $supplier->name . ($supplierPayment->medicine ? ' (Item: ' . $supplierPayment->medicine->name . ')' : ' (Total Balance)'),
+                    'notes' => $validated['notes'] ?? null,
+                ]);
+            }
+
+            // Update payment record first
+            $supplierPayment->update([
+                'amount' => $newAmount,
+                'financial_account_id' => $validated['financial_account_id'],
+                'payment_method' => $validated['payment_method'],
+                'payment_date' => $validated['payment_date'] ? \Carbon\Carbon::parse($validated['payment_date']) : $supplierPayment->payment_date,
+                'notes' => $validated['notes'] ?? null,
+            ]);
+
+            // Recalculate supplier balance using updateBalance() method
+            // This ensures the balance is calculated correctly: total_payable - total_paid
+            $supplier->refresh();
+            $supplier->updateBalance();
+            
+            // Recalculate payment previous_balance and new_balance based on supplier balance at time of payment
+            // Get the balance before this payment (sum of all payments before this one)
+            $paymentsBefore = $supplier->payments()
+                ->where('id', '!=', $supplierPayment->id)
+                ->where(function($q) use ($supplierPayment) {
+                    $q->where('payment_date', '<', $supplierPayment->payment_date)
+                      ->orWhere(function($q2) use ($supplierPayment) {
+                          $q2->where('payment_date', '=', $supplierPayment->payment_date)
+                             ->where('id', '<', $supplierPayment->id);
+                      });
+                })
+                ->orderBy('payment_date')
+                ->orderBy('id')
+                ->get();
+            
+            // Calculate balance before this payment
+            $totalPayable = $supplier->total_payable;
+            $totalPaidBefore = $paymentsBefore->sum('amount');
+            $previousBalance = max(0, $totalPayable - $totalPaidBefore);
+            $newPaymentBalance = max(0, $previousBalance - $newAmount);
+            
+            // Update payment record with recalculated balances
+            $supplierPayment->update([
+                'previous_balance' => $previousBalance,
+                'new_balance' => $newPaymentBalance,
+            ]);
+            
+            // Recalculate all payments after this one to update their previous_balance and new_balance
+            $paymentsAfter = $supplier->payments()
+                ->where('id', '!=', $supplierPayment->id)
+                ->where(function($q) use ($supplierPayment) {
+                    $q->where('payment_date', '>', $supplierPayment->payment_date)
+                      ->orWhere(function($q2) use ($supplierPayment) {
+                          $q2->where('payment_date', '=', $supplierPayment->payment_date)
+                             ->where('id', '>', $supplierPayment->id);
+                      });
+                })
+                ->orderBy('payment_date')
+                ->orderBy('id')
+                ->get();
+            
+            $runningBalance = $newPaymentBalance;
+            foreach ($paymentsAfter as $payment) {
+                $payment->update([
+                    'previous_balance' => $runningBalance,
+                    'new_balance' => max(0, $runningBalance - $payment->amount),
+                ]);
+                $runningBalance = max(0, $runningBalance - $payment->amount);
+            }
+            
+            // Update last payment date if this is the most recent payment
+            $latestPayment = $supplier->payments()->latest('payment_date')->first();
+            if ($latestPayment && $latestPayment->id == $supplierPayment->id) {
+                $supplier->update([
+                    'last_payment_date' => $validated['payment_date'] ? \Carbon\Carbon::parse($validated['payment_date']) : $supplierPayment->payment_date,
+                ]);
+            }
+            
+            // Final balance recalculation to ensure accuracy
+            $supplier->refresh();
+            $supplier->updateBalance();
+
+            DB::commit();
+
+            return redirect()->route('inventory.suppliers.payment-history', ['supplier_id' => $supplier->id])
+                ->with('success', 'Payment updated successfully.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Failed to update payment: ' . $e->getMessage())->withInput();
+        }
     }
 }
 

@@ -169,7 +169,7 @@
                                 <div class="text-xs text-gray-400">{{ $surgery->created_at->format('h:i A') }}</div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                                <div class="flex items-center justify-center gap-2">
+                                <div class="flex items-center justify-center gap-2 flex-wrap">
                                     <a href="{{ route('surgeries.show', $surgery) }}" 
                                        class="px-3 py-1 bg-blue-600 text-white text-xs font-medium rounded hover:bg-blue-700 transition" 
                                        title="View Surgery">
@@ -179,6 +179,18 @@
                                        class="px-3 py-1 bg-green-600 text-white text-xs font-medium rounded hover:bg-green-700 transition" 
                                        title="Edit Surgery">
                                         <i class="fas fa-edit"></i>
+                                    </a>
+                                    <a href="{{ route('surgeries.patient-letter-pdf', $surgery) }}" 
+                                       target="_blank"
+                                       class="px-3 py-1 bg-purple-600 text-white text-xs font-medium rounded hover:bg-purple-700 transition" 
+                                       title="Patient Consent Letter PDF">
+                                        <i class="fas fa-file-pdf"></i>
+                                    </a>
+                                    <a href="{{ route('surgeries.receptionist-invoice-pdf', $surgery) }}" 
+                                       target="_blank"
+                                       class="px-3 py-1 bg-orange-600 text-white text-xs font-medium rounded hover:bg-orange-700 transition" 
+                                       title="Surgery Invoice PDF">
+                                        <i class="fas fa-file-invoice"></i>
                                     </a>
                                     <form action="{{ route('surgeries.destroy', $surgery) }}" 
                                           method="POST" 

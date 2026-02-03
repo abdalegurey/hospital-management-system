@@ -392,6 +392,8 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
             Route::put('/{supplier}', [App\Http\Controllers\SupplierController::class, 'update'])->name('update')->middleware('can:inventory.manage');
             Route::get('/{supplier}/payment', [App\Http\Controllers\SupplierController::class, 'showPaymentForm'])->name('payment')->middleware('can:inventory.manage');
             Route::post('/{supplier}/payment', [App\Http\Controllers\SupplierController::class, 'processPayment'])->name('payment.process')->middleware('can:inventory.manage');
+            Route::get('/payments/{supplierPayment}/edit', [App\Http\Controllers\SupplierController::class, 'editPayment'])->name('payment.edit')->middleware('can:inventory.manage');
+            Route::put('/payments/{supplierPayment}', [App\Http\Controllers\SupplierController::class, 'updatePayment'])->name('payment.update')->middleware('can:inventory.manage');
         });
         
         // Inventory management (Admin/Accountant only)
