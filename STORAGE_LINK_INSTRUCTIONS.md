@@ -37,3 +37,6 @@ If you cannot create symlinks, you can:
 2. Keep it in sync manually, OR
 3. Configure your web server to serve files from `storage/app/public` directly
 
+
+
+
