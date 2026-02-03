@@ -3,11 +3,34 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 return new class extends Migration
 {
     public function up(): void
     {
+        // Clean up any orphaned tablespace or partial table creation
+        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            // Try to drop any existing table or tablespace remnants
+            DB::statement('DROP TABLE IF EXISTS payroll_records');
+        } catch (\Exception $e) {
+            // Ignore errors
+        }
+        
+        // Clean up any temp tables from previous attempts
+        $tempTables = DB::select("SHOW TABLES LIKE 'payroll_records_%'");
+        foreach ($tempTables as $tempTable) {
+            $tableName = array_values((array)$tempTable)[0];
+            try {
+                DB::statement("DROP TABLE IF EXISTS `{$tableName}`");
+            } catch (\Exception $e) {
+                // Ignore errors
+            }
+        }
+        
+        DB::statement('SET FOREIGN_KEY_CHECKS=1');
+        
         if (!Schema::hasTable('payroll_records')) {
             Schema::create('payroll_records', function (Blueprint $table) {
                 $table->id();
@@ -52,8 +75,8 @@ return new class extends Migration
                 $table->text('notes')->nullable();
                 $table->timestamps();
                 
-                $table->index(['user_id', 'pay_period_start', 'pay_period_end']);
-                $table->index('status');
+                $table->index(['user_id', 'pay_period_start', 'pay_period_end'], 'payroll_user_period_idx');
+                $table->index('status', 'payroll_status_idx');
             });
         }
     }

@@ -165,23 +165,25 @@ class SupplierController extends Controller
         // Payments
         $payments = $supplier->payments()->latest('payment_date')->get();
 
-        // Update supplier balance to ensure it's current (especially after payment edits)
+        // CRITICAL: Recalculate supplier balance FIRST to ensure accuracy
         $supplier->updateBalance();
         $supplier->refresh();
 
         // Calculate TOTAL AMOUNT OWED (sum of all inventory items)
         $totalPayable = $itemsBreakdown->sum('total_cost');
-        $totalPaid = $itemsBreakdown->sum('amount_paid');
         
-        // Use database total_balance if available (most accurate after payment edits)
-        // Otherwise calculate from items breakdown
-        $balance = (float)($supplier->total_balance ?? max(0, $totalPayable - $totalPaid));
+        // CRITICAL: Use REAL payment data from database, not items breakdown
+        // This ensures accuracy after payment edits
+        $totalPaid = $supplier->total_paid; // Uses payments()->sum('amount') - REAL data
+        $balance = $supplier->balance; // Uses total_balance from database - REAL data
         
-        // Ensure balance matches the calculated value for consistency
-        if (abs($balance - max(0, $totalPayable - $totalPaid)) > 0.01) {
-            // If there's a discrepancy, recalculate and update
-            $balance = max(0, $totalPayable - $totalPaid);
+        // Verify calculations match (sanity check)
+        $calculatedBalance = max(0, $totalPayable - $totalPaid);
+        if (abs($balance - $calculatedBalance) > 0.01) {
+            // If discrepancy, recalculate and update
+            $balance = $calculatedBalance;
             $supplier->update(['total_balance' => $balance]);
+            $supplier->refresh();
         }
         
         $paymentStatus = $supplier->payment_status;
@@ -585,36 +587,69 @@ class SupplierController extends Controller
                 $oldAccount->refresh();
                 $newAccount->refresh();
                 
-                // Reverse old transaction from old account (credit = add back)
-                if ($oldAmount > 0) {
-                    $oldAccount->credit($oldAmount);
+                // CRITICAL: Handle account balance adjustment
+                if ($oldAccount->id == $newAccount->id) {
+                    // Same account - just adjust the difference
+                    $difference = $newAmount - $oldAmount;
+                    if ($difference > 0) {
+                        // Payment increased - debit more
+                        if ($newAccount->current_balance < $difference) {
+                            DB::rollBack();
+                            return back()->with('error', 'Insufficient balance in the selected account. Available: $' . number_format($newAccount->current_balance, 2))->withInput();
+                        }
+                        $newAccount->debit($difference);
+                    } elseif ($difference < 0) {
+                        // Payment decreased - credit back the difference
+                        $newAccount->credit(abs($difference));
+                    }
+                    $newAccount->save();
+                } else {
+                    // Different accounts - reverse from old, apply to new
+                    // Reverse old transaction from old account (credit = add back)
+                    if ($oldAmount > 0) {
+                        $oldAccount->credit($oldAmount);
+                        $oldAccount->save();
+                    }
+
+                    // Apply new transaction to new account (debit = subtract)
+                    if ($newAccount->current_balance < $newAmount) {
+                        DB::rollBack();
+                        return back()->with('error', 'Insufficient balance in the selected account. Available: $' . number_format($newAccount->current_balance, 2))->withInput();
+                    }
+                    
+                    $newAccount->debit($newAmount);
+                    $newAccount->save();
+                }
+                
+                // CRITICAL: Recalculate account balance from all transactions to ensure accuracy
+                $newAccount->refresh();
+                $newAccount->recalculateBalance();
+                $newAccount->save();
+                
+                // If old account is different, recalculate it too
+                if ($oldAccount->id != $newAccount->id) {
+                    $oldAccount->refresh();
+                    $oldAccount->recalculateBalance();
                     $oldAccount->save();
                 }
 
-                // Apply new transaction to new account (debit = subtract)
-                if ($newAccount->current_balance < $newAmount) {
-                    DB::rollBack();
-                    return back()->with('error', 'Insufficient balance in the selected account. Available: $' . number_format($newAccount->current_balance, 2))->withInput();
-                }
-                
-                $newAccount->debit($newAmount);
-                $newAccount->save();
-                
-                // Get balance after debit
+                // Get balance after recalculation
                 $newAccount->refresh();
+                $previousBalance = $newAccount->current_balance + $newAmount; // Balance before this transaction
 
                 // Update transaction
                 $transaction->update([
                     'account_id' => $newAccount->id,
                     'amount' => $newAmount,
-                    'previous_balance' => $newAccount->current_balance + $newAmount,
+                    'previous_balance' => $previousBalance,
                     'new_balance' => $newAccount->current_balance,
                     'description' => 'Payment to supplier: ' . $supplier->name . ($supplierPayment->medicine ? ' (Item: ' . $supplierPayment->medicine->name . ')' : ' (Total Balance)'),
                     'notes' => $validated['notes'] ?? null,
                 ]);
             }
 
-            // Update payment record first
+            // CRITICAL: Update payment record FIRST with new amount
+            // This ensures total_paid calculation includes the updated amount
             $supplierPayment->update([
                 'amount' => $newAmount,
                 'financial_account_id' => $validated['financial_account_id'],
@@ -623,70 +658,51 @@ class SupplierController extends Controller
                 'notes' => $validated['notes'] ?? null,
             ]);
 
-            // Recalculate supplier balance using updateBalance() method
-            // This ensures the balance is calculated correctly: total_payable - total_paid
+            // CRITICAL: Refresh supplier to get updated payment data
+            $supplier->refresh();
+            
+            // CRITICAL: Recalculate ALL payment balances in chronological order
+            // This ensures previous_balance and new_balance are accurate after amount change
+            $allPayments = $supplier->payments()
+                ->orderBy('payment_date')
+                ->orderBy('id')
+                ->get();
+            
+            // Recalculate ALL payment balances starting from total_payable
+            $totalPayable = $supplier->total_payable;
+            $runningBalance = $totalPayable;
+            
+            foreach ($allPayments as $payment) {
+                $previousBalance = $runningBalance;
+                $runningBalance = max(0, $runningBalance - $payment->amount);
+                
+                $payment->update([
+                    'previous_balance' => $previousBalance,
+                    'new_balance' => $runningBalance,
+                ]);
+            }
+            
+            // CRITICAL: Recalculate supplier balance AFTER all payment balances are updated
+            // This ensures total_balance = total_payable - total_paid (REAL calculation)
             $supplier->refresh();
             $supplier->updateBalance();
             
-            // Recalculate payment previous_balance and new_balance based on supplier balance at time of payment
-            // Get the balance before this payment (sum of all payments before this one)
-            $paymentsBefore = $supplier->payments()
-                ->where('id', '!=', $supplierPayment->id)
-                ->where(function($q) use ($supplierPayment) {
-                    $q->where('payment_date', '<', $supplierPayment->payment_date)
-                      ->orWhere(function($q2) use ($supplierPayment) {
-                          $q2->where('payment_date', '=', $supplierPayment->payment_date)
-                             ->where('id', '<', $supplierPayment->id);
-                      });
-                })
-                ->orderBy('payment_date')
-                ->orderBy('id')
-                ->get();
-            
-            // Calculate balance before this payment
-            $totalPayable = $supplier->total_payable;
-            $totalPaidBefore = $paymentsBefore->sum('amount');
-            $previousBalance = max(0, $totalPayable - $totalPaidBefore);
-            $newPaymentBalance = max(0, $previousBalance - $newAmount);
-            
-            // Update payment record with recalculated balances
-            $supplierPayment->update([
-                'previous_balance' => $previousBalance,
-                'new_balance' => $newPaymentBalance,
-            ]);
-            
-            // Recalculate all payments after this one to update their previous_balance and new_balance
-            $paymentsAfter = $supplier->payments()
-                ->where('id', '!=', $supplierPayment->id)
-                ->where(function($q) use ($supplierPayment) {
-                    $q->where('payment_date', '>', $supplierPayment->payment_date)
-                      ->orWhere(function($q2) use ($supplierPayment) {
-                          $q2->where('payment_date', '=', $supplierPayment->payment_date)
-                             ->where('id', '>', $supplierPayment->id);
-                      });
-                })
-                ->orderBy('payment_date')
-                ->orderBy('id')
-                ->get();
-            
-            $runningBalance = $newPaymentBalance;
-            foreach ($paymentsAfter as $payment) {
-                $payment->update([
-                    'previous_balance' => $runningBalance,
-                    'new_balance' => max(0, $runningBalance - $payment->amount),
-                ]);
-                $runningBalance = max(0, $runningBalance - $payment->amount);
+            // Verify the calculation is correct
+            $calculatedBalance = max(0, $supplier->total_payable - $supplier->total_paid);
+            if (abs($supplier->total_balance - $calculatedBalance) > 0.01) {
+                // Force update if there's a discrepancy
+                $supplier->update(['total_balance' => $calculatedBalance]);
             }
             
             // Update last payment date if this is the most recent payment
-            $latestPayment = $supplier->payments()->latest('payment_date')->first();
+            $latestPayment = $supplier->payments()->latest('payment_date')->latest('id')->first();
             if ($latestPayment && $latestPayment->id == $supplierPayment->id) {
                 $supplier->update([
                     'last_payment_date' => $validated['payment_date'] ? \Carbon\Carbon::parse($validated['payment_date']) : $supplierPayment->payment_date,
                 ]);
             }
             
-            // Final balance recalculation to ensure accuracy
+            // Final verification: Recalculate supplier balance one more time to ensure accuracy
             $supplier->refresh();
             $supplier->updateBalance();
 

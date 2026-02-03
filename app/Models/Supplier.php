@@ -95,10 +95,22 @@ class Supplier extends Model
 
     /**
      * Total amount paid to supplier
+     * CRITICAL: Only count payments that have financial transactions (real payments)
+     * This prevents counting distributed item payments that don't have transactions
      */
     public function getTotalPaidAttribute()
     {
-        return $this->payments()->sum('amount');
+        // Get all payment IDs that have financial transactions
+        $paymentIdsWithTransactions = \App\Models\FinancialTransaction::where('source_type', SupplierPayment::class)
+            ->whereNotNull('source_id')
+            ->pluck('source_id')
+            ->unique()
+            ->toArray();
+        
+        // Only sum payments that have transactions (real payments)
+        return $this->payments()
+            ->whereIn('id', $paymentIdsWithTransactions)
+            ->sum('amount');
     }
 
     /**
@@ -124,18 +136,39 @@ class Supplier extends Model
 
     /**
      * Update supplier balance
+     * CRITICAL: Uses total_paid which only counts payments with financial transactions
      */
     public function updateBalance()
     {
+        // Refresh to get latest data
+        $this->refresh();
+        
+        // Calculate from REAL data: total_payable - total_paid (only payments with transactions)
         $calculated = max(0, $this->total_payable - $this->total_paid);
+        
+        // If calculated balance is very small, check latest payment balance for accuracy
         if ($calculated <= 0.01) {
+            // Get payments with transactions only
+            $paymentIdsWithTransactions = \App\Models\FinancialTransaction::where('source_type', SupplierPayment::class)
+                ->whereNotNull('source_id')
+                ->pluck('source_id')
+                ->unique()
+                ->toArray();
+            
             $latestPaymentBalance = $this->payments()
+                ->whereIn('id', $paymentIdsWithTransactions)
                 ->orderByDesc('payment_date')
+                ->orderByDesc('id')
                 ->value('new_balance');
-            if ($latestPaymentBalance !== null) {
+            
+            if ($latestPaymentBalance !== null && $latestPaymentBalance > 0) {
                 $calculated = max($calculated, (float) $latestPaymentBalance);
+            } else {
+                // If no payments with transactions or all paid, balance should be 0
+                $calculated = 0;
             }
         }
+        
         $this->total_balance = $calculated;
         $this->save();
     }

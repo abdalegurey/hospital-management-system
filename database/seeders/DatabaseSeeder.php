@@ -231,6 +231,12 @@ class DatabaseSeeder extends Seeder
         // Seed Accounting Module
         $this->call(AccountingSeeder::class);
 
+        // Seed Financial Accounts (Chart of Accounts)
+        $this->call(FinancialAccountSeeder::class);
+
+        // Seed Expense Types
+        $this->call(ExpenseTypeSeeder::class);
+
         $this->command->info('Database seeded successfully!');
         $this->command->info('Created:');
         $this->command->info('- 1 Admin User');
