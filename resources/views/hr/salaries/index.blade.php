@@ -59,8 +59,8 @@
                     <select name="employee_id" class="w-full border-gray-300 rounded-md">
                         <option value="">All Employees</option>
                         @foreach($employees as $emp)
-                            <option value="{{ $emp->id }}" {{ ($filters['employee_id'] ?? '') == $emp->id ? 'selected' : '' }}>
-                                {{ $emp->full_name }}
+                            <option value="{{ $emp['id'] ?? $emp['user_id'] ?? '' }}" {{ ($filters['employee_id'] ?? '') == ($emp['id'] ?? $emp['user_id'] ?? '') ? 'selected' : '' }}>
+                                {{ $emp['full_name'] ?? 'N/A' }}
                             </option>
                         @endforeach
                     </select>
@@ -281,8 +281,8 @@
                         <select name="employee_id" class="w-full border-gray-300 rounded-md">
                             <option value="">All Employees</option>
                             @foreach($employees as $emp)
-                                <option value="{{ $emp->id ?? $emp->user_id }}">
-                                    {{ $emp->full_name ?? 'N/A' }} ({{ $emp->role ?? 'N/A' }})
+                                <option value="{{ $emp['id'] ?? $emp['user_id'] ?? '' }}">
+                                    {{ $emp['full_name'] ?? 'N/A' }} ({{ $emp['role'] ?? 'N/A' }})
                                 </option>
                             @endforeach
                         </select>

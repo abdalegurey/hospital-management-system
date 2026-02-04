@@ -27,6 +27,7 @@
                 <th>Role</th>
                 <th>Department</th>
                 <th>Employment Type</th>
+                <th>Salary</th>
                 <th>Status</th>
                 <th>Hire Date</th>
             </tr>
@@ -39,6 +40,15 @@
                     <td>{{ $employee->role }}</td>
                     <td>{{ $employee->department->name ?? 'N/A' }}</td>
                     <td>{{ $employee->employment_type }}</td>
+                    <td>
+                        @if($employee->employment_type === 'Volunteer' && isset($employee->volunteer_amount))
+                            ${{ number_format($employee->volunteer_amount ?? 0, 2) }}
+                        @elseif(isset($employee->salary) && $employee->salary > 0)
+                            ${{ number_format($employee->salary ?? 0, 2) }}
+                        @else
+                            N/A
+                        @endif
+                    </td>
                     <td>{{ ucfirst($employee->status) }}</td>
                     <td>{{ $employee->hire_date->format('M d, Y') }}</td>
                 </tr>

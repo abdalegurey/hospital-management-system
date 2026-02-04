@@ -76,6 +76,7 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Role</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Department</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Employment Type</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Salary</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Hire Date</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
@@ -101,6 +102,15 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 {{ $employee->employment_type ?? 'Salary' }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">
+                                @if($employee->employment_type === 'Volunteer' && isset($employee->volunteer_amount))
+                                    ${{ number_format($employee->volunteer_amount ?? 0, 2) }}
+                                @elseif(isset($employee->salary) && $employee->salary > 0)
+                                    ${{ number_format($employee->salary ?? 0, 2) }}
+                                @else
+                                    <span class="text-gray-400">N/A</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 @if($employee->status === 'active')
@@ -170,7 +180,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="px-6 py-4 text-center text-gray-500">
+                            <td colspan="9" class="px-6 py-4 text-center text-gray-500">
                                 No employees found.
                             </td>
                         </tr>

@@ -363,7 +363,7 @@ class SalaryController extends Controller
             ->with(['user', 'department'])
             ->get()
             ->map(function($hrStaff) {
-                return (object) [
+                return [
                     'id' => $hrStaff->id,
                     'user_id' => $hrStaff->user_id,
                     'full_name' => $hrStaff->user ? ($hrStaff->user->first_name . ' ' . $hrStaff->user->last_name) : $hrStaff->full_name,
@@ -379,7 +379,7 @@ class SalaryController extends Controller
             ->whereDoesntHave('hrStaff')
             ->get()
             ->map(function($user) {
-                return (object) [
+                return [
                     'id' => null,
                     'user_id' => $user->id,
                     'full_name' => $user->first_name . ' ' . $user->last_name,
@@ -388,6 +388,8 @@ class SalaryController extends Controller
                 ];
             });
 
+        // Merge collections and sort by full_name
+        // Use arrays instead of objects to avoid stdClass::getKey() error
         $employees = $hrStaffEmployees->merge($usersWithoutHR)->sortBy('full_name')->values();
 
         // Statistics - Calculate from combined results for accuracy
@@ -535,7 +537,7 @@ class SalaryController extends Controller
             })
             ->map(function($user) {
                 $hrStaff = $user->hrStaff;
-                return (object) [
+                return [
                     'id' => $hrStaff->id,
                     'user_id' => $user->id,
                     'full_name' => $user->first_name . ' ' . $user->last_name,
