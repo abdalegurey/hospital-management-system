@@ -34,6 +34,8 @@ class Expense extends Model
         'receipt_file',
         'employee_id', // For salary expenses
         'salary_month', // Format: YYYY-MM
+        'salary_decrease', // Deduction/punishment amount
+        'salary_increase', // Bonus/allowance amount
         'professional_id', // For professional fees
         'approved_by',
         'approved_at',

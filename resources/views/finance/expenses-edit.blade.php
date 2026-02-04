@@ -155,6 +155,37 @@
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Salary Amount <span class="text-gray-500">(Auto-filled)</span>
+                        </label>
+                        <input type="number" id="salary_amount" step="0.01" min="0" readonly
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100" 
+                               placeholder="0.00">
+                        <p class="text-xs text-gray-500 mt-1">Auto-filled from employee record</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Decrease (Punishment/Deduction) <span class="text-gray-500">(Optional)</span>
+                        </label>
+                        <input type="number" id="salary_decrease" name="salary_decrease" step="0.01" min="0" 
+                               value="{{ old('salary_decrease', $expense->salary_decrease ?? 0) }}"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md" 
+                               placeholder="0.00">
+                        <p class="text-xs text-gray-500 mt-1">Enter deduction amount (e.g., 20)</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Increase (Bonus/Allowance) <span class="text-gray-500">(Optional)</span>
+                        </label>
+                        <input type="number" id="salary_increase" name="salary_increase" step="0.01" min="0" 
+                               value="{{ old('salary_increase', $expense->salary_increase ?? 0) }}"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md" 
+                               placeholder="0.00">
+                        <p class="text-xs text-gray-500 mt-1">Enter bonus or allowance amount (e.g., 50)</p>
+                    </div>
+                </div>
+                <div id="salary_fields_row2" style="display: {{ old('expense_type_id', $expense->expense_type_id) && $expense->expenseType && $expense->expenseType->category === 'salary' ? 'grid' : 'none' }};" class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
                             Salary Month (Optional)
                         </label>
                         <input type="month" name="salary_month" id="salary_month" value="{{ old('salary_month', $expense->salary_month ?? date('Y-m')) }}" 
@@ -163,6 +194,15 @@
                         @error('salary_month')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Calculated Amount <span class="text-green-600">(Final)</span>
+                        </label>
+                        <input type="number" id="calculated_amount" step="0.01" min="0" readonly
+                               class="w-full px-4 py-2 border-2 border-green-500 rounded-md bg-green-50 font-bold text-green-700" 
+                               placeholder="0.00">
+                        <p class="text-xs text-gray-500 mt-1">Salary - Decrease + Increase = Final Amount</p>
                     </div>
                 </div>
                 
@@ -245,7 +285,51 @@ document.addEventListener('DOMContentLoaded', function() {
         // Handle expense type change to show/hide salary fields
         const expenseTypeSelect = document.getElementById('expense_type_id');
         const salaryFields = document.getElementById('salary_fields');
+        const salaryFieldsRow2 = document.getElementById('salary_fields_row2');
         const employeeSelect = document.getElementById('employee_id');
+        const salaryAmountInput = document.getElementById('salary_amount');
+        const salaryDecreaseInput = document.getElementById('salary_decrease');
+        const salaryIncreaseInput = document.getElementById('salary_increase');
+        const calculatedAmountInput = document.getElementById('calculated_amount');
+        const amountInput = document.querySelector('input[name="amount"]');
+        
+        // Function to calculate final amount
+        function calculateFinalAmount() {
+            if (!salaryAmountInput || !salaryDecreaseInput || !salaryIncreaseInput || !calculatedAmountInput) {
+                return;
+            }
+            
+            const salary = parseFloat(salaryAmountInput.value || 0);
+            const decrease = parseFloat(salaryDecreaseInput.value || 0);
+            const increase = parseFloat(salaryIncreaseInput.value || 0);
+            const finalAmount = Math.max(0, salary - decrease + increase);
+            
+            calculatedAmountInput.value = finalAmount.toFixed(2);
+            
+            // Auto-update the main amount field
+            if (amountInput) {
+                amountInput.value = finalAmount.toFixed(2);
+            }
+        }
+        
+        // Auto-fill salary when employee is selected
+        if (employeeSelect && salaryAmountInput) {
+            employeeSelect.addEventListener('change', function() {
+                const selectedOption = this.options[this.selectedIndex];
+                const salary = selectedOption ? parseFloat(selectedOption.getAttribute('data-salary') || 0) : 0;
+                
+                salaryAmountInput.value = salary.toFixed(2);
+                calculateFinalAmount();
+            });
+        }
+        
+        // Calculate final amount when decrease or increase changes
+        if (salaryDecreaseInput) {
+            salaryDecreaseInput.addEventListener('input', calculateFinalAmount);
+        }
+        if (salaryIncreaseInput) {
+            salaryIncreaseInput.addEventListener('input', calculateFinalAmount);
+        }
         
         if (expenseTypeSelect && salaryFields) {
             expenseTypeSelect.addEventListener('change', function() {
@@ -253,18 +337,29 @@ document.addEventListener('DOMContentLoaded', function() {
                 const category = selectedOption ? selectedOption.getAttribute('data-category') : null;
                 
                 if (category === 'salary') {
-                    salaryFields.style.display = 'block';
+                    salaryFields.style.display = 'grid';
+                    if (salaryFieldsRow2) {
+                        salaryFieldsRow2.style.display = 'grid';
+                    }
                     if (employeeSelect) {
                         employeeSelect.required = true;
                     }
                 } else {
                     salaryFields.style.display = 'none';
+                    if (salaryFieldsRow2) {
+                        salaryFieldsRow2.style.display = 'none';
+                    }
                     if (employeeSelect) {
                         employeeSelect.required = false;
                         employeeSelect.value = '';
                     }
                 }
             });
+        }
+        
+        // Initialize calculation if employee is already selected
+        if (employeeSelect && employeeSelect.value) {
+            employeeSelect.dispatchEvent(new Event('change'));
         }
     } else {
         console.error('Form or submit button not found!');

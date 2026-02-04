@@ -200,6 +200,8 @@ class FinanceController extends Controller
             'expense_date'         => 'required|date',
             'employee_id'          => 'nullable|exists:users,id',
             'salary_month'         => 'nullable|string|regex:/^\d{4}-\d{2}$/',
+            'salary_decrease'      => 'nullable|numeric|min:0',
+            'salary_increase'      => 'nullable|numeric|min:0',
             'professional_id'      => 'nullable|exists:users,id',
         ]);
 
@@ -846,6 +848,8 @@ class FinanceController extends Controller
                 'expense_date'         => $validated['expense_date'],
                 'employee_id'          => $validated['employee_id'] ?? null,
                 'salary_month'         => $validated['salary_month'] ?? null,
+                'salary_decrease'      => $validated['salary_decrease'] ?? null,
+                'salary_increase'      => $validated['salary_increase'] ?? null,
                 'professional_id'      => $validated['professional_id'] ?? null,
             ]);
 
