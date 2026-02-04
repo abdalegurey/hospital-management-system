@@ -4957,16 +4957,49 @@ class AccountingController extends Controller
             }
             
             
-            // Sort by date (newest first)
+            // Sort by date (oldest first) to calculate running balance correctly
             usort($receivables, function($a, $b) {
-                return strcmp($b['date'], $a['date']);
+                $dateCompare = strcmp($a['date'], $b['date']);
+                if ($dateCompare !== 0) {
+                    return $dateCompare;
+                }
+                // If same date, sort by type: Invoice first, then Payment
+                $aType = $a['type'] ?? '';
+                $bType = $b['type'] ?? '';
+                $aRef = $a['reference'] ?? '';
+                $bRef = $b['reference'] ?? '';
+                $aIsInvoice = str_starts_with($aRef, 'REV-');
+                $bIsInvoice = str_starts_with($bRef, 'REV-');
+                if ($aIsInvoice && !$bIsInvoice) return -1;
+                if (!$aIsInvoice && $bIsInvoice) return 1;
+                return 0;
             });
+            
+            // Calculate running balance (chronological order)
+            $runningBalance = 0;
+            foreach ($receivables as &$receivable) {
+                $debit = floatval($receivable['debit'] ?? 0);
+                $credit = floatval($receivable['credit'] ?? 0);
+                // Running balance = previous balance + debit - credit
+                // For receivables: debit increases, credit decreases
+                $runningBalance = $runningBalance + $debit - $credit;
+                $receivable['balance'] = $runningBalance;
+            }
+            unset($receivable); // Break reference
+            
+            // Store the final running balance before reversing
+            $finalRunningBalance = $runningBalance;
+            
+            // Now reverse to show newest first (for display)
+            $receivables = array_reverse($receivables);
             
             // Calculate totals
             $totalAmount = collect($receivables)->filter(fn($item) => $item['include_in_totals'] ?? false)->sum('total_amount');
             $totalDiscount = collect($receivables)->filter(fn($item) => $item['include_in_totals'] ?? false)->sum('discount');
             $totalPaid = collect($receivables)->filter(fn($item) => $item['include_in_totals'] ?? false)->sum('paid');
-            $totalBalance = collect($receivables)->filter(fn($item) => $item['include_in_totals'] ?? false)->sum('balance');
+            // Total balance should be the final running balance (total outstanding receivables)
+            // Ensure it's never negative (receivables can't be negative)
+            $totalBalance = max(0, $finalRunningBalance);
             $totalDebit = collect($receivables)->sum('debit');
             $totalCredit = collect($receivables)->sum('credit');
             

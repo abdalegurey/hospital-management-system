@@ -102,6 +102,22 @@
                                             <i class="fas fa-{{ $account->status === 'active' ? 'pause' : 'play' }}"></i>
                                         </button>
                                     </form>
+                                    @php
+                                        $hasTransactions = ($account->transactions_count ?? 0) > 0 || 
+                                                          ($account->transaction_lines_count ?? 0) > 0 || 
+                                                          ($account->transfers_from_count ?? 0) > 0 || 
+                                                          ($account->transfers_to_count ?? 0) > 0;
+                                        $canDelete = !$hasTransactions && abs($account->current_balance) < 0.01;
+                                    @endphp
+                                    @if($canDelete)
+                                    <form action="{{ route('financial-accounts.destroy', $account) }}" method="POST" class="inline" onsubmit="return confirm('Are you sure you want to delete this account? This action cannot be undone.');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="text-red-600 hover:text-red-800" title="Delete">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
+                                    @endif
                                 </div>
                             </td>
                         </tr>

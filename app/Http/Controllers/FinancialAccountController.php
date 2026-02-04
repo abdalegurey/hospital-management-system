@@ -27,7 +27,7 @@ class FinancialAccountController extends Controller
         $this->authorize('viewAny', FinancialAccount::class);
 
         $accounts = FinancialAccount::with(['creator', 'updater'])
-            ->withCount('transactions')
+            ->withCount(['transactions', 'transactionLines', 'transfersFrom', 'transfersTo'])
             ->orderBy('account_name')
             ->get();
 
@@ -354,6 +354,37 @@ class FinancialAccountController extends Controller
             ->get(['id', 'account_name', 'account_type', 'current_balance']);
 
         return response()->json($accounts);
+    }
+
+    /**
+     * Delete an account (only if it has no transactions)
+     */
+    public function destroy(FinancialAccount $account)
+    {
+        $this->authorize('delete', $account);
+
+        // Check if account has any transactions
+        $hasFinancialTransactions = $account->transactions()->exists();
+        $hasAccountingTransactionLines = $account->transactionLines()->exists();
+        $hasTransfersFrom = $account->transfersFrom()->exists();
+        $hasTransfersTo = $account->transfersTo()->exists();
+
+        if ($hasFinancialTransactions || $hasAccountingTransactionLines || $hasTransfersFrom || $hasTransfersTo) {
+            return redirect()->back()
+                ->with('error', '❌ Cannot delete account. This account has transactions or transfers associated with it.');
+        }
+
+        // Check if account has a non-zero balance
+        if (abs($account->current_balance) > 0.01) {
+            return redirect()->back()
+                ->with('error', '❌ Cannot delete account. Account balance must be zero.');
+        }
+
+        $accountName = $account->account_name;
+        $account->delete();
+
+        return redirect()->route('financial-accounts.index')
+            ->with('success', "✅ Account '{$accountName}' deleted successfully!");
     }
 }
 
