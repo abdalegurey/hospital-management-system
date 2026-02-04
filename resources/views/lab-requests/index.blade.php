@@ -675,7 +675,7 @@
                             id="modal_financial_account_id" 
                             class="w-full border border-gray-300 rounded-md px-3 py-2 focus:ring-2 focus:ring-blue-500 @error('financial_account_id') border-red-500 @enderror">
                         <option value="">-- Select Account --</option>
-                        @foreach(\App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get() as $account)
+                        @foreach(\App\Models\FinancialAccount::where('status', 'active')->where('account_type', 'Bank and Cash')->orderBy('account_name')->get() as $account)
                             <option value="{{ $account->id }}" 
                                     data-balance="{{ $account->current_balance }}"
                                     @selected(old('financial_account_id') == $account->id)>

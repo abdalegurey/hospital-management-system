@@ -39,8 +39,9 @@ class PaymentEditController extends Controller
             $totalFee = (float)($appointment->doctor->consultation_fee ?? 0);
         }
         
-        // Get all active accounts for selection
+        // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -92,12 +93,57 @@ class PaymentEditController extends Controller
         $labRequest->load(['patient', 'doctor', 'paymentReceiver', 'financialAccount']);
         $totalAmount = (float)($labRequest->total_amount ?? 0);
         
-        // Get all active accounts for selection
+        // Try to find FinancialTransaction first (older system)
+        $transaction = \App\Models\FinancialTransaction::where('source_type', \App\Models\LabRequest::class)
+            ->where('source_id', $labRequest->id)
+            ->where('transaction_type', 'income')
+            ->orderBy('created_at', 'desc')
+            ->first();
+        
+        // If no FinancialTransaction, try to find AccountingTransaction (newer system)
+        if (!$transaction) {
+            $accountingTransaction = \App\Models\AccountingTransaction::where('source_type', \App\Models\LabRequest::class)
+                ->where('source_id', $labRequest->id)
+                ->where('description', 'like', '%Payment%')
+                ->orderBy('created_at', 'desc')
+                ->first();
+            
+            if ($accountingTransaction) {
+                // Find the cash account line (debit side) to get the payment amount and account
+                $cashLine = $accountingTransaction->lines()
+                    ->where('debit', '>', 0)
+                    ->first();
+                
+                if ($cashLine) {
+                    // Create a temporary FinancialTransaction-like object for compatibility
+                    $transaction = (object)[
+                        'id' => $accountingTransaction->id,
+                        'amount' => $cashLine->debit,
+                        'financial_account_id' => $cashLine->account_id,
+                        'account' => $cashLine->account,
+                        'created_at' => $accountingTransaction->created_at,
+                        'transaction_type' => 'income',
+                        'source_type' => \App\Models\LabRequest::class,
+                        'source_id' => $labRequest->id,
+                        'is_accounting_transaction' => true,
+                        'accounting_transaction_id' => $accountingTransaction->id,
+                    ];
+                }
+            }
+        }
+        
+        if (!$transaction) {
+            return redirect()->route('lab-requests.show', $labRequest)
+                ->with('error', 'No payment transaction found to edit. Payment may have been processed using a different system.');
+        }
+        
+        // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
-        return view('payments.edit-lab-request', compact('labRequest', 'totalAmount', 'accounts'));
+        return view('payments.edit-lab-request', compact('labRequest', 'totalAmount', 'accounts', 'transaction'));
     }
 
     /**
@@ -152,28 +198,75 @@ class PaymentEditController extends Controller
         $discount = (float)($radiologyRequest->discount ?? 0);
         $amountAfterDiscount = max(0, $totalAmount - $discount);
         
-        // Get the latest transaction being edited
+        // Try to find FinancialTransaction first (older system)
         $transaction = \App\Models\FinancialTransaction::where('source_type', \App\Models\RadiologyRequest::class)
             ->where('source_id', $radiologyRequest->id)
             ->where('transaction_type', 'income')
             ->orderBy('created_at', 'desc')
             ->first();
         
+        // If no FinancialTransaction, try to find AccountingTransaction (newer system)
+        if (!$transaction) {
+            $accountingTransaction = \App\Models\AccountingTransaction::where('source_type', \App\Models\RadiologyRequest::class)
+                ->where('source_id', $radiologyRequest->id)
+                ->where('description', 'like', '%Payment%')
+                ->orderBy('created_at', 'desc')
+                ->first();
+            
+            if ($accountingTransaction) {
+                // Find the cash account line (debit side) to get the payment amount and account
+                $cashLine = $accountingTransaction->lines()
+                    ->where('debit', '>', 0)
+                    ->first();
+                
+                if ($cashLine) {
+                    // Create a temporary FinancialTransaction-like object for compatibility
+                    $transaction = (object)[
+                        'id' => $accountingTransaction->id,
+                        'amount' => $cashLine->debit,
+                        'financial_account_id' => $cashLine->account_id,
+                        'account' => $cashLine->account,
+                        'created_at' => $accountingTransaction->created_at,
+                        'transaction_type' => 'income',
+                        'source_type' => \App\Models\RadiologyRequest::class,
+                        'source_id' => $radiologyRequest->id,
+                        'is_accounting_transaction' => true,
+                        'accounting_transaction_id' => $accountingTransaction->id,
+                    ];
+                }
+            }
+        }
+        
         if (!$transaction) {
             return redirect()->route('radiology.requests.show', $radiologyRequest)
-                ->with('error', 'No payment transaction found to edit.');
+                ->with('error', 'No payment transaction found to edit. Payment may have been processed using a different system.');
         }
         
         // Calculate other transactions total (excluding the one being edited)
-        // Only count income transactions (same type as the one being edited)
+        // Check both FinancialTransaction and AccountingTransaction
         $otherTransactionsTotal = \App\Models\FinancialTransaction::where('source_type', \App\Models\RadiologyRequest::class)
             ->where('source_id', $radiologyRequest->id)
             ->where('transaction_type', 'income')
-            ->where('id', '!=', $transaction->id)
+            ->where('id', '!=', (isset($transaction->is_accounting_transaction) ? 0 : $transaction->id))
             ->sum('amount');
         
-        // Get all active accounts for selection
+        // Also sum accounting transactions (payment receipts)
+        $otherAccountingTransactions = \App\Models\AccountingTransaction::where('source_type', \App\Models\RadiologyRequest::class)
+            ->where('source_id', $radiologyRequest->id)
+            ->where('description', 'like', '%Payment%')
+            ->where('id', '!=', (isset($transaction->accounting_transaction_id) ? $transaction->accounting_transaction_id : 0))
+            ->get();
+        
+        foreach ($otherAccountingTransactions as $accTrans) {
+            $cashLine = $accTrans->lines()->where('debit', '>', 0)->first();
+            if ($cashLine) {
+                $otherTransactionsTotal += $cashLine->debit;
+            }
+        }
+        
+        // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -230,8 +323,9 @@ class PaymentEditController extends Controller
         $surgery->load(['patient', 'doctor', 'paymentReceivedBy', 'financialAccount']);
         $totalAmount = (float)($surgery->final_amount);
         
-        // Get all active accounts for selection
+        // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -285,8 +379,9 @@ class PaymentEditController extends Controller
             $totalAmount = $admission->calculateAdmissionCost();
         }
         
-        // Get all active accounts for selection
+        // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -337,8 +432,9 @@ class PaymentEditController extends Controller
         $emergencyBilling->load(['patient', 'collectedBy', 'financialAccount', 'services']);
         $totalAmount = (float)($emergencyBilling->total_amount ?? 0);
         
-        // Get all active accounts for selection
+        // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 

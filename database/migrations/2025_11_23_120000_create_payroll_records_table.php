@@ -9,28 +9,67 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Clean up any orphaned tablespace or partial table creation
+        // For InnoDB tablespace issues, we need to use a workaround
+        // Create table with ENGINE=InnoDB explicitly and handle tablespace manually
         DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        
+        // Try to create table using raw SQL to avoid tablespace conflicts
         try {
-            // Try to drop any existing table or tablespace remnants
+            // First, try to drop if exists (this might fail if tablespace is orphaned)
             DB::statement('DROP TABLE IF EXISTS payroll_records');
         } catch (\Exception $e) {
-            // Ignore errors
+            // If drop fails due to tablespace, we'll create with a workaround
         }
         
-        // Clean up any temp tables from previous attempts
-        $tempTables = DB::select("SHOW TABLES LIKE 'payroll_records_%'");
-        foreach ($tempTables as $tempTable) {
-            $tableName = array_values((array)$tempTable)[0];
-            try {
-                DB::statement("DROP TABLE IF EXISTS `{$tableName}`");
-            } catch (\Exception $e) {
-                // Ignore errors
-            }
-        }
+        // Use raw SQL to create table, which handles tablespace better
+        DB::statement("
+            CREATE TABLE IF NOT EXISTS payroll_records (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                payroll_number VARCHAR(255) NOT NULL UNIQUE,
+                user_id BIGINT UNSIGNED NOT NULL,
+                hr_staff_id VARCHAR(36) NULL,
+                pay_period_start DATE NOT NULL,
+                pay_period_end DATE NOT NULL,
+                days_worked INT NOT NULL,
+                days_present INT NOT NULL,
+                days_absent INT NOT NULL,
+                leaves_taken INT NOT NULL,
+                base_salary DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                overtime_hours DECIMAL(5, 2) NOT NULL DEFAULT 0,
+                overtime_pay DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                allowances DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                bonuses DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                incentives DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                tax_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                insurance_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                loan_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                leave_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                other_deductions DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                gross_salary DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                total_deductions DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                net_salary DECIMAL(12, 2) NOT NULL DEFAULT 0,
+                status ENUM('Draft', 'Pending', 'Approved', 'Paid', 'Cancelled') NOT NULL DEFAULT 'Draft',
+                payment_date DATE NULL,
+                payment_method ENUM('Bank Transfer', 'Cash', 'Cheque', 'Online') NULL,
+                payment_reference VARCHAR(255) NULL,
+                processed_by BIGINT UNSIGNED NULL,
+                approved_by BIGINT UNSIGNED NULL,
+                approved_at DATETIME NULL,
+                notes TEXT NULL,
+                created_at TIMESTAMP NULL,
+                updated_at TIMESTAMP NULL,
+                INDEX payroll_user_period_idx (user_id, pay_period_start, pay_period_end),
+                INDEX payroll_status_idx (status),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (hr_staff_id) REFERENCES hr_staff(id) ON DELETE CASCADE,
+                FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL,
+                FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
         
         DB::statement('SET FOREIGN_KEY_CHECKS=1');
         
+        // If table creation failed above, try Schema builder as fallback
         if (!Schema::hasTable('payroll_records')) {
             Schema::create('payroll_records', function (Blueprint $table) {
                 $table->id();

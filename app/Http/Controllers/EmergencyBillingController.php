@@ -226,7 +226,9 @@ class EmergencyBillingController extends Controller
         $emergencyBilling->load(['patient', 'services', 'financialAccount']);
         $billing = $this->billingService->calculateBill($emergencyBilling);
         
+        // Get only Bank and Cash accounts for payment
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -352,7 +354,9 @@ class EmergencyBillingController extends Controller
         $emergencyBilling->load(['patient', 'services', 'financialAccount']);
         $billing = $this->billingService->calculateBill($emergencyBilling);
         
+        // Get only Bank and Cash accounts for payment
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -392,13 +396,20 @@ class EmergencyBillingController extends Controller
             $newAmountPaid = (float)($validated['amount_paid'] ?? 0);
             $remainingBalance = max(0, $totalAmount - $newAmountPaid);
 
-            // Check if there's an existing transaction
-            $existingTransaction = FinancialTransaction::where('source_type', EmergencyBilling::class)
+            // Check if there's an existing transaction (FinancialTransaction or AccountingTransaction)
+            $existingFinancialTransaction = FinancialTransaction::where('source_type', EmergencyBilling::class)
                 ->where('source_id', $emergencyBilling->id)
                 ->where('transaction_type', 'income')
                 ->first();
+            
+            $existingAccountingTransaction = \App\Models\AccountingTransaction::where('source_type', EmergencyBilling::class)
+                ->where('source_id', $emergencyBilling->id)
+                ->where('description', 'like', '%Payment%')
+                ->first();
+            
+            $hasExistingTransaction = $existingFinancialTransaction || $existingAccountingTransaction;
 
-            if ($existingTransaction && $newAmountPaid > 0 && !empty($validated['financial_account_id'])) {
+            if ($hasExistingTransaction && $newAmountPaid > 0 && !empty($validated['financial_account_id'])) {
                 // Use PaymentEditService for financial accuracy when editing existing payment
                 $this->paymentEditService->editEmergencyBillingPayment(
                     $emergencyBilling,
@@ -447,14 +458,33 @@ class EmergencyBillingController extends Controller
                     'reference_id' => $emergencyBilling->id,
                     'notes' => $validated['notes'] ?? "Emergency billing payment",
                 ]);
-            } elseif ($existingTransaction && ($newAmountPaid == 0 || empty($validated['financial_account_id']))) {
+            } elseif ($hasExistingTransaction && ($newAmountPaid == 0 || empty($validated['financial_account_id']))) {
                 // Removing payment (setting to Unpaid) - reverse the transaction
-                $account = $existingTransaction->account;
-                if ($account) {
-                    $account->debit($existingTransaction->amount);
-                    $account->save();
+                if ($existingFinancialTransaction) {
+                    $account = $existingFinancialTransaction->account;
+                    if ($account) {
+                        $account->debit($existingFinancialTransaction->amount);
+                        $account->save();
+                    }
+                    $existingFinancialTransaction->delete();
+                } elseif ($existingAccountingTransaction) {
+                    // Handle AccountingTransaction reversal
+                    $cashLine = $existingAccountingTransaction->lines()->where('debit', '>', 0)->first();
+                    if ($cashLine) {
+                        $account = $cashLine->account;
+                        $amount = $cashLine->debit;
+                        // Reverse: credit cash (decrease), debit AR (increase)
+                        $account->increment('current_balance', -$amount);
+                        $account->save();
+                        
+                        $arLine = $existingAccountingTransaction->lines()->where('credit', '>', 0)->first();
+                        if ($arLine && $arLine->account) {
+                            $arLine->account->increment('current_balance', $amount);
+                            $arLine->account->save();
+                        }
+                    }
+                    $existingAccountingTransaction->delete();
                 }
-                $existingTransaction->delete();
                 
                 // Delete revenue records
                 Revenue::where('reference_type', 'EmergencyBilling')

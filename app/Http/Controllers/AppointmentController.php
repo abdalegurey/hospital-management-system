@@ -236,7 +236,13 @@ class AppointmentController extends Controller
 
         $prefillPatientId = $request->query('patient_id');
 
-        return view('appointments.create', compact('patients', 'departments', 'departmentsData', 'prefillPatientId'));
+        // Get only Bank and Cash accounts for selection
+        $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
+            ->orderBy('account_name')
+            ->get();
+
+        return view('appointments.create', compact('patients', 'departments', 'departmentsData', 'prefillPatientId', 'accounts'));
     }
 
     /**
@@ -434,8 +440,9 @@ class AppointmentController extends Controller
         // Load departments
         $departments = Department::orderBy('name')->get();
         
-        // Get all active accounts for selection
+        // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
         
@@ -594,8 +601,22 @@ class AppointmentController extends Controller
                 ->orderBy('created_at', 'desc')
                 ->first();
             
+            // Also check for AccountingTransaction (newer system)
+            $accountingTransaction = null;
+            if (!$transaction) {
+                $accountingTransaction = \App\Models\AccountingTransaction::where('source_type', Appointment::class)
+                    ->where('source_id', $appointment->id)
+                    ->where(function($query) use ($appointment) {
+                        $query->where('description', 'like', '%Payment%')
+                              ->orWhere('reference', 'like', '%APPOINTMENT-' . $appointment->id . '%')
+                              ->orWhere('reference', 'like', 'RCPT-APPOINTMENT-%');
+                    })
+                    ->orderBy('created_at', 'desc')
+                    ->first();
+            }
+            
             if ($transaction) {
-                // Update existing transaction
+                // Update existing FinancialTransaction
                 $newAccount = $newAccountId ? \App\Models\FinancialAccount::findOrFail($newAccountId) : null;
                 $oldAccount = $oldAccountId ? \App\Models\FinancialAccount::find($oldAccountId) : null;
                 
@@ -623,8 +644,18 @@ class AppointmentController extends Controller
                         ]);
                     }
                 }
+            } elseif ($accountingTransaction) {
+                // Use PaymentEditService for AccountingTransaction (prevents duplicates)
+                $paymentEditService = app(\App\Services\PaymentEditService::class);
+                $paymentEditService->editAppointmentPayment(
+                    appointment: $appointment,
+                    newAmount: $newAmountPaid,
+                    paymentMethod: $validated['payment_method'] ?? null,
+                    notes: 'Updated via appointment edit',
+                    newAccountId: $newAccountId
+                );
             } elseif ($newAccountId && $newAmountPaid > 0) {
-                // Create new payment receipt if it doesn't exist
+                // Create new payment receipt ONLY if no existing transaction found
                 $newAccount = \App\Models\FinancialAccount::findOrFail($newAccountId);
                 $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
                 $grossAmount = (float) ($appointment->consultation_fee ?? 0);
@@ -652,7 +683,7 @@ class AppointmentController extends Controller
                     sourceId: $appointment->id,
                     amount: $newAmountPaid,
                     transactionDate: now(),
-                    description: "Appointment #{$appointment->id} Payment (Updated)"
+                    description: "Appointment #{$appointment->id} Payment"
                 );
             }
         } elseif (in_array($oldPaymentStatus, ['Paid', 'Partial']) && !in_array($paymentStatus, ['Paid', 'Partial'])) {

@@ -229,7 +229,7 @@
                             class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 @error('financial_account_id') border-red-500 @enderror">
                         <option value="">-- Select Account --</option>
                         @php
-                            $accounts = \App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
+                            $accounts = \App\Models\FinancialAccount::where('status', 'active')->where('account_type', 'Bank and Cash')->orderBy('account_name')->get();
                         @endphp
                         @foreach($accounts as $account)
                             <option value="{{ $account->id }}" @selected(old('financial_account_id') == $account->id)>

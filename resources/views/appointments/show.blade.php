@@ -1081,7 +1081,7 @@
                 $amountPaid = (float) ($appointment->amount_paid ?? 0);
                 $discount = (float) ($appointment->discount ?? 0);
                 $balanceDue = max(0, $doctorFee - $discount - $amountPaid);
-                $accounts = \App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
+                $accounts = \App\Models\FinancialAccount::where('status', 'active')->where('account_type', 'Bank and Cash')->orderBy('account_name')->get();
                 $isUnpaidOrPartial = in_array($appointment->payment_status, ['Unpaid', 'Partial']);
                 $paymentMethods = \App\Models\Payment::getPaymentMethods();
             @endphp
@@ -1219,7 +1219,7 @@
                                 <option value="{{ $account->id }}" 
                                         data-balance="{{ $account->current_balance }}"
                                         @selected(old('financial_account_id') == $account->id)>
-                                    {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif ({{ $account->account_type }}) - Balance: ${{ number_format($account->current_balance, 2) }}
+                                    {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif ({{ $account->account_type }})
                                 </option>
                                 @endforeach
                             </select>

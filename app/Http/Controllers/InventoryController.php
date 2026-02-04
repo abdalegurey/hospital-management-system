@@ -160,6 +160,12 @@ class InventoryController extends Controller
         $recentPurchases = $medicine->purchases()->latest()->take(10)->get();
         $recentSales = $medicine->pharmacySales()->latest('sold_at')->take(10)->get();
         $recentRestores = $medicine->inventoryRestores()->latest()->take(10)->get();
+        
+        // Recent returns (pharmacy returns for this medicine)
+        $recentReturns = \App\Models\PharmacyReturn::where('medicine_id', $medicine->id)
+            ->latest('returned_at')
+            ->take(10)
+            ->get();
 
         return view('inventory.show', compact(
             'medicine',

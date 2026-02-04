@@ -534,10 +534,30 @@ class SupplierController extends Controller
         $suppliers = Supplier::orderBy('name')->get();
         $accounts = FinancialAccount::active()->orderBy('account_name')->get();
 
-        // Calculate totals
+        // Calculate totals and statistics
         $totalPayments = $query->sum('amount');
+        $paymentCount = $query->count();
+        $averagePayment = $paymentCount > 0 ? $totalPayments / $paymentCount : 0;
+        
+        // Get supplier info if filtered
+        $selectedSupplier = null;
+        if ($request->filled('supplier_id')) {
+            $selectedSupplier = Supplier::find($request->supplier_id);
+            if ($selectedSupplier) {
+                $selectedSupplier->updateBalance();
+                $selectedSupplier->refresh();
+            }
+        }
 
-        return view('inventory.suppliers.payment-history', compact('payments', 'suppliers', 'accounts', 'totalPayments'));
+        return view('inventory.suppliers.payment-history', compact(
+            'payments', 
+            'suppliers', 
+            'accounts', 
+            'totalPayments',
+            'paymentCount',
+            'averagePayment',
+            'selectedSupplier'
+        ));
     }
 
     /**

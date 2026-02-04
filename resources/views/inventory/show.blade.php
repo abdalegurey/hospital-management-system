@@ -118,6 +118,7 @@
             </div>
             @endif
         </div>
+        @endcan
 
         <!-- Supplier Payable Section (MANDATORY VISIBILITY) -->
         @can('inventory.view_profit')
@@ -409,63 +410,6 @@
                             @empty
                             <tr>
                                 <td colspan="7" class="px-4 py-8 text-center text-gray-500">No adjustment history</td>
-                            </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- Returns Tab -->
-            <div id="returns-tab" class="tab-content p-6 hidden">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-lg font-bold text-gray-900">Customer Returns</h3>
-                    @can('inventory.manage')
-                    <a href="{{ route('inventory.returns.create-manual', $medicine) }}" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-semibold">
-                        <i class="fas fa-plus mr-2"></i>Manual Return
-                    </a>
-                    @endcan
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-gray-200">
-                        <thead class="bg-gray-50">
-                            <tr>
-                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Return #</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Date</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Type</th>
-                                <th class="px-4 py-3 text-right text-xs font-semibold text-gray-700">Qty</th>
-                                <th class="px-4 py-3 text-right text-xs font-semibold text-gray-700">Refund</th>
-                                @can('inventory.view_profit')
-                                <th class="px-4 py-3 text-right text-xs font-semibold text-gray-700">Profit Reversed</th>
-                                @endcan
-                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Account</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Reason</th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Processed By</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-200">
-                            @forelse($recentReturns as $return)
-                            <tr>
-                                <td class="px-4 py-3 text-sm font-mono text-gray-700">{{ $return->return_number }}</td>
-                                <td class="px-4 py-3 text-sm text-gray-700">{{ $return->returned_at->format('M d, Y H:i') }}</td>
-                                <td class="px-4 py-3 text-sm">
-                                    <span class="px-2 py-1 rounded text-xs font-semibold
-                                        {{ $return->return_type == 'full' ? 'bg-red-100 text-red-800' : 'bg-orange-100 text-orange-800' }}">
-                                        {{ ucfirst($return->return_type) }}
-                                    </span>
-                                </td>
-                                <td class="px-4 py-3 text-sm text-right font-semibold text-gray-900">{{ $return->quantity }}</td>
-                                <td class="px-4 py-3 text-sm text-right font-semibold text-red-600">${{ number_format($return->total_amount, 2) }}</td>
-                                @can('inventory.view_profit')
-                                <td class="px-4 py-3 text-sm text-right font-semibold text-orange-600">${{ number_format($return->profit ?? 0, 2) }}</td>
-                                @endcan
-                                <td class="px-4 py-3 text-sm text-gray-700">{{ $return->financialAccount->account_name ?? 'N/A' }}</td>
-                                <td class="px-4 py-3 text-sm text-gray-600">{{ Str::limit($return->reason, 50) }}</td>
-                                <td class="px-4 py-3 text-sm text-gray-700">{{ $return->processedBy->name ?? 'N/A' }}</td>
-                            </tr>
-                            @empty
-                            <tr>
-                                <td colspan="9" class="px-4 py-8 text-center text-gray-500">No return history</td>
                             </tr>
                             @endforelse
                         </tbody>

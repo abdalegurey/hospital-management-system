@@ -105,8 +105,9 @@ class SurgeryPaymentController extends Controller
 
         $surgery->load(['patient', 'doctor']);
         
-        // Get active accounts for selection
+        // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
         

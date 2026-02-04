@@ -64,15 +64,67 @@
             </form>
         </div>
 
-        <!-- Summary Card -->
-        <div class="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-lg shadow-lg p-6 mb-6 text-white">
-            <div class="flex items-center justify-between">
-                <div>
-                    <p class="text-indigo-100 text-sm">Total Payments</p>
-                    <p class="text-3xl font-bold">₹{{ number_format($totalPayments ?? 0, 2) }}</p>
+        <!-- Summary Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <!-- Total Payments Card -->
+            <div class="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-lg shadow-lg p-6 text-white">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-indigo-100 text-sm mb-1">Total Payments</p>
+                        <p class="text-3xl font-bold">${{ number_format($totalPayments ?? 0, 2) }}</p>
+                    </div>
+                    <i class="fas fa-money-bill-wave text-4xl opacity-50"></i>
                 </div>
-                <i class="fas fa-money-bill-wave text-5xl opacity-50"></i>
             </div>
+
+            <!-- Payment Count Card -->
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-600 text-sm mb-1">Number of Payments</p>
+                        <p class="text-3xl font-bold text-gray-900">{{ number_format($paymentCount ?? 0) }}</p>
+                    </div>
+                    <i class="fas fa-list-alt text-4xl text-gray-300"></i>
+                </div>
+            </div>
+
+            <!-- Average Payment Card -->
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-600 text-sm mb-1">Average Payment</p>
+                        <p class="text-3xl font-bold text-gray-900">${{ number_format($averagePayment ?? 0, 2) }}</p>
+                    </div>
+                    <i class="fas fa-chart-line text-4xl text-gray-300"></i>
+                </div>
+            </div>
+
+            <!-- Supplier Balance Card (if filtered) -->
+            @if(isset($selectedSupplier) && $selectedSupplier)
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-600 text-sm mb-1">Outstanding Balance</p>
+                        <p class="text-3xl font-bold {{ $selectedSupplier->balance > 0 ? 'text-red-600' : 'text-green-600' }}">
+                            ${{ number_format($selectedSupplier->balance, 2) }}
+                        </p>
+                        <p class="text-xs text-gray-500 mt-1">{{ $selectedSupplier->name }}</p>
+                    </div>
+                    <i class="fas fa-balance-scale text-4xl text-gray-300"></i>
+                </div>
+            </div>
+            @else
+            <!-- All Suppliers Summary -->
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-600 text-sm mb-1">Total Suppliers</p>
+                        <p class="text-3xl font-bold text-gray-900">{{ $suppliers->count() }}</p>
+                    </div>
+                    <i class="fas fa-users text-4xl text-gray-300"></i>
+                </div>
+            </div>
+            @endif
         </div>
 
         <!-- Payments Table -->

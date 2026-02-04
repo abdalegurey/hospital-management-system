@@ -243,8 +243,9 @@ class PharmacistController extends Controller
             ->orderBy('name')
             ->get();
 
-        // Get active financial accounts for payment selection
+        // Get active financial accounts for payment selection (only Bank and Cash accounts)
         $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -898,8 +899,9 @@ class PharmacistController extends Controller
         
         $oldestDays = $oldestInvoice ? $oldestInvoice->invoice_date->diffInDays(now()) : 0;
 
-        // Get financial accounts for the payment modal
+        // Get financial accounts for the payment modal (only Bank and Cash accounts)
         $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -1103,7 +1105,9 @@ class PharmacistController extends Controller
             ->orderBy('name')
             ->get();
         
+        // Get only Bank and Cash accounts for invoice payments
         $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
         
@@ -1627,7 +1631,9 @@ class PharmacistController extends Controller
             ->orderBy('name')
             ->get();
         
+        // Get only Bank and Cash accounts for walk-in sales
         $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
         
@@ -1835,7 +1841,9 @@ class PharmacistController extends Controller
             ->orderBy('name')
             ->get();
         
+        // Get only Bank and Cash accounts for walk-in sales
         $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -2915,8 +2923,9 @@ class PharmacistController extends Controller
             ->whereYear('invoice_date', Carbon::now()->year)
             ->count();
 
-        // Get financial accounts for the payment modal
+        // Get financial accounts for the payment modal (only Bank and Cash accounts)
         $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 
@@ -3227,7 +3236,9 @@ class PharmacistController extends Controller
             abort(403, 'Only Pharmacists, Accountants, and Admins can process returns.');
         }
         $sale->load(['patient', 'medicine', 'invoice.payments', 'prescription', 'financialAccount']);
+        // Get only Bank and Cash accounts for returns/refunds
         $financialAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
             ->orderBy('account_name')
             ->get();
 

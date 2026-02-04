@@ -588,7 +588,13 @@ class LabRequestController extends Controller
             return redirect()->back()->with('info', 'This request has already been paid.');
         }
 
-        return view('lab-requests.payment', compact('labRequest'));
+        // Get only Bank and Cash accounts for payment
+        $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_type', 'Bank and Cash')
+            ->orderBy('account_name')
+            ->get();
+
+        return view('lab-requests.payment', compact('labRequest', 'accounts'));
     }
 
     /**
