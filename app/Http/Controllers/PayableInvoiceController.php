@@ -236,23 +236,30 @@ class PayableInvoiceController extends Controller
 
         DB::beginTransaction();
         try {
-            // Get or create liability account based on company/supplier name
-            $companyName = $validated['company_supplier_name'];
-            $sourceAccount = FinancialAccount::firstOrCreate(
-                [
-                    'account_name' => $companyName . ' (Payable)',
-                ],
-                [
+            // Use the main "Account Payable" account instead of creating individual accounts
+            $sourceAccount = FinancialAccount::where('account_category', 'Liability')
+                ->where(function($query) {
+                    $query->where('account_name', 'Account Payable')
+                          ->orWhere('account_name', 'Accounts Payable')
+                          ->orWhereRaw('LOWER(account_name) LIKE ?', ['%account payable%']);
+                })
+                ->where('status', 'active')
+                ->first();
+            
+            // If not found, create it
+            if (!$sourceAccount) {
+                $sourceAccount = FinancialAccount::create([
+                    'account_name' => 'Account Payable',
                     'account_type' => 'Other',
                     'account_category' => 'Liability',
                     'current_balance' => 0.00,
                     'opening_balance' => 0.00,
                     'currency' => 'USD',
                     'status' => 'active',
-                    'description' => 'Accounts Payable - ' . $companyName,
+                    'description' => 'Main Accounts Payable account for all payable invoices',
                     'created_by' => auth()->id(),
-                ]
-            );
+                ]);
+            }
 
             // Get destination account
             $destinationAccount = FinancialAccount::findOrFail($validated['destination_account_id']); // Asset
@@ -423,20 +430,30 @@ class PayableInvoiceController extends Controller
             PayablePayment::where('payable_invoice_id', $payableInvoice->id)->delete();
 
             // Get or create liability account
-            $companyName = $validated['company_supplier_name'];
-            $sourceAccount = FinancialAccount::firstOrCreate(
-                ['account_name' => $companyName . ' (Payable)'],
-                [
+            // Use the main "Account Payable" account instead of creating individual accounts
+            $sourceAccount = FinancialAccount::where('account_category', 'Liability')
+                ->where(function($query) {
+                    $query->where('account_name', 'Account Payable')
+                          ->orWhere('account_name', 'Accounts Payable')
+                          ->orWhereRaw('LOWER(account_name) LIKE ?', ['%account payable%']);
+                })
+                ->where('status', 'active')
+                ->first();
+            
+            // If not found, create it
+            if (!$sourceAccount) {
+                $sourceAccount = FinancialAccount::create([
+                    'account_name' => 'Account Payable',
                     'account_type' => 'Other',
                     'account_category' => 'Liability',
                     'current_balance' => 0.00,
                     'opening_balance' => 0.00,
                     'currency' => 'USD',
                     'status' => 'active',
-                    'description' => 'Accounts Payable - ' . $companyName,
+                    'description' => 'Main Accounts Payable account for all payable invoices',
                     'created_by' => auth()->id(),
-                ]
-            );
+                ]);
+            }
 
             $destinationAccount = FinancialAccount::findOrFail($validated['financial_account_id']);
             if (!$destinationAccount->isActive()) {

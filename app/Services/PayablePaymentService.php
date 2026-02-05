@@ -75,15 +75,18 @@ class PayablePaymentService
             // It is a LIABILITY REDUCTION: Debit Accounts Payable, Credit Cash/Bank
             // We need to create a double-entry journal entry to properly reduce the liability account
             
-            // Get the liability account (Accounts Payable) for this invoice
-            // The liability account name is: "{Company Name} (Payable)"
-            $liabilityAccountName = $invoice->company_supplier_name . ' (Payable)';
-            $liabilityAccount = FinancialAccount::where('account_name', $liabilityAccountName)
-                ->where('account_category', 'Liability')
+            // Get the main "Account Payable" account
+            $liabilityAccount = FinancialAccount::where('account_category', 'Liability')
+                ->where(function($query) {
+                    $query->where('account_name', 'Account Payable')
+                          ->orWhere('account_name', 'Accounts Payable')
+                          ->orWhereRaw('LOWER(account_name) LIKE ?', ['%account payable%']);
+                })
+                ->where('status', 'active')
                 ->first();
             
             if (!$liabilityAccount) {
-                throw new \Exception('Liability account not found for this invoice. Please contact support.');
+                throw new \Exception('Account Payable account not found. Please contact support.');
             }
 
             // Create double-entry journal entry using DoubleEntryAccountingService

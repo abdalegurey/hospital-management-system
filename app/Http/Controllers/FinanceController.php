@@ -363,29 +363,42 @@ class FinanceController extends Controller
             }
             
             // ===== CHART OF ACCOUNTS INTEGRATION =====
-            // Find or create the corresponding Chart of Accounts expense account
-            $expenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
-            $expenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
-                ->where('account_name', $expenseAccountName)
-                ->where('status', 'active')
-                ->first();
+            // FIRST: Check if expense type has an affected_account_id set
+            $expenseAccount = null;
+            if ($expenseType && $expenseType->affected_account_id) {
+                // Use the affected account from expense type
+                $expenseAccount = \App\Models\FinancialAccount::find($expenseType->affected_account_id);
+                if (!$expenseAccount || $expenseAccount->account_category !== 'Expense') {
+                    // If account not found or not an expense account, fall back to mapping
+                    $expenseAccount = null;
+                }
+            }
             
+            // If no affected account or it's invalid, use mapping logic
             if (!$expenseAccount) {
-                $expenseAccount = \App\Models\FinancialAccount::firstOrCreate(
-                    [
-                        'account_name' => $expenseAccountName,
-                    ],
-                    [
-                        'account_type' => 'Expenses',
-                        'account_category' => 'Expense',
-                        'current_balance' => 0.00,
-                        'opening_balance' => 0.00,
-                        'currency' => $account->currency ?? 'USD',
-                        'status' => 'active',
-                        'description' => 'Auto-created expense account',
-                        'created_by' => Auth::id(),
-                    ]
-                );
+                $expenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
+                $expenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                    ->where('account_name', $expenseAccountName)
+                    ->where('status', 'active')
+                    ->first();
+                
+                if (!$expenseAccount) {
+                    $expenseAccount = \App\Models\FinancialAccount::firstOrCreate(
+                        [
+                            'account_name' => $expenseAccountName,
+                        ],
+                        [
+                            'account_type' => 'Expenses',
+                            'account_category' => 'Expense',
+                            'current_balance' => 0.00,
+                            'opening_balance' => 0.00,
+                            'currency' => $account->currency ?? 'USD',
+                            'status' => 'active',
+                            'description' => 'Auto-created expense account',
+                            'created_by' => Auth::id(),
+                        ]
+                    );
+                }
             }
 
             // Create ledger (double-entry) transaction once
@@ -872,32 +885,56 @@ class FinanceController extends Controller
                     $oldExpenseType = $expenseType;
                 }
 
-                $oldExpenseAccountName = $this->mapExpenseTypeToAccountName($oldExpenseType, $expense);
-                $newExpenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
+                // Get old expense account (check affected_account_id first)
+                $oldExpenseAccount = null;
+                if ($oldExpenseType && $oldExpenseType->affected_account_id) {
+                    $oldExpenseAccount = \App\Models\FinancialAccount::find($oldExpenseType->affected_account_id);
+                    if (!$oldExpenseAccount || $oldExpenseAccount->account_category !== 'Expense') {
+                        $oldExpenseAccount = null;
+                    }
+                }
+                
+                // If no affected account, use mapping
+                if (!$oldExpenseAccount) {
+                    $oldExpenseAccountName = $this->mapExpenseTypeToAccountName($oldExpenseType, $expense);
+                    $oldExpenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                        ->where('account_name', $oldExpenseAccountName)
+                        ->where('status', 'active')
+                        ->first();
+                }
 
-                $oldExpenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
-                    ->where('account_name', $oldExpenseAccountName)
-                    ->where('status', 'active')
-                    ->first();
-                $newExpenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
-                    ->where('account_name', $newExpenseAccountName)
-                    ->where('status', 'active')
-                    ->first();
-
+                // Get new expense account (check affected_account_id first)
+                $newExpenseAccount = null;
+                if ($expenseType && $expenseType->affected_account_id) {
+                    $newExpenseAccount = \App\Models\FinancialAccount::find($expenseType->affected_account_id);
+                    if (!$newExpenseAccount || $newExpenseAccount->account_category !== 'Expense') {
+                        $newExpenseAccount = null;
+                    }
+                }
+                
+                // If no affected account, use mapping
                 if (!$newExpenseAccount) {
-                    $newExpenseAccount = \App\Models\FinancialAccount::firstOrCreate(
-                        ['account_name' => $newExpenseAccountName],
-                        [
-                            'account_type' => 'Expenses',
-                            'account_category' => 'Expense',
-                            'current_balance' => 0.00,
-                            'opening_balance' => 0.00,
-                            'currency' => $newAccount->currency ?? 'USD',
-                            'status' => 'active',
-                            'description' => 'Auto-created expense account',
-                            'created_by' => Auth::id(),
-                        ]
-                    );
+                    $newExpenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
+                    $newExpenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                        ->where('account_name', $newExpenseAccountName)
+                        ->where('status', 'active')
+                        ->first();
+                    
+                    if (!$newExpenseAccount) {
+                        $newExpenseAccount = \App\Models\FinancialAccount::firstOrCreate(
+                            ['account_name' => $newExpenseAccountName],
+                            [
+                                'account_type' => 'Expenses',
+                                'account_category' => 'Expense',
+                                'current_balance' => 0.00,
+                                'opening_balance' => 0.00,
+                                'currency' => $newAccount->currency ?? 'USD',
+                                'status' => 'active',
+                                'description' => 'Auto-created expense account',
+                                'created_by' => Auth::id(),
+                            ]
+                        );
+                    }
                 }
 
                 // Create reversal journal entry for old values
@@ -1224,6 +1261,8 @@ class FinanceController extends Controller
             'sadaqa' => 'charity account /sadaqa',
             'transportation' => 'Transportation',
             'staff meals' => 'Staff meals',
+            'tax' => 'Tax Expense',
+            'tax expense' => 'Tax Expense',
         ];
 
         // Check exact match first

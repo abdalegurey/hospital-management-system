@@ -11,7 +11,8 @@ class ExpenseType extends Model
 
     protected $fillable = [
         'expense_name',
-        'category', // operational, salary, professional_fees, supplier
+        'affected_account_id',
+        'category', // operational, salary, professional_fees, supplier, utilities, maintenance, other
         'status',
         'created_by',
     ];
@@ -28,6 +29,11 @@ class ExpenseType extends Model
     public function expenses()
     {
         return $this->hasMany(Expense::class, 'expense_type_id');
+    }
+
+    public function affectedAccount()
+    {
+        return $this->belongsTo(FinancialAccount::class, 'affected_account_id');
     }
 
     // Scopes

@@ -3068,9 +3068,30 @@ class AccountingController extends Controller
         
         // Get individual expense details for display
         $generalExpenseDetails = $generalExpenses->map(function($transaction) {
+            $description = $transaction->description ?? 'Expense';
+            $expenseTypeName = null;
+            
+            // Get expense type if this is linked to an Expense model
+            if ($transaction->source_type === 'App\\Models\\Expense' && $transaction->source_id) {
+                try {
+                    $expense = \App\Models\Expense::with('expenseType')->find($transaction->source_id);
+                    if ($expense && $expense->expenseType) {
+                        $expenseTypeName = $expense->expenseType->expense_name;
+                    }
+                } catch (\Exception $e) {
+                    // Silently fail if expense not found
+                }
+            }
+            
+            // Add expense type to description if available
+            if ($expenseTypeName) {
+                $description = $expenseTypeName . ': ' . $description;
+            }
+            
             return [
                 'date' => $transaction->transaction_date ? $transaction->transaction_date->format('Y-m-d') : now()->format('Y-m-d'),
-                'description' => $transaction->description ?? 'Expense',
+                'description' => $description,
+                'expense_type' => $expenseTypeName,
                 'amount' => floatval($transaction->amount ?? 0),
                 'reference' => $transaction->transaction_number ?? 'TXN-' . ($transaction->id ?? 'N/A'),
             ];

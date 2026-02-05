@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ExpenseType;
+use App\Models\FinancialAccount;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -47,7 +48,27 @@ class ExpenseTypeController extends Controller
      */
     public function create()
     {
-        return view('expense-types.create');
+        $accounts = FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Expense')
+            ->orderBy('account_name')
+            ->get();
+        
+        // Get all unique categories from existing expense types
+        $categories = ExpenseType::whereNotNull('category')
+            ->where('category', '!=', '')
+            ->distinct()
+            ->orderBy('category')
+            ->pluck('category')
+            ->unique()
+            ->values()
+            ->all();
+        
+        // Add common categories if not already present
+        $commonCategories = ['operational', 'salary', 'professional_fees', 'supplier', 'utilities', 'maintenance', 'other'];
+        $allCategories = array_unique(array_merge($commonCategories, $categories));
+        sort($allCategories);
+        
+        return view('expense-types.create', compact('accounts', 'allCategories'));
     }
 
     /**
@@ -57,11 +78,21 @@ class ExpenseTypeController extends Controller
     {
         $validated = $request->validate([
             'expense_name' => ['required','string','max:255', Rule::unique('expense_types', 'expense_name')],
+            'category' => ['nullable','string','max:255'],
+            'category_custom' => ['nullable','string','max:255'],
+            'affected_account_id' => ['nullable','exists:financial_accounts,id'],
             'status'       => ['required','in:active,inactive'],
         ]);
 
+        // Use custom category if provided, otherwise use selected category
+        $category = !empty($validated['category_custom']) 
+            ? trim($validated['category_custom']) 
+            : ($validated['category'] ?? 'operational');
+
         ExpenseType::create([
             'expense_name' => $validated['expense_name'],
+            'category' => $category,
+            'affected_account_id' => $validated['affected_account_id'] ?? null,
             'status'       => $validated['status'],
             'created_by'   => Auth::id(),
         ]);
@@ -82,7 +113,27 @@ class ExpenseTypeController extends Controller
      */
     public function edit(ExpenseType $expenseType)
     {
-        return view('expense-types.edit', compact('expenseType'));
+        $accounts = FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Expense')
+            ->orderBy('account_name')
+            ->get();
+        
+        // Get all unique categories from existing expense types
+        $categories = ExpenseType::whereNotNull('category')
+            ->where('category', '!=', '')
+            ->distinct()
+            ->orderBy('category')
+            ->pluck('category')
+            ->unique()
+            ->values()
+            ->all();
+        
+        // Add common categories if not already present
+        $commonCategories = ['operational', 'salary', 'professional_fees', 'supplier', 'utilities', 'maintenance', 'other'];
+        $allCategories = array_unique(array_merge($commonCategories, $categories));
+        sort($allCategories);
+        
+        return view('expense-types.edit', compact('expenseType', 'accounts', 'allCategories'));
     }
 
     /**
@@ -92,10 +143,23 @@ class ExpenseTypeController extends Controller
     {
         $validated = $request->validate([
             'expense_name' => ['required','string','max:255', Rule::unique('expense_types', 'expense_name')->ignore($expenseType->id)],
+            'category' => ['nullable','string','max:255'],
+            'category_custom' => ['nullable','string','max:255'],
+            'affected_account_id' => ['nullable','exists:financial_accounts,id'],
             'status'       => ['required','in:active,inactive'],
         ]);
 
-        $expenseType->update($validated);
+        // Use custom category if provided, otherwise use selected category
+        $category = !empty($validated['category_custom']) 
+            ? trim($validated['category_custom']) 
+            : ($validated['category'] ?? $expenseType->category ?? 'operational');
+
+        $expenseType->update([
+            'expense_name' => $validated['expense_name'],
+            'category' => $category,
+            'affected_account_id' => $validated['affected_account_id'] ?? null,
+            'status' => $validated['status'],
+        ]);
 
         return redirect()->route('expense-types.index')->with('success', '✅ Expense type updated successfully!');
     }

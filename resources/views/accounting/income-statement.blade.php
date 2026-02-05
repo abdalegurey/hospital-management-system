@@ -320,7 +320,12 @@
                             <div class="ml-4 mt-1 space-y-1">
                                 @foreach($incomeStatement['operating_expenses']['breakdown']['expense_details'] as $expense)
                                 <div class="flex justify-between text-sm text-gray-600 px-2 py-0.5">
-                                    <span class="truncate" title="{{ $expense['description'] }}">{{ Str::limit($expense['description'], 40) }}</span>
+                                    <span class="truncate" title="{{ $expense['description'] }}">
+                                        @if(isset($expense['expense_type']) && $expense['expense_type'])
+                                            <span class="font-semibold text-blue-600">{{ $expense['expense_type'] }}</span>: 
+                                        @endif
+                                        {{ Str::limit($expense['description'], 40) }}
+                                    </span>
                                     <span class="font-mono text-xs">-${{ number_format($expense['amount'], 2) }}</span>
                                 </div>
                                 @endforeach
