@@ -91,7 +91,7 @@
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <form method="GET" action="{{ route('lab-requests.index') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
+            <form method="GET" action="{{ route('lab-requests.index') }}" id="filterForm" class="grid grid-cols-1 md:grid-cols-7 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2">Search Patient</label>
                     <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" 
@@ -138,11 +138,35 @@
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2">Created By</label>
-                    <select name="created_by" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                    <select name="created_by" id="created_by" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
                         <option value="">All</option>
                         <option value="doctor" @selected(($filters['created_by'] ?? '') === 'doctor')>Doctor</option>
                         <option value="receptionist" @selected(($filters['created_by'] ?? '') === 'receptionist')>Receptionist</option>
                     </select>
+                </div>
+                <div style="position: relative;">
+                    <div id="doctor_filter_container" style="display: {{ ($filters['created_by'] ?? '') === 'doctor' ? 'block' : 'none' }};">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Doctor</label>
+                        <select name="doctor_id" id="doctor_id" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                            <option value="">All Doctors</option>
+                            @foreach($doctors as $doctor)
+                                <option value="{{ $doctor->id }}" @selected(($filters['doctor_id'] ?? '') == $doctor->id)>
+                                    Dr. {{ $doctor->first_name }} {{ $doctor->last_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div id="receptionist_filter_container" style="display: {{ ($filters['created_by'] ?? '') === 'receptionist' ? 'block' : 'none' }};">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Receptionist</label>
+                        <select name="receptionist_id" id="receptionist_id" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                            <option value="">All Receptionists</option>
+                            @foreach($receptionists as $receptionist)
+                                <option value="{{ $receptionist->id }}" @selected(($filters['receptionist_id'] ?? '') == $receptionist->id)>
+                                    {{ $receptionist->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
                 </div>
                 <div class="flex items-end gap-2">
                     <button type="submit" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 shadow">
@@ -550,6 +574,35 @@
         </div>
     </div>
 </div>
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const createdBy = document.getElementById('created_by');
+        const doctorContainer = document.getElementById('doctor_filter_container');
+        const receptionistContainer = document.getElementById('receptionist_filter_container');
+        const doctorSelect = document.getElementById('doctor_id');
+        const receptionistSelect = document.getElementById('receptionist_id');
+
+        // Handle "Created By" change
+        if (createdBy) {
+            createdBy.addEventListener('change', function() {
+                if (this.value === 'doctor') {
+                    doctorContainer.style.display = 'block';
+                    receptionistContainer.style.display = 'none';
+                    receptionistSelect.value = ''; // Clear receptionist selection
+                } else if (this.value === 'receptionist') {
+                    doctorContainer.style.display = 'none';
+                    receptionistContainer.style.display = 'block';
+                    doctorSelect.value = ''; // Clear doctor selection
+                } else {
+                    doctorContainer.style.display = 'none';
+                    receptionistContainer.style.display = 'none';
+                    doctorSelect.value = '';
+                    receptionistSelect.value = '';
+                }
+            });
+        }
+    });
+</script>
 @endsection
 
 <!-- Payment Modal -->

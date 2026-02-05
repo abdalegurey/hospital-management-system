@@ -410,8 +410,8 @@ document.addEventListener('DOMContentLoaded', function() {
     updatePaymentMethodRequirement();
 });
 </script>
-@endsection
 @endif
+@endsection
 
 
 

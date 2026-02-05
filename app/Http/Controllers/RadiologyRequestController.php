@@ -1301,7 +1301,7 @@ class RadiologyRequestController extends Controller
             ->where('payment_status', $defaultPaymentStatus);
 
         // Filters
-        $filters = $request->only(['search', 'from_date', 'to_date', 'payment_status', 'status']);
+        $filters = $request->only(['search', 'from_date', 'to_date', 'payment_status', 'status', 'doctor_id', 'receptionist_id', 'created_by']);
         
         // Set default payment_status if not provided
         if (empty($filters['payment_status'])) {
@@ -1329,6 +1329,26 @@ class RadiologyRequestController extends Controller
             });
         }
 
+        // Filter by created by (Doctor or Receptionist)
+        if (!empty($filters['created_by'])) {
+            if ($filters['created_by'] === 'doctor') {
+                $query->whereNotNull('doctor_id');
+                // If specific doctor_id is provided, filter by it
+                if (!empty($filters['doctor_id'])) {
+                    $query->where('doctor_id', $filters['doctor_id']);
+                }
+            } elseif ($filters['created_by'] === 'receptionist') {
+                $query->whereNotNull('receptionist_id');
+                // If specific receptionist_id is provided, filter by it
+                if (!empty($filters['receptionist_id'])) {
+                    $query->where('receptionist_id', $filters['receptionist_id']);
+                }
+            }
+        } elseif (!empty($filters['doctor_id'])) {
+            // Backward compatibility - direct doctor filter
+            $query->where('doctor_id', $filters['doctor_id']);
+        }
+
         // Date filters
         if (!empty($filters['from_date'])) {
             $query->whereDate('requested_at', '>=', $filters['from_date']);
@@ -1350,9 +1370,24 @@ class RadiologyRequestController extends Controller
         $radiologyRequests = $query->orderBy('requested_at', 'desc')
             ->paginate(20)->withQueryString();
 
+        // Get all doctors for filter dropdown
+        $doctors = \App\Models\Doctor::orderBy('first_name')->orderBy('last_name')->get();
+        
+        // Get all receptionists for filter dropdown
+        $receptionists = \App\Models\User::where('role', 'Receptionist')
+            ->orWhere('role', 'receptionist')
+            ->orderBy('name')
+            ->get();
+        
+        // Get filtered count
+        $filteredCount = $radiologyRequests->total();
+
         return view('radiology.requests.history', [
             'radiologyRequests' => $radiologyRequests,
-            'filters' => $filters
+            'filters' => $filters,
+            'doctors' => $doctors,
+            'receptionists' => $receptionists,
+            'filteredCount' => $filteredCount
         ]);
     }
 

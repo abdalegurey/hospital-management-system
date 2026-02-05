@@ -75,6 +75,9 @@
                     <option value="Lab_Technician">Lab Technician</option>
                     <option value="Nurse">Nurse</option>
                     <option value="Accountant">Accountant</option>
+                    <option value="Guard">Guard</option>
+                    <option value="Security">Security</option>
+                    <option value="Watchman">Watchman</option>
                 </select>
             </div>
             <div class="mb-4 hidden" id="departmentField">

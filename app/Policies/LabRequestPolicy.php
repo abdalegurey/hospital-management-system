@@ -14,7 +14,8 @@ class LabRequestPolicy
     public function viewAny(User $user): bool
     {
         // Doctors, Lab Technicians, Receptionists, and Admin can view lab requests
-        return in_array($user->role, ['Admin', 'Doctor', 'Lab Technician', 'Receptionist']);
+        // HR_Manager should NOT have access to lab requests
+        return in_array($user->role, ['Admin', 'Doctor', 'Lab Technician', 'Lab_Technician', 'Receptionist']);
     }
 
     /**

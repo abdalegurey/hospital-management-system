@@ -1,3 +1,9 @@
+@php
+  $userRole = strtolower(trim(auth()->user()->role ?? ''));
+  $isGuard = in_array($userRole, ['guard', 'security', 'watchman'], true);
+@endphp
+
+@if(!$isGuard)
 <aside class="fixed inset-y-0 left-0 z-40 w-64 transform -translate-x-full bg-gray-800 text-white transition-transform duration-300 lg:relative lg:translate-x-0 mt-10">
   <div class="flex items-center justify-center h-16 border-b border-gray-700">
     <span class="text-2xl font-bold">🏥 HMS</span>
@@ -72,6 +78,14 @@
           <a href="{{ route('hr.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-users text-xl mr-4"></i>
             <span>HR Dashboard</span>
+          </a>
+        </li>
+
+        <!-- Employers -->
+        <li class="relative">
+          <a href="{{ route('employers.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-user-tie text-xl mr-4"></i>
+            <span>Employers</span>
           </a>
         </li>
 
@@ -1224,6 +1238,7 @@
     </ul>
   </nav>
 </aside>
+@endif
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {

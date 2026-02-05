@@ -29,6 +29,14 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
+        $user = auth()->user();
+        $role = strtolower(trim($user->role ?? ''));
+
+        // BLOCK Guard/Security/Watchman users - redirect to restricted page
+        if (in_array($role, ['guard', 'security', 'watchman'], true)) {
+            return redirect()->route('guard.restricted');
+        }
+
         return redirect()->intended(RouteServiceProvider::HOME);
     }
 

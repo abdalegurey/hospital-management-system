@@ -315,7 +315,7 @@ class SalaryController extends Controller
                         'year' => $filterYear,
                         'month_name' => date('F', mktime(0, 0, 0, $filterMonth, 1)),
                         'amount' => 0,
-                        'salary_amount' => $hrStaff->salary_amount ?? 0,
+                        'salary_amount' => $hrStaff->salary ?? 0,
                         'volunteer_amount' => $hrStaff->volunteer_amount ?? null,
                         'payment_status' => 'unpaid',
                         'approval_status' => null,
@@ -357,40 +357,55 @@ class SalaryController extends Controller
             ['path' => $request->url(), 'query' => $request->query()]
         );
 
-        // Get active employees for filter - load from users table
-        // Include users with active HR staff records
+        // Get ALL active employees for filter - prioritize HRStaff records, but include all active users
+        // This ensures Guards, Security, Watchman and all other roles are included
         $hrStaffEmployees = HRStaff::where('status', 'active')
             ->with(['user', 'department'])
             ->get()
             ->map(function($hrStaff) {
+                $user = $hrStaff->user;
+                $fullName = $user ? ($user->first_name . ' ' . $user->last_name) : ($user->name ?? $hrStaff->full_name);
+                if (empty(trim($fullName))) {
+                    $fullName = $hrStaff->full_name;
+                }
                 return [
                     'id' => $hrStaff->id,
                     'user_id' => $hrStaff->user_id,
-                    'full_name' => $hrStaff->user ? ($hrStaff->user->first_name . ' ' . $hrStaff->user->last_name) : $hrStaff->full_name,
-                    'role' => $hrStaff->user ? $hrStaff->user->role : $hrStaff->role,
+                    'full_name' => $fullName,
+                    'role' => $user ? $user->role : ($hrStaff->role ?? 'N/A'),
                     'department' => $hrStaff->department,
                 ];
             });
 
-        // Also get users with roles who don't have HR staff records but are active
-        $usersWithoutHR = \App\Models\User::whereNotNull('role')
+        // Get all active users with roles (including those without HRStaff records)
+        // This catches any employees that might not have HRStaff records yet
+        $allActiveUsers = \App\Models\User::whereNotNull('role')
             ->where('role', '!=', 'Patient')
             ->where('status', 'active')
-            ->whereDoesntHave('hrStaff')
+            ->with(['hrStaff', 'doctor.department'])
             ->get()
+            ->filter(function($user) {
+                // Include if no HRStaff record OR if HRStaff exists but status is active
+                return !$user->hrStaff || $user->hrStaff->status === 'active';
+            })
             ->map(function($user) {
+                $hrStaff = $user->hrStaff;
+                $fullName = trim($user->first_name . ' ' . $user->last_name);
+                if (empty($fullName)) {
+                    $fullName = $user->name ?? 'N/A';
+                }
                 return [
-                    'id' => null,
+                    'id' => $hrStaff ? $hrStaff->id : null,
                     'user_id' => $user->id,
-                    'full_name' => $user->first_name . ' ' . $user->last_name,
-                    'role' => $user->role,
+                    'full_name' => $fullName,
+                    'role' => $user->role ?? 'N/A',
                     'department' => $user->doctor->department ?? null,
                 ];
             });
 
-        // Merge collections and sort by full_name
-        // Use arrays instead of objects to avoid stdClass::getKey() error
-        $employees = $hrStaffEmployees->merge($usersWithoutHR)->sortBy('full_name')->values();
+        // Merge both collections, remove duplicates by user_id, and sort by full_name
+        $allEmployees = $hrStaffEmployees->merge($allActiveUsers);
+        $employees = $allEmployees->unique('user_id')->sortBy('full_name')->values();
 
         // Statistics - Calculate from combined results for accuracy
         $currentMonth = Carbon::now()->month;
@@ -500,10 +515,19 @@ class SalaryController extends Controller
 
         $employeesWithoutSalaryThisMonth = $allActiveEmployees->diff($employeesWithSalariesThisMonth)->count();
 
+        // Calculate total unpaid amount from employees without salary records
+        // Get their actual salary amounts from HRStaff records
+        $employeesWithoutSalaryIds = $allActiveEmployees->diff($employeesWithSalariesThisMonth);
+        $totalUnpaidFromMissingEmployees = HRStaff::whereIn('id', $employeesWithoutSalaryIds)
+            ->selectRaw('COALESCE(SUM(salary), 0) + COALESCE(SUM(volunteer_amount), 0) as total')
+            ->value('total') ?? 0;
+
         // Include employees without salary records as unpaid
         $unpaidThisMonth = $unpaidSalaryRecordsThisMonth + $unpaidExpensesThisMonth + $employeesWithoutSalaryThisMonth;
         $paidThisMonth = $paidSalaryRecordsThisMonth + $paidExpensesThisMonth;
-        $totalUnpaidAmount = $totalUnpaidSalaryRecords + $totalUnpaidExpenses;
+        
+        // Total unpaid amount = unpaid salary records + unpaid expenses + missing employees' salaries
+        $totalUnpaidAmount = $totalUnpaidSalaryRecords + $totalUnpaidExpenses + $totalUnpaidFromMissingEmployees;
 
         $stats = [
             'unpaid_this_month' => $unpaidThisMonth,

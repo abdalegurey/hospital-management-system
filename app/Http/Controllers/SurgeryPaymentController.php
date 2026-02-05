@@ -37,7 +37,7 @@ class SurgeryPaymentController extends Controller
      */
     public function index(Request $request)
     {
-        $filters = $request->only(['search', 'status', 'start_date', 'end_date', 'payment_status']);
+        $filters = $request->only(['search', 'status', 'start_date', 'end_date', 'payment_status', 'doctor_id']);
         $statusFilter = $filters['status'] ?? 'awaiting_payment';
         
         $surgeries = Surgery::with(['patient', 'doctor', 'paymentReceivedBy', 'cancelledBy'])
@@ -72,6 +72,9 @@ class SurgeryPaymentController extends Controller
                           ->orWhere('last_name', 'like', "%{$filters['search']}%");
                     });
             })
+            ->when($filters['doctor_id'] ?? null, function ($query) use ($filters) {
+                $query->where('doctor_id', $filters['doctor_id']);
+            })
             ->when($filters['payment_status'] ?? null, function ($query) use ($filters) {
                 $paymentStatus = $filters['payment_status'];
                 if (is_array($paymentStatus)) {
@@ -89,7 +92,13 @@ class SurgeryPaymentController extends Controller
             ->orderBy('created_at', 'desc')
             ->paginate(15);
 
-        return view('surgery-payments.index', compact('surgeries', 'filters', 'statusFilter'));
+        // Get all doctors for filter dropdown
+        $doctors = \App\Models\Doctor::orderBy('first_name')->orderBy('last_name')->get();
+        
+        // Get filtered count
+        $filteredCount = $surgeries->total();
+
+        return view('surgery-payments.index', compact('surgeries', 'filters', 'statusFilter', 'doctors', 'filteredCount'));
     }
 
     /**
@@ -256,7 +265,7 @@ class SurgeryPaymentController extends Controller
      */
     public function paymentsHistory(Request $request)
     {
-        $filters = $request->only(['search', 'payment_method', 'payment_status', 'start_date', 'end_date']);
+        $filters = $request->only(['search', 'payment_method', 'payment_status', 'start_date', 'end_date', 'doctor_id']);
         
         $query = Surgery::with(['patient', 'doctor', 'paymentReceivedBy']);
 
@@ -291,6 +300,9 @@ class SurgeryPaymentController extends Controller
                           ->orWhere('last_name', 'like', "%{$filters['search']}%");
                     });
             })
+            ->when($filters['doctor_id'] ?? null, function ($query) use ($filters) {
+                $query->where('doctor_id', $filters['doctor_id']);
+            })
             ->when($filters['payment_method'] ?? null, function ($query) use ($filters) {
                 $query->where('payment_method', $filters['payment_method']);
             })
@@ -312,7 +324,13 @@ class SurgeryPaymentController extends Controller
             ->whereRaw('amount_paid >= (surgery_cost - COALESCE(discount, 0))')
             ->count();
 
-        return view('surgery-payments.history', compact('surgeries', 'filters', 'totalRevenue', 'totalSurgeries', 'paidSurgeries'));
+        // Get all doctors for filter dropdown
+        $doctors = \App\Models\Doctor::orderBy('first_name')->orderBy('last_name')->get();
+        
+        // Get filtered count
+        $filteredCount = $surgeries->total();
+
+        return view('surgery-payments.history', compact('surgeries', 'filters', 'totalRevenue', 'totalSurgeries', 'paidSurgeries', 'doctors', 'filteredCount'));
     }
 }
 

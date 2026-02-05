@@ -28,6 +28,12 @@ class DashboardController extends Controller
     {
         $user = Auth::user();
         
+        // BLOCK Guard/Security/Watchman users - they cannot access dashboard
+        $role = strtolower(trim($user->role ?? ''));
+        if (in_array($role, ['guard', 'security', 'watchman'], true)) {
+            return redirect()->route('guard.restricted');
+        }
+        
         // Admin Dashboard
         if ($user->role === 'Admin') {
             $todayPatients = Patient::whereDate('created_at', today())->count();

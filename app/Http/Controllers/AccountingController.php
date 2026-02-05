@@ -1281,9 +1281,10 @@ class AccountingController extends Controller
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
         
         // Pharmacy inventory value - MUST use purchase cost (historical cost), NOT selling price
-        // Inventory should reflect remaining stock at cost (opening + purchased), reduced by sales
+        // For balance sheet, use ONLY purchased stock value (exclude opening stock)
+        // This matches the accounting transactions which only record purchased stock purchases
         $valuationService = new \App\Services\InventoryValuationService();
-        $totalInventoryValue = (float) $valuationService->calculateInventoryValue($asOfDateTime);
+        $totalInventoryValue = (float) $valuationService->calculatePurchasedStockValue($asOfDateTime);
         $totalInventoryValue = round($totalInventoryValue, 2);
 
         // Show inventory line if inventory remains and (opening stock + sales exist) or purchased stock exists
@@ -1310,6 +1311,8 @@ class AccountingController extends Controller
         $inventoryValue = $showInventoryLine ? $totalInventoryValue : 0;
 
         // Keep Inventory Valuation account balance in sync with remaining stock value
+        // CRITICAL: Use the calculated inventory value (from actual stock), not the account balance
+        // The account balance should match the calculated value, not the other way around
         $inventoryAccount = \App\Models\FinancialAccount::where('account_category', 'Asset')
             ->where(function($query) {
                 $query->where('account_name', 'like', '%Inventory Valuation%')
@@ -1318,40 +1321,15 @@ class AccountingController extends Controller
             })
             ->first();
         if ($inventoryAccount) {
+            // CRITICAL: The inventory value displayed on balance sheet MUST match the calculated value
+            // from actual stock, not the account balance. The account balance should be updated to match.
             $newBalance = round($inventoryValue, 2);
-            if (abs((float) $inventoryAccount->current_balance - $newBalance) > 0.01) {
-                $inventoryAccount->update(['current_balance' => $newBalance]);
-            }
-        }
-
-        // Keep Inventory Valuation account balance in sync with remaining stock value
-        $inventoryAccount = \App\Models\FinancialAccount::where('account_category', 'Asset')
-            ->where(function($query) {
-                $query->where('account_name', 'like', '%Inventory Valuation%')
-                      ->orWhere('account_name', 'like', '%Inventory Asset%')
-                      ->orWhere('account_name', 'like', '%Inventory%');
-            })
-            ->first();
-        if ($inventoryAccount) {
-            $newBalance = round($inventoryValue, 2);
-            if (abs((float) $inventoryAccount->current_balance - $newBalance) > 0.01) {
-                $inventoryAccount->update(['current_balance' => $newBalance]);
-            }
-        }
-
-        // Keep Inventory Valuation account balance in sync with remaining stock value
-        $inventoryAccount = \App\Models\FinancialAccount::where('account_category', 'Asset')
-            ->where(function($query) {
-                $query->where('account_name', 'like', '%Inventory Valuation%')
-                      ->orWhere('account_name', 'like', '%Inventory Asset%')
-                      ->orWhere('account_name', 'like', '%Inventory%');
-            })
-            ->first();
-        if ($inventoryAccount) {
-            $newBalance = round($inventoryValue, 2);
-            if (abs((float) $inventoryAccount->current_balance - $newBalance) > 0.01) {
-                $inventoryAccount->update(['current_balance' => $newBalance]);
-            }
+            
+            // ALWAYS update account balance to match calculated inventory value (force update)
+            // This ensures the modal and balance sheet show the same value
+            $inventoryAccount->update(['current_balance' => $newBalance]);
+            // Refresh to ensure the update is reflected
+            $inventoryAccount->refresh();
         }
         
         // Prepayments - ACCOUNTING RULE: Prepayments are current assets representing payments made in advance

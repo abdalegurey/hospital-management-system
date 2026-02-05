@@ -43,8 +43,12 @@
                     <select name="user_id" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Employees</option>
                         @foreach($staff as $user)
+                            @php
+                                $userName = $user->name ?? (trim($user->first_name . ' ' . $user->last_name) ?: 'N/A');
+                                $userRole = $user->role ?? 'N/A';
+                            @endphp
                             <option value="{{ $user->id }}" @selected(($filters['user_id'] ?? '') == $user->id)>
-                                {{ $user->name }} ({{ $user->role }})
+                                {{ $userName }} ({{ $userRole }})
                             </option>
                         @endforeach
                     </select>
@@ -88,7 +92,11 @@
                         <select name="user_id" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
                             <option value="">Select Employee</option>
                             @foreach($staff as $user)
-                                <option value="{{ $user->id }}">{{ $user->name }} ({{ $user->role }})</option>
+                                @php
+                                    $userName = $user->name ?? (trim($user->first_name . ' ' . $user->last_name) ?: 'N/A');
+                                    $userRole = $user->role ?? 'N/A';
+                                @endphp
+                                <option value="{{ $user->id }}">{{ $userName }} ({{ $userRole }})</option>
                             @endforeach
                         </select>
                     </div>

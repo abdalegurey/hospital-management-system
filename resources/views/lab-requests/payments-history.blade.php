@@ -16,7 +16,7 @@
         </div>
 
         <!-- Statistics Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-6 mb-6">
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="flex items-center justify-between">
                     <div>
@@ -61,16 +61,59 @@
                     </div>
                 </div>
             </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-600">Filtered Count</p>
+                        <p class="text-2xl font-bold text-orange-600">{{ $filteredCount ?? 0 }}</p>
+                    </div>
+                    <div class="bg-orange-100 p-3 rounded-full">
+                        <i class="fas fa-hashtag text-orange-600 text-xl"></i>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <form method="GET" action="{{ route('lab-test-payments.history') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
+            <form method="GET" action="{{ route('lab-test-payments.history') }}" id="filterForm" class="grid grid-cols-1 md:grid-cols-8 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Search Patient</label>
                     <input type="text" name="search" value="{{ $filters['search'] ?? '' }}" 
                            class="w-full px-4 py-2 border border-gray-300 rounded-md" 
                            placeholder="Patient name...">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Filter By</label>
+                    <select name="filter_type" id="filter_type" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="">None</option>
+                        <option value="doctor" @selected(($filters['filter_type'] ?? '') === 'doctor')>Doctor</option>
+                        <option value="receptionist" @selected(($filters['filter_type'] ?? '') === 'receptionist')>Receptionist</option>
+                    </select>
+                </div>
+                <div style="position: relative;">
+                    <div id="doctor_filter_container" style="display: {{ ($filters['filter_type'] ?? '') === 'doctor' ? 'block' : 'none' }};">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Doctor</label>
+                        <select name="doctor_id" id="doctor_id" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                            <option value="">All Doctors</option>
+                            @foreach($doctors as $doctor)
+                                <option value="{{ $doctor->id }}" @selected(($filters['doctor_id'] ?? '') == $doctor->id)>
+                                    Dr. {{ $doctor->first_name }} {{ $doctor->last_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div id="receptionist_filter_container" style="display: {{ ($filters['filter_type'] ?? '') === 'receptionist' ? 'block' : 'none' }};">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Receptionist</label>
+                        <select name="receptionist_id" id="receptionist_id" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                            <option value="">All Receptionists</option>
+                            @foreach($receptionists as $receptionist)
+                                <option value="{{ $receptionist->id }}" @selected(($filters['receptionist_id'] ?? '') == $receptionist->id)>
+                                    {{ $receptionist->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Payment Status</label>
@@ -266,6 +309,52 @@
         </div>
     </div>
 </div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const filterType = document.getElementById('filter_type');
+        const doctorContainer = document.getElementById('doctor_filter_container');
+        const receptionistContainer = document.getElementById('receptionist_filter_container');
+        const doctorSelect = document.getElementById('doctor_id');
+        const receptionistSelect = document.getElementById('receptionist_id');
+        const filterForm = document.getElementById('filterForm');
+
+        // Handle filter type change
+        if (filterType) {
+            filterType.addEventListener('change', function() {
+                if (this.value === 'doctor') {
+                    doctorContainer.style.display = 'block';
+                    receptionistContainer.style.display = 'none';
+                    receptionistSelect.value = ''; // Clear receptionist selection
+                } else if (this.value === 'receptionist') {
+                    doctorContainer.style.display = 'none';
+                    receptionistContainer.style.display = 'block';
+                    doctorSelect.value = ''; // Clear doctor selection
+                } else {
+                    doctorContainer.style.display = 'none';
+                    receptionistContainer.style.display = 'none';
+                    doctorSelect.value = '';
+                    receptionistSelect.value = '';
+                }
+            });
+        }
+
+        // Update count boxes when form changes (auto-submit on filter change)
+        if (filterForm) {
+            const formInputs = filterForm.querySelectorAll('input, select');
+            formInputs.forEach(input => {
+                // Don't auto-submit on text input (only on select/date changes)
+                if (input.type === 'text') {
+                    return;
+                }
+                input.addEventListener('change', function() {
+                    // Auto-submit form to update all boxes
+                    filterForm.submit();
+                });
+            });
+        }
+    });
+</script>
 @endsection
 
 

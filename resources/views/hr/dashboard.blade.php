@@ -100,6 +100,11 @@
                         <option value="Pharmacist" @selected(($filters['role'] ?? '') === 'Pharmacist')>Pharmacist</option>
                         <option value="HR_Manager" @selected(($filters['role'] ?? '') === 'HR_Manager')>HR Manager</option>
                         <option value="Lab_Technician" @selected(($filters['role'] ?? '') === 'Lab_Technician')>Lab Technician</option>
+                        <option value="Nurse" @selected(($filters['role'] ?? '') === 'Nurse')>Nurse</option>
+                        <option value="Accountant" @selected(($filters['role'] ?? '') === 'Accountant')>Accountant</option>
+                        <option value="Guard" @selected(($filters['role'] ?? '') === 'Guard')>Guard</option>
+                        <option value="Security" @selected(($filters['role'] ?? '') === 'Security')>Security</option>
+                        <option value="Watchman" @selected(($filters['role'] ?? '') === 'Watchman')>Watchman</option>
                     </select>
                 </div>
                 <div>

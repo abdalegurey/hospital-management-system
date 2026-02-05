@@ -17,9 +17,22 @@
         </div>
     </div>
 
+    <!-- Statistics Card -->
+    <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+        <div class="flex items-center justify-between">
+            <div>
+                <p class="text-sm text-gray-600">Filtered Count</p>
+                <p class="text-3xl font-bold text-orange-600">{{ $filteredCount ?? 0 }}</p>
+            </div>
+            <div class="bg-orange-100 p-4 rounded-full">
+                <i class="fas fa-hashtag text-orange-600 text-2xl"></i>
+            </div>
+        </div>
+    </div>
+
     <!-- Filters -->
     <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-        <form method="GET" action="{{ route('radiology.requests.history') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <form method="GET" action="{{ route('radiology.requests.history') }}" id="filterForm" class="grid grid-cols-1 md:grid-cols-7 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">From Date</label>
                 <input type="date" name="from_date" value="{{ $filters['from_date'] ?? '' }}" 
@@ -30,6 +43,40 @@
                 <label class="block text-sm font-medium text-gray-700 mb-2">To Date</label>
                 <input type="date" name="to_date" value="{{ $filters['to_date'] ?? '' }}" 
                        class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Created By</label>
+                <select name="created_by" id="created_by" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                    <option value="">All</option>
+                    <option value="doctor" @selected(($filters['created_by'] ?? '') === 'doctor')>Doctor</option>
+                    <option value="receptionist" @selected(($filters['created_by'] ?? '') === 'receptionist')>Receptionist</option>
+                </select>
+            </div>
+
+            <div style="position: relative;">
+                <div id="doctor_filter_container" style="display: {{ ($filters['created_by'] ?? '') === 'doctor' ? 'block' : 'none' }};">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Doctor</label>
+                    <select name="doctor_id" id="doctor_id" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        <option value="">All Doctors</option>
+                        @foreach($doctors as $doctor)
+                            <option value="{{ $doctor->id }}" @selected(($filters['doctor_id'] ?? '') == $doctor->id)>
+                                Dr. {{ $doctor->first_name }} {{ $doctor->last_name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+                <div id="receptionist_filter_container" style="display: {{ ($filters['created_by'] ?? '') === 'receptionist' ? 'block' : 'none' }};">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Receptionist</label>
+                    <select name="receptionist_id" id="receptionist_id" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                        <option value="">All Receptionists</option>
+                        @foreach($receptionists as $receptionist)
+                            <option value="{{ $receptionist->id }}" @selected(($filters['receptionist_id'] ?? '') == $receptionist->id)>
+                                {{ $receptionist->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
             </div>
 
             <div>
@@ -62,7 +109,7 @@
                        class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
             </div>
 
-            <div class="flex items-end gap-2 md:col-span-5">
+            <div class="flex items-end gap-2 md:col-span-7">
                 <button type="submit" 
                         class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-bold shadow-lg">
                     <i class="fas fa-search mr-2"></i>Filter
@@ -251,5 +298,35 @@
         @endif
     </div>
 </div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const createdBy = document.getElementById('created_by');
+        const doctorContainer = document.getElementById('doctor_filter_container');
+        const receptionistContainer = document.getElementById('receptionist_filter_container');
+        const doctorSelect = document.getElementById('doctor_id');
+        const receptionistSelect = document.getElementById('receptionist_id');
+
+        // Handle "Created By" change
+        if (createdBy) {
+            createdBy.addEventListener('change', function() {
+                if (this.value === 'doctor') {
+                    doctorContainer.style.display = 'block';
+                    receptionistContainer.style.display = 'none';
+                    receptionistSelect.value = ''; // Clear receptionist selection
+                } else if (this.value === 'receptionist') {
+                    doctorContainer.style.display = 'none';
+                    receptionistContainer.style.display = 'block';
+                    doctorSelect.value = ''; // Clear doctor selection
+                } else {
+                    doctorContainer.style.display = 'none';
+                    receptionistContainer.style.display = 'none';
+                    doctorSelect.value = '';
+                    receptionistSelect.value = '';
+                }
+            });
+        }
+    });
+</script>
 @endsection
 

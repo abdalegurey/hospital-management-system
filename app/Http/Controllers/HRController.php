@@ -143,7 +143,7 @@ class HRController extends Controller
     public function assignRole(Request $request, User $user)
     {
         $validated = $request->validate([
-            'role' => 'required|in:Doctor,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant',
+            'role' => 'required|in:Doctor,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant,Guard,Security,Watchman',
             'department_id' => 'required_if:role,Doctor|nullable|exists:departments,id',
             'salary' => 'nullable|numeric|min:0',
             'full_name' => 'required|string|max:255',
@@ -158,10 +158,15 @@ class HRController extends Controller
                     ->withInput();
             }
 
-            // Update user role and set status to pending (requires Admin approval)
+            // Check if role is Guard, Security, or Watchman - auto-approve these roles
+            $isGuardRole = in_array($validated['role'], ['Guard', 'Security', 'Watchman'], true);
+
+            // Update user role and set status
+            // Guard/Security/Watchman roles are auto-approved (active status)
+            // Other roles require Admin approval (pending status)
             $updateData = [
                 'role' => $validated['role'],
-                'status' => 'pending', // Employee must be approved by Admin
+                'status' => $isGuardRole ? 'active' : 'pending', // Auto-approve Guard roles
             ];
             
             // Also update name if provided
@@ -184,7 +189,7 @@ class HRController extends Controller
                     'salary' => $validated['salary'] ?? 0,
                     'volunteer_amount' => ($employmentType === 'Volunteer' && isset($validated['volunteer_amount'])) ? $validated['volunteer_amount'] : null,
                     'employment_type' => $employmentType,
-                    'status' => 'pending', // Requires Admin approval
+                    'status' => $isGuardRole ? 'active' : 'pending', // Auto-approve Guard roles
                     'created_by' => Auth::id(),
                 ]);
             } else {
@@ -197,7 +202,7 @@ class HRController extends Controller
                     'volunteer_amount' => ($employmentType === 'Volunteer' && isset($validated['volunteer_amount'])) ? $validated['volunteer_amount'] : null,
                     'employment_type' => $employmentType,
                     'hire_date' => now(),
-                    'status' => 'pending', // Requires Admin approval
+                    'status' => $isGuardRole ? 'active' : 'pending', // Auto-approve Guard roles
                     'created_by' => Auth::id(),
                 ]);
             }
@@ -220,8 +225,14 @@ class HRController extends Controller
 
             DB::commit();
 
-            return redirect()->route('hr.pending-users')
-                ->with('success', 'Role assigned successfully. Employee is now pending Admin approval.');
+            // Different success message for Guard roles (auto-approved) vs other roles (pending approval)
+            if ($isGuardRole) {
+                return redirect()->route('hr.pending-users')
+                    ->with('success', 'Role assigned successfully. Guard user is now active and can login (with restricted access).');
+            } else {
+                return redirect()->route('hr.pending-users')
+                    ->with('success', 'Role assigned successfully. Employee is now pending Admin approval.');
+            }
         } catch (\Illuminate\Database\QueryException $e) {
             DB::rollBack();
             \Log::error('Error assigning role: ' . $e->getMessage(), [
@@ -415,15 +426,24 @@ class HRController extends Controller
         
         $attendance = $query->orderByDesc('attendance_date')->orderByDesc('check_in')->paginate(20);
         
-        // Get only active employees (enforced at query level)
+        // Get ALL active employees - include ALL active users regardless of HRStaff status
+        // This ensures Guards, Security, Watchman, Doctors, and all other active users are displayed
         $staff = User::whereNotNull('role')
             ->where('role', '!=', 'Patient')
-            ->whereHas('hrStaff', function($query) {
-                $query->where('status', 'active'); // Only active employees
+            ->where('status', 'active')
+            ->with(['hrStaff', 'doctor.department'])
+            ->get()
+            ->filter(function($user) {
+                // Include ALL active users - whether they have HRStaff or not
+                // If they have HRStaff, include regardless of HRStaff status (active/pending)
+                // This ensures all active users appear in the dropdown
+                return true;
             })
-            ->with(['hrStaff', 'doctor'])
-            ->orderBy('name')
-            ->get();
+            ->sortBy(function($user) {
+                $name = $user->name ?? (trim($user->first_name . ' ' . $user->last_name) ?: 'N/A');
+                return strtolower($name);
+            })
+            ->values();
         
         // Statistics
         $today = Carbon::today();

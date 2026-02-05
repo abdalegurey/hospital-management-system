@@ -234,20 +234,124 @@ class InventoryValuationService
      */
     private function calculateWeightedAverage(?Carbon $asOfDate = null, bool $excludeOpeningStock = false): float
     {
+        $totalValue = 0;
         $medicines = Medicine::where('stock_quantity', '>', 0)->get();
         
-        return $medicines->sum(function($medicine) use ($excludeOpeningStock, $asOfDate) {
-            if ($excludeOpeningStock) {
-                // Calculate only purchased stock quantity and value
-                $purchasedStockQty = $this->getPurchasedStockQuantity($medicine->id, $asOfDate);
-                $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                return $purchasedStockQty * $purchasePrice;
-            } else {
-                // Original logic - includes all stock
-                $purchasePrice = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
-                return $medicine->stock_quantity * $purchasePrice;
+        foreach ($medicines as $medicine) {
+            $totalStockQuantity = $medicine->stock_quantity;
+            
+            if ($totalStockQuantity <= 0) {
+                continue;
             }
-        });
+            
+            // Calculate remaining quantity (excluding opening stock if needed)
+            $remainingQuantity = $totalStockQuantity;
+            if ($excludeOpeningStock) {
+                // Get opening stock quantity
+                $openingStockQty = MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', 'opening')
+                    ->where(function($query) use ($asOfDate) {
+                        if ($asOfDate) {
+                            $query->whereDate('purchase_date', '<=', $asOfDate)
+                                  ->orWhereDate('created_at', '<=', $asOfDate);
+                        }
+                    })
+                    ->sum('quantity');
+                
+                // Get sales that consumed opening stock
+                $totalSales = PharmacySale::where('medicine_id', $medicine->id)
+                    ->where(function($query) use ($asOfDate) {
+                        if ($asOfDate) {
+                            $query->whereDate('sold_at', '<=', $asOfDate)
+                                  ->orWhereDate('created_at', '<=', $asOfDate);
+                        }
+                    })
+                    ->sum('quantity');
+                
+                // Remaining opening stock
+                $remainingOpeningStock = max(0, $openingStockQty - $totalSales);
+                
+                // Remaining purchased stock = Total stock - Remaining opening stock
+                $remainingQuantity = max(0, $totalStockQuantity - $remainingOpeningStock);
+            }
+            
+            if ($remainingQuantity <= 0) {
+                continue;
+            }
+            
+            // Get purchases - exclude opening stock if flag is set
+            $purchasesQuery = MedicinePurchase::where('medicine_id', $medicine->id);
+            
+            if ($excludeOpeningStock) {
+                $purchasesQuery->where('stock_type', '!=', 'opening');
+            }
+            
+            $purchases = $purchasesQuery->where(function($query) use ($asOfDate) {
+                    if ($asOfDate) {
+                        $query->whereDate('purchase_date', '<=', $asOfDate)
+                              ->orWhereDate('created_at', '<=', $asOfDate);
+                    }
+                })
+                ->orderBy('purchase_date', 'asc')
+                ->orderBy('created_at', 'asc')
+                ->orderBy('id', 'asc')
+                ->get();
+            
+            // Get sales
+            $sales = PharmacySale::where('medicine_id', $medicine->id)
+                ->where(function($query) use ($asOfDate) {
+                    if ($asOfDate) {
+                        $query->whereDate('sold_at', '<=', $asOfDate)
+                              ->orWhereDate('created_at', '<=', $asOfDate);
+                    }
+                })
+                ->orderBy('sold_at', 'asc')
+                ->orderBy('created_at', 'asc')
+                ->orderBy('id', 'asc')
+                ->get();
+            
+            // Build purchase queue with actual costs
+            $purchaseQueue = [];
+            foreach ($purchases as $purchase) {
+                $purchaseQueue[] = [
+                    'quantity' => $purchase->quantity,
+                    'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                ];
+            }
+            
+            // Deduct sales from purchase queue
+            foreach ($sales as $sale) {
+                $saleQuantity = $sale->quantity;
+                foreach ($purchaseQueue as $index => &$purchase) {
+                    if ($saleQuantity <= 0) break;
+                    if ($purchase['quantity'] <= 0) continue;
+                    
+                    $deducted = min($purchase['quantity'], $saleQuantity);
+                    $purchase['quantity'] -= $deducted;
+                    $saleQuantity -= $deducted;
+                }
+            }
+            
+            // Calculate weighted average value of remaining stock
+            // Sum up remaining quantities and their costs
+            $totalRemainingQty = 0;
+            $totalRemainingCost = 0;
+            
+            foreach ($purchaseQueue as $purchase) {
+                if ($purchase['quantity'] > 0) {
+                    $totalRemainingQty += $purchase['quantity'];
+                    $totalRemainingCost += $purchase['quantity'] * $purchase['unit_cost'];
+                }
+            }
+            
+            // Calculate weighted average unit cost
+            if ($totalRemainingQty > 0) {
+                $weightedAvgCost = $totalRemainingCost / $totalRemainingQty;
+                $totalValue += min($remainingQuantity, $totalRemainingQty) * $weightedAvgCost;
+            }
+        }
+        
+        return $totalValue;
     }
 
     /**

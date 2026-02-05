@@ -9,7 +9,14 @@ Route::get('/', function () {
 Route::get('/', function () {
     return view('welcome');
 })->name('welcome');
+// Guard restricted access page (must allow access even with auth middleware)
 Route::middleware(['auth'])->group(function () {
+    Route::get('/guard/restricted', [App\Http\Controllers\GuardController::class, 'restricted'])->name('guard.restricted');
+});
+
+Route::middleware(['auth'])->group(function () {
+    // Apply Guard blocking middleware to all authenticated routes
+    Route::middleware(['block.guard'])->group(function () {
     // Main Dashboard
     Route::get('/dashboard', [App\Http\Controllers\DashboardController::class, 'index'])->name('dashboard');
 Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController::class, 'generateRadiologyPdf'])->name('dashboard.radiology-pdf');
@@ -39,7 +46,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::get('doctor/prescriptions', [App\Http\Controllers\DoctorController::class, 'prescriptions'])->name('doctor.prescriptions');
     
     // Doctor Lab Results & Actions Routes
-    Route::middleware(['auth'])->prefix('doctor')->name('doctor.')->group(function () {
+    Route::prefix('doctor')->name('doctor.')->group(function () {
         Route::get('returned-labs', [App\Http\Controllers\DoctorController::class, 'returnedLabs'])->name('returned-labs');
         Route::get('prescribed-medicines', [App\Http\Controllers\DoctorController::class, 'prescribedMedicines'])->name('prescribed-medicines');
         Route::get('surgeries-ordered', [App\Http\Controllers\DoctorController::class, 'surgeriesOrdered'])->name('surgeries-ordered');
@@ -686,6 +693,11 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::get('export-pdf', [App\Http\Controllers\ReportsController::class, 'exportPDF'])->name('export-pdf');
         Route::get('/', [App\Http\Controllers\ReportController::class, 'index'])->name('index');
     });
-});
+    }); // End block.guard middleware group
+
+    // Employers Routes (Admin & HR_Manager only)
+    Route::get('employers', [App\Http\Controllers\EmployerController::class, 'index'])->name('employers.index');
+    Route::delete('employers/{user}', [App\Http\Controllers\EmployerController::class, 'destroy'])->name('employers.destroy');
+}); // End auth middleware group
 
 require __DIR__.'/auth.php';

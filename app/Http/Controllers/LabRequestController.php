@@ -22,6 +22,15 @@ class LabRequestController extends Controller
     public function __construct()
     {
         $this->middleware('can:lab_request.update_status')->only('updateStatus');
+        
+        // Block HR_Manager from accessing lab requests
+        $this->middleware(function ($request, $next) {
+            $user = auth()->user();
+            if ($user && $user->role === 'HR_Manager') {
+                abort(403, 'Access denied. HR Managers do not have permission to access lab requests.');
+            }
+            return $next($request);
+        });
     }
 
     /**
@@ -30,6 +39,12 @@ class LabRequestController extends Controller
     public function index(Request $request)
     {
         $user = auth()->user();
+        
+        // Explicitly block HR_Manager
+        if ($user->role === 'HR_Manager') {
+            abort(403, 'Access denied. HR Managers do not have permission to access lab requests.');
+        }
+        
         $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'labResults', 'cancelledBy', 'statusChangeLogs.receptionist']);
 
         // Role-based filtering
@@ -71,6 +86,10 @@ class LabRequestController extends Controller
                 ->orWhereHas('doctor', function($doctorQuery) use ($search) {
                     $doctorQuery->where('first_name', 'like', "%{$search}%")
                                 ->orWhere('last_name', 'like', "%{$search}%");
+                })
+                // Search receptionist name
+                ->orWhereHas('receptionist', function($receptionistQuery) use ($search) {
+                    $receptionistQuery->where('name', 'like', "%{$search}%");
                 })
                 // Search test names via testDetails relationship
                 ->orWhereHas('testDetails', function($testQuery) use ($search) {
@@ -118,16 +137,28 @@ class LabRequestController extends Controller
         }
 
         // Filter by created by (Doctor or Receptionist)
+        // Business Logic: Doctor-created requests have doctor_id NOT NULL and receptionist_id IS NULL
+        // Receptionist-created requests have receptionist_id NOT NULL and doctor_id IS NULL
         if ($request->filled('created_by')) {
             if ($request->created_by === 'doctor') {
-                $query->whereNotNull('doctor_id');
+                // Show only doctor-created requests (doctor_id NOT NULL, receptionist_id IS NULL)
+                $query->whereNotNull('doctor_id')->whereNull('receptionist_id');
+                // If specific doctor_id is provided, filter by it
+                if ($request->filled('doctor_id')) {
+                    $query->where('doctor_id', $request->doctor_id);
+                }
             } elseif ($request->created_by === 'receptionist') {
-                $query->whereNotNull('receptionist_id');
+                // Show only receptionist-created requests (receptionist_id NOT NULL, doctor_id IS NULL)
+                $query->whereNotNull('receptionist_id')->whereNull('doctor_id');
+                // If specific receptionist_id is provided, filter by it
+                if ($request->filled('receptionist_id')) {
+                    $query->where('receptionist_id', $request->receptionist_id);
+                }
             }
         }
 
         $requests = $query->orderBy('requested_at', 'desc')->paginate(15);
-        $filters = $request->only(['search', 'status', 'payment_status', 'from_date', 'to_date', 'source', 'created_by']);
+        $filters = $request->only(['search', 'status', 'payment_status', 'from_date', 'to_date', 'source', 'created_by', 'doctor_id', 'receptionist_id']);
         // Standardized status options
         $statusOptions = [
             LabRequest::STATUS_SCHEDULED => 'Scheduled',
@@ -140,7 +171,14 @@ class LabRequestController extends Controller
         // Eager load cancelledBy for cancellation details
         $query->with('cancelledBy');
 
-        return view('lab-requests.index', compact('requests', 'filters', 'statusOptions'));
+        // Get all doctors and receptionists for filter dropdowns
+        $doctors = \App\Models\Doctor::orderBy('first_name')->orderBy('last_name')->get();
+        $receptionists = \App\Models\User::where('role', 'Receptionist')
+            ->orWhere('role', 'receptionist')
+            ->orderBy('name')
+            ->get();
+
+        return view('lab-requests.index', compact('requests', 'filters', 'statusOptions', 'doctors', 'receptionists'));
     }
 
     /**
@@ -1347,7 +1385,7 @@ class LabRequestController extends Controller
     public function paymentsHistory(Request $request)
     {
         $user = auth()->user();
-        $filters = $request->only(['search', 'payment_status', 'payment_method', 'from_date', 'to_date']);
+        $filters = $request->only(['search', 'payment_status', 'payment_method', 'from_date', 'to_date', 'doctor_id', 'receptionist_id', 'filter_type']);
         
         // Only Admin, Accountant, Receptionist, Doctor can access
         if (in_array($user->role, ['Lab Technician', 'Lab_Technician', 'Technician'], true)) {
@@ -1370,6 +1408,30 @@ class LabRequestController extends Controller
                 $q->where('first_name', 'like', "%{$request->search}%")
                   ->orWhere('last_name', 'like', "%{$request->search}%");
             });
+        }
+
+        // Filter by doctor or receptionist based on filter_type
+        // Business Logic: Doctor-created requests have doctor_id NOT NULL and receptionist_id IS NULL
+        // Receptionist-created requests have receptionist_id NOT NULL and doctor_id IS NULL
+        if ($request->filled('filter_type')) {
+            if ($request->filter_type === 'doctor') {
+                // Show only doctor-created requests (doctor_id NOT NULL, receptionist_id IS NULL)
+                $query->whereNotNull('doctor_id')->whereNull('receptionist_id');
+                // If specific doctor_id is provided, filter by it
+                if ($request->filled('doctor_id')) {
+                    $query->where('doctor_id', $request->doctor_id);
+                }
+            } elseif ($request->filter_type === 'receptionist') {
+                // Show only receptionist-created requests (receptionist_id NOT NULL, doctor_id IS NULL)
+                $query->whereNotNull('receptionist_id')->whereNull('doctor_id');
+                // If specific receptionist_id is provided, filter by it
+                if ($request->filled('receptionist_id')) {
+                    $query->where('receptionist_id', $request->receptionist_id);
+                }
+            }
+        } elseif ($request->filled('doctor_id')) {
+            // Backward compatibility - show doctor-created requests for this doctor
+            $query->where('doctor_id', $request->doctor_id)->whereNull('receptionist_id');
         }
 
         if ($request->filled('payment_status')) {
@@ -1428,6 +1490,30 @@ class LabRequestController extends Controller
             }
         }
         
+        // Apply doctor or receptionist filter to filtered total
+        // Business Logic: Doctor-created requests have doctor_id NOT NULL and receptionist_id IS NULL
+        // Receptionist-created requests have receptionist_id NOT NULL and doctor_id IS NULL
+        if ($request->filled('filter_type')) {
+            if ($request->filter_type === 'doctor') {
+                // Show only doctor-created requests (doctor_id NOT NULL, receptionist_id IS NULL)
+                $totalPaidFilteredQuery->whereNotNull('doctor_id')->whereNull('receptionist_id');
+                // If specific doctor_id is provided, filter by it
+                if ($request->filled('doctor_id')) {
+                    $totalPaidFilteredQuery->where('doctor_id', $request->doctor_id);
+                }
+            } elseif ($request->filter_type === 'receptionist') {
+                // Show only receptionist-created requests (receptionist_id NOT NULL, doctor_id IS NULL)
+                $totalPaidFilteredQuery->whereNotNull('receptionist_id')->whereNull('doctor_id');
+                // If specific receptionist_id is provided, filter by it
+                if ($request->filled('receptionist_id')) {
+                    $totalPaidFilteredQuery->where('receptionist_id', $request->receptionist_id);
+                }
+            }
+        } elseif ($request->filled('doctor_id')) {
+            // Backward compatibility - show doctor-created requests for this doctor
+            $totalPaidFilteredQuery->where('doctor_id', $request->doctor_id)->whereNull('receptionist_id');
+        }
+        
         if ($request->filled('payment_method')) {
             $totalPaidFilteredQuery->where('payment_method', $request->payment_method);
         }
@@ -1442,7 +1528,19 @@ class LabRequestController extends Controller
         
         $totalPaidFiltered = $totalPaidFilteredQuery->sum('paid_amount');
 
-        return view('lab-requests.payments-history', compact('requests', 'filters', 'totalPaid', 'totalPaidFiltered'));
+        // Get all doctors for filter dropdown
+        $doctors = \App\Models\Doctor::orderBy('first_name')->orderBy('last_name')->get();
+        
+        // Get all receptionists for filter dropdown
+        $receptionists = \App\Models\User::where('role', 'Receptionist')
+            ->orWhere('role', 'receptionist')
+            ->orderBy('name')
+            ->get();
+        
+        // Get filtered count
+        $filteredCount = $requests->total();
+
+        return view('lab-requests.payments-history', compact('requests', 'filters', 'totalPaid', 'totalPaidFiltered', 'doctors', 'receptionists', 'filteredCount'));
     }
 
     /**
