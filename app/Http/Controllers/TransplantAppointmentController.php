@@ -7,6 +7,7 @@ use App\Models\Patient;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class TransplantAppointmentController extends Controller
 {
@@ -74,7 +75,13 @@ class TransplantAppointmentController extends Controller
 
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
-            'transplant_doctor_id' => 'required|exists:users,id',
+            'transplant_doctor_id' => [
+                'required',
+                Rule::exists('users', 'id')->where(function ($q) {
+                    $q->where('role', 'transplant_hear_doctor')
+                      ->where('status', 'active');
+                }),
+            ],
             'appointment_date' => 'required|date|after_or_equal:today',
             'reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string',
@@ -96,9 +103,19 @@ class TransplantAppointmentController extends Controller
 
         // Only Admin and HR_Manager can set fees - Receptionist cannot change
         $user = Auth::user();
+        $transplantDoctor = User::where('id', $validated['transplant_doctor_id'])
+            ->where('role', 'transplant_hear_doctor')
+            ->first();
+        $doctorFee = (float) ($transplantDoctor->consultation_fee ?? 0);
+
         if ($user->role === 'Receptionist') {
-            // Receptionist cannot set fee - use default or get from doctor
-            // For now, we'll allow it but this should be enforced in the view
+            // Enforce HR-managed fee for receptionist submissions (prevents client tampering)
+            $validated['consultation_fee'] = $doctorFee;
+        } else {
+            // Auto-default: if fee is left empty/0, use the HR-managed fee
+            if (((float) ($validated['consultation_fee'] ?? 0)) <= 0) {
+                $validated['consultation_fee'] = $doctorFee;
+            }
         }
 
         $validated['status'] = 'scheduled';

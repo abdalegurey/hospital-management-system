@@ -48,7 +48,9 @@
                             class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
                         <option value="">-- Select Doctor --</option>
                         @foreach($transplantDoctors as $doctor)
-                            <option value="{{ $doctor->id }}" @selected(old('transplant_doctor_id') == $doctor->id)>
+                            <option value="{{ $doctor->id }}"
+                                    data-fee="{{ (float) ($doctor->consultation_fee ?? 0) }}"
+                                    @selected(old('transplant_doctor_id') == $doctor->id)>
                                 {{ $doctor->name }}
                             </option>
                         @endforeach
@@ -200,6 +202,25 @@
 </div>
 
 <script>
+    // Auto-fill consultation fee when transplant doctor changes (HR-managed)
+    const currentUserRole = @json(auth()->user()->role);
+
+    function syncTransplantDoctorFee(force = false) {
+        const doctorSelect = document.getElementById('transplant_doctor_id');
+        const feeInput = document.getElementById('consultation_fee');
+        if (!doctorSelect || !feeInput) return;
+
+        // Preserve previously entered fee for Admin/HR on initial load (e.g., after validation error)
+        if (!force && currentUserRole !== 'Receptionist') {
+            const currentFee = parseFloat(feeInput.value ?? '0');
+            if (Number.isFinite(currentFee) && currentFee > 0) return;
+        }
+
+        const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
+        const fee = parseFloat(selectedOption?.dataset?.fee ?? '0');
+        feeInput.value = Number.isFinite(fee) ? fee.toFixed(2) : '0.00';
+    }
+
     // Show/hide payment fields based on payment status
     document.getElementById('payment_status').addEventListener('change', function() {
         const status = this.value;
@@ -224,6 +245,13 @@
 
     // Trigger on page load if payment_status has a value
     document.addEventListener('DOMContentLoaded', function() {
+        const doctorSelect = document.getElementById('transplant_doctor_id');
+        if (doctorSelect) {
+            doctorSelect.addEventListener('change', () => syncTransplantDoctorFee(true));
+            // Initial fill (handles old input / preselected doctor)
+            syncTransplantDoctorFee();
+        }
+
         const paymentStatus = document.getElementById('payment_status');
         if (paymentStatus.value) {
             paymentStatus.dispatchEvent(new Event('change'));
@@ -231,4 +259,5 @@
     });
 </script>
 @endsection
+
 
