@@ -9,6 +9,8 @@ use App\Models\Admission;
 use App\Models\PharmacyInvoice;
 use App\Models\Appointment;
 use App\Models\EmergencyBilling;
+use App\Models\TransplantAppointment;
+use App\Models\TransplantServiceRecord;
 use Illuminate\Support\Collection;
 use Carbon\Carbon;
 
@@ -48,6 +50,14 @@ class PatientDebtService
         // Get Emergency Billing debts
         $emergencyDebts = $this->getEmergencyBillingDebts($filters);
         $debts = $debts->merge($emergencyDebts);
+
+        // Get Transplant Appointment debts
+        $transplantAppointmentDebts = $this->getTransplantAppointmentDebts($filters);
+        $debts = $debts->merge($transplantAppointmentDebts);
+
+        // Get Transplant Service Record debts
+        $transplantServiceDebts = $this->getTransplantServiceDebts($filters);
+        $debts = $debts->merge($transplantServiceDebts);
 
         // Sort by date (newest first)
         return $debts->sortByDesc(function ($debt) {
@@ -555,6 +565,130 @@ class PatientDebtService
                 'model' => $emergencyBilling,
             ];
         });
+    }
+
+    /**
+     * Get Transplant Appointment debts
+     */
+    protected function getTransplantAppointmentDebts(array $filters = []): Collection
+    {
+        $query = TransplantAppointment::with(['patient', 'transplantDoctor'])
+            ->whereIn('payment_status', ['Unpaid', 'Partial']);
+
+        // Apply filters
+        if (isset($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        if (isset($filters['payment_status'])) {
+            $statusMap = [
+                'unpaid' => ['Unpaid'],
+                'partial' => ['Partial'],
+            ];
+            if (isset($statusMap[$filters['payment_status']])) {
+                $query->whereIn('payment_status', $statusMap[$filters['payment_status']]);
+            }
+        }
+
+        if (isset($filters['date_from'])) {
+            $query->whereDate('created_at', '>=', $filters['date_from']);
+        }
+
+        if (isset($filters['date_to'])) {
+            $query->whereDate('created_at', '<=', $filters['date_to']);
+        }
+
+        return $query->get()->map(function ($appointment) {
+            $totalAmount = (float)($appointment->consultation_fee ?? 0);
+            $discount = (float)($appointment->discount ?? 0);
+            $netAmount = max(0, $totalAmount - $discount);
+            $paidAmount = (float)($appointment->amount_paid ?? 0);
+            $balance = max(0, $netAmount - $paidAmount);
+
+            if ($balance <= 0.01) {
+                return null;
+            }
+
+            return [
+                'id' => $appointment->id,
+                'type' => 'Transplant Appointment',
+                'service_type' => 'Appointment for Transplant Hair',
+                'reference_id' => 'TAP-' . $appointment->id,
+                'patient_id' => $appointment->patient_id,
+                'patient_name' => $appointment->patient ? $appointment->patient->first_name . ' ' . $appointment->patient->last_name : 'N/A',
+                'patient_phone' => $appointment->patient ? ($appointment->patient->phone ?? $appointment->patient->mobile ?? 'N/A') : 'N/A',
+                'total_amount' => $netAmount,
+                'paid_amount' => $paidAmount,
+                'balance' => $balance,
+                'payment_status' => $this->normalizePaymentStatus($appointment->payment_status),
+                'date' => $appointment->created_at ?? now(),
+                'model' => $appointment,
+            ];
+        })->filter();
+    }
+
+    /**
+     * Get Transplant Service Record debts
+     */
+    protected function getTransplantServiceDebts(array $filters = []): Collection
+    {
+        $query = TransplantServiceRecord::with(['patient', 'transplantDoctor'])
+            ->whereIn('payment_status', ['Unpaid', 'Partial']);
+
+        // Apply filters
+        if (isset($filters['patient_id'])) {
+            $query->where('patient_id', $filters['patient_id']);
+        }
+
+        if (isset($filters['payment_status'])) {
+            $statusMap = [
+                'unpaid' => ['Unpaid'],
+                'partial' => ['Partial'],
+            ];
+            if (isset($statusMap[$filters['payment_status']])) {
+                $query->whereIn('payment_status', $statusMap[$filters['payment_status']]);
+            }
+        }
+
+        if (isset($filters['date_from'])) {
+            $query->whereDate('created_at', '>=', $filters['date_from']);
+        }
+
+        if (isset($filters['date_to'])) {
+            $query->whereDate('created_at', '<=', $filters['date_to']);
+        }
+
+        return $query->get()->map(function ($serviceRecord) {
+            $totalAmount = (float)($serviceRecord->total_amount ?? 0);
+            $discount = (float)($serviceRecord->discount ?? 0);
+            $netAmount = max(0, $totalAmount - $discount);
+            $paidAmount = (float)($serviceRecord->amount_paid ?? 0);
+            $balance = max(0, $netAmount - $paidAmount);
+
+            if ($balance <= 0.01) {
+                return null;
+            }
+
+            // Get services summary
+            $servicesSummary = $serviceRecord->services->pluck('service_name')->join(', ');
+
+            return [
+                'id' => $serviceRecord->id,
+                'type' => 'Transplant Service',
+                'service_type' => 'Services for Transplant Hair',
+                'reference_id' => 'TSR-' . $serviceRecord->id,
+                'patient_id' => $serviceRecord->patient_id,
+                'patient_name' => $serviceRecord->patient ? $serviceRecord->patient->first_name . ' ' . $serviceRecord->patient->last_name : 'N/A',
+                'patient_phone' => $serviceRecord->patient ? ($serviceRecord->patient->phone ?? $serviceRecord->patient->mobile ?? 'N/A') : 'N/A',
+                'total_amount' => $netAmount,
+                'paid_amount' => $paidAmount,
+                'balance' => $balance,
+                'payment_status' => $this->normalizePaymentStatus($serviceRecord->payment_status),
+                'date' => $serviceRecord->created_at ?? now(),
+                'services_summary' => $servicesSummary,
+                'model' => $serviceRecord,
+            ];
+        })->filter();
     }
 
     /**

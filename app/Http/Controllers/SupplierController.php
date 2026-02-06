@@ -120,44 +120,74 @@ class SupplierController extends Controller
             'payments.medicine'
         ]);
 
-        // Get all medicines linked to this supplier
-        $medicines = $supplier->medicines()->with('category')->get();
+        // CRITICAL: Get items breakdown from purchases directly, not from medicines
+        // This ensures purchases are correctly attributed even if medicine's supplier_id changes
+        $allPurchases = $supplier->purchases()
+            ->where('stock_type', 'purchased') // Only purchased stock
+            ->with('medicine.category')
+            ->get();
         
-        // Calculate item-by-item breakdown with discount details
-        $itemsBreakdown = $medicines->map(function($medicine) use ($supplier) {
-            // Get all purchases for this medicine from this supplier
-            $purchases = $medicine->purchases()
-                ->where('supplier_id', $supplier->id)
-                ->get();
+        // Group purchases by medicine and calculate totals
+        $itemsBreakdown = $allPurchases->groupBy('medicine_id')->map(function($purchases, $medicineId) use ($supplier) {
+            $medicine = $purchases->first()->medicine;
+            if (!$medicine) {
+                return null;
+            }
             
-            // Calculate totals from purchases
+            // Calculate totals from purchases for this medicine from this supplier
             $grossTotal = $purchases->sum(function($p) {
                 return $p->gross_total ?? ($p->purchase_price * $p->quantity);
             });
             $totalDiscount = $purchases->sum('discount_amount');
             $netCost = $purchases->sum(function($p) {
-                return $p->net_cost ?? $p->total_cost ?? 0;
+                return (float)($p->net_cost ?? $p->total_cost ?? 0);
             });
             $avgPurchasePrice = $purchases->avg('purchase_price') ?? 0;
+            $quantityPurchased = $purchases->sum('quantity');
+            
+            // Get payments for this medicine from this supplier
+            // CRITICAL: Only count payments that have financial transactions (real payments)
+            $paymentIdsWithTransactions = \App\Models\FinancialTransaction::where('source_type', \App\Models\SupplierPayment::class)
+                ->whereNotNull('source_id')
+                ->pluck('source_id')
+                ->unique()
+                ->toArray();
+            
+            $amountPaid = \App\Models\SupplierPayment::where('supplier_id', $supplier->id)
+                ->where('medicine_id', $medicine->id)
+                ->whereIn('id', $paymentIdsWithTransactions) // Only payments with transactions
+                ->sum('amount');
+            
+            $remainingBalance = max(0, $netCost - $amountPaid);
+            
+            // Determine payment status
+            $paymentStatus = 'unpaid';
+            if ($netCost <= 0) {
+                $paymentStatus = 'none';
+            } elseif ($remainingBalance <= 0.01) {
+                $paymentStatus = 'paid';
+            } elseif ($amountPaid > 0) {
+                $paymentStatus = 'partial';
+            }
             
             return [
                 'medicine' => $medicine,
                 'name' => $medicine->name,
                 'category' => $medicine->category ? $medicine->category->name : 'N/A',
-                'quantity_purchased' => $medicine->quantity_purchased ?? 0,
+                'quantity_purchased' => $quantityPurchased,
                 'purchase_price' => $avgPurchasePrice,
                 'gross_total' => $grossTotal,
                 'discount_amount' => $totalDiscount,
                 'net_cost' => $netCost, // Net cost after discount
                 'total_cost' => $netCost, // For backward compatibility
-                'amount_paid' => $medicine->supplier_paid, // Amount paid for this item
-                'remaining_balance' => $medicine->supplier_balance, // Remaining balance for this item
-                'payment_status' => $medicine->supplier_payment_status,
+                'amount_paid' => $amountPaid, // Amount paid for this item
+                'remaining_balance' => $remainingBalance, // Remaining balance for this item
+                'payment_status' => $paymentStatus,
             ];
         })->filter(function($item) {
-            // Only show items with purchases (net_cost > 0)
-            return $item['net_cost'] > 0;
-        });
+            // Only show items with purchases (net_cost > 0) and valid medicine
+            return $item !== null && $item['net_cost'] > 0;
+        })->values();
 
         // Purchases (for history tab)
         $purchases = $supplier->purchases()->latest('purchase_date')->get();
@@ -169,7 +199,7 @@ class SupplierController extends Controller
         $supplier->updateBalance();
         $supplier->refresh();
 
-        // Calculate TOTAL AMOUNT OWED (sum of all inventory items)
+        // Calculate TOTAL AMOUNT OWED from items breakdown (sum of all purchases from this supplier)
         $totalPayable = $itemsBreakdown->sum('total_cost');
         
         // CRITICAL: Use REAL payment data from database, not items breakdown
@@ -178,7 +208,9 @@ class SupplierController extends Controller
         $balance = $supplier->balance; // Uses total_balance from database - REAL data
         
         // Verify calculations match (sanity check)
-        $calculatedBalance = max(0, $totalPayable - $totalPaid);
+        // Use supplier's total_payable accessor which now calculates from purchases directly
+        $calculatedPayable = $supplier->total_payable;
+        $calculatedBalance = max(0, $calculatedPayable - $totalPaid);
         if (abs($balance - $calculatedBalance) > 0.01) {
             // If discrepancy, recalculate and update
             $balance = $calculatedBalance;

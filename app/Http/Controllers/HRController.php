@@ -119,7 +119,23 @@ class HRController extends Controller
             'active_payrolls' => PayrollRecord::where('status', 'Pending')->count(),
         ];
 
-        return view('hr.dashboard', compact('staff', 'departments', 'pendingUsers', 'filters', 'stats', 'doctors'));
+        // Get transplant hair doctors (users with role = transplant_hear_doctor)
+        $transplantDoctors = User::where('role', 'transplant_hear_doctor')
+            ->where('status', 'active')
+            ->with('hrStaff.department')
+            ->orderBy('name')
+            ->get()
+            ->map(function($user) {
+                // Get department from HRStaff if available
+                $department = null;
+                if ($user->hrStaff && $user->hrStaff->department) {
+                    $department = $user->hrStaff->department;
+                }
+                $user->department = $department;
+                return $user;
+            });
+
+        return view('hr.dashboard', compact('staff', 'departments', 'pendingUsers', 'filters', 'stats', 'doctors', 'transplantDoctors'));
     }
 
     /**
@@ -143,7 +159,7 @@ class HRController extends Controller
     public function assignRole(Request $request, User $user)
     {
         $validated = $request->validate([
-            'role' => 'required|in:Doctor,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant,Guard,Security,Watchman',
+            'role' => 'required|in:Doctor,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant,Guard,Security,Watchman,transplant_hear_doctor',
             'department_id' => 'required_if:role,Doctor|nullable|exists:departments,id',
             'salary' => 'nullable|numeric|min:0',
             'full_name' => 'required|string|max:255',
@@ -326,6 +342,28 @@ class HRController extends Controller
 
         return redirect()->route('hr.index')
             ->with('success', 'Consultation fee updated successfully for Dr. ' . $doctor->full_name . '.');
+    }
+
+    /**
+     * Update transplant doctor consultation fee (HR managed)
+     */
+    public function updateTransplantDoctorFee(Request $request, User $user)
+    {
+        // Verify user is a transplant doctor
+        if ($user->role !== 'transplant_hear_doctor') {
+            abort(403, 'User is not a transplant hair doctor.');
+        }
+
+        $validated = $request->validate([
+            'consultation_fee' => 'required|numeric|min:0|max:999999.99',
+        ]);
+
+        $user->update([
+            'consultation_fee' => $validated['consultation_fee'],
+        ]);
+
+        return redirect()->route('hr.index')
+            ->with('success', 'Consultation fee updated successfully for ' . $user->name . '.');
     }
 
     /**

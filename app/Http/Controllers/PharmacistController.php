@@ -2451,13 +2451,16 @@ class PharmacistController extends Controller
             $newTotalCost = $oldTotalCost + $totalCost;
 
             // Create Purchase Record for tracking
+            // CRITICAL: Set stock_type to 'purchased' so it's counted in supplier balances
             $purchase = \App\Models\MedicinePurchase::create([
                 'medicine_id' => $medicine->id,
                 'supplier_id' => $validated['supplier_id'],
+                'stock_type' => 'purchased', // CRITICAL: Must be 'purchased' for supplier balance calculation
                 'category' => $medicine->category ? $medicine->category->name : 'Pharmacy',
                 'quantity' => $quantity,
                 'purchase_price' => $purchasePrice,
                 'total_cost' => $totalCost,
+                'net_cost' => $totalCost, // Set net_cost = total_cost (no discount in restock)
                 'purchase_date' => now(),
                 'batch_number' => $validated['batch_number'] ?? $medicine->batch_no,
                 'expiry_date' => $medicine->expiry_date,

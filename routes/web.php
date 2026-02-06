@@ -19,7 +19,18 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware(['block.guard'])->group(function () {
     // Main Dashboard
     Route::get('/dashboard', [App\Http\Controllers\DashboardController::class, 'index'])->name('dashboard');
-Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController::class, 'generateRadiologyPdf'])->name('dashboard.radiology-pdf');
+    Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController::class, 'generateRadiologyPdf'])->name('dashboard.radiology-pdf');
+    
+    // Transplant Doctor Dashboard (data isolation - only their own data)
+    Route::prefix('transplant-doctor')->name('transplant-doctor.')->group(function () {
+        Route::get('/dashboard', [App\Http\Controllers\TransplantDoctorController::class, 'dashboard'])->name('dashboard');
+        Route::get('/appointments', [App\Http\Controllers\TransplantDoctorController::class, 'appointments'])->name('appointments');
+        Route::get('/patients', [App\Http\Controllers\TransplantDoctorController::class, 'patients'])->name('patients');
+        Route::get('/service-records', [App\Http\Controllers\TransplantDoctorController::class, 'serviceRecords'])->name('service-records');
+        Route::get('/prescriptions', [App\Http\Controllers\TransplantDoctorController::class, 'prescriptions'])->name('prescriptions');
+        Route::get('/lab-requests', [App\Http\Controllers\TransplantDoctorController::class, 'labRequests'])->name('lab-requests');
+        Route::get('/radiology-requests', [App\Http\Controllers\TransplantDoctorController::class, 'radiologyRequests'])->name('radiology-requests');
+    });
     
     // Receptionist Financial Report
     Route::get('/receptionist/financial-report', [App\Http\Controllers\ReceptionistReportController::class, 'generateFinancialReport'])->name('receptionist.financial-report');
@@ -40,6 +51,18 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
     Route::post('appointments/{appointment}/set-follow-up', [App\Http\Controllers\AppointmentController::class, 'setFollowUp'])->name('appointments.set-follow-up');
     Route::get('appointments/{appointment}/pdf', [App\Http\Controllers\AppointmentController::class, 'generatePdf'])->name('appointments.pdf');
     Route::get('appointments/{appointment}/invoice-pdf', [App\Http\Controllers\AppointmentController::class, 'generateInvoicePdf'])->name('appointments.invoice-pdf');
+
+    // Transplant Appointments Routes
+    Route::resource('transplant-appointments', App\Http\Controllers\TransplantAppointmentController::class);
+    Route::post('transplant-appointments/{transplantAppointment}/status', [App\Http\Controllers\TransplantAppointmentController::class, 'updateStatus'])->name('transplant-appointments.status');
+    Route::post('transplant-appointments/{transplantAppointment}/process-payment', [App\Http\Controllers\TransplantAppointmentController::class, 'processPayment'])->name('transplant-appointments.process-payment');
+
+    // Transplant Services Routes (Service Catalog)
+    Route::resource('transplant-services', App\Http\Controllers\TransplantServiceController::class);
+
+    // Transplant Service Records Routes (Patient Services)
+    Route::resource('transplant-service-records', App\Http\Controllers\TransplantServiceRecordController::class);
+    Route::post('transplant-service-records/{transplantServiceRecord}/process-payment', [App\Http\Controllers\TransplantServiceRecordController::class, 'processPayment'])->name('transplant-service-records.process-payment');
 
     // Doctor Routes
     Route::get('doctor/appointments', [App\Http\Controllers\DoctorController::class, 'appointments'])->name('doctor.appointments');
@@ -512,6 +535,7 @@ Route::get('/dashboard/radiology-pdf', [App\Http\Controllers\DashboardController
         Route::put('/staff/{staff}', [App\Http\Controllers\HRController::class, 'updateStaff'])->name('staff.update');
         Route::put('/doctors/{doctor}/consultation-fee', [App\Http\Controllers\HRController::class, 'updateConsultationFee'])->name('update-consultation-fee');
         Route::post('/doctors/{doctor}/consultation-fee', [App\Http\Controllers\HRController::class, 'updateConsultationFee'])->name('consultation-fee.update');
+        Route::put('/transplant-doctors/{user}/consultation-fee', [App\Http\Controllers\HRController::class, 'updateTransplantDoctorFee'])->name('update-transplant-doctor-fee');
         Route::post('/departments', [App\Http\Controllers\HRController::class, 'createDepartment'])->name('departments.create');
         Route::post('/create-department', [App\Http\Controllers\HRController::class, 'createDepartment'])->name('create-department'); // Alias
         Route::put('/departments/{department}', [App\Http\Controllers\HRController::class, 'updateDepartment'])->name('departments.update');

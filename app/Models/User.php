@@ -33,6 +33,7 @@ class User extends Authenticatable
         'password',
         'role',
         'status',
+        'consultation_fee',
     ];
 
     /**
@@ -53,6 +54,7 @@ class User extends Authenticatable
     protected $casts = [
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
+        'consultation_fee' => 'decimal:2',
     ];
 
     protected static function booted(): void

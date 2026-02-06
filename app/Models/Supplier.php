@@ -75,22 +75,22 @@ class Supplier extends Model
 
     /**
      * Total amount payable to supplier
-     * Calculated as SUM of (NET purchase cost after discount of ALL inventory items linked to this supplier)
-     * This is the CLEAR ADDITION logic: Total = Item 1 + Item 2 + Item 3 + ...
+     * CRITICAL: Calculate directly from purchases, not from medicines
+     * This ensures purchases are correctly attributed even if medicine's supplier_id changes
      * Uses net_cost (after discount) for accurate accounting
      */
     public function getTotalPayableAttribute()
     {
-        // Get all medicines linked to this supplier and sum their NET purchase costs (after discount)
-        $medicines = $this->medicines()->get();
-        $totalPayable = 0;
+        // Calculate directly from purchases with this supplier_id
+        // This ensures each purchase is correctly attributed to the supplier who made it
+        // even if the medicine's supplier_id changes later
+        $purchases = $this->purchases()
+            ->where('stock_type', 'purchased') // Only purchased stock, exclude opening stock
+            ->get();
         
-        foreach ($medicines as $medicine) {
-            // supplier_payable already uses net_cost from Medicine model
-            $totalPayable += $medicine->supplier_payable;
-        }
-        
-        return $totalPayable;
+        return $purchases->sum(function($purchase) {
+            return (float)($purchase->net_cost ?? $purchase->total_cost ?? 0);
+        });
     }
 
     /**

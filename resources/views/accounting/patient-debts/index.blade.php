@@ -89,15 +89,63 @@
             <h2 class="text-xl font-bold mb-4">Debts by Service Type</h2>
             <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
                 @foreach($groupedByService as $serviceType => $data)
-                <div class="border rounded p-3">
+                <a href="{{ route('patient-debts.index', ['service_type' => $serviceType, 'payment_status' => 'unpaid']) }}" 
+                   class="border rounded p-3 hover:bg-gray-50 transition cursor-pointer">
                     <p class="text-sm text-gray-600">{{ $serviceType }}</p>
                     <p class="text-lg font-bold">{{ $data['count'] }} invoices</p>
                     <p class="text-sm text-red-600">₹{{ number_format($data['total_balance'], 2) }}</p>
-                </div>
+                    <p class="text-xs text-blue-600 mt-1">Click to view →</p>
+                </a>
                 @endforeach
             </div>
         </div>
         @endif
+
+        <!-- Transplant Hair Specific Boxes -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+            @php
+                $transplantAppointmentDebts = collect($debts)->where('service_type', 'Appointment for Transplant Hair');
+                $transplantServiceDebts = collect($debts)->where('service_type', 'Services for Transplant Hair');
+                $transplantAppointmentTotal = $transplantAppointmentDebts->sum('balance');
+                $transplantServiceTotal = $transplantServiceDebts->sum('balance');
+            @endphp
+            
+            <!-- Appointment for Transplant Hair Box -->
+            <div class="bg-white rounded-lg shadow p-6 border-l-4 border-blue-500">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-bold text-gray-800">Appointment for Transplant Hair</h3>
+                    <i class="fas fa-user-md text-2xl text-blue-500"></i>
+                </div>
+                <div class="mb-4">
+                    <p class="text-sm text-gray-600">Total Unpaid</p>
+                    <p class="text-2xl font-bold text-red-600">₹{{ number_format($transplantAppointmentTotal, 2) }}</p>
+                    <p class="text-xs text-gray-500 mt-1">{{ $transplantAppointmentDebts->count() }} unpaid appointment(s)</p>
+                </div>
+                <a href="{{ route('patient-debts.index', ['service_type' => 'Appointment for Transplant Hair', 'payment_status' => 'unpaid']) }}" 
+                   class="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition">
+                    <i class="fas fa-eye mr-2"></i>
+                    View Patient Breakdown
+                </a>
+            </div>
+
+            <!-- Services for Transplant Hair Box -->
+            <div class="bg-white rounded-lg shadow p-6 border-l-4 border-green-500">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-bold text-gray-800">Services for Transplant Hair</h3>
+                    <i class="fas fa-procedures text-2xl text-green-500"></i>
+                </div>
+                <div class="mb-4">
+                    <p class="text-sm text-gray-600">Total Unpaid</p>
+                    <p class="text-2xl font-bold text-red-600">₹{{ number_format($transplantServiceTotal, 2) }}</p>
+                    <p class="text-xs text-gray-500 mt-1">{{ $transplantServiceDebts->count() }} unpaid service(s)</p>
+                </div>
+                <a href="{{ route('patient-debts.index', ['service_type' => 'Services for Transplant Hair', 'payment_status' => 'unpaid']) }}" 
+                   class="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition">
+                    <i class="fas fa-eye mr-2"></i>
+                    View Patient Breakdown
+                </a>
+            </div>
+        </div>
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
@@ -140,6 +188,8 @@
                         <option value="Admission" @selected(($filters['service_type'] ?? '') === 'Admission')>Admission</option>
                         <option value="Emergency" @selected(($filters['service_type'] ?? '') === 'Emergency')>Emergency</option>
                         <option value="Pharmacy" @selected(($filters['service_type'] ?? '') === 'Pharmacy')>Pharmacy</option>
+                        <option value="Appointment for Transplant Hair" @selected(($filters['service_type'] ?? '') === 'Appointment for Transplant Hair')>Appointment for Transplant Hair</option>
+                        <option value="Services for Transplant Hair" @selected(($filters['service_type'] ?? '') === 'Services for Transplant Hair')>Services for Transplant Hair</option>
                     </select>
                 </div>
                 <div>

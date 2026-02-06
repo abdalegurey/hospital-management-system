@@ -34,6 +34,11 @@ class DashboardController extends Controller
             return redirect()->route('guard.restricted');
         }
         
+        // Redirect transplant_hear_doctor to their own dashboard
+        if ($user->role === 'transplant_hear_doctor') {
+            return redirect()->route('transplant-doctor.dashboard');
+        }
+        
         // Admin Dashboard
         if ($user->role === 'Admin') {
             $todayPatients = Patient::whereDate('created_at', today())->count();

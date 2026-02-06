@@ -60,9 +60,9 @@ class PatientController extends Controller
             'phone_number' => 'nullable|string|max:20',
         ]);
 
-        Patient::create($this->mapPatientPayload($validated));
+        $patient = Patient::create($this->mapPatientPayload($validated));
 
-        return redirect()->route('patients.index')
+        return redirect()->route('patients.show', $patient)
             ->with('success', '✅ Patient registered successfully!');
     }
 

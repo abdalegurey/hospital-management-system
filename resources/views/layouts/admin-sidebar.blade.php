@@ -19,8 +19,8 @@
   
   <nav class="flex-1 overflow-y-auto max-h-screen">
     <ul class="mt-6">
-      <!-- Dashboard (for all roles except Doctor - Doctor has it in Clinical section) -->
-      @if(auth()->user()->role !== 'Doctor')
+      <!-- Dashboard (for all roles except Doctor and transplant_hear_doctor - they have it in their own sections) -->
+      @if(auth()->user()->role !== 'Doctor' && auth()->user()->role !== 'transplant_hear_doctor')
       <li class="relative" data-menu-text="Dashboard">
         <a href="{{ route('dashboard') }}" class="relative flex items-center rounded-xl bg-gray-900 py-3 pl-4 text-sm text-white hover:bg-gray-700 transition">
           <i class="fas fa-tachometer-alt text-xl mr-4"></i>
@@ -66,6 +66,16 @@
           <a href="{{ route('emergency-services.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-tools text-xl mr-4"></i>
             <span>Emergency Services</span>
+          </a>
+        </li>
+
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Transplant Hair Services</li>
+        
+        <!-- Transplant Hair Services Management -->
+        <li class="relative">
+          <a href="{{ route('transplant-services.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-user-md text-xl mr-4"></i>
+            <span>Services for Transplant Hair</span>
           </a>
         </li>
       @endif
@@ -438,6 +448,66 @@
           <a href="{{ route('reports.analytics') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-chart-pie text-xl mr-4"></i>
             <span>Analytics & Reports</span>
+          </a>
+        </li>
+      @endif
+
+      @if(auth()->user()->role === 'transplant_hear_doctor')
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Transplant Hair Doctor</li>
+        
+        <!-- Dashboard -->
+        <li class="relative" data-menu-text="Dashboard">
+          <a href="{{ route('transplant-doctor.dashboard') }}" class="relative flex items-center rounded-xl bg-gray-900 py-3 pl-4 text-sm text-white hover:bg-gray-700 transition">
+            <i class="fas fa-tachometer-alt text-xl mr-4"></i>
+            <span>Dashboard</span>
+          </a>
+        </li>
+        
+        <!-- My Appointments -->
+        <li class="relative" data-menu-text="My Appointments">
+          <a href="{{ route('transplant-doctor.appointments') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-calendar-check text-xl mr-4"></i>
+            <span>My Appointments</span>
+          </a>
+        </li>
+
+        <!-- My Patients -->
+        <li class="relative" data-menu-text="My Patients">
+          <a href="{{ route('transplant-doctor.patients') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-users text-xl mr-4"></i>
+            <span>My Patients</span>
+          </a>
+        </li>
+
+        <!-- Prescriptions -->
+        <li class="relative" data-menu-text="Prescriptions">
+          <a href="{{ route('transplant-doctor.prescriptions') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-prescription text-xl mr-4"></i>
+            <span>Prescriptions</span>
+          </a>
+        </li>
+
+        <!-- Lab Requests -->
+        <li class="relative" data-menu-text="Lab Requests">
+          <a href="{{ route('transplant-doctor.lab-requests') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-flask text-xl mr-4"></i>
+            <span>Lab Requests</span>
+          </a>
+        </li>
+
+        <!-- Radiology Requests -->
+        <li class="relative" data-menu-text="Radiology Requests">
+          <a href="{{ route('transplant-doctor.radiology-requests') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-x-ray text-xl mr-4"></i>
+            <span>Radiology Requests</span>
+          </a>
+        </li>
+
+        <!-- Transplant Services -->
+        <li class="relative" data-menu-text="Transplant Services">
+          <a href="{{ route('transplant-doctor.service-records') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-procedures text-xl mr-4"></i>
+            <span>Transplant Services</span>
           </a>
         </li>
       @endif

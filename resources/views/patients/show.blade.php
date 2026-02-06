@@ -127,6 +127,11 @@
                                 Create Emergency Billing
                                 <i class="fas fa-ambulance ml-2"></i>
                             </a>
+                            <a href="{{ route('transplant-appointments.create', ['patient_id' => $patient->id]) }}"
+                               class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
+                                Appointment for Transplant Hair Doctor
+                                <i class="fas fa-user-md ml-2"></i>
+                            </a>
                             @endif
                         </div>
                     </div>

@@ -78,6 +78,7 @@
                     <option value="Guard">Guard</option>
                     <option value="Security">Security</option>
                     <option value="Watchman">Watchman</option>
+                    <option value="transplant_hear_doctor">Transplant Hair Doctor</option>
                 </select>
             </div>
             <div class="mb-4 hidden" id="departmentField">

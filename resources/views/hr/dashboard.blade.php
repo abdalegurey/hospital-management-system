@@ -105,6 +105,7 @@
                         <option value="Guard" @selected(($filters['role'] ?? '') === 'Guard')>Guard</option>
                         <option value="Security" @selected(($filters['role'] ?? '') === 'Security')>Security</option>
                         <option value="Watchman" @selected(($filters['role'] ?? '') === 'Watchman')>Watchman</option>
+                        <option value="transplant_hear_doctor" @selected(($filters['role'] ?? '') === 'transplant_hear_doctor')>Transplant Hair Doctor</option>
                     </select>
                 </div>
                 <div>
@@ -174,6 +175,59 @@
                             </td>
                             <td class="px-6 py-4">
                                 <form method="POST" action="{{ route('hr.update-consultation-fee', $doctor) }}" class="flex items-center gap-3">
+                                    @csrf
+                                    @method('PUT')
+                                    <input type="number" name="consultation_fee" min="0" step="0.01"
+                                           value="{{ old('consultation_fee', $doctor->consultation_fee ?? 0) }}"
+                                           class="w-32 px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                                           required>
+                                    <button type="submit"
+                                            class="inline-flex items-center px-3 py-2 bg-blue-600 text-white text-sm font-semibold rounded-md hover:bg-blue-700">
+                                        <i class="fas fa-save mr-2"></i>Save
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        @endif
+
+        @if($transplantDoctors->isNotEmpty())
+        <div class="bg-white rounded-lg shadow p-6 mb-6">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-800">Transplant Hair Doctor Consultation Fees</h2>
+                    <p class="text-sm text-gray-500">HR can adjust fees, which flow directly into receptionist booking and revenue analytics.</p>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Transplant Doctor</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Department</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Current Fee</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Update Fee</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @foreach($transplantDoctors as $doctor)
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-6 py-4">
+                                <div class="font-semibold text-gray-800">{{ $doctor->name }}</div>
+                                <div class="text-xs text-gray-500">{{ $doctor->email }}</div>
+                            </td>
+                            <td class="px-6 py-4 text-gray-600">
+                                {{ $doctor->department->name ?? 'N/A' }}
+                            </td>
+                            <td class="px-6 py-4 text-gray-700">
+                                ${{ number_format($doctor->consultation_fee ?? 0, 2) }}
+                            </td>
+                            <td class="px-6 py-4">
+                                <form method="POST" action="{{ route('hr.update-transplant-doctor-fee', $doctor) }}" class="flex items-center gap-3">
                                     @csrf
                                     @method('PUT')
                                     <input type="number" name="consultation_fee" min="0" step="0.01"
