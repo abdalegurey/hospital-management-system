@@ -7,6 +7,7 @@ use App\Models\LabTestManagement;
 use App\Models\Patient;
 use App\Models\LabResult;
 use App\Models\StatusChangeLog;
+use App\Models\TransplantAppointment;
 use App\Events\LabRequestCreated;
 use App\Events\LabRequestPaid;
 use App\Events\LabResultUploaded;
@@ -16,6 +17,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Barryvdh\DomPDF\Facade\Pdf;
+use App\Services\DoctorProfileService;
 
 class LabRequestController extends Controller
 {
@@ -48,7 +50,10 @@ class LabRequestController extends Controller
         $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'labResults', 'cancelledBy', 'statusChangeLogs.receptionist']);
 
         // Role-based filtering
-        if ($user->role === 'Doctor') {
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ($user->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
             $query->where('doctor_id', optional($user->doctor)->id);
         } elseif (in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)) {
             // Lab Technicians can see Paid, Partial, and Unpaid Allowed requests
@@ -192,6 +197,10 @@ class LabRequestController extends Controller
             abort(403, 'You do not have permission to create lab requests.');
         }
 
+        if (($user->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile($user);
+        }
+
         $patients = Patient::orderBy('first_name')
             ->orderBy('last_name')
             ->get(['id', 'first_name', 'last_name']);
@@ -206,28 +215,59 @@ class LabRequestController extends Controller
             ->orderBy('last_name')
             ->get(['id', 'first_name', 'last_name', 'specialization']);
         
-        // Get appointment_id from URL parameter FIRST
+        $appointments = collect();
+        $transplantAppointments = collect();
+
+        // Get appointment_id from URL parameter FIRST (normal appointments)
         $appointmentIdFromUrl = $request->get('appointment_id');
-        
-        // Get appointments for selection (Scheduled status)
-        $appointments = \App\Models\Appointment::with(['patient', 'doctor'])
-            ->where('status', 'Scheduled')
-            ->orderBy('appointment_date', 'desc')
-            ->get();
-        
-        // If appointment_id is in URL, load the appointment and add it to the list if not already there
-        $selectedAppointment = null;
-        if ($appointmentIdFromUrl) {
-            $selectedAppointment = \App\Models\Appointment::with(['patient', 'doctor'])->find($appointmentIdFromUrl);
-            if ($selectedAppointment) {
-                // Auto-fill patient_id from appointment if not already set
-                if (!$request->get('patient_id')) {
-                    $request->merge(['patient_id' => $selectedAppointment->patient_id]);
+
+        // Get transplant_appointment_id from URL parameter (transplant appointments)
+        $transplantAppointmentIdFromUrl = $request->get('transplant_appointment_id');
+
+        if (($user->role ?? '') === 'transplant_hear_doctor') {
+            // Transplant doctors: show only their transplant appointments
+            $transplantAppointments = TransplantAppointment::with(['patient'])
+                ->where('transplant_doctor_id', $user->id)
+                ->orderBy('appointment_date', 'desc')
+                ->get();
+
+            if ($transplantAppointmentIdFromUrl) {
+                $selectedTransplantAppointment = TransplantAppointment::with(['patient'])->find($transplantAppointmentIdFromUrl);
+                if ($selectedTransplantAppointment) {
+                    if ((int)$selectedTransplantAppointment->transplant_doctor_id !== (int)$user->id) {
+                        abort(403, 'You can only use your own transplant appointments.');
+                    }
+
+                    // Auto-fill patient_id from transplant appointment if not already set
+                    if (!$request->get('patient_id')) {
+                        $request->merge(['patient_id' => $selectedTransplantAppointment->patient_id]);
+                    }
+
+                    if (!$transplantAppointments->contains('id', $selectedTransplantAppointment->id)) {
+                        $transplantAppointments->prepend($selectedTransplantAppointment);
+                    }
                 }
-                
-                // Add the appointment to the list if it's not already there (e.g., if status is not "Scheduled")
-                if (!$appointments->contains('id', $selectedAppointment->id)) {
-                    $appointments->prepend($selectedAppointment);
+            }
+        } else {
+            // Non-transplant flows: keep existing appointment list
+            $appointments = \App\Models\Appointment::with(['patient', 'doctor'])
+                ->where('status', 'Scheduled')
+                ->orderBy('appointment_date', 'desc')
+                ->get();
+
+            // If appointment_id is in URL, load the appointment and add it to the list if not already there
+            if ($appointmentIdFromUrl) {
+                $selectedAppointment = \App\Models\Appointment::with(['patient', 'doctor'])->find($appointmentIdFromUrl);
+                if ($selectedAppointment) {
+                    // Auto-fill patient_id from appointment if not already set
+                    if (!$request->get('patient_id')) {
+                        $request->merge(['patient_id' => $selectedAppointment->patient_id]);
+                    }
+
+                    // Add the appointment to the list if it's not already there (e.g., if status is not "Scheduled")
+                    if (!$appointments->contains('id', $selectedAppointment->id)) {
+                        $appointments->prepend($selectedAppointment);
+                    }
                 }
             }
         }
@@ -235,6 +275,7 @@ class LabRequestController extends Controller
         $prefill = [
             'patient_id' => $request->get('patient_id'),
             'appointment_id' => $appointmentIdFromUrl,
+            'transplant_appointment_id' => $transplantAppointmentIdFromUrl,
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
             'returned_radiology_result_id' => $request->get('returned_radiology_result_id'), // For lab requests from radiology results
         ];
@@ -244,6 +285,7 @@ class LabRequestController extends Controller
             'tests' => $tests,
             'doctors' => $doctors,
             'appointments' => $appointments,
+            'transplantAppointments' => $transplantAppointments,
             'prefill' => $prefill,
             'userRole' => $user->role,
         ]);
@@ -261,11 +303,13 @@ class LabRequestController extends Controller
         }
 
         $role = $user->role;
-        $isDoctor = $role === 'Doctor';
+        $isDoctor = in_array($role, ['Doctor', 'transplant_hear_doctor'], true);
         $isReceptionist = $role === 'Receptionist';
 
         $rules = [
-            'appointment_id' => ($isDoctor ? 'required' : 'nullable') . '|exists:appointments,id',
+            // Doctors (including transplant hair doctors) can create WITH or WITHOUT appointment
+            'appointment_id' => 'nullable|exists:appointments,id',
+            'transplant_appointment_id' => 'nullable|exists:transplant_appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
             'returned_radiology_result_id' => 'nullable|exists:radiology_results,id', // For lab requests from radiology results
@@ -304,6 +348,7 @@ class LabRequestController extends Controller
         // CRITICAL FIX: Laravel validation with 'nullable' removes empty strings from $validated
         // We need to manually add appointment_id back if it exists in the request
         $rawAppointmentId = $request->input('appointment_id');
+        $rawTransplantAppointmentId = $request->input('transplant_appointment_id');
         
         // Debug: Log what we're working with BEFORE processing
         \Log::info('LabRequest Store - appointment_id handling BEFORE', [
@@ -326,6 +371,34 @@ class LabRequestController extends Controller
         } else {
             // Empty string or not provided means "-- No Appointment --" was selected
             $validated['appointment_id'] = null;
+        }
+
+        // Transplant appointment handling (only for transplant hair doctors)
+        if (($role ?? '') === 'transplant_hear_doctor') {
+            if ($rawTransplantAppointmentId !== null && $rawTransplantAppointmentId !== '' && $rawTransplantAppointmentId !== '0') {
+                $validated['transplant_appointment_id'] = (int) $rawTransplantAppointmentId;
+                $tAppt = TransplantAppointment::with('patient')->find($validated['transplant_appointment_id']);
+                if (!$tAppt) {
+                    return back()->withErrors(['transplant_appointment_id' => 'Selected transplant appointment does not exist.'])->withInput();
+                }
+                if ((int)$tAppt->transplant_doctor_id !== (int)$user->id) {
+                    abort(403, 'You can only use your own transplant appointments.');
+                }
+
+                // If a transplant appointment is selected, force patient match and keep normal appointment_id null
+                $validated['patient_id'] = $tAppt->patient_id;
+                $validated['appointment_id'] = null;
+            } else {
+                $validated['transplant_appointment_id'] = null;
+            }
+
+            // Safety: do not allow mixing both appointment types
+            if (!empty($validated['appointment_id']) && !empty($validated['transplant_appointment_id'])) {
+                return back()->withErrors(['appointment_id' => 'Select either a normal appointment or a transplant appointment (not both).'])->withInput();
+            }
+        } else {
+            // Non-transplant roles must not submit transplant_appointment_id
+            $validated['transplant_appointment_id'] = null;
         }
 
         // Debug: Log what we're working with AFTER processing
@@ -355,6 +428,10 @@ class LabRequestController extends Controller
         $receptionistId = null;
         
         if ($isDoctor) {
+            // Ensure transplant hair doctors have a linked Doctor profile
+            if ($role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
             // When doctor creates: set doctor_id, receptionist_id = NULL
             // Doctor can create with or without appointment
             $doctorId = optional($user->doctor)->id;
@@ -374,7 +451,7 @@ class LabRequestController extends Controller
         
         // Validation: Ensure either appointment_id OR receptionist_id is set (not both null)
         // This allows: Doctor with appointment, Doctor without appointment, Receptionist without appointment
-        $hasAppointment = !empty($validated['appointment_id']);
+        $hasAppointment = !empty($validated['appointment_id']) || !empty($validated['transplant_appointment_id']);
         $hasReceptionist = !empty($receptionistId);
         $hasDoctor = !empty($doctorId);
         
@@ -482,16 +559,19 @@ class LabRequestController extends Controller
             // For Receptionist: appointment_id is FORCED to null (walk-in)
             // For Doctor: appointment_id can be null or set
             $appointmentId = $isReceptionist ? null : ($validated['appointment_id'] ?? null);
+            $transplantAppointmentId = $isReceptionist ? null : ($validated['transplant_appointment_id'] ?? null);
 
             // Debug: Log what we're about to save
-            \Log::info('LabRequest Store - Saving appointment_id', [
+            \Log::info('LabRequest Store - Saving appointment links', [
                 'appointment_id' => $appointmentId,
+                'transplant_appointment_id' => $transplantAppointmentId,
                 'is_receptionist' => $isReceptionist,
                 'validated_value' => $validated['appointment_id'] ?? 'not set',
             ]);
 
             $labRequestData = [
                 'appointment_id' => $appointmentId,
+                'transplant_appointment_id' => $transplantAppointmentId,
                 'patient_id' => $validated['patient_id'],
                 'doctor_id' => $doctorId,
                 'receptionist_id' => $receptionistId,
@@ -587,7 +667,10 @@ class LabRequestController extends Controller
     {
         // Check if user is Doctor - enforce permission
         $user = auth()->user();
-        if ($user->role === 'Doctor') {
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ($user->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
             // Only doctors can view returned lab results
             // Additional check: doctor should own this request or be assigned to it
             if ($labRequest->doctor_id && $labRequest->doctor_id !== $user->doctor->id) {
@@ -1001,6 +1084,23 @@ class LabRequestController extends Controller
      */
     public function generateRequestPDF(LabRequest $labRequest)
     {
+        $user = auth()->user();
+
+        // Access control:
+        // - Admin/Receptionist/Accountant can view any request PDF
+        // - Doctor/transplant hair doctor can only view their own request PDFs
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ($user->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
+            $myDoctorId = optional($user->doctor)->id;
+            if (!$myDoctorId || (int)$labRequest->doctor_id !== (int)$myDoctorId) {
+                abort(403, 'Unauthorized access. You can only view your own lab requests.');
+            }
+        } elseif (!in_array(strtolower((string)$user->role), ['admin', 'receptionist', 'receptionalist', 'accountant'], true)) {
+            abort(403, 'Unauthorized access to lab request PDF.');
+        }
+
         // Load all necessary relationships for lab request data
         $labRequest->load(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'appointment.doctor']);
         
@@ -1091,6 +1191,23 @@ class LabRequestController extends Controller
      */
     public function generateResultsPDF(LabRequest $labRequest)
     {
+        $user = auth()->user();
+
+        // Access control:
+        // - Admin/Receptionist/Accountant/Lab Technician can view completed results PDFs
+        // - Doctor/transplant hair doctor can only view their own results PDFs
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ($user->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
+            $myDoctorId = optional($user->doctor)->id;
+            if (!$myDoctorId || (int)$labRequest->doctor_id !== (int)$myDoctorId) {
+                abort(403, 'Unauthorized access. You can only view your own lab results.');
+            }
+        } elseif (!in_array($user->role, ['Admin', 'Receptionist', 'Receptionalist', 'Accountant', 'Lab Technician', 'Lab_Technician'], true)) {
+            abort(403, 'Unauthorized access to lab results PDF.');
+        }
+
         if ($labRequest->status !== 'Completed') {
             return back()->with('error', 'Results are not complete yet.');
         }
@@ -1186,6 +1303,11 @@ class LabRequestController extends Controller
      */
     public function edit(LabRequest $labRequest)
     {
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
         // Use policy authorization
         $this->authorize('update', $labRequest);
 
@@ -1193,7 +1315,20 @@ class LabRequestController extends Controller
         $tests = LabTestManagement::active()->orderBy('category')->orderBy('test_name')->get()->groupBy('category');
         $labRequest->load(['patient', 'doctor', 'followUp']);
 
-        return view('lab-requests.edit', compact('labRequest', 'patients', 'tests'));
+        $appointments = \App\Models\Appointment::with(['doctor'])
+            ->where('patient_id', $labRequest->patient_id)
+            ->orderBy('appointment_date', 'desc')
+            ->get();
+
+        $transplantAppointments = collect();
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            $transplantAppointments = \App\Models\TransplantAppointment::with(['patient'])
+                ->where('transplant_doctor_id', auth()->id())
+                ->orderBy('appointment_date', 'desc')
+                ->get();
+        }
+
+        return view('lab-requests.edit', compact('labRequest', 'patients', 'tests', 'appointments', 'transplantAppointments'));
     }
 
     /**
@@ -1201,11 +1336,18 @@ class LabRequestController extends Controller
      */
     public function update(Request $request, LabRequest $labRequest)
     {
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
         // Use policy authorization
         $this->authorize('update', $labRequest);
 
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
+            'appointment_id' => 'nullable|exists:appointments,id',
+            'transplant_appointment_id' => 'nullable|exists:transplant_appointments,id',
             'selected_tests' => 'required|array|min:1',
             'selected_tests.*' => 'exists:lab_tests_management,id',
             'doctor_notes' => 'nullable|string',
@@ -1213,19 +1355,46 @@ class LabRequestController extends Controller
             'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
 
+        // If transplant appointment selected, ensure it belongs to this transplant doctor and sync patient_id
+        if (!empty($validated['transplant_appointment_id'])) {
+            $txAppt = \App\Models\TransplantAppointment::with(['patient'])
+                ->find($validated['transplant_appointment_id']);
+            if (!$txAppt) {
+                return back()->withErrors(['transplant_appointment_id' => 'Selected transplant appointment not found.'])->withInput();
+            }
+            if ((auth()->user()->role ?? '') === 'transplant_hear_doctor' && (int)$txAppt->transplant_doctor_id !== (int)auth()->id()) {
+                abort(403, 'You can only use your own transplant appointments.');
+            }
+            $validated['patient_id'] = (int)$txAppt->patient_id;
+            // Avoid mixing normal + transplant appointments
+            $validated['appointment_id'] = null;
+        }
+
+        // If normal appointment selected, ensure it belongs to the selected patient
+        if (!empty($validated['appointment_id'])) {
+            $appt = \App\Models\Appointment::find($validated['appointment_id']);
+            if ($appt && (int)$appt->patient_id !== (int)$validated['patient_id']) {
+                return back()
+                    ->withErrors(['appointment_id' => 'Selected appointment does not belong to the selected patient.'])
+                    ->withInput();
+            }
+        }
+
         // Recalculate total
         $tests = LabTestManagement::whereIn('id', $validated['selected_tests'])->get();
         $total = $tests->sum('price');
 
         $labRequest->update([
             'patient_id' => $validated['patient_id'],
+            'appointment_id' => $validated['appointment_id'] ?? null,
+            'transplant_appointment_id' => $validated['transplant_appointment_id'] ?? null,
             'selected_tests' => $validated['selected_tests'],
             'total_amount' => $total,
             'doctor_notes' => $validated['doctor_notes'],
         ]);
 
         // Handle follow-up update/create
-        if (auth()->user()->role === 'Doctor') {
+        if (in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
             $followUpService = app(\App\Services\FollowUpService::class);
             
             if ($validated['follow_up_days'] ?? null) {
@@ -1257,7 +1426,7 @@ class LabRequestController extends Controller
         }
 
         $message = 'Lab request updated successfully! New total: $' . number_format($total, 2);
-        if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
+        if (($validated['follow_up_days'] ?? null) && in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
             $followUpDate = $labRequest->requested_at->copy()->addDays($validated['follow_up_days'])->format('M d, Y');
             $message .= " Follow-up to review results set for {$followUpDate}.";
         }
@@ -1270,6 +1439,10 @@ class LabRequestController extends Controller
             return redirect()->route('lab-requests.my-requests')
                 ->with('success', '✅ ' . $message);
         }
+        if (auth()->user()->role === 'transplant_hear_doctor') {
+            return redirect()->route('transplant-doctor.lab-requests')
+                ->with('success', '✅ ' . $message);
+        }
 
         return redirect()->route('lab-requests.index')
             ->with('success', '✅ ' . $message);
@@ -1280,6 +1453,11 @@ class LabRequestController extends Controller
      */
     public function destroy(LabRequest $labRequest, Request $request)
     {
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
         // Use policy authorization
         $this->authorize('delete', $labRequest);
 

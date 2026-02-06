@@ -54,6 +54,8 @@
                     <select name="status_filter" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
                         <option value="all" {{ ($statusFilter ?? 'all') === 'all' ? 'selected' : '' }}>All Sources</option>
                         <option value="patient" {{ ($statusFilter ?? 'all') === 'patient' ? 'selected' : '' }}>Patient Income</option>
+                        <option value="transplant_appointment" {{ ($statusFilter ?? 'all') === 'transplant_appointment' ? 'selected' : '' }}>Transplant Appointment</option>
+                        <option value="transplant_services" {{ ($statusFilter ?? 'all') === 'transplant_services' ? 'selected' : '' }}>Transplant Services</option>
                         <option value="lab" {{ ($statusFilter ?? 'all') === 'lab' ? 'selected' : '' }}>Lab Request</option>
                         <option value="surgery" {{ ($statusFilter ?? 'all') === 'surgery' ? 'selected' : '' }}>Surgery Payment</option>
                         <option value="radiology" {{ ($statusFilter ?? 'all') === 'radiology' ? 'selected' : '' }}>Radiology Payment</option>
@@ -81,7 +83,7 @@
     </div>
 
     <!-- Overall Summary Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-9 gap-6 mb-6">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-11 gap-6 mb-6">
         <!-- Total Appointments -->
         <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
             <div class="flex items-center justify-between">
@@ -131,6 +133,38 @@
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
                     <i class="fas fa-user-md text-3xl"></i>
+                </div>
+            </div>
+        </div>
+        @endif
+
+        <!-- Transplant Appointment Income -->
+        @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'transplant_appointment')
+        <div class="bg-gradient-to-br from-indigo-500 to-indigo-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-indigo-100 text-sm font-medium">Transplant Appointment</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['transplant_appointment_revenue'] ?? 0, 2) }}</p>
+                    <p class="text-xs mt-2 text-indigo-200">{{ $revenueStats['transplant_appointment_count'] ?? 0 }} transactions</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-user-md text-3xl"></i>
+                </div>
+            </div>
+        </div>
+        @endif
+
+        <!-- Transplant Services Income -->
+        @if(($statusFilter ?? 'all') === 'all' || ($statusFilter ?? 'all') === 'transplant_services')
+        <div class="bg-gradient-to-br from-teal-500 to-teal-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-teal-100 text-sm font-medium">Transplant Services</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['transplant_service_revenue'] ?? 0, 2) }}</p>
+                    <p class="text-xs mt-2 text-teal-200">{{ $revenueStats['transplant_service_count'] ?? 0 }} transactions</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-notes-medical text-3xl"></i>
                 </div>
             </div>
         </div>
@@ -435,7 +469,7 @@
                 <span class="text-2xl font-bold text-green-600">₹{{ number_format($revenueStats['total_revenue'] ?? 0, 2) }}</span>
             </div>
             <div class="text-sm text-gray-600 mt-2">
-                <p>Breakdown: Patient (₹{{ number_format($revenueStats['patient_revenue'] ?? 0, 2) }}) + Lab (₹{{ number_format($revenueStats['lab_revenue'] ?? 0, 2) }}) + Surgery (₹{{ number_format($revenueStats['surgery_revenue'] ?? 0, 2) }}) + Radiology (₹{{ number_format($revenueStats['radiology_revenue'] ?? 0, 2) }}) + Admission (₹{{ number_format($revenueStats['admission_revenue'] ?? 0, 2) }}) + Emergency (₹{{ number_format($revenueStats['emergency_revenue'] ?? 0, 2) }}) + Pharmacy (₹{{ number_format($revenueStats['pharmacy_revenue'] ?? 0, 2) }})</p>
+                <p>Breakdown: Patient (₹{{ number_format($revenueStats['patient_revenue'] ?? 0, 2) }}) + TX Appointment (₹{{ number_format($revenueStats['transplant_appointment_revenue'] ?? 0, 2) }}) + TX Services (₹{{ number_format($revenueStats['transplant_service_revenue'] ?? 0, 2) }}) + Lab (₹{{ number_format($revenueStats['lab_revenue'] ?? 0, 2) }}) + Surgery (₹{{ number_format($revenueStats['surgery_revenue'] ?? 0, 2) }}) + Radiology (₹{{ number_format($revenueStats['radiology_revenue'] ?? 0, 2) }}) + Admission (₹{{ number_format($revenueStats['admission_revenue'] ?? 0, 2) }}) + Emergency (₹{{ number_format($revenueStats['emergency_revenue'] ?? 0, 2) }}) + Pharmacy (₹{{ number_format($revenueStats['pharmacy_revenue'] ?? 0, 2) }})</p>
             </div>
         </div>
     </div>
@@ -535,6 +569,20 @@ new Chart(revenueCtx, {
                 data: @json($revenueChartData['patient_revenue']),
                 backgroundColor: 'rgba(168, 85, 247, 0.7)',
                 borderColor: 'rgb(168, 85, 247)',
+                borderWidth: 2
+            },
+            {
+                label: 'TX Appointment',
+                data: @json($revenueChartData['transplant_appointment_revenue'] ?? []),
+                backgroundColor: 'rgba(99, 102, 241, 0.7)',
+                borderColor: 'rgb(99, 102, 241)',
+                borderWidth: 2
+            },
+            {
+                label: 'TX Services',
+                data: @json($revenueChartData['transplant_service_revenue'] ?? []),
+                backgroundColor: 'rgba(20, 184, 166, 0.7)',
+                borderColor: 'rgb(20, 184, 166)',
                 borderWidth: 2
             },
             {

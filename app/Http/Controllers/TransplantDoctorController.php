@@ -7,9 +7,11 @@ use App\Models\TransplantServiceRecord;
 use App\Models\Patient;
 use App\Models\Prescription;
 use App\Models\LabRequest;
+use App\Models\LabTestManagement;
 use App\Models\RadiologyRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Services\DoctorProfileService;
 
 class TransplantDoctorController extends Controller
 {
@@ -20,6 +22,11 @@ class TransplantDoctorController extends Controller
             if (Auth::user()->role !== 'transplant_hear_doctor') {
                 abort(403, 'Only Transplant Hair Doctors can access this dashboard.');
             }
+
+            // Ensure a linked Doctor profile exists so transplant doctors can reuse
+            // the existing doctor-based services (prescriptions/lab/radiology).
+            app(DoctorProfileService::class)->ensureDoctorProfile(Auth::user());
+
             return $next($request);
         });
     }
@@ -123,17 +130,10 @@ class TransplantDoctorController extends Controller
     public function prescriptions()
     {
         $user = Auth::user();
-        
-        // Get prescriptions linked to transplant appointments for this doctor
-        $appointmentIds = TransplantAppointment::where('transplant_doctor_id', $user->id)
-            ->pluck('id')
-            ->toArray();
-        
-        // Since prescriptions use doctor_id (Doctor model), and transplant doctors don't have Doctor records,
-        // we'll need to link through appointments or modify the system
-        // For now, return empty collection - this will be updated when prescription creation supports transplant doctors
-        $prescriptions = \App\Models\Prescription::whereIn('appointment_id', $appointmentIds)
-            ->with(['patient', 'appointment'])
+
+        $doctorId = optional($user->doctor)->id;
+        $prescriptions = \App\Models\Prescription::where('doctor_id', $doctorId ?: 0)
+            ->with(['patient'])
             ->orderBy('created_at', 'desc')
             ->paginate(15);
 
@@ -147,13 +147,28 @@ class TransplantDoctorController extends Controller
     public function labRequests()
     {
         $user = Auth::user();
-        $labRequests = \App\Models\LabRequest::where('created_by', $user->id)
+        $doctorId = optional($user->doctor)->id;
+        $labRequests = \App\Models\LabRequest::where('doctor_id', $doctorId ?: 0)
             ->whereNull('receptionist_id') // Only doctor-created requests
             ->with(['patient', 'labResults'])
             ->orderBy('created_at', 'desc')
             ->paginate(15);
 
-        return view('transplant-doctor.lab-requests', compact('labRequests'));
+        // Preload test names for selected_tests to avoid N+1 queries in the view.
+        $selectedTestIds = collect($labRequests->items())
+            ->pluck('selected_tests')
+            ->filter()
+            ->flatten()
+            ->filter(fn ($id) => !empty($id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $testLookup = LabTestManagement::whereIn('id', $selectedTestIds)
+            ->get(['id', 'test_name'])
+            ->keyBy('id');
+
+        return view('transplant-doctor.lab-requests', compact('labRequests', 'testLookup'));
     }
 
     /**
@@ -163,16 +178,11 @@ class TransplantDoctorController extends Controller
     public function radiologyRequests()
     {
         $user = Auth::user();
-        
-        // Get radiology requests linked to transplant appointments for this doctor
-        $appointmentIds = TransplantAppointment::where('transplant_doctor_id', $user->id)
-            ->pluck('id')
-            ->toArray();
-        
-        // For now, filter by appointment_id if available, or check if there's a created_by field
-        $radiologyRequests = \App\Models\RadiologyRequest::whereIn('appointment_id', $appointmentIds)
+
+        $doctorId = optional($user->doctor)->id;
+        $radiologyRequests = \App\Models\RadiologyRequest::where('doctor_id', $doctorId ?: 0)
             ->whereNull('receptionist_id') // Only doctor-created requests
-            ->with(['patient', 'radiologyResult', 'appointment'])
+            ->with(['patient', 'result', 'results', 'appointment', 'radiologyTest', 'radiologyTests'])
             ->orderBy('created_at', 'desc')
             ->paginate(15);
 

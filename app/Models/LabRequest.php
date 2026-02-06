@@ -39,6 +39,7 @@ class LabRequest extends Model
 
     protected $fillable = [
         'appointment_id',
+        'transplant_appointment_id',
         'global_appointment_code',
         'patient_id',
         'doctor_id',
@@ -209,6 +210,14 @@ class LabRequest extends Model
     public function appointment()
     {
         return $this->belongsTo(Appointment::class);
+    }
+
+    /**
+     * Get the transplant appointment this lab request belongs to (if any).
+     */
+    public function transplantAppointment()
+    {
+        return $this->belongsTo(\App\Models\TransplantAppointment::class, 'transplant_appointment_id');
     }
 
     /**

@@ -16,6 +16,8 @@ use App\Models\LabRequest;
 use App\Models\RadiologyRequest;
 use App\Models\RadiologyResult;
 use App\Models\EmergencyBilling;
+use App\Models\TransplantAppointment;
+use App\Models\TransplantServiceRecord;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -329,36 +331,83 @@ class DashboardController extends Controller
                       });
                 })
                 ->sum('amount_paid');
+
+            // Daily Transplant Appointment Revenue (amount paid today)
+            $dailyTransplantAppointmentRevenue = TransplantAppointment::where('amount_paid', '>', 0)
+                ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
+                ->whereNotIn('payment_status', ['Free', 'Cancelled'])
+                ->where(function($q) use ($todayStart, $todayEnd) {
+                    $q->whereBetween('payment_date', [$todayStart, $todayEnd])
+                      ->orWhere(function($subQ) use ($todayStart, $todayEnd) {
+                          // Fallback: if payment_date is null, use updated_at for paid/partial transplant appointments
+                          $subQ->whereNull('payment_date')
+                               ->whereIn('payment_status', ['Paid', 'Partial'])
+                               ->whereBetween('updated_at', [$todayStart, $todayEnd]);
+                      });
+                })
+                ->sum('amount_paid');
+
+            // Daily Transplant Services Revenue (amount paid today)
+            $dailyTransplantServiceRevenue = TransplantServiceRecord::where('amount_paid', '>', 0)
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->whereBetween('payment_date', [$todayStart, $todayEnd])
+                ->sum('amount_paid');
             $dailyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$todayStart, $todayEnd])->sum('paid_amount');
             $dailySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
             $dailyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
             $dailyAdmissionRevenue = Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
             $dailyEmergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$todayStart, $todayEnd])->sum('amount_paid');
-            $dailyTotalRevenue = $dailyPatientRevenue + $dailyLabRevenue + $dailySurgeryRevenue + $dailyRadiologyRevenue + $dailyAdmissionRevenue + $dailyEmergencyRevenue;
+            $dailyTotalRevenue = $dailyPatientRevenue + $dailyTransplantAppointmentRevenue + $dailyTransplantServiceRevenue + $dailyLabRevenue + $dailySurgeryRevenue + $dailyRadiologyRevenue + $dailyAdmissionRevenue + $dailyEmergencyRevenue;
             
             // Monthly Revenue (Current Month) - Count net revenue (consultation_fee - discount) for Paid/Partial/Free appointments
             $monthlyPatientRevenueCurrent = Appointment::whereBetween('appointment_date', [$currentMonthStart, $currentMonthEnd])
                 ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
                 ->where('consultation_fee', '>', 0)
                 ->sum(DB::raw('COALESCE(consultation_fee, 0) - COALESCE(discount, 0)'));
+
+            // Monthly Transplant Appointment Revenue (net)
+            $monthlyTransplantAppointmentRevenueCurrent = TransplantAppointment::whereBetween('appointment_date', [$currentMonthStart, $currentMonthEnd])
+                ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->where('consultation_fee', '>', 0)
+                ->sum(DB::raw('COALESCE(consultation_fee, 0) - COALESCE(discount, 0)'));
+
+            // Monthly Transplant Services Revenue (net)
+            $monthlyTransplantServiceRevenueCurrent = TransplantServiceRecord::whereBetween('created_at', [$currentMonthStart, $currentMonthEnd])
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->where('total_amount', '>', 0)
+                ->sum(DB::raw('COALESCE(total_amount, 0) - COALESCE(discount, 0)'));
             $monthlyLabRevenueCurrent = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentMonthStart, $currentMonthEnd])->sum('paid_amount');
             $monthlySurgeryRevenueCurrent = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
             $monthlyRadiologyRevenueCurrent = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
             $monthlyAdmissionRevenueCurrent = Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
             $monthlyEmergencyRevenueCurrent = EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentMonthStart, $currentMonthEnd])->sum('amount_paid');
-            $monthlyTotalRevenueCurrent = $monthlyPatientRevenueCurrent + $monthlyLabRevenueCurrent + $monthlySurgeryRevenueCurrent + $monthlyRadiologyRevenueCurrent + $monthlyAdmissionRevenueCurrent + $monthlyEmergencyRevenueCurrent;
+            $monthlyTotalRevenueCurrent = $monthlyPatientRevenueCurrent + $monthlyTransplantAppointmentRevenueCurrent + $monthlyTransplantServiceRevenueCurrent + $monthlyLabRevenueCurrent + $monthlySurgeryRevenueCurrent + $monthlyRadiologyRevenueCurrent + $monthlyAdmissionRevenueCurrent + $monthlyEmergencyRevenueCurrent;
             
             // Yearly Revenue (Current Year) - Count net revenue (consultation_fee - discount) for Paid/Partial/Free appointments
             $yearlyPatientRevenue = Appointment::whereBetween('appointment_date', [$currentYearStart, $currentYearEnd])
                 ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
                 ->where('consultation_fee', '>', 0)
                 ->sum(DB::raw('COALESCE(consultation_fee, 0) - COALESCE(discount, 0)'));
+
+            // Yearly Transplant Appointment Revenue (net)
+            $yearlyTransplantAppointmentRevenue = TransplantAppointment::whereBetween('appointment_date', [$currentYearStart, $currentYearEnd])
+                ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->where('consultation_fee', '>', 0)
+                ->sum(DB::raw('COALESCE(consultation_fee, 0) - COALESCE(discount, 0)'));
+
+            // Yearly Transplant Services Revenue (net)
+            $yearlyTransplantServiceRevenue = TransplantServiceRecord::whereBetween('created_at', [$currentYearStart, $currentYearEnd])
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->where('total_amount', '>', 0)
+                ->sum(DB::raw('COALESCE(total_amount, 0) - COALESCE(discount, 0)'));
             $yearlyLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$currentYearStart, $currentYearEnd])->sum('paid_amount');
             $yearlySurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
             $yearlyRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
             $yearlyAdmissionRevenue = Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
             $yearlyEmergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$currentYearStart, $currentYearEnd])->sum('amount_paid');
-            $yearlyTotalRevenue = $yearlyPatientRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue + $yearlyAdmissionRevenue + $yearlyEmergencyRevenue;
+            $yearlyTotalRevenue = $yearlyPatientRevenue + $yearlyTransplantAppointmentRevenue + $yearlyTransplantServiceRevenue + $yearlyLabRevenue + $yearlySurgeryRevenue + $yearlyRadiologyRevenue + $yearlyAdmissionRevenue + $yearlyEmergencyRevenue;
             
             // Monthly Breakdown (Last 12 months)
             $monthlyBreakdown = [];
@@ -371,16 +420,27 @@ class DashboardController extends Controller
                     ->whereIn('payment_status', ['Paid', 'Partial', 'Free'])
                     ->where('consultation_fee', '>', 0)
                     ->sum('consultation_fee');
+                $monthTransplantAppointmentRevenue = TransplantAppointment::whereBetween('appointment_date', [$monthStart, $monthEnd])
+                    ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
+                    ->whereNotIn('payment_status', ['Cancelled'])
+                    ->where('consultation_fee', '>', 0)
+                    ->sum('consultation_fee');
+                $monthTransplantServiceRevenue = TransplantServiceRecord::whereBetween('created_at', [$monthStart, $monthEnd])
+                    ->whereNotIn('payment_status', ['Cancelled'])
+                    ->where('total_amount', '>', 0)
+                    ->sum('total_amount');
                 $monthLabRevenue = LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$monthStart, $monthEnd])->sum('paid_amount');
                 $monthSurgeryRevenue = Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
                 $monthRadiologyRevenue = RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
                 $monthAdmissionRevenue = Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
                 $monthEmergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$monthStart, $monthEnd])->sum('amount_paid');
-                $monthTotal = $monthPatientRevenue + $monthLabRevenue + $monthSurgeryRevenue + $monthRadiologyRevenue + $monthAdmissionRevenue + $monthEmergencyRevenue;
+                $monthTotal = $monthPatientRevenue + $monthTransplantAppointmentRevenue + $monthTransplantServiceRevenue + $monthLabRevenue + $monthSurgeryRevenue + $monthRadiologyRevenue + $monthAdmissionRevenue + $monthEmergencyRevenue;
                 
                 $monthlyBreakdown[] = [
                     'month' => $monthName,
                     'patient_revenue' => $monthPatientRevenue,
+                    'transplant_appointment_revenue' => $monthTransplantAppointmentRevenue,
+                    'transplant_service_revenue' => $monthTransplantServiceRevenue,
                     'lab_revenue' => $monthLabRevenue,
                     'surgery_revenue' => $monthSurgeryRevenue,
                     'radiology_revenue' => $monthRadiologyRevenue,
@@ -441,12 +501,37 @@ class DashboardController extends Controller
             $selectedMonthPatientRevenue = $appointmentTransactions->sum(function($appointment) {
                 return ($appointment->consultation_fee ?? 0) - ($appointment->discount ?? 0);
             });
+
+            // Transplant appointment transactions (for selected month)
+            $transplantAppointmentTransactions = TransplantAppointment::with(['patient', 'transplantDoctor'])
+                ->whereBetween('appointment_date', [$selectedMonthStart, $selectedMonthEnd])
+                ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->where('consultation_fee', '>', 0)
+                ->orderBy('appointment_date', 'desc')
+                ->get();
+
+            // Transplant service record transactions (for selected month)
+            $transplantServiceTransactions = TransplantServiceRecord::with(['patient', 'transplantDoctor'])
+                ->whereBetween('created_at', [$selectedMonthStart, $selectedMonthEnd])
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->where('total_amount', '>', 0)
+                ->orderBy('created_at', 'desc')
+                ->get();
+
+            $selectedMonthTransplantAppointmentRevenue = $transplantAppointmentTransactions->sum(function($tx) {
+                return ($tx->consultation_fee ?? 0) - ($tx->discount ?? 0);
+            });
+
+            $selectedMonthTransplantServiceRevenue = $transplantServiceTransactions->sum(function($tx) {
+                return ($tx->total_amount ?? 0) - ($tx->discount ?? 0);
+            });
             $selectedMonthLabRevenue = $labTransactions->sum('paid_amount');
             $selectedMonthSurgeryRevenue = $surgeryTransactions->sum('amount_paid');
             $selectedMonthRadiologyRevenue = $radiologyTransactions->sum('amount_paid');
             $selectedMonthAdmissionRevenue = $admissionTransactions->sum('amount_paid');
             $selectedMonthEmergencyRevenue = $emergencyTransactions->sum('amount_paid');
-            $selectedMonthTotalRevenue = $selectedMonthPatientRevenue + $selectedMonthLabRevenue + $selectedMonthSurgeryRevenue + $selectedMonthRadiologyRevenue + $selectedMonthAdmissionRevenue + $selectedMonthEmergencyRevenue;
+            $selectedMonthTotalRevenue = $selectedMonthPatientRevenue + $selectedMonthTransplantAppointmentRevenue + $selectedMonthTransplantServiceRevenue + $selectedMonthLabRevenue + $selectedMonthSurgeryRevenue + $selectedMonthRadiologyRevenue + $selectedMonthAdmissionRevenue + $selectedMonthEmergencyRevenue;
             
             // Previous period comparison
             $prevStartDate = $filterStartDate->copy()->subMonth();
@@ -684,6 +769,8 @@ class DashboardController extends Controller
                 'paymentStatusFilter',
                 'paymentTypeFilter',
                 'dailyPatientRevenue',
+                'dailyTransplantAppointmentRevenue',
+                'dailyTransplantServiceRevenue',
                 'dailyLabRevenue',
                 'dailySurgeryRevenue',
                 'dailyRadiologyRevenue',
@@ -691,6 +778,8 @@ class DashboardController extends Controller
                 'dailyEmergencyRevenue',
                 'dailyTotalRevenue',
                 'monthlyPatientRevenueCurrent',
+                'monthlyTransplantAppointmentRevenueCurrent',
+                'monthlyTransplantServiceRevenueCurrent',
                 'monthlyLabRevenueCurrent',
                 'monthlySurgeryRevenueCurrent',
                 'monthlyRadiologyRevenueCurrent',
@@ -698,6 +787,8 @@ class DashboardController extends Controller
                 'monthlyEmergencyRevenueCurrent',
                 'monthlyTotalRevenueCurrent',
                 'yearlyPatientRevenue',
+                'yearlyTransplantAppointmentRevenue',
+                'yearlyTransplantServiceRevenue',
                 'yearlyLabRevenue',
                 'yearlySurgeryRevenue',
                 'yearlyRadiologyRevenue',
@@ -717,13 +808,17 @@ class DashboardController extends Controller
                 'radiologyTransactions',
                 'admissionTransactions',
                 'selectedMonthPatientRevenue',
+                'selectedMonthTransplantAppointmentRevenue',
+                'selectedMonthTransplantServiceRevenue',
                 'selectedMonthLabRevenue',
                 'selectedMonthSurgeryRevenue',
                 'selectedMonthRadiologyRevenue',
                 'selectedMonthAdmissionRevenue',
                 'selectedMonthEmergencyRevenue',
                 'selectedMonthTotalRevenue',
-                'emergencyTransactions'
+                'emergencyTransactions',
+                'transplantAppointmentTransactions',
+                'transplantServiceTransactions'
             ));
         }
         

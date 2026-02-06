@@ -68,6 +68,58 @@
                 </div>
             </div>
         </div>
+
+        @php
+            $breakdown = $report['breakdown'] ?? [];
+            $bySource = $breakdown['by_source'] ?? null;
+            if (!$bySource && !empty($report['revenue_details'])) {
+                $bySource = collect($report['revenue_details'])
+                    ->groupBy('source_type')
+                    ->map(function ($rows) {
+                        return collect($rows)->sum('amount');
+                    })
+                    ->toArray();
+            }
+            $bySource = is_array($bySource) ? $bySource : [];
+            // Keep only numeric values
+            $bySource = collect($bySource)->filter(fn($v) => is_numeric($v))->sortByDesc(fn($v) => (float)$v)->toArray();
+        @endphp
+
+        @if(!empty($bySource))
+        <div class="bg-white rounded-lg shadow p-6 mb-6">
+            <h2 class="text-xl font-bold mb-4">Revenue by Source</h2>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200 border border-gray-300">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Source</th>
+                            <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        @foreach($bySource as $source => $amount)
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-4 py-3 text-sm text-gray-700 border-r border-gray-200">
+                                {{ $source }}
+                            </td>
+                            <td class="px-4 py-3 text-sm text-right font-semibold text-green-600">
+                                ${{ number_format((float)$amount, 2) }}
+                            </td>
+                        </tr>
+                        @endforeach
+                    </tbody>
+                    <tfoot class="bg-gray-50 border-t-2 border-gray-300">
+                        <tr>
+                            <td class="px-4 py-3 text-sm font-bold text-right border-r border-gray-300">Total</td>
+                            <td class="px-4 py-3 text-sm font-bold text-right text-green-700">
+                                ${{ number_format(collect($bySource)->sum(), 2) }}
+                            </td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+        @endif
         @endif
     </div>
 </div>

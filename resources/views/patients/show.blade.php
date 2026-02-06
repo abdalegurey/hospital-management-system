@@ -84,12 +84,14 @@
                         <h2 class="text-lg font-semibold text-gray-800 mb-4">Recent Activity</h2>
                         <div class="space-y-3 text-sm text-gray-600">
                             <p><strong>Appointments:</strong> {{ $patient->appointments->count() }}</p>
+                            <p><strong>Transplant Appointments:</strong> {{ $patient->transplantAppointments->count() }}</p>
                             <p><strong>Prescriptions:</strong> {{ $patient->prescriptions->count() }}</p>
                             <p><strong>Lab Requests:</strong> {{ $patient->labRequests->count() }}</p>
                             <p><strong>Radiology Requests:</strong> {{ $patient->radiologyRequests->count() }}</p>
                             <p><strong>Surgeries:</strong> {{ $patient->surgeries->count() }}</p>
                             <p><strong>Admissions:</strong> {{ $patient->admissions->count() }}</p>
                             <p><strong>Emergency Billings:</strong> {{ $patient->emergencyBillings->count() }}</p>
+                            <p><strong>Transplant Services:</strong> {{ $patient->transplantServiceRecords->count() }}</p>
                         </div>
                     </div>
                 </div>
@@ -109,6 +111,14 @@
                                 $appointmentParams = ['patient_id' => $patient->id];
                                 if ($latestAppointment) {
                                     $appointmentParams['appointment_id'] = $latestAppointment->id;
+                                }
+
+                                $latestTxAppointment = $patient->transplantAppointments()
+                                    ->orderBy('appointment_date', 'desc')
+                                    ->first();
+                                $txParams = ['patient_id' => $patient->id];
+                                if ($latestTxAppointment) {
+                                    $txParams['transplant_appointment_id'] = $latestTxAppointment->id;
                                 }
                             @endphp
                             <a href="{{ route('lab-requests.create', $appointmentParams) }}"
@@ -131,6 +141,11 @@
                                class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
                                 Appointment for Transplant Hair Doctor
                                 <i class="fas fa-user-md ml-2"></i>
+                            </a>
+                            <a href="{{ route('transplant-service-records.create', $txParams) }}"
+                               class="w-full inline-flex items-center justify-between px-4 py-3 bg-white text-blue-700 border border-blue-100 rounded-lg hover:bg-blue-100">
+                                Direct Transplant Hair Services
+                                <i class="fas fa-procedures ml-2"></i>
                             </a>
                             @endif
                         </div>
@@ -195,6 +210,8 @@
                         $recentRadiologyRequests = $patient->radiologyRequests->take(5);
                         $recentSurgeries = $patient->surgeries->take(5);
                         $recentAdmissions = $patient->admissions->take(5);
+                        $recentTransplantAppointments = $patient->transplantAppointments->take(5);
+                        $recentTransplantServiceRecords = $patient->transplantServiceRecords->take(5);
                         $allActivities = collect();
                         
                         // Add lab requests
@@ -230,6 +247,24 @@
                                 'type' => 'admission',
                                 'item' => $admission,
                                 'date' => $admission->created_at ?? $admission->admission_date,
+                            ]);
+                        }
+
+                        // Add transplant appointments
+                        foreach ($recentTransplantAppointments as $txAppointment) {
+                            $allActivities->push([
+                                'type' => 'tx_appointment',
+                                'item' => $txAppointment,
+                                'date' => $txAppointment->appointment_date ?? $txAppointment->created_at,
+                            ]);
+                        }
+
+                        // Add transplant service records
+                        foreach ($recentTransplantServiceRecords as $txServiceRecord) {
+                            $allActivities->push([
+                                'type' => 'tx_service',
+                                'item' => $txServiceRecord,
+                                'date' => $txServiceRecord->created_at ?? $txServiceRecord->payment_date,
                             ]);
                         }
                         
@@ -329,6 +364,51 @@
                                         </p>
                                         <p class="text-sm text-gray-500">
                                             Status: <span class="font-medium">{{ ucfirst($admission->status ?? 'active') }}</span>
+                                        </p>
+                                    </div>
+                                    <i class="fas fa-chevron-right text-gray-400 mt-1"></i>
+                                </div>
+                            </a>
+                        @elseif($activity['type'] === 'tx_appointment')
+                            @php $txAppointment = $activity['item']; @endphp
+                            <a href="{{ route('transplant-appointments.show', $txAppointment) }}"
+                               class="block border border-gray-100 rounded-lg p-4 hover:border-indigo-500 hover:bg-indigo-50 transition cursor-pointer">
+                                <div class="flex items-start justify-between">
+                                    <div class="flex-1">
+                                        <p class="font-semibold text-gray-800 flex items-center gap-2">
+                                            <i class="fas fa-user-md text-indigo-600"></i>
+                                            Transplant Appointment #{{ $txAppointment->id }}
+                                            @if(!is_null($txAppointment->daily_number))
+                                                <span class="text-xs font-semibold px-2 py-1 rounded-full bg-indigo-100 text-indigo-700">
+                                                    Daily No: {{ $txAppointment->daily_number }}
+                                                </span>
+                                            @endif
+                                        </p>
+                                        <p class="text-sm text-gray-500 mt-1">
+                                            {{ optional($txAppointment->appointment_date ?? $txAppointment->created_at)->diffForHumans() }}
+                                        </p>
+                                        <p class="text-sm text-gray-500">
+                                            Status: <span class="font-medium">{{ ucfirst($txAppointment->status ?? 'scheduled') }}</span>
+                                        </p>
+                                    </div>
+                                    <i class="fas fa-chevron-right text-gray-400 mt-1"></i>
+                                </div>
+                            </a>
+                        @elseif($activity['type'] === 'tx_service')
+                            @php $txServiceRecord = $activity['item']; @endphp
+                            <a href="{{ route('transplant-service-records.show', $txServiceRecord) }}"
+                               class="block border border-gray-100 rounded-lg p-4 hover:border-teal-500 hover:bg-teal-50 transition cursor-pointer">
+                                <div class="flex items-start justify-between">
+                                    <div class="flex-1">
+                                        <p class="font-semibold text-gray-800 flex items-center gap-2">
+                                            <i class="fas fa-notes-medical text-teal-600"></i>
+                                            Transplant Services Record #{{ $txServiceRecord->id }}
+                                        </p>
+                                        <p class="text-sm text-gray-500 mt-1">
+                                            Created {{ optional($txServiceRecord->created_at)->diffForHumans() }}
+                                        </p>
+                                        <p class="text-sm text-gray-500">
+                                            Payment: <span class="font-medium">{{ ucfirst($txServiceRecord->payment_status ?? 'unpaid') }}</span>
                                         </p>
                                     </div>
                                     <i class="fas fa-chevron-right text-gray-400 mt-1"></i>

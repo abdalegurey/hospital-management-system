@@ -54,6 +54,76 @@ class AccountingController extends Controller
         $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
         $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
 
+        // ===== SALES DISCOUNTS (CONTRA-REVENUE) BALANCE (AS OF DATE) =====
+        // Chart of Accounts expects a running balance, but discounts are often stored on service records
+        // and not always posted into ledger lines. To keep Chart of Accounts consistent with Income Statement,
+        // compute Sales Discount balance up to the "as of" date and apply it to the Sales Discount account.
+        $salesDiscountBalance = 0.0;
+        $startOfTime = Carbon::parse('2000-01-01')->startOfDay();
+
+        $salesDiscountAccount = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($q) {
+                $q->whereRaw('LOWER(account_name) = ?', ['sales discount'])
+                  ->orWhereRaw('LOWER(account_name) = ?', ['sales discounts'])
+                  ->orWhere('account_name', 'like', '%Sales Discount%')
+                  ->orWhere('account_name', 'like', '%sales discount%');
+            })
+            ->first();
+
+        if ($salesDiscountAccount) {
+            $discountLines = \App\Models\AccountingTransactionLine::where('account_id', $salesDiscountAccount->id)
+                ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                    $query->where('status', 'posted')
+                        ->whereDate('transaction_date', '<=', $asOfDateTime);
+                })
+                ->get();
+
+            // Contra-revenue account normal balance is debit
+            $salesDiscountBalance += floatval($discountLines->sum('debit')) - floatval($discountLines->sum('credit'));
+        }
+
+        if (\Schema::hasTable('accounting_ledger')) {
+            $ledgerDiscounts = \App\Models\AccountingLedger::whereDate('entry_date', '<=', $asOfDateTime)
+                ->whereRaw('LOWER(account_name) = ?', ['sales discount'])
+                ->get();
+
+            foreach ($ledgerDiscounts as $entry) {
+                if (($entry->entry_type ?? '') === 'Debit') {
+                    $salesDiscountBalance += floatval($entry->amount);
+                } else {
+                    $salesDiscountBalance -= floatval($entry->amount);
+                }
+            }
+        }
+
+        // Include discounts stored on service records (not always posted)
+        if (\Schema::hasTable('emergency_billings')) {
+            $salesDiscountBalance += floatval(\App\Models\EmergencyBilling::whereDate('created_at', '<=', $asOfDateTime)->sum('discount'));
+        }
+        if (\Schema::hasTable('transplant_appointments')) {
+            $salesDiscountBalance += floatval(\App\Models\TransplantAppointment::whereDate('appointment_date', '<=', $asOfDateTime)
+                ->where(function($q) {
+                    $q->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                      ->orWhere(function($subQ) {
+                          $subQ->where('status', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                               ->where('payment_status', 'Paid');
+                      });
+                })
+                ->where('payment_status', '!=', 'Free')
+                ->sum('discount'));
+        }
+        if (\Schema::hasTable('transplant_service_records')) {
+            $salesDiscountBalance += floatval(\App\Models\TransplantServiceRecord::whereDate('created_at', '<=', $asOfDateTime)
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->sum('discount'));
+        }
+
+        // Reverse pharmacy discounts for returned quantities (running balance)
+        $pharmacyReturnDiscountAdjustments = $this->getPharmacyReturnDiscountAdjustments($startOfTime, $asOfDateTime);
+        if (!empty($pharmacyReturnDiscountAdjustments['total'])) {
+            $salesDiscountBalance -= floatval($pharmacyReturnDiscountAdjustments['total']);
+        }
+
         // Calculate service receivables (same as Balance Sheet) to add to Account Receivable
         $serviceReceivables = $this->calculateServiceReceivables($asOfDateTime);
         
@@ -118,7 +188,14 @@ class AccountingController extends Controller
             });
         }
         
-        $accounts = $accounts->map(function($account) use ($serviceReceivables, $supplierPayables, $mainReceivableAccount, $mainPayableAccount, $asOfDateTime) {
+        $accounts = $accounts->map(function($account) use ($serviceReceivables, $supplierPayables, $mainReceivableAccount, $mainPayableAccount, $asOfDateTime, $salesDiscountBalance) {
+            // Special handling for Sales Discount (Contra-Revenue): show computed running balance
+            $isSalesDiscount = stripos($account->account_name ?? '', 'sales discount') !== false;
+            if ($isSalesDiscount) {
+                $account->current_balance = $salesDiscountBalance;
+                return $account;
+            }
+
             // Special handling for Cost of Goods Sold - use same calculation as Income Statement
             $isCostOfGoodsSold = (
                 strcasecmp($account->account_name, 'Cost of Goods Sold') === 0 ||
@@ -2363,7 +2440,13 @@ class AccountingController extends Controller
 
     public function showReport(AccountingReport $accountingReport)
     {
-        return view('accounting.reports.show', compact('accountingReport'));
+        $computedReport = AccountingService::generatePeriodReport(
+            Carbon::parse($accountingReport->period_start)->startOfDay(),
+            Carbon::parse($accountingReport->period_end)->endOfDay(),
+            (string) ($accountingReport->report_type ?? 'Daily')
+        );
+
+        return view('accounting.reports.show', compact('accountingReport', 'computedReport'));
     }
 
     public function transactions(Request $request)
@@ -2427,7 +2510,13 @@ class AccountingController extends Controller
 
     public function exportReportPdf(AccountingReport $accountingReport)
     {
-        $pdf = Pdf::loadView('accounting.reports.pdf', compact('accountingReport'))
+        $computedReport = AccountingService::generatePeriodReport(
+            Carbon::parse($accountingReport->period_start)->startOfDay(),
+            Carbon::parse($accountingReport->period_end)->endOfDay(),
+            (string) ($accountingReport->report_type ?? 'Daily')
+        );
+
+        $pdf = Pdf::loadView('accounting.reports.pdf', compact('accountingReport', 'computedReport'))
             ->setPaper('a4', 'landscape');
         
         return $pdf->download('report-' . $accountingReport->report_number . '.pdf');
@@ -2482,6 +2571,29 @@ class AccountingController extends Controller
             $salesDiscountTotal += floatval($emergencyDiscounts);
         }
 
+        // Include Transplant Appointment discounts (contra-revenue) even if not posted to Sales Discount account
+        if (\Schema::hasTable('transplant_appointments')) {
+            $txAppointmentDiscounts = \App\Models\TransplantAppointment::whereBetween('appointment_date', [$startDateTime, $endDateTime])
+                ->where(function($q) {
+                    $q->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                      ->orWhere(function($subQ) {
+                          $subQ->where('status', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                               ->where('payment_status', 'Paid');
+                      });
+                })
+                ->where('payment_status', '!=', 'Free')
+                ->sum('discount');
+            $salesDiscountTotal += floatval($txAppointmentDiscounts);
+        }
+
+        // Include Transplant Services discounts (contra-revenue) if present
+        if (\Schema::hasTable('transplant_service_records')) {
+            $txServiceDiscounts = \App\Models\TransplantServiceRecord::whereBetween('created_at', [$startDateTime, $endDateTime])
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->sum('discount');
+            $salesDiscountTotal += floatval($txServiceDiscounts);
+        }
+
         // Reverse pharmacy discounts for returned quantities
         $pharmacyReturnDiscountAdjustments = $this->getPharmacyReturnDiscountAdjustments($startDateTime, $endDateTime);
         if (!empty($pharmacyReturnDiscountAdjustments['total'])) {
@@ -2498,6 +2610,8 @@ class AccountingController extends Controller
             'appointment income' => ['display' => 'Appointments', 'key' => 'appointments'],
             'appointment Income' => ['display' => 'Appointments', 'key' => 'appointments'],
             'Appointment Income' => ['display' => 'Appointments', 'key' => 'appointments'],
+            'appointment transplant hair income' => ['display' => 'Appointment Transplant Hair Income', 'key' => 'transplant_appointments'],
+            'Appointment Transplant Hair Income' => ['display' => 'Appointment Transplant Hair Income', 'key' => 'transplant_appointments'],
             'laboratory income' => ['display' => 'Lab Services', 'key' => 'lab'],
             'Laboratory Income' => ['display' => 'Lab Services', 'key' => 'lab'],
             'radiology income' => ['display' => 'Radiology Services', 'key' => 'radiology'],
@@ -2511,6 +2625,8 @@ class AccountingController extends Controller
             'emergency income' => ['display' => 'Emergency Services', 'key' => 'emergency'],
             'Emergency Income' => ['display' => 'Emergency Services', 'key' => 'emergency'],
             'emergency Income' => ['display' => 'Emergency Services', 'key' => 'emergency'],
+            'services transplant hair income' => ['display' => 'Services Transplant Hair Income', 'key' => 'transplant_services'],
+            'Services Transplant Hair Income' => ['display' => 'Services Transplant Hair Income', 'key' => 'transplant_services'],
             'other service income' => ['display' => 'Other Services', 'key' => 'other'],
             'Other Service Income' => ['display' => 'Other Services', 'key' => 'other'],
         ];
@@ -2518,12 +2634,14 @@ class AccountingController extends Controller
         // Initialize revenue breakdown with payment status tracking
         $revenueBreakdown = [
             'appointments' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
+            'transplant_appointments' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
             'lab' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
             'radiology' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
             'surgeries' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
             'admissions' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
             'pharmacy' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
             'emergency' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
+            'transplant_services' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
             'other' => ['total' => 0, 'paid' => 0, 'unpaid' => 0, 'partial' => 0],
         ];
         
@@ -2660,6 +2778,33 @@ class AccountingController extends Controller
                         }
                     }
                 }
+            } elseif ($revenueKey === 'transplant_appointments') {
+                if (\Schema::hasTable('transplant_appointments')) {
+                    $txAppointments = \App\Models\TransplantAppointment::whereBetween('appointment_date', [$startDateTime, $endDateTime])
+                        ->where(function($q) {
+                            $q->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                              ->orWhere(function($subQ) {
+                                  $subQ->where('status', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                                       ->where('payment_status', 'Paid');
+                              });
+                        })
+                        ->get();
+
+                    foreach ($txAppointments as $tx) {
+                        $fee = floatval($tx->consultation_fee ?? 0);
+                        if ($fee <= 0) continue;
+
+                        $discount = floatval($tx->discount ?? 0);
+                        $netAmount = max(0, $fee - $discount);
+                        $paid = floatval($tx->amount_paid ?? 0);
+                        $unpaid = max(0, $netAmount - $paid);
+                        $paidAmount += $paid;
+                        if ($unpaid > 0) {
+                            if ($paid > 0) $partialAmount += $unpaid;
+                            else $unpaidAmount += $unpaid;
+                        }
+                    }
+                }
             } elseif ($revenueKey === 'lab') {
                 $labRequests = \App\Models\LabRequest::whereBetween('created_at', [$startDateTime, $endDateTime])
                     ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
@@ -2755,6 +2900,25 @@ class AccountingController extends Controller
                         }
                     }
                 }
+            } elseif ($revenueKey === 'transplant_services') {
+                if (\Schema::hasTable('transplant_service_records')) {
+                    $txServices = \App\Models\TransplantServiceRecord::whereBetween('created_at', [$startDateTime, $endDateTime])
+                        ->whereNotIn('payment_status', ['Cancelled'])
+                        ->get();
+
+                    foreach ($txServices as $rec) {
+                        $total = floatval($rec->total_amount ?? 0);
+                        if ($total <= 0) continue;
+
+                        $paid = floatval($rec->amount_paid ?? 0);
+                        $unpaid = max(0, $total - $paid);
+                        $paidAmount += $paid;
+                        if ($unpaid > 0) {
+                            if ($paid > 0) $partialAmount += $unpaid;
+                            else $unpaidAmount += $unpaid;
+                        }
+                    }
+                }
             }
                 // Calculate total from source records (paid + unpaid + partial)
                 $calculatedTotalFromSources = $paidAmount + $unpaidAmount + $partialAmount;
@@ -2806,12 +2970,14 @@ class AccountingController extends Controller
         }
         
         $appointmentRevenue = $revenueBreakdown['appointments']['total'];
+        $transplantAppointmentRevenue = $revenueBreakdown['transplant_appointments']['total'] ?? 0;
         $labRevenue = $revenueBreakdown['lab']['total'];
         $radiologyRevenue = $revenueBreakdown['radiology']['total'];
         $surgeryRevenue = $revenueBreakdown['surgeries']['total'];
         $admissionRevenue = $revenueBreakdown['admissions']['total'];
         $pharmacyRevenue = $revenueBreakdown['pharmacy']['total'];
         $emergencyRevenue = $revenueBreakdown['emergency']['total'];
+        $transplantServicesRevenue = $revenueBreakdown['transplant_services']['total'] ?? 0;
         $otherRevenue = $revenueBreakdown['other']['total'];
 
         // If pharmacy revenue is still zero but there are sales before end date, show as-of revenue
@@ -2830,7 +2996,7 @@ class AccountingController extends Controller
         // TOTAL EARNED REVENUE (Accrual Basis) = Sum of all revenue categories
         // This should match the Chart of Accounts total
         $totalRevenue = $appointmentRevenue + $labRevenue + $radiologyRevenue + $surgeryRevenue +
-                       $admissionRevenue + $pharmacyRevenue + $emergencyRevenue + $otherRevenue;
+                       $admissionRevenue + $pharmacyRevenue + $emergencyRevenue + $transplantAppointmentRevenue + $transplantServicesRevenue + $otherRevenue;
         
         // CASH COLLECTED (Cash Basis - for comparison)
         // This is what was actually received in cash during the period
@@ -3260,9 +3426,11 @@ class AccountingController extends Controller
                     'lab' => $labRevenue,
                     'radiology' => $radiologyRevenue,
                     'appointments' => $appointmentRevenue,
+                    'transplant_appointments' => $transplantAppointmentRevenue,
                     'admissions' => $admissionRevenue,
                     'pharmacy' => $pharmacyRevenue,
                     'emergency' => $emergencyRevenue,
+                    'transplant_services' => $transplantServicesRevenue,
                     'other' => $otherRevenue,
                 ],
                 'payment_status' => $revenueBreakdown, // Include paid/unpaid/partial breakdown
@@ -3444,12 +3612,14 @@ class AccountingController extends Controller
             // First, try to get from Chart of Accounts income account
             $accountNameMapping = [
                 'Appointments' => 'appointment',
+                'Appointment Transplant Hair Income' => ['appointment transplant hair', 'transplant appointment', 'transplant hair appointment'],
                 'Lab Services' => ['lab', 'laboratory'],
                 'Radiology Services' => 'radiology',
                 'Surgeries' => 'surgery',
                 'Admissions' => 'admission',
                 'Pharmacy Sales' => 'pharmacy',
                 'Emergency Services' => 'emergency',
+                'Services Transplant Hair Income' => ['services transplant hair', 'transplant services', 'transplant hair services'],
             ];
             
             // Find the income account from Chart of Accounts
@@ -3561,6 +3731,122 @@ class AccountingController extends Controller
                         'payment_status' => $paymentStatus,
                         'balance' => $balanceAmount,
                         'date' => $appointment->appointment_date ? $appointment->appointment_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    ];
+                }
+            } elseif ($accountName === 'Appointment Transplant Hair Income') {
+                $txAppointments = \App\Models\TransplantAppointment::whereBetween('appointment_date', [$startDateTime, $endDateTime])
+                    ->where(function($q) {
+                        $q->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                          ->orWhere(function($subQ) {
+                              $subQ->where('status', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                                   ->where('payment_status', 'Paid');
+                          });
+                    })
+                    ->with('patient')
+                    ->get();
+
+                foreach ($txAppointments as $tx) {
+                    $totalAmount = floatval($tx->consultation_fee ?? 0);
+                    if ($totalAmount <= 0) continue;
+
+                    $discountAmount = floatval($tx->discount ?? 0);
+                    $netAmount = max(0, $totalAmount - $discountAmount);
+                    $paidAmount = floatval($tx->amount_paid ?? 0);
+                    $balanceAmount = max(0, $netAmount - $paidAmount);
+
+                    $paymentStatus = 'Unpaid';
+                    if ($balanceAmount <= 0.01) {
+                        $paymentStatus = 'Paid';
+                    } elseif ($paidAmount > 0) {
+                        $paymentStatus = 'Partial';
+                    }
+
+                    $breakdown['total_revenue'] += $totalAmount;
+                    $breakdown['total_discount'] += $discountAmount;
+                    $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_balance'] += $balanceAmount;
+                    $breakdown['total_debit'] += $discountAmount;
+                    $breakdown['total_credit'] += $totalAmount;
+
+                    if ($balanceAmount > 0) {
+                        if ($paidAmount > 0) {
+                            $breakdown['total_partial'] += $balanceAmount;
+                        } else {
+                            $breakdown['total_unpaid'] += $balanceAmount;
+                        }
+                    }
+
+                    $breakdown['details'][] = [
+                        'patient_name' => $tx->patient ? ($tx->patient->first_name . ' ' . $tx->patient->last_name) : 'N/A',
+                        'service_code' => 'TX-APT-' . $tx->id,
+                        'debit' => $discountAmount,
+                        'credit' => $totalAmount,
+                        'total' => $totalAmount,
+                        'discount' => $discountAmount,
+                        'paid' => $paidAmount,
+                        'unpaid' => $balanceAmount,
+                        'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
+                        'payment_status' => $paymentStatus,
+                        'balance' => $balanceAmount,
+                        'date' => $tx->appointment_date ? $tx->appointment_date->format('Y-m-d') : now()->format('Y-m-d'),
+                    ];
+                }
+            } elseif ($accountName === 'Services Transplant Hair Income') {
+                $txServices = \App\Models\TransplantServiceRecord::whereBetween('created_at', [$startDateTime, $endDateTime])
+                    ->whereNotIn('payment_status', ['Cancelled'])
+                    ->with('patient')
+                    ->get();
+
+                foreach ($txServices as $rec) {
+                    $gross = floatval($rec->subtotal ?? 0);
+                    $discount = floatval($rec->discount ?? 0);
+                    $net = max(0, $gross - $discount);
+                    // Prefer persisted total_amount if present (should already be net)
+                    if (isset($rec->total_amount) && floatval($rec->total_amount) > 0) {
+                        $net = floatval($rec->total_amount);
+                    }
+
+                    if ($net <= 0) continue;
+
+                    $paidAmount = floatval($rec->amount_paid ?? 0);
+                    $balanceAmount = max(0, $net - $paidAmount);
+
+                    $paymentStatus = 'Unpaid';
+                    if ($balanceAmount <= 0.01) {
+                        $paymentStatus = 'Paid';
+                    } elseif ($paidAmount > 0) {
+                        $paymentStatus = 'Partial';
+                    }
+
+                    // Show gross & discount similarly to other service types
+                    $breakdown['total_revenue'] += ($gross > 0 ? $gross : $net);
+                    $breakdown['total_discount'] += $discount;
+                    $breakdown['total_paid'] += $paidAmount;
+                    $breakdown['total_balance'] += $balanceAmount;
+                    $breakdown['total_debit'] += $discount;
+                    $breakdown['total_credit'] += ($gross > 0 ? $gross : $net);
+
+                    if ($balanceAmount > 0) {
+                        if ($paidAmount > 0) {
+                            $breakdown['total_partial'] += $balanceAmount;
+                        } else {
+                            $breakdown['total_unpaid'] += $balanceAmount;
+                        }
+                    }
+
+                    $breakdown['details'][] = [
+                        'patient_name' => $rec->patient ? ($rec->patient->first_name . ' ' . $rec->patient->last_name) : 'N/A',
+                        'service_code' => 'TX-SVC-' . $rec->id,
+                        'debit' => $discount,
+                        'credit' => ($gross > 0 ? $gross : $net),
+                        'total' => ($gross > 0 ? $gross : $net),
+                        'discount' => $discount,
+                        'paid' => $paidAmount,
+                        'unpaid' => $balanceAmount,
+                        'partial' => ($paidAmount > 0 && $balanceAmount > 0) ? $balanceAmount : 0,
+                        'payment_status' => $paymentStatus,
+                        'balance' => $balanceAmount,
+                        'date' => $rec->created_at ? $rec->created_at->format('Y-m-d') : now()->format('Y-m-d'),
                     ];
                 }
             } elseif ($accountName === 'Lab Services') {

@@ -48,7 +48,7 @@
         }
         .summary-card {
             display: table-cell;
-            width: 12.5%;
+            width: 10%;
             padding: 12px;
             text-align: center;
             border: 2px solid #e5e7eb;
@@ -203,6 +203,16 @@
             <div class="sub-value">{{ $revenueStats['patient_count'] ?? 0 }} transactions</div>
         </div>
         <div class="summary-card">
+            <div class="label">TX Appointment</div>
+            <div class="value">₹{{ number_format($revenueStats['transplant_appointment_revenue'] ?? 0, 2) }}</div>
+            <div class="sub-value">{{ $revenueStats['transplant_appointment_count'] ?? 0 }} tx</div>
+        </div>
+        <div class="summary-card">
+            <div class="label">TX Services</div>
+            <div class="value">₹{{ number_format($revenueStats['transplant_service_revenue'] ?? 0, 2) }}</div>
+            <div class="sub-value">{{ $revenueStats['transplant_service_count'] ?? 0 }} tx</div>
+        </div>
+        <div class="summary-card">
             <div class="label">Lab Income</div>
             <div class="value">₹{{ number_format($revenueStats['lab_revenue'] ?? 0, 2) }}</div>
             <div class="sub-value">{{ $revenueStats['lab_count'] ?? 0 }} tests</div>
@@ -291,6 +301,30 @@
                 <td>
                     @if(($revenueStats['total_revenue'] ?? 0) > 0)
                         {{ number_format((($revenueStats['patient_revenue'] ?? 0) / ($revenueStats['total_revenue'] ?? 1)) * 100, 1) }}%
+                    @else
+                        0%
+                    @endif
+                </td>
+            </tr>
+            <tr>
+                <td>Transplant Appointment</td>
+                <td>{{ $revenueStats['transplant_appointment_count'] ?? 0 }}</td>
+                <td>₹{{ number_format($revenueStats['transplant_appointment_revenue'] ?? 0, 2) }}</td>
+                <td>
+                    @if(($revenueStats['total_revenue'] ?? 0) > 0)
+                        {{ number_format((($revenueStats['transplant_appointment_revenue'] ?? 0) / ($revenueStats['total_revenue'] ?? 1)) * 100, 1) }}%
+                    @else
+                        0%
+                    @endif
+                </td>
+            </tr>
+            <tr>
+                <td>Transplant Services</td>
+                <td>{{ $revenueStats['transplant_service_count'] ?? 0 }}</td>
+                <td>₹{{ number_format($revenueStats['transplant_service_revenue'] ?? 0, 2) }}</td>
+                <td>
+                    @if(($revenueStats['total_revenue'] ?? 0) > 0)
+                        {{ number_format((($revenueStats['transplant_service_revenue'] ?? 0) / ($revenueStats['total_revenue'] ?? 1)) * 100, 1) }}%
                     @else
                         0%
                     @endif

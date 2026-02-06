@@ -139,4 +139,14 @@ class Patient extends Model
     {
         return $this->hasMany(EmergencyBilling::class);
     }
+
+    public function transplantAppointments()
+    {
+        return $this->hasMany(TransplantAppointment::class, 'patient_id');
+    }
+
+    public function transplantServiceRecords()
+    {
+        return $this->hasMany(TransplantServiceRecord::class, 'patient_id');
+    }
 }

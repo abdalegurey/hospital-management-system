@@ -56,6 +56,7 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('transplant-appointments', App\Http\Controllers\TransplantAppointmentController::class);
     Route::post('transplant-appointments/{transplantAppointment}/status', [App\Http\Controllers\TransplantAppointmentController::class, 'updateStatus'])->name('transplant-appointments.status');
     Route::post('transplant-appointments/{transplantAppointment}/process-payment', [App\Http\Controllers\TransplantAppointmentController::class, 'processPayment'])->name('transplant-appointments.process-payment');
+    Route::get('transplant-appointments/{transplantAppointment}/pdf', [App\Http\Controllers\TransplantAppointmentController::class, 'generatePdf'])->name('transplant-appointments.pdf');
 
     // Transplant Services Routes (Service Catalog)
     Route::resource('transplant-services', App\Http\Controllers\TransplantServiceController::class);

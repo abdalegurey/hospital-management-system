@@ -3,7 +3,7 @@
 @section('content')
 @php
     $user = auth()->user();
-    $isDoctor = $user->role === 'Doctor';
+    $isDoctor = in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true);
     $isReceptionist = in_array($user->role, ['Receptionist', 'Admin']);
 @endphp
 <div class="py-6">
@@ -83,16 +83,29 @@
                     <!-- Appointment Selection (optional) - Hidden for Receptionist -->
                     @if(!$isReceptionist)
                     <div>
-                        <label for="appointment_id" class="block text-sm font-medium text-gray-700 mb-1">Appointment (Optional)</label>
-                        <select name="appointment_id" id="appointment_id" class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                            <option value="">No Appointment</option>
-                            @foreach($appointments as $appointment)
-                                <option value="{{ $appointment->id }}" @selected(old('appointment_id', $selectedAppointmentId ?? null) == $appointment->id)>
-                                    {{ $appointment->appointment_date->format('M d, Y h:i A') }} - Dr. {{ $appointment->doctor?->full_name ?? 'N/A' }}
-                                </option>
-                            @endforeach
-                        </select>
-                        @error('appointment_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                        @if($isDoctor && ($user->role ?? '') === 'transplant_hear_doctor')
+                            <label for="transplant_appointment_id" class="block text-sm font-medium text-gray-700 mb-1">Appointment (Optional)</label>
+                            <select name="transplant_appointment_id" id="transplant_appointment_id" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                <option value="">No Appointment</option>
+                                @foreach($transplantAppointments as $appointment)
+                                    <option value="{{ $appointment->id }}" @selected(old('transplant_appointment_id', $selectedTransplantAppointmentId ?? null) == $appointment->id)>
+                                        Appointment #{{ $appointment->id }} - {{ optional($appointment->appointment_date)->format('M d, Y h:i A') }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            @error('transplant_appointment_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                        @else
+                            <label for="appointment_id" class="block text-sm font-medium text-gray-700 mb-1">Appointment (Optional)</label>
+                            <select name="appointment_id" id="appointment_id" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                <option value="">No Appointment</option>
+                                @foreach($appointments as $appointment)
+                                    <option value="{{ $appointment->id }}" @selected(old('appointment_id', $selectedAppointmentId ?? null) == $appointment->id)>
+                                        {{ $appointment->appointment_date->format('M d, Y h:i A') }} - Dr. {{ $appointment->doctor?->full_name ?? 'N/A' }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            @error('appointment_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                        @endif
                     </div>
                     @else
                     <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
@@ -269,7 +282,7 @@
                 </div>
 
                 <!-- Follow-Up Section (OPTIONAL - Only for Doctors) -->
-                @if(auth()->user()->role === 'Doctor')
+                @if(in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true))
                     @include('components.follow-up-form', [
                         'showByDefault' => true,
                         'helpText' => 'If the patient needs to return to review radiology results, specify the number of days. Free consultation within the period.'

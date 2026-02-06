@@ -2,6 +2,10 @@
 
 @section('content')
 <div class="py-8">
+    @php
+        $normalizedRole = strtolower(trim(auth()->user()->role ?? ''));
+        $isReceptionist = $normalizedRole === 'receptionist';
+    @endphp
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
         <div class="bg-white shadow-xl rounded-xl overflow-hidden">
             <div class="px-6 py-5 border-b border-gray-100 flex items-center justify-between">
@@ -77,15 +81,29 @@
                 <div>
                     <label for="consultation_fee" class="block text-sm font-medium text-gray-700 mb-2">
                         Consultation Fee <span class="text-red-500">*</span>
-                        @if(auth()->user()->role === 'Receptionist')
+                        @if($isReceptionist)
                             <span class="text-xs text-gray-500">(Set by Admin/HR_Manager)</span>
                         @endif
                     </label>
                     <input type="number" name="consultation_fee" id="consultation_fee" required
                            step="0.01" min="0" value="{{ old('consultation_fee', 0) }}"
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                           @if(auth()->user()->role === 'Receptionist') readonly @endif>
+                           @if($isReceptionist) readonly @endif>
                     @error('consultation_fee')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Discount -->
+                <div>
+                    <label for="discount" class="block text-sm font-medium text-gray-700 mb-2">
+                        Discount
+                        <span class="text-xs text-gray-500">(Optional)</span>
+                    </label>
+                    <input type="number" name="discount" id="discount"
+                           step="0.01" min="0" value="{{ old('discount', 0) }}"
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                    @error('discount')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
                 </div>
@@ -101,6 +119,7 @@
                         <option value="Paid" @selected(old('payment_status') == 'Paid')>Paid</option>
                         <option value="Partial" @selected(old('payment_status') == 'Partial')>Partial</option>
                         <option value="Cancelled" @selected(old('payment_status') == 'Cancelled')>Cancelled</option>
+                        <option value="Free" @selected(old('payment_status') == 'Free')>Free</option>
                     </select>
                     @error('payment_status')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
@@ -203,15 +222,40 @@
 
 <script>
     // Auto-fill consultation fee when transplant doctor changes (HR-managed)
-    const currentUserRole = @json(auth()->user()->role);
+    const currentUserRole = @json($normalizedRole);
+
+    function parseMoney(v) {
+        const n = parseFloat(String(v ?? '0').replace(',', '.'));
+        return Number.isFinite(n) ? n : 0;
+    }
+
+    function syncAmountPaidFromFeeIfPaid() {
+        const paymentStatusEl = document.getElementById('payment_status');
+        const feeInput = document.getElementById('consultation_fee');
+        const discountInput = document.getElementById('discount');
+        const amountPaidInput = document.getElementById('amount_paid');
+        if (!paymentStatusEl || !feeInput || !amountPaidInput) return;
+        if (paymentStatusEl.value === 'Paid') {
+            const fee = parseMoney(feeInput.value);
+            const discount = parseMoney(discountInput?.value ?? 0);
+            const net = Math.max(0, fee - discount);
+            amountPaidInput.value = net.toFixed(2);
+        }
+    }
 
     function syncTransplantDoctorFee(force = false) {
         const doctorSelect = document.getElementById('transplant_doctor_id');
         const feeInput = document.getElementById('consultation_fee');
         if (!doctorSelect || !feeInput) return;
 
+        const paymentStatusEl = document.getElementById('payment_status');
+        if (paymentStatusEl && paymentStatusEl.value === 'Free') {
+            feeInput.value = '0.00';
+            return;
+        }
+
         // Preserve previously entered fee for Admin/HR on initial load (e.g., after validation error)
-        if (!force && currentUserRole !== 'Receptionist') {
+        if (!force && currentUserRole !== 'receptionist') {
             const currentFee = parseFloat(feeInput.value ?? '0');
             if (Number.isFinite(currentFee) && currentFee > 0) return;
         }
@@ -219,6 +263,9 @@
         const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
         const fee = parseFloat(selectedOption?.dataset?.fee ?? '0');
         feeInput.value = Number.isFinite(fee) ? fee.toFixed(2) : '0.00';
+
+        // If payment status is Paid, keep amount_paid in sync with the fee.
+        syncAmountPaidFromFeeIfPaid();
     }
 
     // Show/hide payment fields based on payment status
@@ -227,19 +274,54 @@
         const amountPaidSection = document.getElementById('amount_paid_section');
         const financialAccountSection = document.getElementById('financial_account_section');
         const paymentMethodSection = document.getElementById('payment_method_section');
+        const amountPaidInput = document.getElementById('amount_paid');
+        const feeInput = document.getElementById('consultation_fee');
+        const discountInput = document.getElementById('discount');
+        const financialAccountId = document.getElementById('financial_account_id');
+        const paymentMethod = document.getElementById('payment_method');
 
-        if (status === 'Paid' || status === 'Partial') {
+        const isCollecting = (status === 'Paid' || status === 'Partial');
+        const isFree = (status === 'Free');
+
+        // Handle Free: force fee to 0 on UI (server also enforces)
+        if (isFree && feeInput) {
+            feeInput.value = '0.00';
+            // keep receptionist readonly behavior; for others, temporarily lock to match Free semantics
+            feeInput.readOnly = true;
+            if (discountInput) discountInput.value = '0.00';
+        } else if (feeInput) {
+            feeInput.readOnly = (currentUserRole === 'receptionist');
+        }
+
+        if (isCollecting) {
             amountPaidSection.style.display = 'block';
             financialAccountSection.style.display = 'block';
             paymentMethodSection.style.display = 'block';
-            document.getElementById('financial_account_id').required = true;
-            document.getElementById('payment_method').required = true;
+            if (financialAccountId) financialAccountId.required = true;
+            if (paymentMethod) paymentMethod.required = true;
+
+            // Auto-fill Amount Paid when status is Paid
+            if (status === 'Paid' && amountPaidInput && feeInput) {
+                const fee = parseMoney(feeInput.value);
+                const discount = parseMoney(discountInput?.value ?? 0);
+                const net = Math.max(0, fee - discount);
+                amountPaidInput.value = net.toFixed(2);
+                amountPaidInput.readOnly = true;
+            } else if (amountPaidInput) {
+                amountPaidInput.readOnly = false;
+            }
         } else {
             amountPaidSection.style.display = 'none';
             financialAccountSection.style.display = 'none';
             paymentMethodSection.style.display = 'none';
-            document.getElementById('financial_account_id').required = false;
-            document.getElementById('payment_method').required = false;
+            if (financialAccountId) financialAccountId.required = false;
+            if (paymentMethod) paymentMethod.required = false;
+
+            // Keep data consistent
+            if (amountPaidInput) {
+                amountPaidInput.readOnly = false;
+                amountPaidInput.value = '0';
+            }
         }
     });
 
@@ -255,6 +337,16 @@
         const paymentStatus = document.getElementById('payment_status');
         if (paymentStatus.value) {
             paymentStatus.dispatchEvent(new Event('change'));
+        }
+
+        // If the fee was changed (Admin/HR), keep paid amount synced when status is Paid.
+        const feeInput = document.getElementById('consultation_fee');
+        const discountInput = document.getElementById('discount');
+        if (feeInput) {
+            feeInput.addEventListener('input', syncAmountPaidFromFeeIfPaid);
+        }
+        if (discountInput) {
+            discountInput.addEventListener('input', syncAmountPaidFromFeeIfPaid);
         }
     });
 </script>

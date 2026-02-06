@@ -46,19 +46,19 @@
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Total Revenue</div>
-                <div class="text-3xl font-bold text-green-600">${{ number_format($accountingReport->total_revenue ?? 0, 2) }}</div>
+                <div class="text-3xl font-bold text-green-600">${{ number_format(($computedReport['total_revenue'] ?? ($accountingReport->total_revenue ?? 0)), 2) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Total Expenses</div>
-                <div class="text-3xl font-bold text-red-600">${{ number_format($accountingReport->total_expenses ?? 0, 2) }}</div>
+                <div class="text-3xl font-bold text-red-600">${{ number_format(($computedReport['total_expenses'] ?? ($accountingReport->total_expenses ?? 0)), 2) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Net Profit</div>
-                <div class="text-3xl font-bold text-blue-600">${{ number_format($accountingReport->net_profit ?? 0, 2) }}</div>
+                <div class="text-3xl font-bold text-blue-600">${{ number_format(($computedReport['net_profit'] ?? ($accountingReport->net_profit ?? 0)), 2) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Outstanding Balance</div>
-                <div class="text-3xl font-bold text-yellow-600">${{ number_format($accountingReport->outstanding_balance ?? 0, 2) }}</div>
+                <div class="text-3xl font-bold text-yellow-600">${{ number_format(($computedReport['outstanding_balance'] ?? ($accountingReport->outstanding_balance ?? 0)), 2) }}</div>
             </div>
         </div>
 
@@ -66,25 +66,26 @@
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Total Invoices</div>
-                <div class="text-3xl font-bold text-blue-600">{{ $accountingReport->total_invoices ?? 0 }}</div>
+                <div class="text-3xl font-bold text-blue-600">{{ $computedReport['total_invoices'] ?? ($accountingReport->total_invoices ?? 0) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Paid Invoices</div>
-                <div class="text-3xl font-bold text-green-600">{{ $accountingReport->paid_invoices ?? 0 }}</div>
+                <div class="text-3xl font-bold text-green-600">{{ $computedReport['paid_invoices'] ?? ($accountingReport->paid_invoices ?? 0) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Unpaid Invoices</div>
-                <div class="text-3xl font-bold text-red-600">{{ $accountingReport->unpaid_invoices ?? 0 }}</div>
+                <div class="text-3xl font-bold text-red-600">{{ $computedReport['unpaid_invoices'] ?? ($accountingReport->unpaid_invoices ?? 0) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Partial Invoices</div>
-                <div class="text-3xl font-bold text-yellow-600">{{ $accountingReport->partial_invoices ?? 0 }}</div>
+                <div class="text-3xl font-bold text-yellow-600">{{ $computedReport['partial_invoices'] ?? ($accountingReport->partial_invoices ?? 0) }}</div>
             </div>
         </div>
 
         <!-- Invoices, Revenue, and Expenses Tables -->
         @php
-            $reportBreakdown = is_string($accountingReport->breakdown) ? json_decode($accountingReport->breakdown, true) : $accountingReport->breakdown;
+            $activeBreakdown = $computedReport['breakdown'] ?? $accountingReport->breakdown;
+            $reportBreakdown = is_string($activeBreakdown) ? json_decode($activeBreakdown, true) : $activeBreakdown;
             $reportBreakdown = is_array($reportBreakdown) ? $reportBreakdown : [];
             $allInvoiceDetails = $reportBreakdown['invoice_details'] ?? [];
             
@@ -102,7 +103,7 @@
                     $type = $invoice['type'] ?? '';
                     $id = $invoice['id'] ?? null;
                     
-                    if ($id && in_array($type, ['Lab Request', 'Radiology Request', 'Surgery'])) {
+                    if ($id && in_array($type, ['Lab Request', 'Radiology Request', 'Surgery', 'Appointment for Transplant Hair'], true)) {
                         if ($type === 'Lab Request') {
                             $record = \App\Models\LabRequest::find($id);
                             if ($record && $record->status === \App\Models\LabRequest::STATUS_CANCELLED) {
@@ -117,6 +118,11 @@
                             $record = \App\Models\Surgery::find($id);
                             if ($record && in_array($record->status, ['Cancelled', 'cancelled'])) {
                                 return false; // Exclude cancelled surgery
+                            }
+                        } elseif ($type === 'Appointment for Transplant Hair') {
+                            $record = \App\Models\TransplantAppointment::find($id);
+                            if ($record && (($record->status ?? null) === \App\Models\TransplantAppointment::STATUS_CANCELLED || in_array(($record->payment_status ?? ''), ['Cancelled', 'Free'], true))) {
+                                return false; // Exclude cancelled/free transplant appointment
                             }
                         }
                     }
@@ -531,19 +537,24 @@
         <!-- Profit/Loss Summary -->
         <div class="bg-white rounded-lg shadow p-6">
             <h2 class="text-xl font-bold mb-4">Profit & Loss Summary</h2>
+            @php
+                $displayTotalRevenue = $computedReport['total_revenue'] ?? ($accountingReport->total_revenue ?? 0);
+                $displayTotalExpenses = $computedReport['total_expenses'] ?? ($accountingReport->total_expenses ?? 0);
+                $displayNetProfit = $computedReport['net_profit'] ?? ($accountingReport->net_profit ?? 0);
+            @endphp
             <div class="space-y-4">
                 <div class="flex justify-between items-center p-4 bg-green-50 rounded-lg">
                     <span class="text-lg font-semibold text-gray-700">Total Revenue</span>
-                    <span class="text-2xl font-bold text-green-600">${{ number_format($accountingReport->total_revenue ?? 0, 2) }}</span>
+                    <span class="text-2xl font-bold text-green-600">${{ number_format($displayTotalRevenue, 2) }}</span>
                 </div>
                 <div class="flex justify-between items-center p-4 bg-red-50 rounded-lg">
                     <span class="text-lg font-semibold text-gray-700">Total Expenses</span>
-                    <span class="text-2xl font-bold text-red-600">-${{ number_format($accountingReport->total_expenses ?? 0, 2) }}</span>
+                    <span class="text-2xl font-bold text-red-600">-${{ number_format($displayTotalExpenses, 2) }}</span>
                 </div>
                 <div class="flex justify-between items-center p-4 bg-blue-50 rounded-lg border-2 border-blue-500">
                     <span class="text-lg font-semibold text-gray-700">Net Profit/Loss</span>
-                    <span class="text-2xl font-bold {{ ($accountingReport->net_profit ?? 0) >= 0 ? 'text-green-600' : 'text-red-600' }}">
-                        {{ ($accountingReport->net_profit ?? 0) >= 0 ? '+' : '' }}${{ number_format($accountingReport->net_profit ?? 0, 2) }}
+                    <span class="text-2xl font-bold {{ ($displayNetProfit ?? 0) >= 0 ? 'text-green-600' : 'text-red-600' }}">
+                        {{ ($displayNetProfit ?? 0) >= 0 ? '+' : '' }}${{ number_format($displayNetProfit ?? 0, 2) }}
                     </span>
                 </div>
             </div>

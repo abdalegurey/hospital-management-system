@@ -76,6 +76,8 @@ class PatientController extends Controller
             'surgeries.doctor',
             'admissions.doctor',
             'emergencyBillings',
+            'transplantAppointments.transplantDoctor',
+            'transplantServiceRecords.transplantDoctor',
         ]);
 
         return view('patients.show', [

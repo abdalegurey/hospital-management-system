@@ -13,8 +13,8 @@ class PrescriptionPolicy
      */
     public function viewAny(User $user): bool
     {
-        // Admin, Doctor, Pharmacist can view all prescriptions
-        return in_array($user->role, ['Admin', 'Doctor', 'Pharmacist']);
+        // Admin, Doctor, Pharmacist, and transplant hair doctors can access listings
+        return in_array($user->role, ['Admin', 'Doctor', 'Pharmacist', 'transplant_hear_doctor'], true);
     }
 
     /**
@@ -40,8 +40,8 @@ class PrescriptionPolicy
      */
     public function create(User $user): bool
     {
-        // Only doctors can create prescriptions
-        return $user->role === 'Doctor' && $user->doctor !== null;
+        // Doctors and transplant hair doctors can create prescriptions (must have a linked Doctor profile)
+        return in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true) && $user->doctor !== null;
     }
 
     /**
@@ -49,8 +49,8 @@ class PrescriptionPolicy
      */
     public function update(User $user, Prescription $prescription): Response
     {
-        // Only doctors can update
-        if ($user->role !== 'Doctor' || !$user->doctor) {
+        // Only doctors (including transplant hair doctors) can update
+        if (!in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true) || !$user->doctor) {
             return Response::deny('Only doctors can edit prescriptions.');
         }
 
@@ -72,8 +72,8 @@ class PrescriptionPolicy
      */
     public function delete(User $user, Prescription $prescription): Response
     {
-        // Only doctors can delete
-        if ($user->role !== 'Doctor' || !$user->doctor) {
+        // Only doctors (including transplant hair doctors) can delete
+        if (!in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true) || !$user->doctor) {
             return Response::deny('Only doctors can delete prescriptions.');
         }
 

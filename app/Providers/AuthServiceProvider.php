@@ -17,6 +17,7 @@ class AuthServiceProvider extends ServiceProvider
         \App\Models\Appointment::class => \App\Policies\AppointmentPolicy::class,
         \App\Models\Prescription::class => \App\Policies\PrescriptionPolicy::class,
         \App\Models\LabRequest::class => \App\Policies\LabRequestPolicy::class,
+        \App\Models\RadiologyRequest::class => \App\Policies\RadiologyRequestPolicy::class,
         \App\Models\FinancialAccount::class => \App\Policies\FinancialAccountPolicy::class,
         \App\Models\Equipment::class => \App\Policies\EquipmentPolicy::class,
         \App\Models\SalaryRecord::class => \App\Policies\SalaryPolicy::class,
@@ -246,6 +247,11 @@ class AuthServiceProvider extends ServiceProvider
                 return true;
             }
             if ($role === 'Doctor' && $user->doctor !== null) {
+                return true;
+            }
+            // Allow transplant hair doctors to create doctor-style lab requests.
+            // Doctor profile will be auto-provisioned on demand.
+            if ($role === 'transplant_hear_doctor') {
                 return true;
             }
             return false;

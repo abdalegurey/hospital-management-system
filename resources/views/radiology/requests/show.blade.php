@@ -64,7 +64,7 @@
                        class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
                         <i class="fas fa-file-pdf mr-2"></i>Print Request PDF
                     </a>
-                    @elseif(strtolower(auth()->user()->role) === 'doctor')
+                    @elseif(in_array(strtolower(auth()->user()->role), ['doctor', 'transplant_hear_doctor']))
                     <a href="{{ route('radiology.requests.doctor-pdf', ['radiologyRequest' => $request->id]) }}" target="_blank"
                        class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 shadow">
                         <i class="fas fa-file-pdf mr-2"></i>Print Request PDF

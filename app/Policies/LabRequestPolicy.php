@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\LabRequest;
 use App\Models\User;
+use App\Services\DoctorProfileService;
 use Illuminate\Auth\Access\Response;
 
 class LabRequestPolicy
@@ -15,7 +16,7 @@ class LabRequestPolicy
     {
         // Doctors, Lab Technicians, Receptionists, and Admin can view lab requests
         // HR_Manager should NOT have access to lab requests
-        return in_array($user->role, ['Admin', 'Doctor', 'Lab Technician', 'Lab_Technician', 'Receptionist']);
+        return in_array($user->role, ['Admin', 'Doctor', 'transplant_hear_doctor', 'Lab Technician', 'Lab_Technician', 'Receptionist'], true);
     }
 
     /**
@@ -28,8 +29,11 @@ class LabRequestPolicy
             return true;
         }
 
-        // Doctor can view only their own requests
-        if ($user->role === 'Doctor' && $user->doctor) {
+        // Doctor (including transplant hair doctor) can view only their own requests
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ($user->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
             return $labRequest->doctor_id === $user->doctor->id;
         }
 
@@ -63,6 +67,11 @@ class LabRequestPolicy
         if ($user->role === 'Doctor' && $user->doctor !== null) {
             return true;
         }
+
+        if ($user->role === 'transplant_hear_doctor') {
+            // Doctor profile will be provisioned on demand by controllers/middleware.
+            return true;
+        }
         
         return false;
     }
@@ -88,8 +97,8 @@ class LabRequestPolicy
             return Response::allow();
         }
 
-        // Doctors can update their own unpaid requests
-        if ($user->role !== 'Doctor' || !$user->doctor) {
+        // Doctors (including transplant hair doctors) can update their own unpaid requests
+        if (!in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true) || !$user->doctor) {
             return Response::deny('Only doctors can edit lab requests.');
         }
 
@@ -113,8 +122,8 @@ class LabRequestPolicy
      */
     public function delete(User $user, LabRequest $labRequest): Response
     {
-        // Only doctors can delete
-        if ($user->role !== 'Doctor' || !$user->doctor) {
+        // Only doctors (including transplant hair doctors) can delete
+        if (!in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true) || !$user->doctor) {
             return Response::deny('Only doctors can delete lab requests.');
         }
 
@@ -159,9 +168,17 @@ class LabRequestPolicy
             return true;
         }
 
-        // Doctor can view results of their own requests
-        if (($user->role === 'Doctor' || (method_exists($user, 'hasRole') && $user->hasRole('Doctor'))) && $user->doctor) {
-            return $labRequest->doctor_id === $user->doctor->id 
+        // Doctor (including transplant hair doctor) can view results of their own requests
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ($user->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
+
+            if (!$user->doctor) {
+                return false;
+            }
+
+            return $labRequest->doctor_id === $user->doctor->id
                 && $labRequest->result_status === 'Completed';
         }
 
@@ -198,8 +215,14 @@ class LabRequestPolicy
      */
     public function viewProcessedResults(User $user, LabRequest $labRequest): bool
     {
-        // Only Doctor role can view processed results
-        if ($user->role !== 'Doctor' || !$user->doctor) {
+        // Only Doctor roles can view processed results
+        if (!in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            return false;
+        }
+        if ($user->role === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile($user);
+        }
+        if (!$user->doctor) {
             return false;
         }
 
@@ -218,8 +241,14 @@ class LabRequestPolicy
      */
     public function takeActionOnResults(User $user, LabRequest $labRequest): bool
     {
-        // Only Doctor role can take actions
-        if ($user->role !== 'Doctor' || !$user->doctor) {
+        // Only Doctor roles can take actions
+        if (!in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            return false;
+        }
+        if ($user->role === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile($user);
+        }
+        if (!$user->doctor) {
             return false;
         }
 

@@ -88,6 +88,28 @@
                         @error('appointment_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                     </div>
 
+                    @if(auth()->user()->role === 'transplant_hear_doctor')
+                    <!-- Transplant Appointment Selection (optional) -->
+                    <div>
+                        <label for="transplant_appointment_id" class="block text-sm font-medium text-gray-700 mb-1">Transplant Appointment (Optional)</label>
+                        <select name="transplant_appointment_id" id="transplant_appointment_id" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                            <option value="">No Transplant Appointment</option>
+                            @foreach(($transplantAppointments ?? collect()) as $tx)
+                                <option value="{{ $tx->id }}" @selected(old('transplant_appointment_id', $request->transplant_appointment_id) == $tx->id)>
+                                    Appointment #{{ $tx->id }}
+                                    @if($tx->appointment_date)
+                                        - {{ \Illuminate\Support\Carbon::parse($tx->appointment_date)->format('M d, Y h:i A') }}
+                                    @endif
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('transplant_appointment_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                        <p class="text-xs text-gray-500 mt-1">
+                            If you select a transplant appointment, it will override the normal appointment (and patient).
+                        </p>
+                    </div>
+                    @endif
+
                     <!-- Doctor Selection -->
                     <div>
                         <label for="doctor_id" class="block text-sm font-medium text-gray-700 mb-1">Requesting Doctor (Optional)</label>
@@ -267,7 +289,7 @@
                 </div>
 
                 <!-- Follow-Up Section (OPTIONAL - Only for Doctors) -->
-                @if(auth()->user()->role === 'Doctor')
+                @if(in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true))
                     @php
                         $hasFollowUp = $request->followUp && $request->followUp->follow_up_days;
                         $followUpDays = old('follow_up_days', $request->followUp ? $request->followUp->follow_up_days : null);

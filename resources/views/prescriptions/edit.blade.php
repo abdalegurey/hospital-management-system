@@ -55,6 +55,61 @@
                     @enderror
                 </div>
 
+                <!-- Appointment Selection (Optional) -->
+                <div class="mb-6">
+                    <label for="appointment_id" class="block text-sm font-medium text-gray-700 mb-2">
+                        Appointment (Optional)
+                    </label>
+                    <select name="appointment_id" id="appointment_id"
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('appointment_id') border-red-500 @enderror">
+                        <option value="">-- No Appointment --</option>
+                        @foreach(($appointments ?? collect()) as $appt)
+                            <option value="{{ $appt->id }}" @selected(old('appointment_id', $prescription->appointment_id) == $appt->id)>
+                                #{{ $appt->id }}
+                                @if(!empty($appt->appointment_date))
+                                    - {{ \Illuminate\Support\Carbon::parse($appt->appointment_date)->format('M d, Y') }}
+                                @endif
+                                @if($appt->doctor)
+                                    - Dr. {{ $appt->doctor->first_name }} {{ $appt->doctor->last_name }}
+                                @endif
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('appointment_id')
+                        <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                @if(auth()->user()->role === 'transplant_hear_doctor')
+                <!-- Transplant Appointment Selection (Optional) -->
+                <div class="mb-6">
+                    <label for="transplant_appointment_id" class="block text-sm font-medium text-gray-700 mb-2">
+                        Transplant Appointment (Optional)
+                    </label>
+                    <select name="transplant_appointment_id" id="transplant_appointment_id"
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent @error('transplant_appointment_id') border-red-500 @enderror">
+                        <option value="">-- No Transplant Appointment --</option>
+                        @foreach(($transplantAppointments ?? collect()) as $tx)
+                            <option value="{{ $tx->id }}" @selected(old('transplant_appointment_id', $prescription->transplant_appointment_id) == $tx->id)>
+                                Appointment #{{ $tx->id }}
+                                @if($tx->patient)
+                                    - {{ $tx->patient->first_name }} {{ $tx->patient->last_name }}
+                                @endif
+                                @if(!empty($tx->appointment_date))
+                                    - {{ \Illuminate\Support\Carbon::parse($tx->appointment_date)->format('M d, Y') }}
+                                @endif
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('transplant_appointment_id')
+                        <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                    @enderror
+                    <p class="text-xs text-gray-500 mt-1">
+                        If you select a transplant appointment, it will override the normal appointment.
+                    </p>
+                </div>
+                @endif
+
                 <!-- Diagnosis -->
                 <div class="mb-6">
                     <label for="diagnosis" class="block text-sm font-medium text-gray-700 mb-2">
@@ -226,7 +281,7 @@
                 </div>
 
                 <!-- Follow-Up Section (OPTIONAL - Only for Doctors) -->
-                @if(auth()->user()->role === 'Doctor')
+                @if(in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true))
                     @php
                         $hasFollowUp = $prescription->followUp && $prescription->followUp->follow_up_days;
                         $followUpDays = old('follow_up_days', $prescription->followUp ? $prescription->followUp->follow_up_days : null);

@@ -71,8 +71,8 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Patient</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date & Time</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Daily No</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Fee</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -86,6 +86,15 @@
                                 {{ $appointment->appointment_date->format('M d, Y h:i A') }}
                             </td>
                             <td class="px-6 py-4">
+                                @if(!empty($appointment->daily_number))
+                                    <span class="inline-flex items-center px-2 py-1 text-xs font-semibold rounded-full bg-indigo-100 text-indigo-800">
+                                        {{ $appointment->daily_number }}
+                                    </span>
+                                @else
+                                    <span class="text-xs text-gray-400">—</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4">
                                 <span class="px-2 py-1 text-xs font-semibold rounded-full 
                                     @if($appointment->status === 'scheduled') bg-yellow-100 text-yellow-800
                                     @elseif($appointment->status === 'in_progress') bg-blue-100 text-blue-800
@@ -95,7 +104,6 @@
                                     {{ ucfirst(str_replace('_', ' ', $appointment->status)) }}
                                 </span>
                             </td>
-                            <td class="px-6 py-4">${{ number_format($appointment->consultation_fee ?? 0, 2) }}</td>
                             <td class="px-6 py-4 text-center">
                                 <a href="{{ route('transplant-appointments.show', $appointment) }}" class="text-blue-600 hover:text-blue-800">
                                     <i class="fas fa-eye"></i>

@@ -13,6 +13,7 @@ class RadiologyRequest extends Model
     protected $fillable = [
         'request_number',
         'appointment_id',
+        'transplant_appointment_id',
         'global_appointment_code',
         'patient_id',
         'doctor_id',
@@ -108,6 +109,11 @@ class RadiologyRequest extends Model
     public function appointment()
     {
         return $this->belongsTo(Appointment::class);
+    }
+
+    public function transplantAppointment()
+    {
+        return $this->belongsTo(\App\Models\TransplantAppointment::class, 'transplant_appointment_id');
     }
 
     public function patient()

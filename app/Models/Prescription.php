@@ -12,6 +12,7 @@ class Prescription extends Model
 
     protected $fillable = [
         'appointment_id',
+        'transplant_appointment_id',
         'global_appointment_code',
         'patient_id',
         'doctor_id',
@@ -64,6 +65,11 @@ class Prescription extends Model
     public function appointment()
     {
         return $this->belongsTo(Appointment::class);
+    }
+
+    public function transplantAppointment()
+    {
+        return $this->belongsTo(TransplantAppointment::class, 'transplant_appointment_id');
     }
 
     public function patient()

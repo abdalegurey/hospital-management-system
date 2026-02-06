@@ -52,6 +52,8 @@
                     <select name="payment_type" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
                         <option value="all" @selected(($paymentTypeFilter ?? 'all') === 'all')>All Payments</option>
                         <option value="appointment" @selected(($paymentTypeFilter ?? 'all') === 'appointment')>Appointment Payments</option>
+                        <option value="transplant_appointment" @selected(($paymentTypeFilter ?? 'all') === 'transplant_appointment')>Transplant Appointment Payments</option>
+                        <option value="transplant_services" @selected(($paymentTypeFilter ?? 'all') === 'transplant_services')>Transplant Services Payments</option>
                         <option value="lab" @selected(($paymentTypeFilter ?? 'all') === 'lab')>Lab Payments</option>
                         <option value="surgery" @selected(($paymentTypeFilter ?? 'all') === 'surgery')>Surgery Payments</option>
                         <option value="radiology" @selected(($paymentTypeFilter ?? 'all') === 'radiology')>Radiology Payments</option>
@@ -95,6 +97,14 @@
                         <span class="font-bold">₹{{ number_format($dailyPatientRevenue ?? 0, 2) }}</span>
                     </div>
                     <div class="flex justify-between">
+                        <span class="opacity-90">Transplant Appointments:</span>
+                        <span class="font-bold">₹{{ number_format($dailyTransplantAppointmentRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Transplant Services:</span>
+                        <span class="font-bold">₹{{ number_format($dailyTransplantServiceRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
                         <span class="opacity-90">Lab Payments:</span>
                         <span class="font-bold">₹{{ number_format($dailyLabRevenue ?? 0, 2) }}</span>
                     </div>
@@ -135,6 +145,14 @@
                         <span class="font-bold">₹{{ number_format($monthlyPatientRevenueCurrent ?? 0, 2) }}</span>
                     </div>
                     <div class="flex justify-between">
+                        <span class="opacity-90">Transplant Appointments:</span>
+                        <span class="font-bold">₹{{ number_format($monthlyTransplantAppointmentRevenueCurrent ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Transplant Services:</span>
+                        <span class="font-bold">₹{{ number_format($monthlyTransplantServiceRevenueCurrent ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
                         <span class="opacity-90">Lab Payments:</span>
                         <span class="font-bold">₹{{ number_format($monthlyLabRevenueCurrent ?? 0, 2) }}</span>
                     </div>
@@ -173,6 +191,14 @@
                     <div class="flex justify-between">
                         <span class="opacity-90">Appointments:</span>
                         <span class="font-bold">₹{{ number_format($yearlyPatientRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Transplant Appointments:</span>
+                        <span class="font-bold">₹{{ number_format($yearlyTransplantAppointmentRevenue ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="opacity-90">Transplant Services:</span>
+                        <span class="font-bold">₹{{ number_format($yearlyTransplantServiceRevenue ?? 0, 2) }}</span>
                     </div>
                     <div class="flex justify-between">
                         <span class="opacity-90">Lab Payments:</span>
@@ -238,10 +264,18 @@
             <div class="flex items-center justify-between">
                 <div>
                     <h2 class="text-2xl font-bold mb-2">Revenue for {{ $selectedMonthName }}</h2>
-                    <div class="grid grid-cols-1 md:grid-cols-7 gap-4 mt-4">
+                    <div class="grid grid-cols-1 md:grid-cols-9 gap-4 mt-4">
                         <div>
                             <p class="text-sm opacity-90">Appointments</p>
                             <p class="text-xl font-bold">₹{{ number_format($selectedMonthPatientRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Transplant Appointments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthTransplantAppointmentRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Transplant Services</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthTransplantServiceRevenue ?? 0, 2) }}</p>
                         </div>
                         <div>
                             <p class="text-sm opacity-90">Lab Payments</p>
@@ -287,6 +321,8 @@
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Month</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Appointments</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Transplant Appointments</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Transplant Services</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Lab Payments</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Surgery Payments</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Radiology Payments</th>
@@ -300,6 +336,8 @@
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4 font-semibold text-gray-900">{{ $month['month'] }}</td>
                             <td class="px-6 py-4 text-right text-gray-900">₹{{ number_format($month['patient_revenue'], 2) }}</td>
+                            <td class="px-6 py-4 text-right text-indigo-600">₹{{ number_format($month['transplant_appointment_revenue'] ?? 0, 2) }}</td>
+                            <td class="px-6 py-4 text-right text-teal-600">₹{{ number_format($month['transplant_service_revenue'] ?? 0, 2) }}</td>
                             <td class="px-6 py-4 text-right text-green-600">₹{{ number_format($month['lab_revenue'], 2) }}</td>
                             <td class="px-6 py-4 text-right text-blue-600">₹{{ number_format($month['surgery_revenue'], 2) }}</td>
                             <td class="px-6 py-4 text-right text-orange-600">₹{{ number_format($month['radiology_revenue'], 2) }}</td>
@@ -314,6 +352,12 @@
                             <td class="px-6 py-4 font-bold text-gray-900">Grand Total</td>
                             <td class="px-6 py-4 text-right font-bold text-gray-900">
                                 ₹{{ number_format(collect($monthlyBreakdown)->sum('patient_revenue'), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-right font-bold text-indigo-600">
+                                ₹{{ number_format(collect($monthlyBreakdown)->sum('transplant_appointment_revenue'), 2) }}
+                            </td>
+                            <td class="px-6 py-4 text-right font-bold text-teal-600">
+                                ₹{{ number_format(collect($monthlyBreakdown)->sum('transplant_service_revenue'), 2) }}
                             </td>
                             <td class="px-6 py-4 text-right font-bold text-green-600">
                                 ₹{{ number_format(collect($monthlyBreakdown)->sum('lab_revenue'), 2) }}
@@ -348,10 +392,18 @@
             <div class="flex items-center justify-between">
                 <div class="w-full">
                     <h2 class="text-2xl font-bold mb-4">Revenue for {{ $selectedMonthName }}</h2>
-                    <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                    <div class="grid grid-cols-1 md:grid-cols-7 gap-4">
                         <div>
                             <p class="text-sm opacity-90">Appointments</p>
                             <p class="text-xl font-bold">₹{{ number_format($selectedMonthPatientRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Transplant Appointments</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthTransplantAppointmentRevenue ?? 0, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm opacity-90">Transplant Services</p>
+                            <p class="text-xl font-bold">₹{{ number_format($selectedMonthTransplantServiceRevenue ?? 0, 2) }}</p>
                         </div>
                         <div>
                             <p class="text-sm opacity-90">Lab Payments</p>

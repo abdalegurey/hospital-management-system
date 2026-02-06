@@ -187,6 +187,61 @@
                                 @endif
                             </span>
                         </div>
+
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Revenue', 'Appointment Transplant Hair Income', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <div class="flex-1">
+                                <span>Appointment Transplant Hair Income</span>
+                                @if(isset($paymentStatus['transplant_appointments']))
+                                @php
+                                    $txApptPaid = $paymentStatus['transplant_appointments']['paid'] ?? 0;
+                                    $txApptUnpaid = $paymentStatus['transplant_appointments']['unpaid'] ?? 0;
+                                    $txApptPartial = $paymentStatus['transplant_appointments']['partial'] ?? 0;
+                                    $txApptTotal = $txApptPaid + $txApptUnpaid + $txApptPartial;
+                                @endphp
+                                <div class="text-xs text-gray-500 mt-0.5">
+                                    Paid: ${{ number_format($txApptPaid, 2) }} |
+                                    Unpaid: ${{ number_format($txApptUnpaid, 2) }} |
+                                    Partial: ${{ number_format($txApptPartial, 2) }}
+                                </div>
+                                @endif
+                            </div>
+                            <span class="font-mono">
+                                @if(isset($paymentStatus['transplant_appointments']))
+                                    ${{ number_format($txApptTotal, 2) }}
+                                @else
+                                    ${{ number_format($incomeStatement['revenue']['breakdown']['transplant_appointments'] ?? 0, 2) }}
+                                @endif
+                            </span>
+                        </div>
+
+                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
+                             onclick="showAccountDetails('Revenue', 'Services Transplant Hair Income', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <div class="flex-1">
+                                <span>Services Transplant Hair Income</span>
+                                @if(isset($paymentStatus['transplant_services']))
+                                @php
+                                    $txSvcPaid = $paymentStatus['transplant_services']['paid'] ?? 0;
+                                    $txSvcUnpaid = $paymentStatus['transplant_services']['unpaid'] ?? 0;
+                                    $txSvcPartial = $paymentStatus['transplant_services']['partial'] ?? 0;
+                                    $txSvcTotal = $txSvcPaid + $txSvcUnpaid + $txSvcPartial;
+                                @endphp
+                                <div class="text-xs text-gray-500 mt-0.5">
+                                    Paid: ${{ number_format($txSvcPaid, 2) }} |
+                                    Unpaid: ${{ number_format($txSvcUnpaid, 2) }} |
+                                    Partial: ${{ number_format($txSvcPartial, 2) }}
+                                </div>
+                                @endif
+                            </div>
+                            <span class="font-mono">
+                                @if(isset($paymentStatus['transplant_services']))
+                                    ${{ number_format($txSvcTotal, 2) }}
+                                @else
+                                    ${{ number_format($incomeStatement['revenue']['breakdown']['transplant_services'] ?? 0, 2) }}
+                                @endif
+                            </span>
+                        </div>
+
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Revenue', 'Admissions', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
                             <div class="flex-1">
@@ -273,6 +328,15 @@
                             <span>Gross Revenue</span>
                             <span class="font-mono">${{ number_format($incomeStatement['revenue']['gross'] ?? $incomeStatement['revenue']['total'], 2) }}</span>
                         </div>
+                        {{-- Sales Discount (Contra-Revenue) --}}
+                        @if(($incomeStatement['revenue']['sales_discounts'] ?? 0) > 0)
+                            <div class="flex justify-between text-red-700 hover:bg-red-50 px-2 py-1 rounded cursor-pointer"
+                                 onclick="showAccountDetails('Revenue', 'Sales Discount', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')"
+                                 title="Click to view Sales Discount details">
+                                <span class="hover:underline">Less: Sales Discounts</span>
+                                <span class="font-mono">-${{ number_format($incomeStatement['revenue']['sales_discounts'], 2) }}</span>
+                            </div>
+                        @endif
                         <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded">
                             <span>Net Revenue</span>
                             <span class="font-mono">${{ number_format($incomeStatement['revenue']['net'] ?? $incomeStatement['revenue']['total'], 2) }}</span>
@@ -332,14 +396,6 @@
                             </div>
                             @endif
                         </div>
-                        @if(($incomeStatement['revenue']['sales_discounts'] ?? 0) > 0)
-                        <div class="flex justify-between text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Revenue', 'Sales Discount', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')"
-                             title="Click to view Sales Discount details">
-                            <span class="hover:underline">Less: Sales Discounts</span>
-                            <span class="font-mono">-${{ number_format($incomeStatement['revenue']['sales_discounts'], 2) }}</span>
-                        </div>
-                        @endif
                         @if($incomeStatement['operating_expenses']['breakdown']['salaries'] > 0)
                         <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
                              onclick="showAccountDetails('Expense', 'Salaries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">

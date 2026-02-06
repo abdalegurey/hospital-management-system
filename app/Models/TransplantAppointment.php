@@ -26,6 +26,8 @@ class TransplantAppointment extends Model
         'transplant_doctor_id',
         'created_by',
         'appointment_date',
+        'appointment_day',
+        'daily_number',
         'completed_at',
         'status',
         'reason',
@@ -42,6 +44,7 @@ class TransplantAppointment extends Model
 
     protected $casts = [
         'appointment_date' => 'datetime',
+        'appointment_day' => 'date',
         'completed_at' => 'datetime',
         'payment_date' => 'datetime',
         'consultation_fee' => 'decimal:2',

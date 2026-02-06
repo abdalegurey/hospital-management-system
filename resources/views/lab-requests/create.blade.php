@@ -51,9 +51,16 @@
                 $urlAppointmentId = request()->get('appointment_id');
                 $prefillAppointmentId = $prefill['appointment_id'] ?? null;
                 $appointmentIdValue = old('appointment_id', $prefillAppointmentId ?? $urlAppointmentId);
+
+                $urlTransplantAppointmentId = request()->get('transplant_appointment_id');
+                $prefillTransplantAppointmentId = $prefill['transplant_appointment_id'] ?? null;
+                $transplantAppointmentIdValue = old('transplant_appointment_id', $prefillTransplantAppointmentId ?? $urlTransplantAppointmentId);
             @endphp
             @if(!empty($appointmentIdValue))
                 <input type="hidden" name="appointment_id" id="appointment_id_hidden" value="{{ $appointmentIdValue }}">
+            @endif
+            @if(!empty($transplantAppointmentIdValue))
+                <input type="hidden" name="transplant_appointment_id" id="transplant_appointment_id_hidden" value="{{ $transplantAppointmentIdValue }}">
             @endif
             
             <!-- Patient Selection -->
@@ -61,26 +68,43 @@
                 <h2 class="text-xl font-bold mb-4 text-blue-600">Patient Information</h2>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     @if($userRole !== 'Receptionist')
-                    <div>
-                        <label class="block text-sm font-bold text-gray-700 mb-2">Select Appointment (Optional)</label>
-                        <select name="appointment_id" id="appointment_id" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                            <option value="">-- No Appointment --</option>
-                            @foreach($appointments ?? [] as $appointment)
-                                <option value="{{ $appointment->id }}" 
-                                        data-patient-id="{{ $appointment->patient_id }}"
-                                        data-doctor-id="{{ $appointment->doctor_id }}"
-                                        @selected(old('appointment_id', $appointmentIdValue ?? $prefill['appointment_id'] ?? request()->get('appointment_id')) == $appointment->id)>
-                                    {{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }} - 
-                                    Dr. {{ $appointment->doctor?->first_name ?? '' }} {{ $appointment->doctor?->last_name ?? '' }} - 
-                                    {{ $appointment->appointment_date->format('M d, Y H:i') }}
-                                    @if($appointment->global_appointment_code)
-                                        ({{ $appointment->global_appointment_code }})
-                                    @endif
-                                </option>
-                            @endforeach
-                        </select>
-                        <p class="text-xs text-gray-500 mt-1">Selecting an appointment will auto-fill patient and link the lab request</p>
-                    </div>
+                        <div>
+                            @if($userRole === 'transplant_hear_doctor')
+                                <label class="block text-sm font-bold text-gray-700 mb-2">Select Transplant Appointment (Optional)</label>
+                                <select name="transplant_appointment_id" id="transplant_appointment_id"
+                                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                                    <option value="">-- No Appointment --</option>
+                                    @foreach($transplantAppointments ?? [] as $appointment)
+                                        <option value="{{ $appointment->id }}"
+                                                data-patient-id="{{ $appointment->patient_id }}"
+                                                @selected(old('transplant_appointment_id', $transplantAppointmentIdValue ?? $prefill['transplant_appointment_id'] ?? request()->get('transplant_appointment_id')) == $appointment->id)>
+                                            Appointment #{{ $appointment->id }} —
+                                            {{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }} —
+                                            {{ optional($appointment->appointment_date)->format('M d, Y H:i') }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            @else
+                                <label class="block text-sm font-bold text-gray-700 mb-2">Select Appointment (Optional)</label>
+                                <select name="appointment_id" id="appointment_id" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                                    <option value="">-- No Appointment --</option>
+                                    @foreach($appointments ?? [] as $appointment)
+                                        <option value="{{ $appointment->id }}"
+                                                data-patient-id="{{ $appointment->patient_id }}"
+                                                data-doctor-id="{{ $appointment->doctor_id }}"
+                                                @selected(old('appointment_id', $appointmentIdValue ?? $prefill['appointment_id'] ?? request()->get('appointment_id')) == $appointment->id)>
+                                            {{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }} -
+                                            Dr. {{ $appointment->doctor?->first_name ?? '' }} {{ $appointment->doctor?->last_name ?? '' }} -
+                                            {{ $appointment->appointment_date->format('M d, Y H:i') }}
+                                            @if($appointment->global_appointment_code)
+                                                ({{ $appointment->global_appointment_code }})
+                                            @endif
+                                        </option>
+                                    @endforeach
+                                </select>
+                            @endif
+                            <p class="text-xs text-gray-500 mt-1">Selecting an appointment will auto-fill patient and link the lab request</p>
+                        </div>
                     @else
                     <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
                         <p class="text-sm text-blue-800 font-semibold">
@@ -241,7 +265,7 @@
             </div>
 
             <!-- Follow-Up Section (OPTIONAL - Only for Doctors) -->
-            @if($userRole === 'Doctor')
+            @if(in_array($userRole, ['Doctor', 'transplant_hear_doctor']))
                 @include('components.follow-up-form', [
                     'showByDefault' => true,
                     'helpText' => 'If this lab test requires a follow-up visit, specify the number of days. The patient will receive FREE consultation if they return within the specified period.'
@@ -255,7 +279,7 @@
                     <i class="fas fa-times mr-2"></i>Cancel
                 </a>
                 @php
-                    $submitLabel = $userRole === 'Doctor' ? 'Send to Reception for Payment' : 'Submit Lab Request';
+                    $submitLabel = in_array($userRole, ['Doctor', 'transplant_hear_doctor']) ? 'Send to Reception for Payment' : 'Submit Lab Request';
                 @endphp
                 <button type="submit" 
                         class="px-8 py-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-bold shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
@@ -283,6 +307,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const paidAmountInput = document.getElementById('paid_amount');
     const userRole = "{{ $userRole }}";
     const appointmentSelect = document.getElementById('appointment_id');
+    const transplantAppointmentSelect = document.getElementById('transplant_appointment_id');
     const patientSelect = document.getElementById('patient_id');
     
     // Auto-fill patient when appointment is selected
@@ -304,6 +329,27 @@ document.addEventListener('DOMContentLoaded', function() {
             const hiddenField = document.getElementById('appointment_id_hidden');
             if (hiddenField) {
                 hiddenField.value = appointmentSelect.value;
+            }
+        }
+    }
+
+    // Auto-fill patient when transplant appointment is selected
+    if (transplantAppointmentSelect && patientSelect) {
+        transplantAppointmentSelect.addEventListener('change', function() {
+            const selectedOption = this.options[this.selectedIndex];
+            if (selectedOption.value && selectedOption.dataset.patientId) {
+                patientSelect.value = selectedOption.dataset.patientId;
+            }
+            const hiddenField = document.getElementById('transplant_appointment_id_hidden');
+            if (hiddenField) {
+                hiddenField.value = selectedOption.value || '';
+            }
+        });
+
+        if (transplantAppointmentSelect.value) {
+            const hiddenField = document.getElementById('transplant_appointment_id_hidden');
+            if (hiddenField) {
+                hiddenField.value = transplantAppointmentSelect.value;
             }
         }
     }
@@ -344,7 +390,7 @@ document.addEventListener('DOMContentLoaded', function() {
             testListEl.innerHTML = testNames.map(name => `• ${name}`).join('<br>');
             if (totalAmountInput) {
                 totalAmountInput.value = total.toFixed(2);
-                if (userRole === 'Doctor') {
+                if (userRole === 'Doctor' || userRole === 'transplant_hear_doctor') {
                     totalAmountInput.readOnly = true;
                 }
             }
@@ -353,7 +399,7 @@ document.addEventListener('DOMContentLoaded', function() {
             testListEl.innerHTML = customValue
                 ? `<em>Custom Test: ${customValue}</em>`
                 : '<em>No tests selected</em>';
-            if (totalAmountInput && userRole === 'Doctor') {
+            if (totalAmountInput && (userRole === 'Doctor' || userRole === 'transplant_hear_doctor')) {
                 totalAmountInput.readOnly = true;
             }
         }

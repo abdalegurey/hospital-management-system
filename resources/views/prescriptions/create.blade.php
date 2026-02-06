@@ -76,10 +76,14 @@
                 </div>
 
                 <!-- Doctor Selection (Hidden, pre-filled) -->
-                <input type="hidden" name="doctor_id" value="{{ $prefill['doctor_id'] ?? (auth()->user()->doctor->id ?? auth()->user()->id) }}">
+                <input type="hidden" name="doctor_id" value="{{ $prefill['doctor_id'] ?? (optional(auth()->user()->doctor)->id ?? auth()->user()->id) }}">
 
                 @if(!empty($prefill['appointment_id']))
                     <input type="hidden" name="appointment_id" value="{{ $prefill['appointment_id'] }}">
+                @endif
+
+                @if(!empty($prefill['transplant_appointment_id']))
+                    <input type="hidden" name="transplant_appointment_id" value="{{ $prefill['transplant_appointment_id'] }}">
                 @endif
 
                 <!-- Diagnosis -->

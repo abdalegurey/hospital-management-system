@@ -7,12 +7,14 @@ use App\Models\RadiologyTest;
 use App\Models\Patient;
 use App\Models\Doctor;
 use App\Models\Appointment;
+use App\Models\TransplantAppointment;
 use App\Models\RadiologyEquipment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PDF; // barryvdh/laravel-dompdf
+use App\Services\DoctorProfileService;
 
 class RadiologyRequestController extends Controller
 {
@@ -30,7 +32,10 @@ class RadiologyRequestController extends Controller
         $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'radiologyTests.department', 'appointment', 'cancelledBy']);
 
         // Filter by role
-        if ($user->role === 'Doctor') {
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ($user->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
             $query->where('doctor_id', $user->doctor->id ?? 0);
         } elseif ($user->role === 'Radiologist') {
             // CRITICAL: Radiologist can see APPROVED requests (approved = true AND status = 'Approved')
@@ -253,6 +258,7 @@ class RadiologyRequestController extends Controller
     {
         $patientId = $request->get('patient_id');
         $appointmentId = $request->get('appointment_id');
+        $transplantAppointmentId = $request->get('transplant_appointment_id');
 
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::where('is_available', true)->orderBy('first_name')->get();
@@ -270,14 +276,40 @@ class RadiologyRequestController extends Controller
             ? Appointment::where('patient_id', $patientId)->orderByDesc('appointment_date')->get()
             : collect();
 
+        $transplantAppointments = collect();
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+            $transplantAppointments = TransplantAppointment::with(['patient'])
+                ->where('transplant_doctor_id', auth()->id())
+                ->when($patientId, fn ($q) => $q->where('patient_id', $patientId))
+                ->orderByDesc('appointment_date')
+                ->get();
+
+            if ($transplantAppointmentId) {
+                $tAppt = TransplantAppointment::with('patient')->find($transplantAppointmentId);
+                if ($tAppt) {
+                    if ((int)$tAppt->transplant_doctor_id !== (int)auth()->id()) {
+                        abort(403, 'You can only use your own transplant appointments.');
+                    }
+                    // Auto-fill patient from transplant appointment if not set
+                    $patientId = $patientId ?: $tAppt->patient_id;
+                    if (!$transplantAppointments->contains('id', $tAppt->id)) {
+                        $transplantAppointments->prepend($tAppt);
+                    }
+                }
+            }
+        }
+
         return view('radiology.requests.create', [
             'patients' => $patients,
             'doctors' => $doctors,
             'tests' => $tests,
             'equipment' => $equipment,
             'appointments' => $appointments,
+            'transplantAppointments' => $transplantAppointments,
             'selectedPatientId' => $patientId,
             'selectedAppointmentId' => $appointmentId,
+            'selectedTransplantAppointmentId' => $transplantAppointmentId,
             'returnedLabResultId' => $request->get('returned_lab_result_id'),
             'returnedRadiologyResultId' => $request->get('returned_radiology_result_id'), // For new radiology requests from radiology results
             'doctorId' => $request->get('doctor_id'),
@@ -291,10 +323,16 @@ class RadiologyRequestController extends Controller
     {
         // Prevent duplicate submissions by checking for recent identical requests
         $user = Auth::user();
+        if (($user->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile($user);
+        }
         $recentRequest = \App\Models\RadiologyRequest::where('patient_id', $request->patient_id)
-            ->where('doctor_id', $user->role === 'Doctor' ? ($user->doctor->id ?? null) : null)
+            ->where('doctor_id', in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true) ? ($user->doctor->id ?? null) : null)
             ->where('receptionist_id', $user->role === 'Receptionist' ? $user->id : null)
             ->where('appointment_id', $request->appointment_id)
+            ->when(($user->role ?? '') === 'transplant_hear_doctor', function ($q) use ($request) {
+                $q->where('transplant_appointment_id', $request->input('transplant_appointment_id'));
+            })
             ->where('created_at', '>=', now()->subSeconds(5)) // Check last 5 seconds
             ->first();
         
@@ -306,6 +344,7 @@ class RadiologyRequestController extends Controller
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
             'appointment_id' => 'nullable|exists:appointments,id',
+            'transplant_appointment_id' => 'nullable|exists:transplant_appointments,id',
             'doctor_id' => 'nullable|exists:doctors,id',
             'radiology_test_id' => 'nullable|exists:radiology_tests,id', // Made nullable for multi-test support
             'radiology_test_ids' => 'required_without:radiology_test_id|array', // Multi-test support
@@ -347,7 +386,7 @@ class RadiologyRequestController extends Controller
         $testPrice = $firstTest->price ?? $firstTest->standard_price ?? 0;
 
         // Auto-fill based on role
-        if ($user->role === 'Doctor') {
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
             // Doctor flow: can have appointment_id or not, doctor_id is set
             $validated['doctor_id'] = $user->doctor->id ?? $validated['doctor_id'];
             $validated['payment_status'] = 'Pending Payment'; // Goes to Receptionist for payment
@@ -361,8 +400,27 @@ class RadiologyRequestController extends Controller
             $validated['status'] = RadiologyRequest::STATUS_REQUESTED; // Receptionist creates → Status = Requested
         }
         
-        // Validation: Ensure either appointment_id OR receptionist_id is set (not both null)
-        $hasAppointment = !empty($validated['appointment_id']);
+        // For transplant doctor: if transplant_appointment_id is selected, force patient match and don't use normal appointment_id
+        if (($user->role ?? '') === 'transplant_hear_doctor') {
+            if (!empty($validated['transplant_appointment_id'])) {
+                $tAppt = TransplantAppointment::with('patient')->find($validated['transplant_appointment_id']);
+                if (!$tAppt) {
+                    return back()->withErrors(['transplant_appointment_id' => 'Selected transplant appointment does not exist.'])->withInput();
+                }
+                if ((int)$tAppt->transplant_doctor_id !== (int)$user->id) {
+                    abort(403, 'You can only use your own transplant appointments.');
+                }
+                $validated['patient_id'] = $tAppt->patient_id;
+                $validated['appointment_id'] = null;
+            } else {
+                $validated['transplant_appointment_id'] = null;
+            }
+        } else {
+            $validated['transplant_appointment_id'] = null;
+        }
+
+        // Validation: Ensure either appointment_id OR transplant_appointment_id OR receptionist_id OR doctor_id is set (not all null)
+        $hasAppointment = !empty($validated['appointment_id']) || !empty($validated['transplant_appointment_id']);
         $hasReceptionist = !empty($validated['receptionist_id']);
         $hasDoctor = !empty($validated['doctor_id']);
         
@@ -386,7 +444,7 @@ class RadiologyRequestController extends Controller
             // Double-check for duplicate within transaction
             $duplicateCheck = \App\Models\RadiologyRequest::where('patient_id', $validated['patient_id'])
                 ->where(function($q) use ($user, $validated) {
-                    if ($user->role === 'Doctor') {
+                    if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
                         $q->where('doctor_id', $user->doctor->id ?? $validated['doctor_id'] ?? null);
                     } elseif ($user->role === 'Receptionist') {
                         $q->where('receptionist_id', $user->id);
@@ -406,12 +464,14 @@ class RadiologyRequestController extends Controller
             // Create radiology request
             // For Receptionist: appointment_id and doctor_id are FORCED to null
             $appointmentId = ($user->role === 'Receptionist') ? null : ($validated['appointment_id'] ?? null);
+            $transplantAppointmentId = ($user->role === 'Receptionist') ? null : ($validated['transplant_appointment_id'] ?? null);
             $doctorId = ($user->role === 'Receptionist') ? null : ($validated['doctor_id'] ?? null);
             $receptionistId = ($user->role === 'Receptionist') ? $user->id : ($validated['receptionist_id'] ?? null);
             
             $radiologyData = [
                 'patient_id' => $validated['patient_id'],
                 'appointment_id' => $appointmentId,
+                'transplant_appointment_id' => $transplantAppointmentId,
                 'doctor_id' => $doctorId,
                 'receptionist_id' => $receptionistId,
                 'radiology_test_id' => $firstTest->id, // For backward compatibility
@@ -455,7 +515,7 @@ class RadiologyRequestController extends Controller
             $radiologyRequest->radiologyTests()->sync($testPivotData);
 
             // Send notification to Receptionist when doctor creates request
-            if ($user->role === 'Doctor') {
+            if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
                 $receptionists = \App\Models\User::where('role', 'Receptionist')->get();
                 foreach ($receptionists as $receptionist) {
                     \App\Models\Notification::createNotification(
@@ -478,7 +538,7 @@ class RadiologyRequestController extends Controller
 
             // ✅ Create follow-up if doctor set follow_up_days (OPTIONAL)
             $followUpMessage = null;
-            if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
+            if (($validated['follow_up_days'] ?? null) && in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
                 $followUpService = app(\App\Services\FollowUpService::class);
                 $followUpService->createFollowUp(
                     action: $radiologyRequest,
@@ -517,6 +577,14 @@ class RadiologyRequestController extends Controller
         } else {
             $radiologyRequest = RadiologyRequest::findOrFail($request);
         }
+
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
+        // Policy authorization (also enforces ownership for doctor roles)
+        $this->authorize('view', $radiologyRequest);
         
         $radiologyRequest->load([
             'patient', 
@@ -545,8 +613,27 @@ class RadiologyRequestController extends Controller
      */
     public function edit(RadiologyRequest $radiologyRequest)
     {
-        if (!in_array(auth()->user()->role, ['Receptionist', 'Admin', 'Doctor'], true)) {
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
+        // Policy authorization
+        $this->authorize('update', $radiologyRequest);
+
+        if (!in_array(auth()->user()->role, ['Receptionist', 'Admin', 'Doctor', 'transplant_hear_doctor'], true)) {
             abort(403, 'You do not have permission to edit radiology requests.');
+        }
+
+        // Doctor roles can only edit their own requests
+        if (in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+            }
+            $myDoctorId = optional(auth()->user()->doctor)->id;
+            if ($radiologyRequest->doctor_id && $myDoctorId && (int)$radiologyRequest->doctor_id !== (int)$myDoctorId) {
+                abort(403, 'You can only edit your own radiology requests.');
+            }
         }
 
         if ($radiologyRequest->status === \App\Models\RadiologyRequest::STATUS_CANCELLED) {
@@ -567,6 +654,15 @@ class RadiologyRequestController extends Controller
             ->with(['patient', 'doctor'])
             ->orderBy('appointment_date', 'desc')
             ->get();
+
+        $transplantAppointments = collect();
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            $transplantAppointments = \App\Models\TransplantAppointment::with(['patient'])
+                ->where('transplant_doctor_id', auth()->id())
+                ->where('patient_id', $radiologyRequest->patient_id)
+                ->orderBy('appointment_date', 'desc')
+                ->get();
+        }
 
         // Group tests by department (like in create method)
         $tests = $allTests->groupBy(function($test) {
@@ -589,6 +685,7 @@ class RadiologyRequestController extends Controller
             'tests' => $tests,
             'equipment' => $equipment,
             'appointments' => $appointments,
+            'transplantAppointments' => $transplantAppointments,
             'selectedTestIds' => $selectedTestIds,
         ]);
     }
@@ -598,8 +695,27 @@ class RadiologyRequestController extends Controller
      */
     public function update(Request $request, RadiologyRequest $radiologyRequest)
     {
-        if (!in_array(auth()->user()->role, ['Receptionist', 'Admin', 'Doctor'], true)) {
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
+        // Policy authorization
+        $this->authorize('update', $radiologyRequest);
+
+        if (!in_array(auth()->user()->role, ['Receptionist', 'Admin', 'Doctor', 'transplant_hear_doctor'], true)) {
             abort(403, 'You do not have permission to edit radiology requests.');
+        }
+
+        // Doctor roles can only update their own requests
+        if (in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+            }
+            $myDoctorId = optional(auth()->user()->doctor)->id;
+            if ($radiologyRequest->doctor_id && $myDoctorId && (int)$radiologyRequest->doctor_id !== (int)$myDoctorId) {
+                abort(403, 'You can only update your own radiology requests.');
+            }
         }
 
         if ($radiologyRequest->status === \App\Models\RadiologyRequest::STATUS_CANCELLED) {
@@ -613,6 +729,7 @@ class RadiologyRequestController extends Controller
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
             'appointment_id' => 'nullable|exists:appointments,id',
+            'transplant_appointment_id' => 'nullable|exists:transplant_appointments,id',
             'doctor_id' => 'nullable|exists:doctors,id',
             'radiology_test_id' => 'nullable|exists:radiology_tests,id', // Made nullable for multi-test support
             'radiology_test_ids' => 'required_without:radiology_test_id|array', // Multi-test support
@@ -629,6 +746,35 @@ class RadiologyRequestController extends Controller
             'discount' => 'nullable|numeric|min:0',
             'status' => 'required|in:Requested,Scheduled,In Progress,Completed,Cancelled,Report Ready',
         ]);
+
+        // For transplant doctor: if transplant_appointment_id is selected, force patient match and don't use normal appointment_id
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            if (!empty($validated['transplant_appointment_id'])) {
+                $tAppt = \App\Models\TransplantAppointment::with('patient')->find($validated['transplant_appointment_id']);
+                if (!$tAppt) {
+                    return back()->withErrors(['transplant_appointment_id' => 'Selected transplant appointment does not exist.'])->withInput();
+                }
+                if ((int)$tAppt->transplant_doctor_id !== (int)auth()->id()) {
+                    abort(403, 'You can only use your own transplant appointments.');
+                }
+                $validated['patient_id'] = (int)$tAppt->patient_id;
+                $validated['appointment_id'] = null;
+            } else {
+                $validated['transplant_appointment_id'] = null;
+            }
+        } else {
+            $validated['transplant_appointment_id'] = null;
+        }
+
+        // If normal appointment selected, ensure it belongs to patient
+        if (!empty($validated['appointment_id'])) {
+            $appt = \App\Models\Appointment::find($validated['appointment_id']);
+            if ($appt && (int)$appt->patient_id !== (int)$validated['patient_id']) {
+                return back()
+                    ->withErrors(['appointment_id' => 'Selected appointment does not belong to the selected patient.'])
+                    ->withInput();
+            }
+        }
 
         // Get selected test IDs (support both single and multi-test)
         $selectedTestIds = !empty($validated['radiology_test_ids']) 
@@ -656,6 +802,7 @@ class RadiologyRequestController extends Controller
         $radiologyRequest->update([
             'patient_id' => $validated['patient_id'],
             'appointment_id' => $validated['appointment_id'] ?? null,
+            'transplant_appointment_id' => $validated['transplant_appointment_id'] ?? null,
             'doctor_id' => $validated['doctor_id'] ?? null,
             'radiology_test_id' => $firstTest->id, // For backward compatibility
             'radiology_equipment_id' => $validated['radiology_equipment_id'] ?? null,
@@ -686,7 +833,7 @@ class RadiologyRequestController extends Controller
 
         // Handle follow-up update/create
         $followUpMessage = null;
-        if (auth()->user()->role === 'Doctor') {
+        if (in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
             $followUpService = app(\App\Services\FollowUpService::class);
             
             if ($validated['follow_up_days'] ?? null) {
@@ -730,6 +877,14 @@ class RadiologyRequestController extends Controller
      */
     public function destroy(RadiologyRequest $radiologyRequest, Request $request)
     {
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
+        // Policy authorization
+        $this->authorize('delete', $radiologyRequest);
+
         $radiologyRequest->delete();
 
         // Check if redirect_to is provided in the request
@@ -781,14 +936,19 @@ class RadiologyRequestController extends Controller
      */
     public function generateDoctorPdf(RadiologyRequest $radiologyRequest)
     {
-        // Access control: Only Doctors can view this PDF
+        // Access control: Doctors (including transplant hair doctors) can view their own PDF
         $user = auth()->user();
-        if (strtolower($user->role) !== 'doctor') {
+
+        if (!in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
             abort(403, 'Unauthorized access. Only Doctors can view this document.');
         }
 
-        // Verify the doctor owns this request
-        if ($radiologyRequest->doctor_id !== $user->doctor->id ?? null) {
+        if ($user->role === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile($user);
+        }
+
+        // Ownership check
+        if ((int)$radiologyRequest->doctor_id !== (int)(optional($user->doctor)->id)) {
             abort(403, 'Unauthorized access. You can only view your own requests.');
         }
 
@@ -811,6 +971,20 @@ class RadiologyRequestController extends Controller
      */
     public function generateResultPdf(RadiologyRequest $radiologyRequest)
     {
+        $user = auth()->user();
+
+        // Doctors (including transplant hair doctors) can only view their own results
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ($user->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
+            if ((int)$radiologyRequest->doctor_id !== (int)(optional($user->doctor)->id)) {
+                abort(403, 'Unauthorized access. You can only view your own requests.');
+            }
+        } elseif (!in_array($user->role, ['Admin', 'Receptionist', 'Receptionalist', 'Accountant', 'Radiologist'], true)) {
+            abort(403, 'Unauthorized access.');
+        }
+
         $radiologyRequest->load([
             'patient', 
             'doctor', 

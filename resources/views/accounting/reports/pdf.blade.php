@@ -189,19 +189,19 @@
         <div class="summary-grid">
             <div class="summary-item">
                 <div class="summary-item-label">Total Revenue</div>
-                <div class="summary-item-value revenue">${{ number_format($accountingReport->total_revenue ?? 0, 2) }}</div>
+                <div class="summary-item-value revenue">${{ number_format(($computedReport['total_revenue'] ?? ($accountingReport->total_revenue ?? 0)), 2) }}</div>
             </div>
             <div class="summary-item">
                 <div class="summary-item-label">Total Expenses</div>
-                <div class="summary-item-value expense">${{ number_format($accountingReport->total_expenses ?? 0, 2) }}</div>
+                <div class="summary-item-value expense">${{ number_format(($computedReport['total_expenses'] ?? ($accountingReport->total_expenses ?? 0)), 2) }}</div>
             </div>
             <div class="summary-item">
                 <div class="summary-item-label">Net Profit</div>
-                <div class="summary-item-value profit">${{ number_format($accountingReport->net_profit ?? 0, 2) }}</div>
+                <div class="summary-item-value profit">${{ number_format(($computedReport['net_profit'] ?? ($accountingReport->net_profit ?? 0)), 2) }}</div>
             </div>
             <div class="summary-item">
                 <div class="summary-item-label">Outstanding Balance</div>
-                <div class="summary-item-value outstanding">${{ number_format($accountingReport->outstanding_balance ?? 0, 2) }}</div>
+                <div class="summary-item-value outstanding">${{ number_format(($computedReport['outstanding_balance'] ?? ($accountingReport->outstanding_balance ?? 0)), 2) }}</div>
             </div>
         </div>
     </div>
@@ -231,7 +231,8 @@
 
     <!-- Breakdown Details -->
     @php
-        $breakdown = is_string($accountingReport->breakdown) ? json_decode($accountingReport->breakdown, true) : $accountingReport->breakdown;
+        $activeBreakdown = $computedReport['breakdown'] ?? $accountingReport->breakdown;
+        $breakdown = is_string($activeBreakdown) ? json_decode($activeBreakdown, true) : $activeBreakdown;
         $breakdown = is_array($breakdown) ? $breakdown : [];
     @endphp
 
@@ -398,19 +399,24 @@
     <!-- Profit & Loss Summary -->
     <div class="summary-section">
         <h2>Profit & Loss Summary</h2>
+        @php
+            $displayTotalRevenue = $computedReport['total_revenue'] ?? ($accountingReport->total_revenue ?? 0);
+            $displayTotalExpenses = $computedReport['total_expenses'] ?? ($accountingReport->total_expenses ?? 0);
+            $displayNetProfit = $computedReport['net_profit'] ?? ($accountingReport->net_profit ?? 0);
+        @endphp
         <table class="table" style="width: 100%; margin-top: 10px;">
             <tr>
                 <td style="width: 70%;"><strong>Total Revenue</strong></td>
-                <td class="right" style="color: #059669; font-weight: bold;">${{ number_format($accountingReport->total_revenue ?? 0, 2) }}</td>
+                <td class="right" style="color: #059669; font-weight: bold;">${{ number_format($displayTotalRevenue, 2) }}</td>
             </tr>
             <tr>
                 <td><strong>Total Expenses</strong></td>
-                <td class="right" style="color: #dc2626; font-weight: bold;">-${{ number_format($accountingReport->total_expenses ?? 0, 2) }}</td>
+                <td class="right" style="color: #dc2626; font-weight: bold;">-${{ number_format($displayTotalExpenses, 2) }}</td>
             </tr>
             <tr style="background-color: #eff6ff; border-top: 2px solid #2563eb; border-bottom: 2px solid #2563eb;">
                 <td><strong>Net Profit/Loss</strong></td>
-                <td class="right" style="font-size: 14px; font-weight: bold; color: {{ ($accountingReport->net_profit ?? 0) >= 0 ? '#059669' : '#dc2626' }};">
-                    {{ ($accountingReport->net_profit ?? 0) >= 0 ? '+' : '' }}${{ number_format($accountingReport->net_profit ?? 0, 2) }}
+                <td class="right" style="font-size: 14px; font-weight: bold; color: {{ ($displayNetProfit ?? 0) >= 0 ? '#059669' : '#dc2626' }};">
+                    {{ ($displayNetProfit ?? 0) >= 0 ? '+' : '' }}${{ number_format($displayNetProfit ?? 0, 2) }}
                 </td>
             </tr>
         </table>

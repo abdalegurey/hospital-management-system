@@ -60,6 +60,58 @@
                                readonly>
                     </div>
                 </div>
+
+                <!-- Appointment Linking (Optional) -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">Appointment (Optional)</label>
+                        <select name="appointment_id"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 @error('appointment_id') border-red-500 @enderror">
+                            <option value="">-- No Appointment --</option>
+                            @foreach(($appointments ?? collect()) as $appt)
+                                <option value="{{ $appt->id }}" @selected(old('appointment_id', $labRequest->appointment_id) == $appt->id)>
+                                    #{{ $appt->id }}
+                                    @if(!empty($appt->appointment_date))
+                                        - {{ \Illuminate\Support\Carbon::parse($appt->appointment_date)->format('M d, Y') }}
+                                    @endif
+                                    @if($appt->doctor)
+                                        - Dr. {{ $appt->doctor->first_name }} {{ $appt->doctor->last_name }}
+                                    @endif
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('appointment_id')
+                            <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    @if(auth()->user()->role === 'transplant_hear_doctor')
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">Transplant Appointment (Optional)</label>
+                        <select name="transplant_appointment_id"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 @error('transplant_appointment_id') border-red-500 @enderror">
+                            <option value="">-- No Transplant Appointment --</option>
+                            @foreach(($transplantAppointments ?? collect()) as $tx)
+                                <option value="{{ $tx->id }}" @selected(old('transplant_appointment_id', $labRequest->transplant_appointment_id) == $tx->id)>
+                                    Appointment #{{ $tx->id }}
+                                    @if($tx->patient)
+                                        - {{ $tx->patient->first_name }} {{ $tx->patient->last_name }}
+                                    @endif
+                                    @if(!empty($tx->appointment_date))
+                                        - {{ \Illuminate\Support\Carbon::parse($tx->appointment_date)->format('M d, Y') }}
+                                    @endif
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('transplant_appointment_id')
+                            <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
+                        @enderror
+                        <p class="text-xs text-gray-500 mt-1">
+                            If you select a transplant appointment, it will override the patient and normal appointment.
+                        </p>
+                    </div>
+                    @endif
+                </div>
             </div>
 
             <!-- Currently Selected Tests Table -->
@@ -206,7 +258,7 @@
             </div>
 
             <!-- Follow-Up Section (OPTIONAL - Only for Doctors) -->
-            @if(auth()->user()->role === 'Doctor')
+            @if(in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true))
                 @php
                     $hasFollowUp = $labRequest->followUp && $labRequest->followUp->follow_up_days;
                     $followUpDays = old('follow_up_days', $labRequest->followUp ? $labRequest->followUp->follow_up_days : null);

@@ -55,13 +55,15 @@ class AccountingService
         $date = $date ? Carbon::parse($date) : today();
         
         // Get income transactions for today
+        // NOTE: Transfers (transfer_in/transfer_out) are NOT revenue and must be excluded from revenue reports.
         $incomeTransactions = FinancialTransaction::whereDate('transaction_date', $date)
-            ->whereIn('transaction_type', ['income', 'transfer_in'])
+            ->whereIn('transaction_type', ['income'])
             ->get();
         
         // Get expense transactions for today
+        // NOTE: Transfers (transfer_in/transfer_out) are NOT expenses and must be excluded from expense reports.
         $expenseTransactions = FinancialTransaction::whereDate('transaction_date', $date)
-            ->whereIn('transaction_type', ['expense', 'transfer_out'])
+            ->whereIn('transaction_type', ['expense'])
             ->get();
 
         $totalRevenue = $incomeTransactions->sum('amount');
@@ -138,6 +140,36 @@ class AccountingService
             })
             ->with('patient', 'doctor', 'financialAccount')
             ->get();
+
+        // Transplant Hair - appointments/services (for this date)
+        $transplantAppointments = collect();
+        $transplantServiceRecords = collect();
+        if (\Schema::hasTable('transplant_appointments')) {
+            $transplantAppointments = \App\Models\TransplantAppointment::where(function($q) use ($date) {
+                    $q->whereDate('appointment_date', $date)
+                      ->orWhere(function($subQ) use ($date) {
+                          $subQ->whereDate('created_at', $date)
+                               ->whereIn('payment_status', ['Unpaid', 'Partial']);
+                      });
+                })
+                ->whereNotIn('payment_status', ['Free', 'Cancelled'])
+                ->where(function($q) {
+                    $q->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                      ->orWhere(function($subQ) {
+                          $subQ->where('status', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                               ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
+                      });
+                })
+                ->with('patient', 'financialAccount')
+                ->get();
+        }
+        if (\Schema::hasTable('transplant_service_records')) {
+            $transplantServiceRecords = \App\Models\TransplantServiceRecord::whereDate('created_at', $date)
+                ->whereNull('deleted_at')
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->with('patient', 'financialAccount')
+                ->get();
+        }
         
         // Include ALL lab requests (for financial reporting)
         // CRITICAL: Exclude cancelled lab requests from accounting reports
@@ -247,6 +279,45 @@ class AccountingService
                 'id' => $appointment->id,
             ]);
         }
+
+        // Add transplant appointments (statistics)
+        foreach ($transplantAppointments as $tx) {
+            $totalAmount = max(0, floatval($tx->consultation_fee ?? 0) - floatval($tx->discount ?? 0));
+            if ($totalAmount <= 0) {
+                continue;
+            }
+
+            $status = 'Unpaid';
+            if (($tx->payment_status ?? '') === 'Paid') {
+                $status = 'Paid';
+            } elseif (($tx->payment_status ?? '') === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'Appointment for Transplant Hair',
+                'status' => $status,
+                'id' => $tx->id,
+            ]);
+        }
+
+        // Add transplant services (statistics)
+        foreach ($transplantServiceRecords as $rec) {
+            $totalAmount = floatval($rec->total_amount ?? 0);
+            if ($totalAmount <= 0) {
+                continue;
+            }
+            $status = 'Unpaid';
+            if (($rec->payment_status ?? '') === 'Paid') {
+                $status = 'Paid';
+            } elseif (($rec->payment_status ?? '') === 'Partial') {
+                $status = 'Partially Paid';
+            }
+            $allInvoicesForStats->push([
+                'type' => 'Services for Transplant Hair',
+                'status' => $status,
+                'id' => $rec->id,
+            ]);
+        }
         
         // Add lab requests
         foreach ($labRequests as $labRequest) {
@@ -341,11 +412,37 @@ class AccountingService
         $outstandingBalance += \App\Models\Appointment::whereIn('payment_status', ['Unpaid', 'Partial'])
             ->where('status', '!=', \App\Models\Appointment::STATUS_CANCELLED)
             ->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
+        // Transplant Hair appointments outstanding balance (exclude cancelled unpaid/partial and exclude Free)
+        if (\Schema::hasTable('transplant_appointments')) {
+            $outstandingBalance += \App\Models\TransplantAppointment::whereIn('payment_status', ['Unpaid', 'Partial'])
+                ->where('payment_status', '!=', 'Free')
+                ->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                ->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
+        }
+        // Transplant Hair appointments outstanding balance (exclude cancelled unpaid/partial and exclude Free)
+        if (\Schema::hasTable('transplant_appointments')) {
+            $outstandingBalance += \App\Models\TransplantAppointment::whereIn('payment_status', ['Unpaid', 'Partial'])
+                ->where('payment_status', '!=', 'Free')
+                ->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                ->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
+        }
         $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - paid_amount)'));
         $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
         $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('GREATEST(0, surgery_cost - amount_paid)'));
         $outstandingBalance += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
         $outstandingBalance += \App\Models\EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
+        // Transplant Hair services outstanding balance
+        if (\Schema::hasTable('transplant_service_records')) {
+            $outstandingBalance += \App\Models\TransplantServiceRecord::whereIn('payment_status', ['Unpaid', 'Partial'])
+                ->whereNull('deleted_at')
+                ->sum(\DB::raw('GREATEST(0, (COALESCE(total_amount, 0) - COALESCE(amount_paid, 0)))'));
+        }
+        // Transplant Hair services outstanding balance
+        if (\Schema::hasTable('transplant_service_records')) {
+            $outstandingBalance += \App\Models\TransplantServiceRecord::whereIn('payment_status', ['Unpaid', 'Partial'])
+                ->whereNull('deleted_at')
+                ->sum(\DB::raw('GREATEST(0, (COALESCE(total_amount, 0) - COALESCE(amount_paid, 0)))'));
+        }
 
         // Collect detailed invoice information for display
         $invoiceDetails = collect();
@@ -460,6 +557,89 @@ class AccountingService
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
                     'id' => $appointment->id,
+                ]);
+            }
+        }
+
+        // Add transplant appointments with details (only unpaid or partially paid)
+        foreach ($transplantAppointments as $tx) {
+            $paymentStatus = $tx->payment_status ?? 'Unpaid';
+            // CRITICAL: Cancelled/Free transplant appointments should never appear in accounting receivables
+            if (in_array($paymentStatus, ['Free', 'Cancelled'], true) || ($tx->status ?? null) === \App\Models\TransplantAppointment::STATUS_CANCELLED) {
+                continue;
+            }
+
+            // Skip cancelled unpaid/partial (no receivable)
+            if (($tx->status ?? null) === \App\Models\TransplantAppointment::STATUS_CANCELLED &&
+                in_array($paymentStatus, ['Unpaid', 'Partial'], true)) {
+                continue;
+            }
+
+            $fee = floatval($tx->consultation_fee ?? 0);
+            $discount = floatval($tx->discount ?? 0);
+            $totalAmount = max(0, $fee - $discount);
+            $amountPaid = floatval($tx->amount_paid ?? 0);
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+
+            if ($totalAmount <= 0) {
+                continue;
+            }
+
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+
+            if (in_array($status, ['Unpaid', 'Partially Paid'], true)) {
+                $invoiceDetails->push([
+                    'type' => 'Appointment for Transplant Hair',
+                    'invoice_number' => 'TAP-' . $tx->id,
+                    'invoice_date' => $tx->appointment_date ? $tx->appointment_date->format('Y-m-d') : ($tx->created_at ? $tx->created_at->format('Y-m-d') : now()->format('Y-m-d')),
+                    'customer' => $tx->patient ? ($tx->patient->first_name . ' ' . $tx->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $tx->id,
+                ]);
+            }
+        }
+
+        // Add transplant services with details (only unpaid or partially paid)
+        foreach ($transplantServiceRecords as $rec) {
+            $totalAmount = floatval($rec->total_amount ?? 0);
+            if ($totalAmount <= 0) continue;
+
+            $amountPaid = floatval($rec->amount_paid ?? 0);
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            $paymentStatus = $rec->payment_status ?? 'Unpaid';
+
+            if ($paymentStatus === 'Paid') {
+                $status = 'Paid';
+            } elseif ($paymentStatus === 'Partial') {
+                $status = 'Partially Paid';
+            } elseif ($remainingBalance > 0.01 && $amountPaid > 0) {
+                $status = 'Partially Paid';
+            } else {
+                $status = 'Unpaid';
+            }
+
+            if (in_array($status, ['Unpaid', 'Partially Paid'], true)) {
+                $invoiceDetails->push([
+                    'type' => 'Services for Transplant Hair',
+                    'invoice_number' => 'TSR-' . $rec->id,
+                    'invoice_date' => $rec->created_at ? $rec->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                    'customer' => $rec->patient ? ($rec->patient->first_name . ' ' . $rec->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $rec->id,
                 ]);
             }
         }
@@ -758,8 +938,9 @@ class AccountingService
         }
         
         // Get expenses from FinancialTransaction (expense type transactions)
+        // NOTE: Transfers are NOT expenses.
         $expenseTransactions = FinancialTransaction::whereDate('transaction_date', $date)
-            ->whereIn('transaction_type', ['expense', 'transfer_out'])
+            ->whereIn('transaction_type', ['expense'])
             ->with(['account', 'creator'])
             ->get();
         
@@ -1040,6 +1221,9 @@ class AccountingService
             'bank_transfer' => $incomeTransactions->where('payment_method', 'Bank Transfer')->sum('amount'),
             'mobile_money' => $incomeTransactions->where('payment_method', 'Mobile Money')->sum('amount'),
             'other' => $incomeTransactions->whereNotIn('payment_method', ['Cash', 'Card', 'Bank Transfer', 'Mobile Money'])->sum('amount'),
+            'by_source' => $incomeTransactions->groupBy(function ($t) {
+                return self::getRevenueSourceType($t->source_type);
+            })->map->sum('amount'),
             'invoice_details' => $invoiceDetails->toArray(),
             'expense_details' => $expenseDetails->toArray(),
             'revenue_details' => $revenueDetails->toArray(),
@@ -1092,8 +1276,9 @@ class AccountingService
     {
         // Get income transactions for the period
         // CRITICAL: Exclude transactions from cancelled services
+        // NOTE: Transfers (transfer_in/transfer_out) are NOT revenue and must be excluded from revenue reports.
         $incomeTransactions = FinancialTransaction::whereBetween('transaction_date', [$startDate, $endDate])
-            ->whereIn('transaction_type', ['income', 'transfer_in'])
+            ->whereIn('transaction_type', ['income'])
             ->where('status', 'completed')
             ->whereNotExists(function($query) {
                 $query->select(\DB::raw(1))
@@ -1119,8 +1304,9 @@ class AccountingService
             ->get();
         
         // Get expense transactions for the period
+        // NOTE: Transfers (transfer_in/transfer_out) are NOT expenses and must be excluded from expense reports.
         $expenseTransactions = FinancialTransaction::whereBetween('transaction_date', [$startDate, $endDate])
-            ->whereIn('transaction_type', ['expense', 'transfer_out'])
+            ->whereIn('transaction_type', ['expense'])
             ->get();
 
         $totalRevenue = $incomeTransactions->sum('amount');
@@ -1139,6 +1325,21 @@ class AccountingService
         
         // Hospital services FOR STATISTICS (date-specific only)
         $appointmentsForStats = \App\Models\Appointment::whereBetween('appointment_date', [$startDate, $endDate])->get();
+        // Transplant Hair services FOR STATISTICS (date-specific only)
+        $transplantAppointmentsForStats = collect();
+        $transplantServicesForStats = collect();
+        if (\Schema::hasTable('transplant_appointments')) {
+            $transplantAppointmentsForStats = \App\Models\TransplantAppointment::whereBetween('appointment_date', [$startDate, $endDate])
+                ->whereNotIn('payment_status', ['Free', 'Cancelled'])
+                ->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                ->get();
+        }
+        if (\Schema::hasTable('transplant_service_records')) {
+            $transplantServicesForStats = \App\Models\TransplantServiceRecord::whereBetween('created_at', [$startDate, $endDate])
+                ->whereNull('deleted_at')
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->get();
+        }
         // CRITICAL: Exclude cancelled lab requests from statistics
         $labRequestsForStats = \App\Models\LabRequest::whereBetween('created_at', [$startDate, $endDate])
             ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
@@ -1198,6 +1399,31 @@ class AccountingService
             })
             ->with('patient', 'doctor', 'financialAccount')
             ->get();
+
+        // Transplant Hair - appointments/services (within period)
+        $transplantAppointments = collect();
+        $transplantServiceRecords = collect();
+        if (\Schema::hasTable('transplant_appointments')) {
+            $transplantAppointments = \App\Models\TransplantAppointment::whereBetween('appointment_date', [$startDate, $endDate])
+                ->whereNotIn('payment_status', ['Free', 'Cancelled'])
+                ->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                ->where(function($q) {
+                    $q->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                      ->orWhere(function($subQ) {
+                          $subQ->where('status', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                               ->whereNotIn('payment_status', ['Unpaid', 'Partial']);
+                      });
+                })
+                ->with('patient', 'financialAccount')
+                ->get();
+        }
+        if (\Schema::hasTable('transplant_service_records')) {
+            $transplantServiceRecords = \App\Models\TransplantServiceRecord::whereBetween('created_at', [$startDate, $endDate])
+                ->whereNull('deleted_at')
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->with('patient', 'financialAccount')
+                ->get();
+        }
         
         // Include ALL lab requests with total_amount > 0 (for financial reporting)
         // This ensures unpaid/partially paid requests are included regardless of approval status
@@ -1380,6 +1606,46 @@ class AccountingService
                 'id' => $appointment->id,
             ]);
         }
+
+        // Add transplant appointments for stats
+        foreach ($transplantAppointmentsForStats as $tx) {
+            // CRITICAL: Cancelled/Free transplant appointments should never appear in accounting report statistics
+            if (in_array(($tx->payment_status ?? ''), ['Free', 'Cancelled'], true) || ($tx->status ?? null) === \App\Models\TransplantAppointment::STATUS_CANCELLED) {
+                continue;
+            }
+            // Exclude cancelled unpaid/partial (no receivable)
+            if (($tx->status ?? null) === \App\Models\TransplantAppointment::STATUS_CANCELLED && in_array(($tx->payment_status ?? 'Unpaid'), ['Unpaid', 'Partial'], true)) {
+                continue;
+            }
+            $totalAmount = max(0, floatval($tx->consultation_fee ?? 0) - floatval($tx->discount ?? 0));
+            if ($totalAmount <= 0) {
+                continue;
+            }
+            $status = 'Unpaid';
+            if (($tx->payment_status ?? '') === 'Paid') $status = 'Paid';
+            elseif (($tx->payment_status ?? '') === 'Partial') $status = 'Partially Paid';
+
+            $allInvoicesForStats->push([
+                'type' => 'Appointment for Transplant Hair',
+                'status' => $status,
+                'id' => $tx->id,
+            ]);
+        }
+
+        // Add transplant services for stats
+        foreach ($transplantServicesForStats as $rec) {
+            $totalAmount = floatval($rec->total_amount ?? 0);
+            if ($totalAmount <= 0) continue;
+            $status = 'Unpaid';
+            if (($rec->payment_status ?? '') === 'Paid') $status = 'Paid';
+            elseif (($rec->payment_status ?? '') === 'Partial') $status = 'Partially Paid';
+
+            $allInvoicesForStats->push([
+                'type' => 'Services for Transplant Hair',
+                'status' => $status,
+                'id' => $rec->id,
+            ]);
+        }
         
         // Add lab requests for stats
         foreach ($labRequestsForStats as $labRequest) {
@@ -1500,7 +1766,9 @@ class AccountingService
                 return $transaction->transaction_date->format('Y-m-d');
             })->map->sum('amount'),
             'by_method' => $incomeTransactions->groupBy('payment_method')->map->sum('amount'),
-            'by_source' => $incomeTransactions->groupBy('source_type')->map->sum('amount'),
+            'by_source' => $incomeTransactions->groupBy(function ($t) {
+                return self::getRevenueSourceType($t->source_type);
+            })->map->sum('amount'),
             'by_status' => [
                 'paid' => $allInvoicesForStats->where('status', 'Paid')->count(),
                 'unpaid' => $allInvoicesForStats->where('status', 'Unpaid')->count(),
@@ -1621,6 +1889,77 @@ class AccountingService
                     'remaining_balance' => $remainingBalance,
                     'status' => $status,
                     'id' => $appointment->id,
+                ]);
+            }
+        }
+
+        // Add transplant appointments with details (only unpaid or partially paid)
+        foreach ($transplantAppointments as $tx) {
+            $paymentStatus = $tx->payment_status ?? 'Unpaid';
+            // CRITICAL: Cancelled/Free transplant appointments should never appear in accounting receivables
+            if (in_array($paymentStatus, ['Free', 'Cancelled'], true) || ($tx->status ?? null) === \App\Models\TransplantAppointment::STATUS_CANCELLED) {
+                continue;
+            }
+
+            // Skip cancelled unpaid/partial (no receivable)
+            if (($tx->status ?? null) === \App\Models\TransplantAppointment::STATUS_CANCELLED &&
+                in_array($paymentStatus, ['Unpaid', 'Partial'], true)) {
+                continue;
+            }
+
+            $fee = floatval($tx->consultation_fee ?? 0);
+            $discount = floatval($tx->discount ?? 0);
+            $totalAmount = max(0, $fee - $discount);
+            $amountPaid = floatval($tx->amount_paid ?? 0);
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+
+            if ($totalAmount <= 0) continue;
+
+            if ($paymentStatus === 'Paid') $status = 'Paid';
+            elseif ($paymentStatus === 'Partial') $status = 'Partially Paid';
+            elseif ($remainingBalance > 0.01 && $amountPaid > 0) $status = 'Partially Paid';
+            else $status = 'Unpaid';
+
+            if (in_array($status, ['Unpaid', 'Partially Paid'], true)) {
+                $invoiceDetails->push([
+                    'type' => 'Appointment for Transplant Hair',
+                    'invoice_number' => 'TAP-' . $tx->id,
+                    'invoice_date' => $tx->appointment_date ? $tx->appointment_date->format('Y-m-d') : ($tx->created_at ? $tx->created_at->format('Y-m-d') : now()->format('Y-m-d')),
+                    'customer' => $tx->patient ? ($tx->patient->first_name . ' ' . $tx->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $tx->id,
+                ]);
+            }
+        }
+
+        // Add transplant services with details (only unpaid or partially paid)
+        foreach ($transplantServiceRecords as $rec) {
+            $totalAmount = floatval($rec->total_amount ?? 0);
+            if ($totalAmount <= 0) continue;
+
+            $amountPaid = floatval($rec->amount_paid ?? 0);
+            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            $paymentStatus = $rec->payment_status ?? 'Unpaid';
+
+            if ($paymentStatus === 'Paid') $status = 'Paid';
+            elseif ($paymentStatus === 'Partial') $status = 'Partially Paid';
+            elseif ($remainingBalance > 0.01 && $amountPaid > 0) $status = 'Partially Paid';
+            else $status = 'Unpaid';
+
+            if (in_array($status, ['Unpaid', 'Partially Paid'], true)) {
+                $invoiceDetails->push([
+                    'type' => 'Services for Transplant Hair',
+                    'invoice_number' => 'TSR-' . $rec->id,
+                    'invoice_date' => $rec->created_at ? $rec->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                    'customer' => $rec->patient ? ($rec->patient->first_name . ' ' . $rec->patient->last_name) : 'N/A',
+                    'total_amount' => $totalAmount,
+                    'amount_paid' => $amountPaid,
+                    'remaining_balance' => $remainingBalance,
+                    'status' => $status,
+                    'id' => $rec->id,
                 ]);
             }
         }
@@ -2361,6 +2700,8 @@ class AccountingService
             'App\\Models\\PharmacySale' => 'Pharmacy Sale',
             'App\\Models\\PharmacyInvoice' => 'Pharmacy Invoice',
             'App\\Models\\Appointment' => 'Appointment',
+            'App\\Models\\TransplantAppointment' => 'Appointment for Transplant Hair',
+            'App\\Models\\TransplantServiceRecord' => 'Services for Transplant Hair',
             'App\\Models\\LabRequest' => 'Lab Service',
             'App\\Models\\RadiologyRequest' => 'Radiology Service',
             'App\\Models\\Surgery' => 'Surgery',

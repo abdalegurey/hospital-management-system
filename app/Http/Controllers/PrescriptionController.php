@@ -8,6 +8,7 @@ use App\Models\Doctor;
 use App\Models\Medicine;
 use App\Events\PrescriptionCreated;
 use App\Services\InvoiceService;
+use App\Services\DoctorProfileService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -18,8 +19,18 @@ class PrescriptionController extends Controller
     public function __construct(InvoiceService $invoiceService)
     {
         $this->invoiceService = $invoiceService;
-        // Doctors can create/edit/delete their own prescriptions
-        $this->middleware('can:is_doctor')->only(['create', 'store']);
+        // Doctors + transplant hair doctors can create prescriptions
+        $this->middleware(function ($request, $next) {
+            $role = auth()->user()->role ?? '';
+            if (!in_array($role, ['Doctor', 'transplant_hear_doctor'], true)) {
+                abort(403, 'Unauthorized.');
+            }
+            // Ensure transplant doctors have a linked Doctor profile (required by prescriptions.doctor_id FK)
+            if ($role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+            }
+            return $next($request);
+        })->only(['create', 'store']);
         // Doctors, Pharmacists, and Admin can view prescriptions
         // Edit and delete are controlled by PrescriptionPolicy
         // Pharmacists can mark dispensed
@@ -32,7 +43,7 @@ class PrescriptionController extends Controller
     public function index(Request $request)
     {
         // Allow doctors, pharmacists, and admin to view prescriptions
-        if (!in_array(Auth::user()->role, ['Admin', 'Doctor', 'Pharmacist'])) {
+        if (!in_array(Auth::user()->role, ['Admin', 'Doctor', 'Pharmacist', 'transplant_hear_doctor'], true)) {
             abort(403, 'Unauthorized access to prescriptions.');
         }
 
@@ -42,6 +53,17 @@ class PrescriptionController extends Controller
             ->with(['patient', 'doctor'])
             ->orderBy('created_at', 'desc')
             ->paginate(10);
+
+        // Transplant hair doctor can only view their own prescriptions (by doctor_id)
+        if (Auth::user()->role === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(Auth::user());
+            $doctorId = optional(Auth::user()->doctor)->id;
+            $prescriptions = Prescription::search($filters, ['diagnosis', 'notes'])
+                ->where('doctor_id', $doctorId ?: 0)
+                ->with(['patient', 'doctor'])
+                ->orderBy('created_at', 'desc')
+                ->paginate(10);
+        }
 
         $statusOptions = Prescription::getStatusOptions();
 
@@ -53,20 +75,32 @@ class PrescriptionController extends Controller
      */
     public function create(Request $request)
     {
+        if (Auth::user()->role === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(Auth::user());
+        }
         $patients = Patient::orderBy('first_name')->get();
         $doctors = Doctor::orderBy('first_name')->get();
         $medicines = Medicine::orderBy('name')->get();
         $typeOfMedicines = \App\Models\TypeOfMedicine::active()->orderBy('type_name')->get();
 
+        $transplantAppointments = collect();
+        if (Auth::user()->role === 'transplant_hear_doctor') {
+            $transplantAppointments = \App\Models\TransplantAppointment::with(['patient'])
+                ->where('transplant_doctor_id', Auth::id())
+                ->orderBy('appointment_date', 'desc')
+                ->get();
+        }
+
         $prefill = [
             'appointment_id' => $request->get('appointment_id'),
+            'transplant_appointment_id' => $request->get('transplant_appointment_id'),
             'patient_id' => $request->get('patient_id'),
             'doctor_id' => $request->get('doctor_id'),
             'returned_lab_result_id' => $request->get('returned_lab_result_id'),
             'returned_radiology_result_id' => $request->get('returned_radiology_result_id'), // For prescriptions from radiology results
         ];
 
-        return view('prescriptions.create', compact('patients', 'doctors', 'medicines', 'typeOfMedicines', 'prefill'));
+        return view('prescriptions.create', compact('patients', 'doctors', 'medicines', 'typeOfMedicines', 'prefill', 'transplantAppointments'));
     }
 
     /**
@@ -74,8 +108,12 @@ class PrescriptionController extends Controller
      */
     public function store(Request $request)
     {
+        if (Auth::user()->role === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(Auth::user());
+        }
         $validated = $request->validate([
             'appointment_id' => 'nullable|exists:appointments,id',
+            'transplant_appointment_id' => 'nullable|exists:transplant_appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'doctor_id' => 'required|exists:doctors,id',
             'returned_lab_result_id' => 'nullable|exists:lab_requests,id',
@@ -92,6 +130,30 @@ class PrescriptionController extends Controller
             'follow_up_days' => 'nullable|integer|min:1|max:365',
             'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
+
+        // If transplant appointment selected, ensure it belongs to this transplant doctor and sync patient_id
+        if (!empty($validated['transplant_appointment_id'])) {
+            $txAppt = \App\Models\TransplantAppointment::find($validated['transplant_appointment_id']);
+            if (!$txAppt) {
+                return back()->withErrors(['transplant_appointment_id' => 'Selected transplant appointment not found.'])->withInput();
+            }
+            if ((Auth::user()->role ?? '') === 'transplant_hear_doctor' && (int)$txAppt->transplant_doctor_id !== (int)Auth::id()) {
+                abort(403, 'You can only use your own transplant appointments.');
+            }
+            $validated['patient_id'] = (int)$txAppt->patient_id;
+            // Avoid mixing normal + transplant appointments
+            $validated['appointment_id'] = null;
+        }
+
+        // Ensure normal appointment (if provided) belongs to the selected patient
+        if (!empty($validated['appointment_id'])) {
+            $appointment = \App\Models\Appointment::find($validated['appointment_id']);
+            if ($appointment && (int)$appointment->patient_id !== (int)$validated['patient_id']) {
+                return back()
+                    ->withErrors(['appointment_id' => 'Selected appointment does not belong to the selected patient.'])
+                    ->withInput();
+            }
+        }
 
         // Store medicines as JSON array with type_of_medicine_id
         $medicinesData = array_map(function($medicine) {
@@ -119,6 +181,7 @@ class PrescriptionController extends Controller
 
         $prescription = Prescription::create([
             'appointment_id' => $validated['appointment_id'] ?? null,
+            'transplant_appointment_id' => $validated['transplant_appointment_id'] ?? null,
             'patient_id' => $validated['patient_id'],
             'doctor_id' => $validated['doctor_id'],
             'returned_lab_result_id' => $validated['returned_lab_result_id'] ?? null,
@@ -173,8 +236,20 @@ class PrescriptionController extends Controller
     public function show(Prescription $prescription)
     {
         // Allow doctors, pharmacists, and admin to view prescriptions
-        if (!in_array(Auth::user()->role, ['Admin', 'Doctor', 'Pharmacist'])) {
+        if (!in_array(Auth::user()->role, ['Admin', 'Doctor', 'Pharmacist', 'transplant_hear_doctor'], true)) {
             abort(403, 'Unauthorized access to prescription details.');
+        }
+
+        // Ownership check for doctor roles
+        if (in_array(Auth::user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            // Ensure transplant doctor has Doctor profile
+            if (Auth::user()->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile(Auth::user());
+            }
+            $myDoctorId = optional(Auth::user()->doctor)->id;
+            if ($prescription->doctor_id && $myDoctorId && (int)$prescription->doctor_id !== (int)$myDoctorId) {
+                abort(403, 'You can only view your own prescriptions.');
+            }
         }
 
         $prescription->load(['patient', 'doctor', 'medicines']);
@@ -186,14 +261,32 @@ class PrescriptionController extends Controller
      */
     public function edit(Prescription $prescription)
     {
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(\App\Services\DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
         // Use policy authorization
         $this->authorize('update', $prescription);
 
         $prescription->load(['patient', 'doctor', 'followUp']);
         $patients = Patient::orderBy('first_name')->get();
         $typeOfMedicines = \App\Models\TypeOfMedicine::active()->orderBy('type_name')->get();
+        $appointments = \App\Models\Appointment::with(['doctor'])
+            ->where('patient_id', $prescription->patient_id)
+            ->orderBy('appointment_date', 'desc')
+            ->get();
 
-        return view('prescriptions.edit', compact('prescription', 'patients', 'typeOfMedicines'));
+        $transplantAppointments = collect();
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            $transplantAppointments = \App\Models\TransplantAppointment::with(['patient'])
+                ->where('transplant_doctor_id', auth()->id())
+                ->where('patient_id', $prescription->patient_id)
+                ->orderBy('appointment_date', 'desc')
+                ->get();
+        }
+
+        return view('prescriptions.edit', compact('prescription', 'patients', 'typeOfMedicines', 'appointments', 'transplantAppointments'));
     }
 
     /**
@@ -201,10 +294,17 @@ class PrescriptionController extends Controller
      */
     public function update(Request $request, Prescription $prescription)
     {
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(\App\Services\DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
         // Use policy authorization
         $this->authorize('update', $prescription);
 
         $validated = $request->validate([
+            'appointment_id' => 'nullable|exists:appointments,id',
+            'transplant_appointment_id' => 'nullable|exists:transplant_appointments,id',
             'patient_id' => 'required|exists:patients,id',
             'diagnosis' => 'required|string|max:500',
             'notes' => 'nullable|string',
@@ -218,6 +318,30 @@ class PrescriptionController extends Controller
             'follow_up_days' => 'nullable|integer|min:1|max:365',
             'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
+
+        // If transplant appointment selected, ensure it belongs to this transplant doctor and sync patient_id
+        if (!empty($validated['transplant_appointment_id'])) {
+            $txAppt = \App\Models\TransplantAppointment::find($validated['transplant_appointment_id']);
+            if (!$txAppt) {
+                return back()->withErrors(['transplant_appointment_id' => 'Selected transplant appointment not found.'])->withInput();
+            }
+            if ((auth()->user()->role ?? '') === 'transplant_hear_doctor' && (int)$txAppt->transplant_doctor_id !== (int)auth()->id()) {
+                abort(403, 'You can only use your own transplant appointments.');
+            }
+            $validated['patient_id'] = (int)$txAppt->patient_id;
+            // Avoid mixing normal + transplant appointments
+            $validated['appointment_id'] = null;
+        }
+
+        // Ensure appointment (if provided) belongs to the selected patient
+        if (!empty($validated['appointment_id'])) {
+            $appointment = \App\Models\Appointment::find($validated['appointment_id']);
+            if ($appointment && (int)$appointment->patient_id !== (int)$validated['patient_id']) {
+                return back()
+                    ->withErrors(['appointment_id' => 'Selected appointment does not belong to the selected patient.'])
+                    ->withInput();
+            }
+        }
 
         // Store medicines as JSON array with type_of_medicine_id
         $medicinesData = array_map(function($medicine) {
@@ -234,6 +358,8 @@ class PrescriptionController extends Controller
         }, $validated['medicines']);
 
         $prescription->update([
+            'appointment_id' => $validated['appointment_id'] ?? null,
+            'transplant_appointment_id' => $validated['transplant_appointment_id'] ?? null,
             'patient_id' => $validated['patient_id'],
             'diagnosis' => $validated['diagnosis'],
             'medicines_data' => $medicinesData,
@@ -241,7 +367,7 @@ class PrescriptionController extends Controller
         ]);
 
         // Handle follow-up update/create
-        if (auth()->user()->role === 'Doctor') {
+        if (in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
             $followUpService = app(\App\Services\FollowUpService::class);
             
             if ($validated['follow_up_days'] ?? null) {
@@ -276,7 +402,7 @@ class PrescriptionController extends Controller
         event(new \App\Events\PrescriptionUpdated($prescription));
 
         $message = 'Prescription updated successfully! The pharmacist will see the changes.';
-        if (($validated['follow_up_days'] ?? null) && auth()->user()->role === 'Doctor') {
+        if (($validated['follow_up_days'] ?? null) && in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
             $followUpDate = $prescription->created_at->copy()->addDays($validated['follow_up_days'])->format('M d, Y');
             $message .= " Follow-up set for {$followUpDate}.";
         }
@@ -340,6 +466,11 @@ class PrescriptionController extends Controller
      */
     public function destroy(Prescription $prescription)
     {
+        // Ensure transplant hair doctors have a linked Doctor profile before policy checks
+        if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
+            app(\App\Services\DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+        }
+
         // Use policy authorization
         $this->authorize('delete', $prescription);
 
@@ -358,6 +489,23 @@ class PrescriptionController extends Controller
      */
     public function generatePDF(Prescription $prescription)
     {
+        $user = auth()->user();
+
+        // Access control:
+        // - Admin/Pharmacist can view any prescription PDF
+        // - Doctor/transplant hair doctor can only view their own prescription PDFs
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if ($user->role === 'transplant_hear_doctor') {
+                app(\App\Services\DoctorProfileService::class)->ensureDoctorProfile($user);
+            }
+            $myDoctorId = optional($user->doctor)->id;
+            if (!$myDoctorId || (int)$prescription->doctor_id !== (int)$myDoctorId) {
+                abort(403, 'Unauthorized access. You can only view your own prescriptions.');
+            }
+        } elseif (!in_array($user->role, ['Admin', 'Pharmacist'], true)) {
+            abort(403, 'Unauthorized access to prescription PDF.');
+        }
+
         $prescription->load(['patient', 'doctor', 'completedBy', 'appointment.doctor']);
         
         $pdf = \PDF::loadView('prescriptions.pdf', compact('prescription'))

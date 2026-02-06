@@ -136,6 +136,14 @@
                 <div class="stat-value">₹{{ number_format($dailyPatientRevenue, 2) }}</div>
             </div>
             <div class="stat-row">
+                <div class="stat-label">Transplant Appointments:</div>
+                <div class="stat-value">₹{{ number_format($dailyTransplantAppointmentRevenue ?? 0, 2) }}</div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-label">Transplant Services:</div>
+                <div class="stat-value">₹{{ number_format($dailyTransplantServiceRevenue ?? 0, 2) }}</div>
+            </div>
+            <div class="stat-row">
                 <div class="stat-label">Lab Payments:</div>
                 <div class="stat-value green">₹{{ number_format($dailyLabRevenue, 2) }}</div>
             </div>
@@ -167,6 +175,14 @@
             <div class="stat-row">
                 <div class="stat-label">Appointments:</div>
                 <div class="stat-value">₹{{ number_format($monthlyPatientRevenue, 2) }}</div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-label">Transplant Appointments:</div>
+                <div class="stat-value">₹{{ number_format($monthlyTransplantAppointmentRevenue ?? 0, 2) }}</div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-label">Transplant Services:</div>
+                <div class="stat-value">₹{{ number_format($monthlyTransplantServiceRevenue ?? 0, 2) }}</div>
             </div>
             <div class="stat-row">
                 <div class="stat-label">Lab Payments:</div>
@@ -202,6 +218,14 @@
                 <div class="stat-value">₹{{ number_format($yearlyPatientRevenue, 2) }}</div>
             </div>
             <div class="stat-row">
+                <div class="stat-label">Transplant Appointments:</div>
+                <div class="stat-value">₹{{ number_format($yearlyTransplantAppointmentRevenue ?? 0, 2) }}</div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-label">Transplant Services:</div>
+                <div class="stat-value">₹{{ number_format($yearlyTransplantServiceRevenue ?? 0, 2) }}</div>
+            </div>
+            <div class="stat-row">
                 <div class="stat-label">Lab Payments:</div>
                 <div class="stat-value green">₹{{ number_format($yearlyLabRevenue, 2) }}</div>
             </div>
@@ -233,15 +257,23 @@
         <h2 style="font-size: 16px; margin-bottom: 10px; color: #1f2937;">Period Revenue Summary: {{ $periodLabel }}</h2>
         <div style="display: table; width: 100%;">
             <div style="display: table-row;">
-                <div style="display: table-cell; width: 20%; padding: 5px;">
+                <div style="display: table-cell; width: 14%; padding: 5px;">
                     <strong>Appointments:</strong><br>
                     <span style="color: #059669; font-size: 14px;">₹{{ number_format($periodPatientRevenue, 2) }}</span>
                 </div>
-                <div style="display: table-cell; width: 20%; padding: 5px;">
+                <div style="display: table-cell; width: 14%; padding: 5px;">
+                    <strong>TX Appointments:</strong><br>
+                    <span style="color: #4f46e5; font-size: 14px;">₹{{ number_format($periodTransplantAppointmentRevenue ?? 0, 2) }}</span>
+                </div>
+                <div style="display: table-cell; width: 14%; padding: 5px;">
+                    <strong>TX Services:</strong><br>
+                    <span style="color: #0d9488; font-size: 14px;">₹{{ number_format($periodTransplantServiceRevenue ?? 0, 2) }}</span>
+                </div>
+                <div style="display: table-cell; width: 14%; padding: 5px;">
                     <strong>Lab Payments:</strong><br>
                     <span style="color: #059669; font-size: 14px;">₹{{ number_format($periodLabRevenue, 2) }}</span>
                 </div>
-                <div style="display: table-cell; width: 16%; padding: 5px;">
+                <div style="display: table-cell; width: 14%; padding: 5px;">
                     <strong>Surgery Payments:</strong><br>
                     <span style="color: #059669; font-size: 14px;">₹{{ number_format($periodSurgeryRevenue, 2) }}</span>
                 </div>
@@ -293,6 +325,78 @@
             <tr>
                 <td colspan="4" class="text-right"><strong>Total:</strong></td>
                 <td class="text-right"><strong>₹{{ number_format($periodPatientRevenue, 2) }}</strong></td>
+            </tr>
+        </tfoot>
+    </table>
+    @endif
+
+    <!-- Transplant Appointment Transactions -->
+    @if(isset($transplantAppointmentTransactions) && count($transplantAppointmentTransactions) > 0)
+    <h2 style="font-size: 14px; margin: 20px 0 10px 0; color: #1f2937;">Transplant Appointment Transactions ({{ count($transplantAppointmentTransactions) }})</h2>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Patient</th>
+                <th>Doctor</th>
+                <th>Status</th>
+                <th class="text-right">Fee</th>
+                <th class="text-right">Paid</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($transplantAppointmentTransactions as $tx)
+            <tr>
+                <td>{{ optional($tx->appointment_date)->format('M d, Y H:i') ?? 'N/A' }}</td>
+                <td>{{ $tx->patient->first_name ?? '' }} {{ $tx->patient->last_name ?? '' }}</td>
+                <td>{{ $tx->transplantDoctor->name ?? 'N/A' }}</td>
+                <td>{{ ucfirst($tx->payment_status ?? 'Unpaid') }}</td>
+                <td class="text-right" style="color: #4f46e5;">₹{{ number_format($tx->consultation_fee ?? 0, 2) }}</td>
+                <td class="text-right" style="color: #059669;">₹{{ number_format($tx->amount_paid ?? 0, 2) }}</td>
+            </tr>
+            @endforeach
+        </tbody>
+        <tfoot>
+            <tr>
+                <td colspan="4" class="text-right"><strong>Total:</strong></td>
+                <td class="text-right"><strong>₹{{ number_format($periodTransplantAppointmentRevenue ?? 0, 2) }}</strong></td>
+                <td></td>
+            </tr>
+        </tfoot>
+    </table>
+    @endif
+
+    <!-- Transplant Service Transactions -->
+    @if(isset($transplantServiceTransactions) && count($transplantServiceTransactions) > 0)
+    <h2 style="font-size: 14px; margin: 20px 0 10px 0; color: #1f2937;">Transplant Service Transactions ({{ count($transplantServiceTransactions) }})</h2>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Patient</th>
+                <th>Doctor</th>
+                <th>Status</th>
+                <th class="text-right">Total</th>
+                <th class="text-right">Paid</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($transplantServiceTransactions as $tx)
+            <tr>
+                <td>{{ optional($tx->created_at)->format('M d, Y H:i') ?? 'N/A' }}</td>
+                <td>{{ $tx->patient->first_name ?? '' }} {{ $tx->patient->last_name ?? '' }}</td>
+                <td>{{ $tx->transplantDoctor->name ?? 'N/A' }}</td>
+                <td>{{ ucfirst($tx->payment_status ?? 'Unpaid') }}</td>
+                <td class="text-right" style="color: #0d9488;">₹{{ number_format($tx->total_amount ?? 0, 2) }}</td>
+                <td class="text-right" style="color: #059669;">₹{{ number_format($tx->amount_paid ?? 0, 2) }}</td>
+            </tr>
+            @endforeach
+        </tbody>
+        <tfoot>
+            <tr>
+                <td colspan="4" class="text-right"><strong>Total:</strong></td>
+                <td class="text-right"><strong>₹{{ number_format($periodTransplantServiceRevenue ?? 0, 2) }}</strong></td>
+                <td></td>
             </tr>
         </tfoot>
     </table>
@@ -433,6 +537,8 @@
             <tr>
                 <th>Month</th>
                 <th class="text-right">Appointments</th>
+                <th class="text-right">TX Appointments</th>
+                <th class="text-right">TX Services</th>
                 <th class="text-right">Lab Payments</th>
                 <th class="text-right">Surgery Payments</th>
                 <th class="text-right">Radiology Payments</th>
@@ -446,6 +552,8 @@
             <tr>
                 <td>{{ $month['month'] }}</td>
                 <td class="text-right">₹{{ number_format($month['patient_revenue'], 2) }}</td>
+                <td class="text-right" style="color: #4f46e5;">₹{{ number_format($month['transplant_appointment_revenue'] ?? 0, 2) }}</td>
+                <td class="text-right" style="color: #0d9488;">₹{{ number_format($month['transplant_service_revenue'] ?? 0, 2) }}</td>
                 <td class="text-right green">₹{{ number_format($month['lab_revenue'], 2) }}</td>
                 <td class="text-right purple">₹{{ number_format($month['surgery_revenue'], 2) }}</td>
                 <td class="text-right" style="color: #0d9488;">₹{{ number_format($month['radiology_revenue'], 2) }}</td>
@@ -459,6 +567,8 @@
             <tr>
                 <td><strong>Grand Total</strong></td>
                 <td class="text-right"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('patient_revenue'), 2) }}</strong></td>
+                <td class="text-right" style="color: #4f46e5;"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('transplant_appointment_revenue'), 2) }}</strong></td>
+                <td class="text-right" style="color: #0d9488;"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('transplant_service_revenue'), 2) }}</strong></td>
                 <td class="text-right green"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('lab_revenue'), 2) }}</strong></td>
                 <td class="text-right purple"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('surgery_revenue'), 2) }}</strong></td>
                 <td class="text-right" style="color: #0d9488;"><strong>₹{{ number_format(collect($monthlyBreakdown)->sum('radiology_revenue'), 2) }}</strong></td>

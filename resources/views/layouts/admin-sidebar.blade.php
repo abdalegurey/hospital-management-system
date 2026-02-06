@@ -395,6 +395,15 @@
           </a>
         </li>
 
+        <!-- Appointments For Transplant -->
+        <li class="relative" data-menu-text="Appointments For Transplant">
+          <a href="{{ route('transplant-appointments.index') }}"
+             class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('transplant-appointments.*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-user-md text-xl mr-4"></i>
+            <span>Appointments For Transplant</span>
+          </a>
+        </li>
+
         <!-- Lab Test Payments -->
         <li class="relative">
           <a href="{{ route('lab-tests.payments') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -416,6 +425,14 @@
           <a href="{{ route('radiology.payments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-x-ray text-xl mr-4"></i>
             <span>Radiology Payments</span>
+          </a>
+        </li>
+
+        <!-- Transplant Services Payments -->
+        <li class="relative">
+          <a href="{{ route('transplant-service-records.index', ['payment_status' => 'Unpaid,Partial']) }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+            <i class="fas fa-procedures text-xl mr-4"></i>
+            <span>Transplant Services Payments</span>
           </a>
         </li>
 
