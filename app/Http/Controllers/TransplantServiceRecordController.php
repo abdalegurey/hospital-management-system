@@ -373,9 +373,15 @@ class TransplantServiceRecordController extends Controller
      */
     public function edit(TransplantServiceRecord $transplantServiceRecord)
     {
-        $role = strtolower(trim(Auth::user()->role ?? ''));
-        if (!in_array($role, ['receptionist', 'admin'], true)) {
-            abort(403, 'Only Receptionist and Admin can edit service records.');
+        $user = Auth::user();
+        $role = strtolower(trim($user->role ?? ''));
+        if (!in_array($role, ['receptionist', 'admin', 'transplant_hear_doctor'], true)) {
+            abort(403, 'Unauthorized.');
+        }
+        
+        // Transplant doctors can only edit their own records
+        if ($role === 'transplant_hear_doctor' && (int)$transplantServiceRecord->transplant_doctor_id !== (int)$user->id) {
+            abort(403, 'You can only edit your own service records.');
         }
 
         $transplantServiceRecord->load(['patient', 'transplantDoctor', 'services', 'financialAccount', 'transplantAppointment']);
@@ -395,21 +401,32 @@ class TransplantServiceRecordController extends Controller
      */
     public function update(Request $request, TransplantServiceRecord $transplantServiceRecord)
     {
-        $role = strtolower(trim(Auth::user()->role ?? ''));
-        if (!in_array($role, ['receptionist', 'admin'], true)) {
-            abort(403, 'Only Receptionist and Admin can edit service records.');
+        $user = Auth::user();
+        $role = strtolower(trim($user->role ?? ''));
+        if (!in_array($role, ['receptionist', 'admin', 'transplant_hear_doctor'], true)) {
+            abort(403, 'Unauthorized.');
+        }
+        
+        // Transplant doctors can only edit their own records
+        if ($role === 'transplant_hear_doctor' && (int)$transplantServiceRecord->transplant_doctor_id !== (int)$user->id) {
+            abort(403, 'You can only edit your own service records.');
         }
 
         $paymentStatus = strtolower(trim($transplantServiceRecord->payment_status ?? 'unpaid'));
         $canEditServices = in_array($paymentStatus, ['unpaid', 'cancelled'], true);
         $oldPaid = (float) ($transplantServiceRecord->amount_paid ?? 0);
+        $isTransplantDoctor = ($role === 'transplant_hear_doctor');
 
         $validationRules = [
-            'discount' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string|max:2000',
-            'financial_account_id' => 'nullable|exists:financial_accounts,id',
             'payment_status' => 'nullable|in:Unpaid,Cancelled',
         ];
+        
+        // Only allow discount and financial_account_id for Receptionist/Admin
+        if (!$isTransplantDoctor) {
+            $validationRules['discount'] = 'nullable|numeric|min:0';
+            $validationRules['financial_account_id'] = 'nullable|exists:financial_accounts,id';
+        }
 
         // Only require services if they can be edited AND are being submitted
         if ($canEditServices) {
@@ -433,10 +450,16 @@ class TransplantServiceRecordController extends Controller
             $subtotal = $serviceModels->sum('price');
         }
         $oldDiscount = (float) ($transplantServiceRecord->discount ?? 0);
-        $newDiscount = array_key_exists('discount', $validated) ? (float)($validated['discount'] ?? 0) : $oldDiscount;
-        $newDiscount = max(0.0, $newDiscount);
+        // Transplant doctors cannot modify discount - keep existing value
+        if ($isTransplantDoctor) {
+            $newDiscount = $oldDiscount;
+        } else {
+            $newDiscount = array_key_exists('discount', $validated) ? (float)($validated['discount'] ?? 0) : $oldDiscount;
+            $newDiscount = max(0.0, $newDiscount);
+        }
 
-        if ($newDiscount > $subtotal + 0.01) {
+        // Only validate discount for non-transplant doctors
+        if (!$isTransplantDoctor && $newDiscount > $subtotal + 0.01) {
             return back()->with('error', 'Discount cannot be greater than the subtotal.')->withInput();
         }
 
@@ -453,10 +476,15 @@ class TransplantServiceRecordController extends Controller
         }
 
         $oldAccountId = (int) ($transplantServiceRecord->financial_account_id ?? 0);
-        $newAccountId = (int) (($validated['financial_account_id'] ?? $oldAccountId) ?: 0);
+        // Transplant doctors cannot modify financial account - keep existing value
+        if ($isTransplantDoctor) {
+            $newAccountId = $oldAccountId;
+        } else {
+            $newAccountId = (int) (($validated['financial_account_id'] ?? $oldAccountId) ?: 0);
+        }
 
-        // If there is already money collected, we must have an account selected.
-        if ($oldPaid > 0.01 && $newAccountId <= 0) {
+        // If there is already money collected, we must have an account selected (only for non-transplant doctors).
+        if (!$isTransplantDoctor && $oldPaid > 0.01 && $newAccountId <= 0) {
             return back()->withErrors(['financial_account_id' => 'Financial account is required because this record already has payment collected.'])->withInput();
         }
 

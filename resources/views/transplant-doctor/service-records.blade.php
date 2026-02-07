@@ -53,6 +53,7 @@
                                     {{ optional($record->created_at)->format('M d, Y') ?? '-' }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
+                                    <div class="flex justify-end gap-2">
                                     @if(\Illuminate\Support\Facades\Route::has('transplant-service-records.show'))
                                         <a href="{{ route('transplant-service-records.show', $record) }}"
                                            class="px-3 py-1.5 border border-gray-300 rounded-lg hover:bg-gray-50">
@@ -61,6 +62,19 @@
                                     @else
                                         <span class="text-xs text-gray-500">—</span>
                                     @endif
+                                    @if(\Illuminate\Support\Facades\Route::has('transplant-service-records.edit'))
+                                        @php
+                                            $paymentStatus = strtolower(trim($record->payment_status ?? 'unpaid'));
+                                            $canEdit = in_array($paymentStatus, ['unpaid', 'cancelled'], true);
+                                        @endphp
+                                        @if($canEdit)
+                                            <a href="{{ route('transplant-service-records.edit', $record) }}"
+                                               class="px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                                Edit
+                                            </a>
+                                        @endif
+                                    @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty

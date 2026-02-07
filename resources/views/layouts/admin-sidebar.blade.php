@@ -247,6 +247,7 @@
           </a>
         </li>
 
+        @if(auth()->user()->role === 'Admin')
         <!-- Assets Management -->
         <li class="relative">
           <a href="{{ route('accounting.assets.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -254,6 +255,7 @@
             <span>Assets Management</span>
           </a>
         </li>
+        @endif
 
         <!-- Inventory Valuation Method -->
         <li class="relative">

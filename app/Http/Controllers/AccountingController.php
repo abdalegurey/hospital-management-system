@@ -2564,12 +2564,8 @@ class AccountingController extends Controller
             }
         }
 
-        // Include Emergency Services discounts even if not posted to Sales Discount account
-        if (\Schema::hasTable('emergency_billings')) {
-            $emergencyDiscounts = \App\Models\EmergencyBilling::whereBetween('created_at', [$startDateTime, $endDateTime])
-                ->sum('discount');
-            $salesDiscountTotal += floatval($emergencyDiscounts);
-        }
+        // NOTE: Emergency Billing discounts are already included via AccountingTransactionLine
+        // (posted through SalesDiscountAccountingService), so we don't add them directly here to avoid double-counting.
 
         // Include Transplant Appointment discounts (contra-revenue) even if not posted to Sales Discount account
         if (\Schema::hasTable('transplant_appointments')) {
@@ -2593,6 +2589,9 @@ class AccountingController extends Controller
                 ->sum('discount');
             $salesDiscountTotal += floatval($txServiceDiscounts);
         }
+
+        // NOTE: Lab Request and Radiology Request discounts are already included via AccountingTransactionLine
+        // (posted through SalesDiscountAccountingService), so we don't add them directly here to avoid double-counting.
 
         // Reverse pharmacy discounts for returned quantities
         $pharmacyReturnDiscountAdjustments = $this->getPharmacyReturnDiscountAdjustments($startDateTime, $endDateTime);
@@ -2888,9 +2887,9 @@ class AccountingController extends Controller
                 if (\Schema::hasTable('emergency_billings')) {
                     $emergencyBillings = \App\Models\EmergencyBilling::whereBetween('created_at', [$startDateTime, $endDateTime])->get();
                     foreach ($emergencyBillings as $billing) {
-                        $total = floatval($billing->total_amount ?? 0);
-                        $discount = floatval($billing->discount ?? 0);
-                        $netAmount = max(0, $total - $discount);
+                        // Emergency Billing: total_amount is already net of discount (subtotal - discount)
+                        // So we use total_amount directly, not total_amount - discount
+                        $netAmount = floatval($billing->total_amount ?? 0);
                         $paid = floatval($billing->amount_paid ?? 0);
                         $unpaid = max(0, $netAmount - $paid);
                         $paidAmount += $paid;
@@ -5880,6 +5879,62 @@ class AccountingController extends Controller
                         'description' => 'Sales Discount - Transplant Service #' . $service->id . 
                                         ($service->patient ? ' (' . $service->patient->first_name . ' ' . $service->patient->last_name . ')' : ''),
                         'reference' => 'TX-SVC-' . $service->id,
+                        'debit' => $discount,
+                        'credit' => 0,
+                        'balance' => 0,
+                        'created_by' => 'System',
+                        'journal_entry_id' => null,
+                    ]);
+                }
+            }
+        }
+        
+        // Lab Request discounts
+        if (\Schema::hasTable('lab_requests')) {
+            $labRequestDiscounts = \App\Models\LabRequest::whereDate('created_at', '<=', $asOfDateTime)
+                ->where('status', '!=', \App\Models\LabRequest::STATUS_CANCELLED)
+                ->where('discount', '>', 0)
+                ->with('patient')
+                ->get();
+            
+            foreach ($labRequestDiscounts as $labRequest) {
+                $discount = (float) ($labRequest->discount ?? 0);
+                if ($discount > 0.01) {
+                    $totalDiscount += $discount;
+                    $transactions->push([
+                        'date' => $labRequest->created_at ? $labRequest->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        'type' => 'Lab Request',
+                        'description' => 'Lab Request #' . $labRequest->id . 
+                                        ($labRequest->patient ? ' - ' . $labRequest->patient->first_name . ' ' . $labRequest->patient->last_name : '') . ' Discount',
+                        'reference' => 'REV-LABREQUEST-' . $labRequest->id,
+                        'debit' => $discount,
+                        'credit' => 0,
+                        'balance' => 0,
+                        'created_by' => 'System',
+                        'journal_entry_id' => null,
+                    ]);
+                }
+            }
+        }
+        
+        // Radiology Request discounts
+        if (\Schema::hasTable('radiology_requests')) {
+            $radiologyRequestDiscounts = \App\Models\RadiologyRequest::whereDate('created_at', '<=', $asOfDateTime)
+                ->where('status', '!=', \App\Models\RadiologyRequest::STATUS_CANCELLED)
+                ->where('discount', '>', 0)
+                ->with('patient')
+                ->get();
+            
+            foreach ($radiologyRequestDiscounts as $radiologyRequest) {
+                $discount = (float) ($radiologyRequest->discount ?? 0);
+                if ($discount > 0.01) {
+                    $totalDiscount += $discount;
+                    $transactions->push([
+                        'date' => $radiologyRequest->created_at ? $radiologyRequest->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        'type' => 'Radiology Request',
+                        'description' => 'Radiology Request #' . $radiologyRequest->id . 
+                                        ($radiologyRequest->patient ? ' - ' . $radiologyRequest->patient->first_name . ' ' . $radiologyRequest->patient->last_name : '') . ' Discount',
+                        'reference' => 'REV-RADIOLOGYREQUEST-' . $radiologyRequest->id,
                         'debit' => $discount,
                         'credit' => 0,
                         'balance' => 0,

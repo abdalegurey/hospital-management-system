@@ -15,6 +15,10 @@
         @endif
 
         @php
+            $normalizedRole = strtolower(trim(auth()->user()->role ?? ''));
+            $isTransplantDoctor = ($normalizedRole === 'transplant_hear_doctor');
+            $canSeeMoney = !$isTransplantDoctor; // Hide money from transplant doctors
+            
             $subtotal = (float)($transplantServiceRecord->subtotal ?? 0);
             $discount = (float)($transplantServiceRecord->discount ?? 0);
             $total = max(0, $subtotal - $discount);
@@ -35,7 +39,13 @@
         <div class="flex items-center justify-between mb-6">
             <div>
                 <h1 class="text-2xl font-bold text-gray-900">Edit Service Record #{{ $transplantServiceRecord->id }}</h1>
-                <p class="text-sm text-gray-500">Adjust discount, notes, and/or financial account.</p>
+                <p class="text-sm text-gray-500">
+                    @if($isTransplantDoctor)
+                        Edit services and notes.
+                    @else
+                        Adjust discount, notes, and/or financial account.
+                    @endif
+                </p>
             </div>
             <div class="flex gap-2">
                 <a href="{{ route('transplant-service-records.show', $transplantServiceRecord) }}"
@@ -60,18 +70,20 @@
                             <span class="text-gray-500">Doctor</span>
                             <span class="font-medium text-gray-900">{{ $transplantServiceRecord->transplantDoctor->name ?? '-' }}</span>
                         </div>
-                        <div class="flex justify-between">
-                            <span class="text-gray-500">Subtotal</span>
-                            <span class="font-mono">${{ number_format($subtotal, 2) }}</span>
-                        </div>
-                        <div class="flex justify-between">
-                            <span class="text-gray-500">Paid</span>
-                            <span class="font-mono text-green-700">${{ number_format($paid, 2) }}</span>
-                        </div>
-                        <div class="flex justify-between border-t pt-2">
-                            <span class="text-gray-500">Balance</span>
-                            <span class="font-mono {{ $isCancelled ? 'text-gray-700' : 'text-red-700' }}">${{ number_format($balance, 2) }}</span>
-                        </div>
+                        @if($canSeeMoney)
+                            <div class="flex justify-between">
+                                <span class="text-gray-500">Subtotal</span>
+                                <span class="font-mono">${{ number_format($subtotal, 2) }}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-500">Paid</span>
+                                <span class="font-mono text-green-700">${{ number_format($paid, 2) }}</span>
+                            </div>
+                            <div class="flex justify-between border-t pt-2">
+                                <span class="text-gray-500">Balance</span>
+                                <span class="font-mono {{ $isCancelled ? 'text-gray-700' : 'text-red-700' }}">${{ number_format($balance, 2) }}</span>
+                            </div>
+                        @endif
                         @if($isCancelled)
                             <div class="flex justify-between border-t pt-2 mt-2">
                                 <span class="text-gray-500">Status</span>
@@ -79,7 +91,7 @@
                             </div>
                         @endif
                     </div>
-                    @if($hasPayment)
+                    @if($hasPayment && $canSeeMoney)
                         <div class="mt-4 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
                             Changing the <strong>Financial Account</strong> will automatically transfer the already collected amount
                             between accounts (old → new) to keep balances correct.
@@ -147,9 +159,11 @@
                                                             Selected
                                                         </span>
                                                     </div>
-                                                    <p class="text-xs text-gray-500 mt-1">
-                                                        ${{ number_format((float)($service->price ?? 0), 2) }}
-                                                    </p>
+                                                    @if($canSeeMoney)
+                                                        <p class="text-xs text-gray-500 mt-1">
+                                                            ${{ number_format((float)($service->price ?? 0), 2) }}
+                                                        </p>
+                                                    @endif
                                                 </div>
                                             </label>
                                         @endforeach
@@ -167,7 +181,9 @@
                                     @forelse($transplantServiceRecord->services as $service)
                                         <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
                                             <span class="text-sm font-medium text-gray-900">{{ $service->service_name }}</span>
-                                            <span class="text-sm text-gray-600">${{ number_format((float)($service->pivot->price ?? $service->price ?? 0), 2) }}</span>
+                                            @if($canSeeMoney)
+                                                <span class="text-sm text-gray-600">${{ number_format((float)($service->pivot->price ?? $service->price ?? 0), 2) }}</span>
+                                            @endif
                                         </div>
                                     @empty
                                         <p class="text-sm text-gray-500">No services assigned.</p>
@@ -199,38 +215,44 @@
                             </div>
                         @endif
 
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
-                                <label for="discount" class="block text-sm font-medium text-gray-700 mb-2">
-                                    Discount
-                                </label>
-                                <input type="number" name="discount" id="discount" step="0.01" min="0"
-                                       value="{{ old('discount', (float)($transplantServiceRecord->discount ?? 0)) }}"
-                                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                                @error('discount') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                                <p class="text-xs text-gray-500 mt-1">Total = Subtotal − Discount</p>
-                            </div>
+                        @if($canSeeMoney)
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label for="discount" class="block text-sm font-medium text-gray-700 mb-2">
+                                        Discount
+                                    </label>
+                                    <input type="number" name="discount" id="discount" step="0.01" min="0"
+                                           value="{{ old('discount', (float)($transplantServiceRecord->discount ?? 0)) }}"
+                                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                                    @error('discount') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                                    <p class="text-xs text-gray-500 mt-1">Total = Subtotal − Discount</p>
+                                </div>
 
-                            <div>
-                                <label for="financial_account_id" class="block text-sm font-medium text-gray-700 mb-2">
-                                    Financial Account @if($hasPayment)<span class="text-red-500">*</span>@endif
-                                </label>
-                                <select name="financial_account_id" id="financial_account_id" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                                        @if($hasPayment) required @endif>
-                                    <option value="">-- Select Account --</option>
-                                    @foreach($accounts as $account)
-                                        <option value="{{ $account->id }}"
-                                                @selected(old('financial_account_id', $transplantServiceRecord->financial_account_id) == $account->id)>
-                                            {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif
-                                        </option>
-                                    @endforeach
-                                </select>
-                                @error('financial_account_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                                @if(!$hasPayment)
-                                    <p class="text-xs text-gray-500 mt-1">Optional until payment is collected.</p>
-                                @endif
+                                <div>
+                                    <label for="financial_account_id" class="block text-sm font-medium text-gray-700 mb-2">
+                                        Financial Account @if($hasPayment)<span class="text-red-500">*</span>@endif
+                                    </label>
+                                    <select name="financial_account_id" id="financial_account_id" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                                            @if($hasPayment) required @endif>
+                                        <option value="">-- Select Account --</option>
+                                        @foreach($accounts as $account)
+                                            <option value="{{ $account->id }}"
+                                                    @selected(old('financial_account_id', $transplantServiceRecord->financial_account_id) == $account->id)>
+                                                {{ $account->account_name }} @if($account->account_number)(#{{ $account->account_number }})@endif
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                    @error('financial_account_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                                    @if(!$hasPayment)
+                                        <p class="text-xs text-gray-500 mt-1">Optional until payment is collected.</p>
+                                    @endif
+                                </div>
                             </div>
-                        </div>
+                        @else
+                            {{-- Hidden fields for transplant doctors (required for form submission) --}}
+                            <input type="hidden" name="discount" value="{{ old('discount', (float)($transplantServiceRecord->discount ?? 0)) }}">
+                            <input type="hidden" name="financial_account_id" value="{{ old('financial_account_id', $transplantServiceRecord->financial_account_id) }}">
+                        @endif
 
                         <div>
                             <label for="notes" class="block text-sm font-medium text-gray-700 mb-2">Notes</label>
