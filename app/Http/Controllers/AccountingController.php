@@ -5792,6 +5792,228 @@ class AccountingController extends Controller
     /**
      * Get account transactions for a specific financial account
      */
+    /**
+     * Get sales discount transactions from various source models
+     */
+    private function getSalesDiscountTransactions($asOfDateTime, $account)
+    {
+        $transactions = collect();
+        $totalDiscount = 0.0;
+        
+        // Emergency Billing discounts
+        if (\Schema::hasTable('emergency_billings')) {
+            $emergencyDiscounts = \App\Models\EmergencyBilling::whereDate('created_at', '<=', $asOfDateTime)
+                ->where('discount', '>', 0)
+                ->with('patient')
+                ->get();
+            
+            foreach ($emergencyDiscounts as $billing) {
+                $discount = (float) ($billing->discount ?? 0);
+                if ($discount > 0.01) {
+                    $totalDiscount += $discount;
+                    $transactions->push([
+                        'date' => $billing->created_at ? $billing->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        'type' => 'Emergency Billing',
+                        'description' => 'Sales Discount - Emergency Billing #' . $billing->id . 
+                                        ($billing->patient ? ' (' . $billing->patient->first_name . ' ' . $billing->patient->last_name . ')' : ''),
+                        'reference' => 'EMERGENCY-' . $billing->id,
+                        'debit' => $discount, // Contra-revenue: debit increases the discount
+                        'credit' => 0,
+                        'balance' => 0, // Will be calculated
+                        'created_by' => 'System',
+                        'journal_entry_id' => null,
+                    ]);
+                }
+            }
+        }
+        
+        // Transplant Appointment discounts
+        if (\Schema::hasTable('transplant_appointments')) {
+            $txAppointmentDiscounts = \App\Models\TransplantAppointment::whereDate('appointment_date', '<=', $asOfDateTime)
+                ->where(function($q) {
+                    $q->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                      ->orWhere(function($subQ) {
+                          $subQ->where('status', \App\Models\TransplantAppointment::STATUS_CANCELLED)
+                               ->where('payment_status', 'Paid');
+                      });
+                })
+                ->where('payment_status', '!=', 'Free')
+                ->where('discount', '>', 0)
+                ->with('patient')
+                ->get();
+            
+            foreach ($txAppointmentDiscounts as $appointment) {
+                $discount = (float) ($appointment->discount ?? 0);
+                if ($discount > 0.01) {
+                    $totalDiscount += $discount;
+                    $transactions->push([
+                        'date' => $appointment->appointment_date ? $appointment->appointment_date->format('Y-m-d') : now()->format('Y-m-d'),
+                        'type' => 'Transplant Appointment',
+                        'description' => 'Sales Discount - Transplant Appointment #' . $appointment->id . 
+                                        ($appointment->patient ? ' (' . $appointment->patient->first_name . ' ' . $appointment->patient->last_name . ')' : ''),
+                        'reference' => 'TX-APT-' . $appointment->id,
+                        'debit' => $discount,
+                        'credit' => 0,
+                        'balance' => 0,
+                        'created_by' => 'System',
+                        'journal_entry_id' => null,
+                    ]);
+                }
+            }
+        }
+        
+        // Transplant Service Record discounts
+        if (\Schema::hasTable('transplant_service_records')) {
+            $txServiceDiscounts = \App\Models\TransplantServiceRecord::whereDate('created_at', '<=', $asOfDateTime)
+                ->whereNotIn('payment_status', ['Cancelled'])
+                ->where('discount', '>', 0)
+                ->with('patient')
+                ->get();
+            
+            foreach ($txServiceDiscounts as $service) {
+                $discount = (float) ($service->discount ?? 0);
+                if ($discount > 0.01) {
+                    $totalDiscount += $discount;
+                    $transactions->push([
+                        'date' => $service->created_at ? $service->created_at->format('Y-m-d') : now()->format('Y-m-d'),
+                        'type' => 'Transplant Service',
+                        'description' => 'Sales Discount - Transplant Service #' . $service->id . 
+                                        ($service->patient ? ' (' . $service->patient->first_name . ' ' . $service->patient->last_name . ')' : ''),
+                        'reference' => 'TX-SVC-' . $service->id,
+                        'debit' => $discount,
+                        'credit' => 0,
+                        'balance' => 0,
+                        'created_by' => 'System',
+                        'journal_entry_id' => null,
+                    ]);
+                }
+            }
+        }
+        
+        // Pharmacy Return discount adjustments (reversals)
+        $pharmacyReturnDiscountAdjustments = $this->getPharmacyReturnDiscountAdjustments(
+            Carbon::parse('2000-01-01')->startOfDay(), 
+            $asOfDateTime
+        );
+        if (!empty($pharmacyReturnDiscountAdjustments['transactions'])) {
+            foreach ($pharmacyReturnDiscountAdjustments['transactions'] as $adjustment) {
+                $credit = (float) ($adjustment['credit'] ?? 0);
+                if ($credit > 0.01) {
+                    $totalDiscount -= $credit; // Reversal reduces discount
+                    $transactions->push([
+                        'date' => $adjustment['date'] ?? now()->format('Y-m-d'),
+                        'type' => 'Pharmacy Return',
+                        'description' => $adjustment['description'] ?? 'Sales Discount Reversal - Pharmacy Return',
+                        'reference' => $adjustment['reference'] ?? 'PHARM-RETURN',
+                        'debit' => 0,
+                        'credit' => $credit, // Credit reduces discount (contra-revenue)
+                        'balance' => 0,
+                        'created_by' => 'System',
+                        'journal_entry_id' => $adjustment['journal_entry_id'] ?? null,
+                    ]);
+                }
+            }
+        }
+        
+        // Also include AccountingTransactionLine entries for Sales Discount account
+        $ledgerLineModels = \App\Models\AccountingTransactionLine::where('account_id', $account->id)
+            ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                $query->where('status', 'posted')
+                      ->whereDate('transaction_date', '<=', $asOfDateTime);
+            })
+            ->with('transaction')
+            ->get();
+        
+        foreach ($ledgerLineModels as $line) {
+            $transaction = $line->transaction;
+            $debit = (float) $line->debit;
+            $credit = (float) $line->credit;
+            if ($debit > 0.01 || $credit > 0.01) {
+                $totalDiscount += $debit - $credit;
+                $transactions->push([
+                    'date' => $transaction->transaction_date->format('Y-m-d'),
+                    'type' => 'Journal Entry',
+                    'description' => $line->description ?? ($transaction->description ?? 'Sales Discount'),
+                    'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'JOURNAL-' . $transaction->id,
+                    'debit' => $debit,
+                    'credit' => $credit,
+                    'balance' => 0,
+                    'created_by' => $transaction->creator->name ?? 'System',
+                    'journal_entry_id' => $transaction->source_type === \App\Models\JournalEntry::class ? $transaction->source_id : null,
+                ]);
+            }
+        }
+        
+        // Also include AccountingLedger entries
+        if (\Schema::hasTable('accounting_ledger')) {
+            $ledgerDiscounts = \App\Models\AccountingLedger::whereDate('entry_date', '<=', $asOfDateTime)
+                ->whereRaw('LOWER(account_name) = ?', ['sales discount'])
+                ->with('createdBy')
+                ->get();
+            
+            foreach ($ledgerDiscounts as $entry) {
+                $debit = 0;
+                $credit = 0;
+                if (($entry->entry_type ?? '') === 'Debit') {
+                    $debit = (float) $entry->amount;
+                    $totalDiscount += $debit;
+                } else {
+                    $credit = (float) $entry->amount;
+                    $totalDiscount -= $credit;
+                }
+                
+                if ($debit > 0.01 || $credit > 0.01) {
+                    $transactions->push([
+                        'date' => $entry->entry_date ? Carbon::parse($entry->entry_date)->format('Y-m-d') : now()->format('Y-m-d'),
+                        'type' => 'Ledger',
+                        'description' => $entry->description ?? 'Sales Discount',
+                        'reference' => $entry->reference_id ? 'LEDGER-' . $entry->id : 'LEDGER-' . $entry->id,
+                        'debit' => $debit,
+                        'credit' => $credit,
+                        'balance' => 0,
+                        'created_by' => $entry->createdBy->name ?? 'System',
+                        'journal_entry_id' => null,
+                    ]);
+                }
+            }
+        }
+        
+        // Sort by date (oldest first) and calculate running balance
+        $transactions = $transactions->sortBy(function($t) {
+            return ($t['date'] ?? '0000-00-00') . '|' . ($t['reference'] ?? '');
+        })->values();
+        
+        $runningBalance = 0.0;
+        $transactions = $transactions->map(function($transaction) use (&$runningBalance) {
+            $debit = (float) ($transaction['debit'] ?? 0);
+            $credit = (float) ($transaction['credit'] ?? 0);
+            $runningBalance = $runningBalance + $debit - $credit;
+            $transaction['balance'] = $runningBalance;
+            return $transaction;
+        })->toArray();
+        
+        // Calculate breakdown
+        $paid = 0;
+        $unpaid = 0;
+        $partial = 0;
+        
+        // This is a simplified breakdown - in reality, discounts are part of the net revenue calculation
+        // For display purposes, we'll show the total discount amount
+        
+        return response()->json([
+            'success' => true,
+            'current_balance' => $totalDiscount,
+            'balance' => $totalDiscount,
+            'transactions' => $transactions,
+            'breakdown' => [
+                'paid' => $paid,
+                'unpaid' => $unpaid,
+                'partial' => $partial,
+                'total' => $totalDiscount,
+            ],
+        ]);
+    }
+
     public function getAccountTransactions(Request $request)
     {
         $accountId = $request->input('account_id');
@@ -5804,6 +6026,12 @@ class AccountingController extends Controller
                 'success' => false,
                 'message' => 'Account not found',
             ]);
+        }
+        
+        // Special handling for Sales Discount account (contra-revenue)
+        $isSalesDiscount = stripos($account->account_name ?? '', 'sales discount') !== false;
+        if ($isSalesDiscount) {
+            return $this->getSalesDiscountTransactions($asOfDateTime, $account);
         }
         
         $transactions = collect();

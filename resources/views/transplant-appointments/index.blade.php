@@ -168,6 +168,7 @@
                             @if($canSeeMoney)
                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Fee</th>
                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payment</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Financial Account</th>
                             @endif
                             @if($canCollectPayment)
                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Services Payment</th>
@@ -218,6 +219,20 @@
                                                (($appointment->payment_status ?? 'Unpaid') === 'Cancelled' ? 'bg-gray-100 text-gray-800' : 'bg-red-100 text-red-800')) }}">
                                             {{ $appointment->payment_status ?? 'Unpaid' }}
                                         </span>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                        @if(in_array($appointment->payment_status ?? 'Unpaid', ['Paid', 'Partial'], true) && $appointment->financialAccount)
+                                            <div class="text-sm font-medium text-gray-900">
+                                                {{ $appointment->financialAccount->account_name ?? '-' }}
+                                            </div>
+                                            @if($appointment->financialAccount->account_number)
+                                                <div class="text-xs text-gray-500">
+                                                    #{{ $appointment->financialAccount->account_number }}
+                                                </div>
+                                            @endif
+                                        @else
+                                            <span class="text-xs text-gray-400">—</span>
+                                        @endif
                                     </td>
                                 @endif
 

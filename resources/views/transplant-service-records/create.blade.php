@@ -76,6 +76,30 @@
                                 </p>
                             </div>
 
+                            @if(in_array($normalizedRole, ['receptionist', 'admin'], true))
+                                <div id="doctor_selection" style="display: none;">
+                                    <label for="transplant_doctor_id" class="block text-sm font-medium text-gray-700 mb-2">
+                                        Transplant Doctor <span class="text-gray-500">(Optional)</span>
+                                    </label>
+                                    <select name="transplant_doctor_id" id="transplant_doctor_id"
+                                            class="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                                        <option value="">-- Select Transplant Doctor (Optional) --</option>
+                                        @foreach($transplantDoctors ?? [] as $doctor)
+                                            <option value="{{ $doctor->id }}"
+                                                    @selected(old('transplant_doctor_id') == $doctor->id)>
+                                                {{ $doctor->name ?? ($doctor->first_name . ' ' . $doctor->last_name) }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                    @error('transplant_doctor_id')
+                                        <p class="text-red-500 text-xs mt-2">{{ $message }}</p>
+                                    @enderror
+                                    <p class="text-xs text-gray-500 mt-2">
+                                        Optionally select a transplant doctor if no appointment is linked.
+                                    </p>
+                                </div>
+                            @endif
+
                             <div>
                                 <label for="patient_id" class="block text-sm font-medium text-gray-700 mb-2">
                                     Patient <span class="text-red-500">*</span>
@@ -217,6 +241,24 @@
                 noServicesEl.classList.toggle('hidden', visible !== 0);
             }
         };
+
+        // Show/hide doctor selection based on appointment selection (for Receptionist/Admin)
+        const doctorSelection = document.getElementById('doctor_selection');
+        const doctorSelect = document.getElementById('transplant_doctor_id');
+        const toggleDoctorSelection = () => {
+            if (doctorSelection && apptSelect) {
+                const hasAppointment = apptSelect.value && apptSelect.value !== '';
+                doctorSelection.style.display = hasAppointment ? 'none' : 'block';
+                if (hasAppointment) {
+                    // Clear doctor selection when appointment is selected
+                    if (doctorSelect) doctorSelect.value = '';
+                }
+            }
+        };
+        if (apptSelect) {
+            apptSelect.addEventListener('change', toggleDoctorSelection);
+            toggleDoctorSelection(); // Initial check
+        }
 
         if (apptSelect && patientSelect) {
             const syncPatientFromAppointment = () => {

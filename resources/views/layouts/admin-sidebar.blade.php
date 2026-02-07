@@ -295,6 +295,14 @@
           </a>
         </li>
 
+        <!-- Analytics & Reports -->
+        <li class="relative">
+          <a href="{{ route('reports.analytics') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('reports.analytics*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-chart-line text-xl mr-4"></i>
+            <span>Analytics & Reports</span>
+          </a>
+        </li>
+
         <!-- Advanced Financial Reports -->
         <li class="relative">
           <a href="{{ route('financial-reports.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -460,13 +468,15 @@
           </a>
         </li>
         
-        <!-- Analytics & Reports (for Admin & Receptionist) -->
+        <!-- Analytics & Reports (for Admin only) -->
+        @if(auth()->user()->role === 'Admin')
         <li class="relative">
           <a href="{{ route('reports.analytics') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-chart-pie text-xl mr-4"></i>
             <span>Analytics & Reports</span>
           </a>
         </li>
+        @endif
       @endif
 
       @if(auth()->user()->role === 'transplant_hear_doctor')

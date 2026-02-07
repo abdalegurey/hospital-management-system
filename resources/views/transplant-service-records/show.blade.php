@@ -14,20 +14,6 @@
             </div>
         @endif
 
-        <div class="flex items-center justify-between mb-6">
-            <div>
-                <h1 class="text-2xl font-bold text-gray-900">Service Record #{{ $transplantServiceRecord->id }}</h1>
-                <p class="text-sm text-gray-500">Transplant hair services</p>
-            </div>
-            <div class="flex gap-2">
-                @if(auth()->user()->role === 'transplant_hear_doctor')
-                    <a href="{{ route('transplant-doctor.service-records') }}" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">Back</a>
-                @else
-                    <a href="{{ route('transplant-service-records.index') }}" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">Back</a>
-                @endif
-            </div>
-        </div>
-
         @php
             $subtotal = (float)($transplantServiceRecord->subtotal ?? 0);
             $discount = (float)($transplantServiceRecord->discount ?? 0);
@@ -38,6 +24,26 @@
             $canCollect = in_array($normalizedRole, ['receptionist', 'admin'], true);
             $canSeeMoney = in_array($normalizedRole, ['receptionist', 'admin'], true);
         @endphp
+
+        <div class="flex items-center justify-between mb-6">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-900">Service Record #{{ $transplantServiceRecord->id }}</h1>
+                <p class="text-sm text-gray-500">Transplant hair services</p>
+            </div>
+            <div class="flex gap-2">
+                @if($canSeeMoney)
+                    <a href="{{ route('transplant-service-records.edit', $transplantServiceRecord) }}"
+                       class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                        Edit
+                    </a>
+                @endif
+                @if(auth()->user()->role === 'transplant_hear_doctor')
+                    <a href="{{ route('transplant-doctor.service-records') }}" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">Back</a>
+                @else
+                    <a href="{{ route('transplant-service-records.index') }}" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">Back</a>
+                @endif
+            </div>
+        </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="lg:col-span-2 space-y-6">

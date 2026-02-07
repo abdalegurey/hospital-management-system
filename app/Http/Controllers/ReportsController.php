@@ -33,6 +33,12 @@ class ReportsController extends Controller
 
     public function index(Request $request)
     {
+        // Prevent Receptionist from accessing this page
+        $userRole = strtolower(trim(auth()->user()->role ?? ''));
+        if ($userRole === 'receptionist') {
+            abort(403, 'Access denied. Receptionist role does not have permission to view Analytics & Reports.');
+        }
+
         // Get filter parameters
         $filterType = $request->input('filter', 'month'); // today, month, year, custom
         $startDate = $request->input('start_date');
@@ -264,35 +270,35 @@ class ReportsController extends Controller
                 ->count();
         }
 
-        // Transplant Appointment income
+        // Transplant Appointment income (using actual amount_paid for Paid/Partial records)
         $transplantAppointmentRevenue = 0;
         $transplantAppointmentCount = 0;
         if ($statusFilter === 'all' || $statusFilter === 'transplant_appointment') {
             $transplantAppointmentRevenue = TransplantAppointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
                 ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
-                ->whereNotIn('payment_status', ['Cancelled'])
-                ->where('consultation_fee', '>', 0)
-                ->sum(DB::raw('COALESCE(consultation_fee, 0) - COALESCE(discount, 0)'));
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
+                ->sum('amount_paid');
 
             $transplantAppointmentCount = TransplantAppointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
                 ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
-                ->whereNotIn('payment_status', ['Cancelled'])
-                ->where('consultation_fee', '>', 0)
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
                 ->count();
         }
 
-        // Transplant Services income
+        // Transplant Services income (using actual amount_paid for Paid/Partial records)
         $transplantServiceRevenue = 0;
         $transplantServiceCount = 0;
         if ($statusFilter === 'all' || $statusFilter === 'transplant_services') {
             $transplantServiceRevenue = TransplantServiceRecord::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-                ->whereNotIn('payment_status', ['Cancelled'])
-                ->where('total_amount', '>', 0)
-                ->sum(DB::raw('COALESCE(total_amount, 0) - COALESCE(discount, 0)'));
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
+                ->sum('amount_paid');
 
             $transplantServiceCount = TransplantServiceRecord::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-                ->whereNotIn('payment_status', ['Cancelled'])
-                ->where('total_amount', '>', 0)
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
                 ->count();
         }
 
@@ -548,24 +554,26 @@ class ReportsController extends Controller
                 ->orderBy('month')
                 ->pluck('total', 'month');
 
-            // Transplant Appointment revenue by month
+            // Transplant Appointment revenue by month (using actual amount_paid)
             $txAppointmentData = TransplantAppointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
                 ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
-                ->whereNotIn('payment_status', ['Cancelled'])
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
                 ->select(
                     DB::raw('MONTH(appointment_date) as month'),
-                    DB::raw('SUM(COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) as total')
+                    DB::raw('SUM(amount_paid) as total')
                 )
                 ->groupBy('month')
                 ->orderBy('month')
                 ->pluck('total', 'month');
 
-            // Transplant Services revenue by month
+            // Transplant Services revenue by month (using actual amount_paid)
             $txServiceData = TransplantServiceRecord::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-                ->whereNotIn('payment_status', ['Cancelled'])
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
                 ->select(
                     DB::raw('MONTH(created_at) as month'),
-                    DB::raw('SUM(COALESCE(total_amount, 0) - COALESCE(discount, 0)) as total')
+                    DB::raw('SUM(amount_paid) as total')
                 )
                 ->groupBy('month')
                 ->orderBy('month')
@@ -640,20 +648,22 @@ class ReportsController extends Controller
 
             $txAppointmentData = TransplantAppointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
                 ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
-                ->whereNotIn('payment_status', ['Cancelled'])
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
                 ->select(
                     DB::raw('DAY(appointment_date) as day'),
-                    DB::raw('SUM(COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) as total')
+                    DB::raw('SUM(amount_paid) as total')
                 )
                 ->groupBy('day')
                 ->orderBy('day')
                 ->pluck('total', 'day');
 
             $txServiceData = TransplantServiceRecord::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-                ->whereNotIn('payment_status', ['Cancelled'])
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
                 ->select(
                     DB::raw('DAY(created_at) as day'),
-                    DB::raw('SUM(COALESCE(total_amount, 0) - COALESCE(discount, 0)) as total')
+                    DB::raw('SUM(amount_paid) as total')
                 )
                 ->groupBy('day')
                 ->orderBy('day')
@@ -729,20 +739,22 @@ class ReportsController extends Controller
 
             $txAppointmentData = TransplantAppointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
                 ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
-                ->whereNotIn('payment_status', ['Cancelled'])
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
                 ->select(
                     DB::raw('DATE(appointment_date) as date'),
-                    DB::raw('SUM(COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) as total')
+                    DB::raw('SUM(amount_paid) as total')
                 )
                 ->groupBy('date')
                 ->orderBy('date')
                 ->get();
 
             $txServiceData = TransplantServiceRecord::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-                ->whereNotIn('payment_status', ['Cancelled'])
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
                 ->select(
                     DB::raw('DATE(created_at) as date'),
-                    DB::raw('SUM(COALESCE(total_amount, 0) - COALESCE(discount, 0)) as total')
+                    DB::raw('SUM(amount_paid) as total')
                 )
                 ->groupBy('date')
                 ->orderBy('date')
@@ -794,11 +806,13 @@ class ReportsController extends Controller
         $currentRevenue = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])->sum('consultation_fee')
             + TransplantAppointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
                 ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
-                ->whereNotIn('payment_status', ['Cancelled'])
-                ->sum(DB::raw('COALESCE(consultation_fee, 0) - COALESCE(discount, 0)'))
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
+                ->sum('amount_paid')
             + TransplantServiceRecord::whereBetween('created_at', [$dateRange['start'], $dateRange['end']])
-                ->whereNotIn('payment_status', ['Cancelled'])
-                ->sum(DB::raw('COALESCE(total_amount, 0) - COALESCE(discount, 0)'))
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
+                ->sum('amount_paid')
             + LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$dateRange['start'], $dateRange['end']])->sum('paid_amount')
             + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
             + RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
@@ -812,11 +826,13 @@ class ReportsController extends Controller
         $prevRevenue = Appointment::whereBetween('appointment_date', [$prevStart, $prevEnd])->sum('consultation_fee')
             + TransplantAppointment::whereBetween('appointment_date', [$prevStart, $prevEnd])
                 ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
-                ->whereNotIn('payment_status', ['Cancelled'])
-                ->sum(DB::raw('COALESCE(consultation_fee, 0) - COALESCE(discount, 0)'))
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
+                ->sum('amount_paid')
             + TransplantServiceRecord::whereBetween('created_at', [$prevStart, $prevEnd])
-                ->whereNotIn('payment_status', ['Cancelled'])
-                ->sum(DB::raw('COALESCE(total_amount, 0) - COALESCE(discount, 0)'))
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
+                ->sum('amount_paid')
             + LabRequest::where('paid_amount', '>', 0)->whereBetween('paid_at', [$prevStart, $prevEnd])->sum('paid_amount')
             + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
             + RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
@@ -833,6 +849,11 @@ class ReportsController extends Controller
 
     public function monthlyBreakdown(Request $request)
     {
+        // Prevent Receptionist from accessing this page
+        $userRole = strtolower(trim(auth()->user()->role ?? ''));
+        if ($userRole === 'receptionist') {
+            abort(403, 'Access denied. Receptionist role does not have permission to view Monthly Breakdown.');
+        }
         $year = $request->input('year', Carbon::now()->year);
         $month = $request->input('month');
         $serviceFilter = $request->input('service', 'all');
@@ -1338,6 +1359,11 @@ class ReportsController extends Controller
 
     public function exportMonthlyBreakdownPDF(Request $request)
     {
+        // Prevent Receptionist from accessing this page
+        $userRole = strtolower(trim(auth()->user()->role ?? ''));
+        if ($userRole === 'receptionist') {
+            abort(403, 'Access denied. Receptionist role does not have permission to export Monthly Breakdown PDF.');
+        }
         $year = $request->input('year', Carbon::now()->year);
         $month = $request->input('month');
         $serviceFilter = $request->input('service', 'all');

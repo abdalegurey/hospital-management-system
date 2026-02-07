@@ -193,6 +193,7 @@ class TransplantAppointmentController extends Controller
             ->with([
                 'patient',
                 'transplantDoctor',
+                'financialAccount',
                 'serviceRecords' => function ($q) {
                     $q->select([
                         'id',
