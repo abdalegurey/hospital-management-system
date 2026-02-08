@@ -42,9 +42,11 @@
                         <option value="Lab_Technician" {{ ($filters['role'] ?? '') == 'Lab_Technician' ? 'selected' : '' }}>Lab Technician</option>
                         <option value="HR_Manager" {{ ($filters['role'] ?? '') == 'HR_Manager' ? 'selected' : '' }}>HR Manager</option>
                         <option value="Accountant" {{ ($filters['role'] ?? '') == 'Accountant' ? 'selected' : '' }}>Accountant</option>
+                        <option value="transplant_hear_doctor" {{ ($filters['role'] ?? '') == 'transplant_hear_doctor' ? 'selected' : '' }}>Transplant Hair Doctor</option>
                         <option value="Guard" {{ ($filters['role'] ?? '') == 'Guard' ? 'selected' : '' }}>Guard</option>
                         <option value="Security" {{ ($filters['role'] ?? '') == 'Security' ? 'selected' : '' }}>Security</option>
                         <option value="Watchman" {{ ($filters['role'] ?? '') == 'Watchman' ? 'selected' : '' }}>Watchman</option>
+                        <option value="Admin" {{ ($filters['role'] ?? '') == 'Admin' ? 'selected' : '' }}>Admin</option>
                     </select>
                 </div>
                 <div>

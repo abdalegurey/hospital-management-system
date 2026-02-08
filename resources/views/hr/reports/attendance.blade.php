@@ -22,8 +22,33 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Employee</label>
                     <select name="employee_id" class="w-full border-gray-300 rounded-md">
                         <option value="">All Employees</option>
-                        @foreach(\App\Models\HRStaff::where('status', 'active')->orderBy('full_name')->get() as $emp)
-                            <option value="{{ $emp->id }}" {{ (request('employee_id') ?? '') == $emp->id ? 'selected' : '' }}>
+                        @php
+                            // Get HRStaff employees (excluding inactive and pending)
+                            $hrStaffEmployees = \App\Models\HRStaff::whereNotIn('status', ['inactive', 'pending'])
+                                ->with(['user', 'department'])
+                                ->get();
+                            
+                            // Also get active users who might not have HRStaff records
+                            $usersWithoutHRStaff = \App\Models\User::whereNotNull('role')
+                                ->where('role', '!=', 'Patient')
+                                ->where('status', 'active')
+                                ->whereDoesntHave('hrStaff')
+                                ->get();
+                            
+                            // Combine and sort
+                            $allEmployees = $hrStaffEmployees->concat(
+                                $usersWithoutHRStaff->map(function($user) {
+                                    return (object) [
+                                        'id' => null,
+                                        'user_id' => $user->id,
+                                        'full_name' => $user->name ?? ($user->first_name . ' ' . $user->last_name),
+                                        'role' => $user->role,
+                                    ];
+                                })
+                            )->sortBy('full_name');
+                        @endphp
+                        @foreach($allEmployees as $emp)
+                            <option value="{{ $emp->id ?? $emp->user_id ?? '' }}" {{ (request('employee_id') ?? '') == ($emp->id ?? $emp->user_id ?? '') ? 'selected' : '' }}>
                                 {{ $emp->full_name }}
                             </option>
                         @endforeach

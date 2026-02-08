@@ -152,7 +152,13 @@ class HRReportController extends Controller
             $employeeId = $validated['employee_id'] ?? null;
             if ($employeeId) {
                 $query->whereHas('hrStaff', function($q) use ($employeeId) {
-                    $q->where('id', $employeeId);
+                    $q->where('id', $employeeId)
+                      ->whereNotIn('status', ['inactive', 'pending']);
+                });
+            } else {
+                // Exclude inactive and pending employees when no specific employee is selected
+                $query->whereHas('hrStaff', function($q) {
+                    $q->whereNotIn('status', ['inactive', 'pending']);
                 });
             }
 
@@ -192,9 +198,32 @@ class HRReportController extends Controller
             return $pdf->download($filename);
         }
 
-        $employees = HRStaff::where('status', 'active')
-            ->orderBy('full_name')
+        // Get all employees except inactive and pending
+        // Include both HRStaff records and Users without HRStaff records
+        $hrStaffEmployees = HRStaff::whereNotIn('status', ['inactive', 'pending'])
+            ->with(['user', 'department'])
             ->get();
+        
+        // Also get active users who might not have HRStaff records
+        $usersWithoutHRStaff = \App\Models\User::whereNotNull('role')
+            ->where('role', '!=', 'Patient')
+            ->where('status', 'active')
+            ->whereDoesntHave('hrStaff')
+            ->get()
+            ->map(function($user) {
+                // Create a temporary HRStaff-like object for display
+                return (object) [
+                    'id' => null,
+                    'user_id' => $user->id,
+                    'full_name' => $user->name ?? ($user->first_name . ' ' . $user->last_name),
+                    'role' => $user->role,
+                    'status' => 'active',
+                    'department' => null,
+                ];
+            });
+        
+        // Combine and sort
+        $employees = $hrStaffEmployees->concat($usersWithoutHRStaff)->sortBy('full_name')->values();
 
         return view('hr.reports.attendance', compact('attendance', 'employees', 'stats', 'validated'));
     }
