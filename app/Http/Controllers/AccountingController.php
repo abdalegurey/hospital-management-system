@@ -279,8 +279,9 @@ class AccountingController extends Controller
                 // For expense accounts: debit increases expense, so show as negative
                 $account->current_balance = -$calculatedInventoryAdjustmentLoss;
             } elseif (
-                // Special handling for Inventory Valuation - use calculated inventory value from actual stock
-                // This ensures inventory value = current stock quantity × cost, not ledger balance
+                // Special handling for Inventory Valuation - check for journal entry balance first
+                // If a manual journal entry was created, use the account balance from ledger entries
+                // Otherwise, use the calculated stock value from actual inventory
                 // Match by account name (case-insensitive) and account category
                 (stripos($account->account_name ?? '', 'inventory valuation') !== false && $account->account_category === 'Asset') ||
                 (stripos($account->account_name ?? '', 'inventory asset') !== false && $account->account_category === 'Asset') ||
@@ -288,9 +289,20 @@ class AccountingController extends Controller
                  stripos($account->account_name ?? '', 'adjustment') === false && 
                  stripos($account->account_name ?? '', 'clearing') === false)
             ) {
-                // Use the pre-calculated inventory value (same as Balance Sheet)
-                // This ensures both Balance Sheet and Chart of Accounts show the exact same value
-                $account->current_balance = $calculatedInventoryValue;
+                // CRITICAL: Check if Inventory Valuation account has a balance from journal entries
+                // If a manual journal entry was created, use the account balance from ledger entries
+                // Otherwise, use the calculated stock value from actual inventory
+                $accountBalanceFromLedger = (float) $this->calculateAccountBalanceFromLedgerAndLegacy($account, $asOfDateTime);
+                
+                if (abs($accountBalanceFromLedger) > 0.01) {
+                    // Manual journal entry exists - use account balance from ledger (includes all transactions)
+                    // This includes journal entries, pharmacy sales, purchases, etc.
+                    $account->current_balance = round($accountBalanceFromLedger, 2);
+                } else {
+                    // No manual journal entry - use calculated stock value
+                    // This ensures both Balance Sheet and Chart of Accounts show the exact same value
+                    $account->current_balance = $calculatedInventoryValue;
+                }
             } else {
                 // Recalculate balance from all transaction lines (double-entry accounting)
                 $account->recalculateBalance();
@@ -1336,6 +1348,40 @@ class AccountingController extends Controller
             ->values()
             ->all();
 
+        // CRITICAL: Get AccountingLedger sources FIRST to filter out duplicate FinancialTransaction entries
+        // This prevents double counting when both AccountingLedger and FinancialTransaction exist for the same source
+        $ledgerSourcesFromAccountingLedger = [];
+        if (\Schema::hasTable('accounting_ledger')) {
+            $ledgerQuery = \App\Models\AccountingLedger::whereDate('entry_date', '<=', $asOfDateTime);
+            
+            // Match by account name (Inventory accounts may use different names)
+            if (stripos($account->account_name ?? '', 'Inventory') !== false) {
+                $ledgerQuery->where(function($q) {
+                    $q->where('account_name', 'like', '%Inventory%')
+                      ->orWhere('account_name', 'like', '%Inventory Asset%')
+                      ->orWhere('account_name', 'like', '%Inventory Valuation%');
+                });
+            } else {
+                $ledgerQuery->where('account_name', $account->account_name);
+            }
+            
+            $ledgerEntries = $ledgerQuery->get();
+            
+            // Collect sources from AccountingLedger entries
+            foreach ($ledgerEntries as $entry) {
+                if ($entry->reference_type && $entry->reference_id) {
+                    $key = $entry->reference_type . '|' . $entry->reference_id;
+                    if (!in_array($key, $ledgerSourcesFromAccountingLedger, true)) {
+                        $ledgerSourcesFromAccountingLedger[] = $key;
+                    }
+                }
+            }
+        }
+        
+        // Combine all sources that already have ledger entries (AccountingTransactionLine + AccountingLedger)
+        $allLedgerSources = array_merge($ledgerSources, $ledgerSourcesFromAccountingLedger);
+        $allLedgerSources = array_unique($allLedgerSources);
+
         $legacyTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $account->id)
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->where('status', 'completed')
@@ -1344,7 +1390,7 @@ class AccountingController extends Controller
                       ->orWhere('source_type', '!=', \App\Models\JournalEntry::class);
             })
             ->get()
-            ->filter(function($transaction) use ($ledgerSources) {
+            ->filter(function($transaction) use ($allLedgerSources) {
                 // Skip orphaned payable payment transactions
                 if ($transaction->source_type === \App\Models\PayablePayment::class && $transaction->source_id) {
                     if (!\App\Models\PayablePayment::where('id', $transaction->source_id)->exists()) {
@@ -1355,7 +1401,8 @@ class AccountingController extends Controller
                     return true;
                 }
                 $key = $transaction->source_type . '|' . $transaction->source_id;
-                return !in_array($key, $ledgerSources, true);
+                // CRITICAL: Exclude FinancialTransaction entries that match AccountingLedger or AccountingTransactionLine entries
+                return !in_array($key, $allLedgerSources, true);
             });
 
         $totalDebit = (float) $ledgerLines->sum('debit');
@@ -1366,6 +1413,43 @@ class AccountingController extends Controller
                 $totalDebit += (float) $transaction->amount;
             } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment', 'refund'])) {
                 $totalCredit += (float) $transaction->amount;
+            }
+        }
+
+        // CRITICAL: Include AccountingLedger entries (old system) for accounts that use it
+        // This is especially important for Inventory Valuation accounts where pharmacy sales
+        // create entries in AccountingLedger (account_name = 'Inventory Asset')
+        if (\Schema::hasTable('accounting_ledger')) {
+            $ledgerQuery = \App\Models\AccountingLedger::whereDate('entry_date', '<=', $asOfDateTime);
+            
+            // Match by account name (Inventory accounts may use different names)
+            if (stripos($account->account_name ?? '', 'Inventory') !== false) {
+                $ledgerQuery->where(function($q) {
+                    $q->where('account_name', 'like', '%Inventory%')
+                      ->orWhere('account_name', 'like', '%Inventory Asset%')
+                      ->orWhere('account_name', 'like', '%Inventory Valuation%');
+                });
+            } else {
+                $ledgerQuery->where('account_name', $account->account_name);
+            }
+            
+            $ledgerEntries = $ledgerQuery->get();
+            
+            // Filter out entries that are already represented in AccountingTransactionLine
+            $ledgerEntries = $ledgerEntries->filter(function($entry) use ($ledgerSources) {
+                if (!$entry->reference_type || !$entry->reference_id) {
+                    return true; // Include entries without source (manual entries)
+                }
+                $key = $entry->reference_type . '|' . $entry->reference_id;
+                return !in_array($key, $ledgerSources, true);
+            });
+            
+            foreach ($ledgerEntries as $entry) {
+                if ($entry->entry_type === 'Debit') {
+                    $totalDebit += (float) $entry->amount;
+                } elseif ($entry->entry_type === 'Credit') {
+                    $totalCredit += (float) $entry->amount;
+                }
             }
         }
 
@@ -1482,16 +1566,22 @@ class AccountingController extends Controller
         // Otherwise, use the calculated stock value from actual inventory
         $accountBalanceFromLedger = 0;
         if ($inventoryAccount) {
-            // Calculate account balance from ledger entries (journal entries) as of the specified date
+            // Calculate account balance from ledger entries (journal entries + all transactions) as of the specified date
+            // This includes journal entries, pharmacy sales, purchases, etc.
             $accountBalanceFromLedger = (float) $this->calculateAccountBalanceFromLedgerAndLegacy($inventoryAccount, $asOfDateTime);
         }
         
         // If account has a balance from journal entries, use that (manual journal entry takes precedence)
         // Otherwise, use calculated stock value from actual inventory
         if (abs($accountBalanceFromLedger) > 0.01) {
-            // Manual journal entry exists - use account balance
+            // Manual journal entry exists - use account balance from ledger (includes all transactions)
             $inventoryValue = round($accountBalanceFromLedger, 2);
             $showInventoryLine = true;
+            // CRITICAL: Update account balance so modal displays correct balance
+            if ($inventoryAccount) {
+                $inventoryAccount->update(['current_balance' => $inventoryValue]);
+                $inventoryAccount->refresh();
+            }
         } else {
             // No manual journal entry - use calculated stock value
             // Show inventory if value > 0.01 OR if there's any stock quantity (even without purchase records)
@@ -2219,16 +2309,22 @@ class AccountingController extends Controller
         // Otherwise, use the calculated stock value from actual inventory
         $accountBalanceFromLedger = 0;
         if ($inventoryAccount) {
-            // Calculate account balance from ledger entries (journal entries) as of the specified date
+            // Calculate account balance from ledger entries (journal entries + all transactions) as of the specified date
+            // This includes journal entries, pharmacy sales, purchases, etc.
             $accountBalanceFromLedger = (float) $this->calculateAccountBalanceFromLedgerAndLegacy($inventoryAccount, $asOfDateTime);
         }
         
         // If account has a balance from journal entries, use that (manual journal entry takes precedence)
         // Otherwise, use calculated stock value from actual inventory
         if (abs($accountBalanceFromLedger) > 0.01) {
-            // Manual journal entry exists - use account balance
+            // Manual journal entry exists - use account balance from ledger (includes all transactions)
             $inventoryValue = round($accountBalanceFromLedger, 2);
             $showInventoryLine = true;
+            // CRITICAL: Update account balance so modal displays correct balance
+            if ($inventoryAccount) {
+                $inventoryAccount->update(['current_balance' => $inventoryValue]);
+                $inventoryAccount->refresh();
+            }
         } else {
             // No manual journal entry - use calculated stock value
             // Show inventory if value > 0.01 OR if there's any stock quantity (even without purchase records)
@@ -6737,12 +6833,20 @@ class AccountingController extends Controller
         }
         
         // Recalculate account balance to ensure accuracy (uses double-entry accounting)
-        // This recalculates from all AccountingTransactionLine entries
-        $account->recalculateBalance();
-        $account->refresh();
-        
-        // Use the actual account balance as the source of truth
-        $actualBalance = (float) $account->current_balance;
+        // For Inventory Valuation accounts, use the same calculation method as Balance Sheet
+        // This ensures consistency and includes all transactions (journal entries + sales + purchases)
+        if (stripos($account->account_name ?? '', 'inventory valuation') !== false && $account->account_category === 'Asset') {
+            // Use the same calculation method as Balance Sheet (respects asOfDateTime)
+            $actualBalance = (float) $this->calculateAccountBalanceFromLedgerAndLegacy($account, $asOfDateTime);
+            // Update account balance so it's stored correctly
+            $account->update(['current_balance' => $actualBalance]);
+            $account->refresh();
+        } else {
+            // For other accounts, use standard recalculation
+            $account->recalculateBalance();
+            $account->refresh();
+            $actualBalance = (float) $account->current_balance;
+        }
         
         // Calculate service receivables and supplier payables for display
         $serviceReceivables = 0;
