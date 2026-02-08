@@ -1477,20 +1477,37 @@ class AccountingController extends Controller
             })
             ->first();
         
-        // CRITICAL: Balance sheet MUST always use calculated stock value (from actual inventory)
-        // NOT the account balance. The account balance should be synced TO the calculated value.
-        // This ensures inventory value = current stock quantity × cost, regardless of adjustment entries.
-        // Show inventory if value > 0.01 OR if there's any stock quantity (even without purchase records)
-        // This handles cases where inventory was adjusted without purchase records
-        $hasAnyStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->exists();
-        $showInventoryLine = $totalInventoryValue > 0.01 || ($hasAnyStock && $totalInventoryValue > 0);
-        $inventoryValue = $showInventoryLine ? round($totalInventoryValue, 2) : 0;
-        
-        // ALWAYS sync account balance to match calculated inventory value
-        // This ensures the account balance reflects actual inventory, not historical ledger entries
+        // CRITICAL: Check if Inventory Valuation account has a balance from journal entries
+        // If a manual journal entry was created, use the account balance from ledger entries
+        // Otherwise, use the calculated stock value from actual inventory
+        $accountBalanceFromLedger = 0;
         if ($inventoryAccount) {
-            $inventoryAccount->update(['current_balance' => $inventoryValue]);
-            $inventoryAccount->refresh();
+            // Calculate account balance from ledger entries (journal entries) as of the specified date
+            $accountBalanceFromLedger = (float) $this->calculateAccountBalanceFromLedgerAndLegacy($inventoryAccount, $asOfDateTime);
+        }
+        
+        // If account has a balance from journal entries, use that (manual journal entry takes precedence)
+        // Otherwise, use calculated stock value from actual inventory
+        if (abs($accountBalanceFromLedger) > 0.01) {
+            // Manual journal entry exists - use account balance
+            $inventoryValue = round($accountBalanceFromLedger, 2);
+            $showInventoryLine = true;
+        } else {
+            // No manual journal entry - use calculated stock value
+            // Show inventory if value > 0.01 OR if there's any stock quantity (even without purchase records)
+            // This handles cases where inventory was adjusted without purchase records
+            $hasAnyStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->exists();
+            $showInventoryLine = $totalInventoryValue > 0.01 || ($hasAnyStock && $totalInventoryValue > 0);
+            $inventoryValue = $showInventoryLine ? round($totalInventoryValue, 2) : 0;
+            
+            // Only sync account balance to calculated value if no manual journal entry exists
+            if ($inventoryAccount && !$showInventoryLine) {
+                $inventoryAccount->update(['current_balance' => 0]);
+                $inventoryAccount->refresh();
+            } elseif ($inventoryAccount && $showInventoryLine) {
+                $inventoryAccount->update(['current_balance' => $inventoryValue]);
+                $inventoryAccount->refresh();
+            }
         }
         
         // Prepayments - ACCOUNTING RULE: Prepayments are current assets representing payments made in advance
@@ -2197,14 +2214,29 @@ class AccountingController extends Controller
             })
             ->first();
         
-        // CRITICAL: Balance sheet MUST always use calculated stock value (from actual inventory)
-        // NOT the account balance. The account balance should be synced TO the calculated value.
-        // This ensures inventory value = current stock quantity × cost, regardless of adjustment entries.
-        // Show inventory if value > 0.01 OR if there's any stock quantity (even without purchase records)
-        // This handles cases where inventory was adjusted without purchase records
-        $hasAnyStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->exists();
-        $showInventoryLine = $totalInventoryValue > 0.01 || ($hasAnyStock && $totalInventoryValue > 0);
-        $inventoryValue = $showInventoryLine ? round($totalInventoryValue, 2) : 0;
+        // CRITICAL: Check if Inventory Valuation account has a balance from journal entries
+        // If a manual journal entry was created, use the account balance from ledger entries
+        // Otherwise, use the calculated stock value from actual inventory
+        $accountBalanceFromLedger = 0;
+        if ($inventoryAccount) {
+            // Calculate account balance from ledger entries (journal entries) as of the specified date
+            $accountBalanceFromLedger = (float) $this->calculateAccountBalanceFromLedgerAndLegacy($inventoryAccount, $asOfDateTime);
+        }
+        
+        // If account has a balance from journal entries, use that (manual journal entry takes precedence)
+        // Otherwise, use calculated stock value from actual inventory
+        if (abs($accountBalanceFromLedger) > 0.01) {
+            // Manual journal entry exists - use account balance
+            $inventoryValue = round($accountBalanceFromLedger, 2);
+            $showInventoryLine = true;
+        } else {
+            // No manual journal entry - use calculated stock value
+            // Show inventory if value > 0.01 OR if there's any stock quantity (even without purchase records)
+            // This handles cases where inventory was adjusted without purchase records
+            $hasAnyStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->exists();
+            $showInventoryLine = $totalInventoryValue > 0.01 || ($hasAnyStock && $totalInventoryValue > 0);
+            $inventoryValue = $showInventoryLine ? round($totalInventoryValue, 2) : 0;
+        }
         
         // Prepayments - ACCOUNTING RULE: Prepayments are current assets
         $prepaymentAccounts = \App\Models\FinancialAccount::where('status', 'active')

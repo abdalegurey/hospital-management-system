@@ -4103,11 +4103,25 @@ class PharmacistController extends Controller
                 'notes' => 'Purchase from ' . ($purchase->supplier ? $purchase->supplier->name : 'Direct Purchase') . ' - Invoice: ' . $purchase->invoice_number . ($discountAmount > 0 ? ' (Discount: $' . number_format($discountAmount, 2) . ')' : ''),
             ]);
 
-            // CRITICAL: Create accounting entry ONLY for Opening Stock
-            // Opening Stock: Debit Inventory Asset, Credit Opening Balance Equity
-            // This does NOT touch Cash, Bank, or Accounts Payable
+            // CRITICAL: Opening Stock is DATA INITIALIZATION ONLY - NO ACCOUNTING ENTRIES
+            // Opening Stock represents inventory that existed BEFORE the system started
+            // It was already paid in the past and MUST NOT create accounting imbalance
+            // 
+            // ACCOUNTING RULE: Opening Stock import does NOT affect:
+            // - Opening Equity (Fixed Asset) - MUST remain $0.00
+            // - Capital accounts
+            // - Retained Earnings
+            // - Any Equity account
+            //
+            // Opening Stock ONLY updates:
+            // - Inventory quantities and costs (data initialization)
+            // - Inventory Valuation account balance (via calculation, not journal entry)
+            //
+            // NO journal entries are created for opening stock imports
+            // This is system initialization, NOT a financial transaction
             if ($stockType === 'opening') {
-                \App\Services\OpeningStockAccountingService::createOpeningStockEntry($purchase);
+                // DO NOT create accounting entries - opening stock is data initialization only
+                // The inventory valuation will be calculated from actual stock quantities
             }
             // NOTE: Regular purchases (stock_type = 'purchased') should NOT create accounting entries here
             // They should be handled by their own accounting flow (if any exists)
@@ -4817,11 +4831,25 @@ class PharmacistController extends Controller
                         'notes' => 'Bulk import from Excel - Invoice: ' . $purchase->invoice_number,
                     ]);
                     
-                    // CRITICAL: Create accounting entry ONLY for Opening Stock
-                    // Opening Stock: Debit Inventory Asset, Credit Opening Balance Equity
-                    // This does NOT touch Cash, Bank, or Accounts Payable
+                    // CRITICAL: Opening Stock is DATA INITIALIZATION ONLY - NO ACCOUNTING ENTRIES
+                    // Opening Stock represents inventory that existed BEFORE the system started
+                    // It was already paid in the past and MUST NOT create accounting imbalance
+                    // 
+                    // ACCOUNTING RULE: Opening Stock import does NOT affect:
+                    // - Opening Equity (Fixed Asset) - MUST remain $0.00
+                    // - Capital accounts
+                    // - Retained Earnings
+                    // - Any Equity account
+                    //
+                    // Opening Stock ONLY updates:
+                    // - Inventory quantities and costs (data initialization)
+                    // - Inventory Valuation account balance (via calculation, not journal entry)
+                    //
+                    // NO journal entries are created for opening stock imports
+                    // This is system initialization, NOT a financial transaction
                     if ($stockType === 'opening') {
-                        \App\Services\OpeningStockAccountingService::createOpeningStockEntry($purchase);
+                        // DO NOT create accounting entries - opening stock is data initialization only
+                        // The inventory valuation will be calculated from actual stock quantities
                     }
                     // NOTE: Regular purchases (stock_type = 'purchased') should NOT create accounting entries here
                     // They should be handled by their own accounting flow (if any exists)
