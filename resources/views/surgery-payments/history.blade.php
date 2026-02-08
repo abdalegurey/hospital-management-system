@@ -137,6 +137,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Method</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Financial Account</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -202,6 +203,20 @@
                             <td class="px-6 py-4 text-sm text-gray-500">
                                 {{ $surgery->payment_date ? $surgery->payment_date->format('M d, Y') : 'N/A' }}
                             </td>
+                            <td class="px-6 py-4 text-sm">
+                                @php
+                                    $paymentStatus = strtolower($surgery->payment_status ?? 'pending');
+                                    $isPaidOrPartial = in_array($paymentStatus, ['paid', 'partially_paid']);
+                                @endphp
+                                @if($isPaidOrPartial && $surgery->financialAccount)
+                                    <div class="font-medium text-gray-900">{{ $surgery->financialAccount->account_name }}</div>
+                                    @if($surgery->financialAccount->account_number)
+                                        <div class="text-xs text-gray-500">#{{ $surgery->financialAccount->account_number }}</div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 text-center">
                                 <div class="inline-flex gap-2">
                                     <a href="{{ route('surgeries.show', $surgery) }}" class="text-blue-600 hover:text-blue-800" title="View">
@@ -218,7 +233,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-12 text-center text-gray-500">No payment history found</td>
+                            <td colspan="10" class="px-6 py-12 text-center text-gray-500">No payment history found</td>
                         </tr>
                         @endforelse
                     </tbody>

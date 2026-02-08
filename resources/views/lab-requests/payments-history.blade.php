@@ -173,6 +173,7 @@
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Payment Status</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Payment Method</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Payment Date</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Financial Account</th>
                             <th class="px-6 py-4 text-center text-xs font-bold text-white uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -278,6 +279,16 @@
                                     <span class="text-gray-400">—</span>
                                 @endif
                             </td>
+                            <td class="px-6 py-4 text-sm">
+                                @if(in_array($request->payment_status, ['Paid', 'Partial']) && $request->financialAccount)
+                                    <div class="font-medium text-gray-900">{{ $request->financialAccount->account_name }}</div>
+                                    @if($request->financialAccount->account_number)
+                                        <div class="text-xs text-gray-500">#{{ $request->financialAccount->account_number }}</div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center text-sm">
                                 <div class="flex justify-center gap-2">
                                     <a href="{{ route('lab-requests.show', $request) }}" 
@@ -294,7 +305,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="13" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="14" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-4 block"></i>
                                 <p class="text-lg">No payment history found</p>
                             </td>

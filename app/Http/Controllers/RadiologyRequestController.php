@@ -1471,7 +1471,7 @@ class RadiologyRequestController extends Controller
         // Default to Paid payments only
         $defaultPaymentStatus = $request->input('payment_status', 'Paid');
         
-        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'radiologyTests.department', 'receptionist', 'appointment', 'result'])
+        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'radiologyTests.department', 'receptionist', 'appointment', 'result', 'financialAccount'])
             ->where('payment_status', $defaultPaymentStatus);
 
         // Filters

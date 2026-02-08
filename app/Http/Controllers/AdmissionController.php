@@ -57,6 +57,7 @@ class AdmissionController extends Controller
                 'doctor',
                 'ward',
                 'equipmentUsages.equipment',
+                'financialAccount',
             ]);
         
         // Filter by payment status (supports single value or array for multiple statuses)

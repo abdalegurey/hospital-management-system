@@ -262,9 +262,15 @@ class SalaryController extends Controller
         $filterYear = $filters['year'] ?? Carbon::now()->year;
 
         // Get all active employees who should have salary records
-        $allActiveEmployees = HRStaff::where('status', 'active')
-            ->with(['user', 'department'])
-            ->get();
+        // If employee filter is set, only check that specific employee
+        $allActiveEmployeesQuery = HRStaff::where('status', 'active')
+            ->with(['user', 'department']);
+        
+        if ($filters['employee_id'] ?? null) {
+            $allActiveEmployeesQuery->where('id', $filters['employee_id']);
+        }
+        
+        $allActiveEmployees = $allActiveEmployeesQuery->get();
 
         // Find employees without salary records for the filtered period
         $employeesWithSalaries = $allSalaries->pluck('employee_id')->filter()->unique();
@@ -882,6 +888,7 @@ class SalaryController extends Controller
 
     /**
      * Generate salary PDF report
+     * Uses the same comprehensive logic as index() to include all salary data
      */
     public function generatePDF(Request $request)
     {
@@ -892,23 +899,294 @@ class SalaryController extends Controller
             'year' => 'required|integer|min:2020|max:2100',
         ]);
 
-        $query = SalaryRecord::with(['employee.user', 'employee.department', 'createdBy', 'approvedBy', 'paidBy']);
+        // Use the same filters as index method
+        $filters = [
+            'employee_id' => $validated['employee_id'] ?? null,
+            'month' => null, // We'll handle month range separately
+            'year' => $validated['year'],
+            'payment_status' => null, // Include all payment statuses in PDF
+        ];
 
-        if ($validated['employee_id'] ?? null) {
-            $query->where('employee_id', $validated['employee_id']);
+        // Get salary records from salary_records table
+        $salaryRecordsQuery = SalaryRecord::with(['employee.user', 'employee.department', 'user', 'paidBy', 'approvedBy', 'createdBy', 'financialAccount']);
+
+        if ($filters['employee_id'] ?? null) {
+            $salaryRecordsQuery->where('employee_id', $filters['employee_id']);
         }
 
+        // Apply month range filter
         if ($validated['start_month'] ?? null) {
-            $query->where('month', '>=', $validated['start_month']);
+            $salaryRecordsQuery->where('month', '>=', $validated['start_month']);
         }
 
         if ($validated['end_month'] ?? null) {
-            $query->where('month', '<=', $validated['end_month']);
+            $salaryRecordsQuery->where('month', '<=', $validated['end_month']);
         }
 
-        $query->where('year', $validated['year']);
+        $salaryRecordsQuery->where('year', $validated['year']);
 
-        $salaries = $query->orderBy('month')->orderBy('created_at')->get();
+        $salaryRecords = $salaryRecordsQuery->get();
+
+        // Get salary expenses from expenses table (where ExpenseType category = 'salary')
+        $salaryExpenseTypeIds = ExpenseType::where('category', 'salary')
+            ->where('status', 'active')
+            ->pluck('id');
+
+        $expensesQuery = Expense::with(['expenseType', 'employee', 'financialAccount', 'approvedBy'])
+            ->whereIn('expense_type_id', $salaryExpenseTypeIds)
+            ->whereNotNull('employee_id');
+
+        if ($filters['employee_id'] ?? null) {
+            // Get user_id from HR staff
+            $hrStaff = HRStaff::find($filters['employee_id']);
+            if ($hrStaff && $hrStaff->user_id) {
+                $expensesQuery->where('employee_id', $hrStaff->user_id);
+            }
+        }
+
+        // Apply month/year filter for expenses
+        $year = $validated['year'];
+        $startMonth = $validated['start_month'] ?? null;
+        $endMonth = $validated['end_month'] ?? null;
+
+        if ($startMonth || $endMonth) {
+            $expensesQuery->where(function($q) use ($year, $startMonth, $endMonth) {
+                if ($startMonth && $endMonth) {
+                    // Range filter
+                    $q->where(function($subQ) use ($year, $startMonth, $endMonth) {
+                        $subQ->whereNotNull('salary_month')
+                             ->where('salary_month', '>=', $year . '-' . str_pad($startMonth, 2, '0', STR_PAD_LEFT))
+                             ->where('salary_month', '<=', $year . '-' . str_pad($endMonth, 2, '0', STR_PAD_LEFT));
+                    })->orWhere(function($subQ) use ($year, $startMonth, $endMonth) {
+                        $subQ->whereNull('salary_month')
+                             ->whereNotNull('expense_date')
+                             ->whereYear('expense_date', $year)
+                             ->whereMonth('expense_date', '>=', $startMonth)
+                             ->whereMonth('expense_date', '<=', $endMonth);
+                    });
+                } elseif ($startMonth) {
+                    // From month only
+                    $q->where(function($subQ) use ($year, $startMonth) {
+                        $subQ->whereNotNull('salary_month')
+                             ->where('salary_month', '>=', $year . '-' . str_pad($startMonth, 2, '0', STR_PAD_LEFT));
+                    })->orWhere(function($subQ) use ($year, $startMonth) {
+                        $subQ->whereNull('salary_month')
+                             ->whereNotNull('expense_date')
+                             ->whereYear('expense_date', $year)
+                             ->whereMonth('expense_date', '>=', $startMonth);
+                    });
+                } elseif ($endMonth) {
+                    // To month only
+                    $q->where(function($subQ) use ($year, $endMonth) {
+                        $subQ->whereNotNull('salary_month')
+                             ->where('salary_month', '<=', $year . '-' . str_pad($endMonth, 2, '0', STR_PAD_LEFT));
+                    })->orWhere(function($subQ) use ($year, $endMonth) {
+                        $subQ->whereNull('salary_month')
+                             ->whereNotNull('expense_date')
+                             ->whereYear('expense_date', $year)
+                             ->whereMonth('expense_date', '<=', $endMonth);
+                    });
+                }
+            });
+        } else {
+            // Year only
+            $expensesQuery->where(function($q) use ($year) {
+                $q->where(function($subQ) use ($year) {
+                    $subQ->whereNotNull('salary_month')
+                         ->where('salary_month', 'like', $year . '-%');
+                })->orWhere(function($subQ) use ($year) {
+                    $subQ->whereNull('salary_month')
+                         ->whereNotNull('expense_date')
+                         ->whereYear('expense_date', $year);
+                });
+            });
+        }
+
+        $salaryExpenses = $expensesQuery->get();
+
+        // Combine and transform data (same logic as index method)
+        $allSalaries = collect();
+
+        // Add salary records
+        foreach ($salaryRecords as $record) {
+            $allSalaries->push((object) [
+                'id' => $record->id,
+                'type' => 'salary_record',
+                'employee_id' => $record->employee_id,
+                'employee' => $record->employee,
+                'user_id' => $record->user_id,
+                'user' => $record->user,
+                'month' => $record->month,
+                'year' => $record->year,
+                'month_name' => $record->month_name,
+                'amount' => $record->amount,
+                'salary_amount' => $record->salary_amount,
+                'volunteer_amount' => $record->volunteer_amount,
+                'payment_status' => $record->payment_status,
+                'approval_status' => $record->approval_status,
+                'approved_by' => $record->approvedBy,
+                'approved_at' => $record->approved_at,
+                'payment_date' => $record->payment_date,
+                'paid_by' => $record->paidBy,
+                'paidBy' => $record->paidBy,
+                'created_by' => $record->createdBy,
+                'createdBy' => $record->createdBy,
+                'financial_account' => $record->financialAccount,
+                'notes' => $record->notes,
+                'created_at' => $record->created_at,
+            ]);
+        }
+
+        // Add expense-based salaries
+        foreach ($salaryExpenses as $expense) {
+            if ($expense->employee_id) {
+                // Get month/year from salary_month if exists, otherwise from expense_date
+                if ($expense->salary_month) {
+                    $salaryMonth = explode('-', $expense->salary_month);
+                    $expenseYear = (int)$salaryMonth[0];
+                    $expenseMonth = (int)$salaryMonth[1];
+                } else {
+                    // Use expense_date if salary_month is not set
+                    $expenseDate = \Carbon\Carbon::parse($expense->expense_date);
+                    $expenseYear = $expenseDate->year;
+                    $expenseMonth = $expenseDate->month;
+                }
+                
+                // Get HR staff from user
+                $user = $expense->employee;
+                $hrStaff = $user ? $user->hrStaff : null;
+                
+                // If no HR staff record, create a temporary object for display
+                if (!$hrStaff && $user) {
+                    $hrStaff = (object) [
+                        'id' => null,
+                        'user_id' => $user->id,
+                        'full_name' => $user->name,
+                        'role' => $user->role,
+                        'employment_type' => 'Salary',
+                        'department' => $user->doctor->department ?? null,
+                    ];
+                }
+                
+                if ($hrStaff || $user) {
+                    $allSalaries->push((object) [
+                        'id' => 'expense-' . $expense->id,
+                        'type' => 'expense',
+                        'employee_id' => $hrStaff->id ?? null,
+                        'employee' => $hrStaff,
+                        'user_id' => $expense->employee_id,
+                        'user' => $expense->employee ?? $user,
+                        'month' => $expenseMonth,
+                        'year' => $expenseYear,
+                        'month_name' => date('F', mktime(0, 0, 0, $expenseMonth, 1)),
+                        'amount' => $expense->total_amount ?? $expense->amount,
+                        'salary_amount' => $expense->total_amount ?? $expense->amount,
+                        'volunteer_amount' => null,
+                        'payment_status' => $expense->status === 'approved' ? 'paid' : 'unpaid',
+                        'approval_status' => null,
+                        'approved_by' => null,
+                        'approved_at' => null,
+                        'payment_date' => $expense->approved_at ? \Carbon\Carbon::parse($expense->approved_at) : null,
+                        'paid_by' => $expense->approvedBy,
+                        'paidBy' => $expense->approvedBy,
+                        'created_by' => null,
+                        'createdBy' => null,
+                        'financial_account' => $expense->financialAccount,
+                        'notes' => $expense->description,
+                        'created_at' => $expense->created_at,
+                        'expense_id' => $expense->id,
+                    ]);
+                }
+            }
+        }
+
+        // Get filter month and year for checking missing employees
+        $filterMonth = $validated['start_month'] ?? ($validated['end_month'] ?? Carbon::now()->month);
+        $filterYear = $validated['year'];
+
+        // Get all active employees who should have salary records
+        // If employee filter is set, only check that specific employee
+        $allActiveEmployeesQuery = HRStaff::where('status', 'active')
+            ->with(['user', 'department']);
+        
+        if ($filters['employee_id'] ?? null) {
+            $allActiveEmployeesQuery->where('id', $filters['employee_id']);
+        }
+        
+        $allActiveEmployees = $allActiveEmployeesQuery->get();
+
+        // Add employees without salary records as "unpaid" entries
+        // Only add if we're showing all months or the month is within range
+        foreach ($allActiveEmployees as $hrStaff) {
+            // Check each month in the range
+            $startCheckMonth = $validated['start_month'] ?? 1;
+            $endCheckMonth = $validated['end_month'] ?? 12;
+            
+            for ($checkMonth = $startCheckMonth; $checkMonth <= $endCheckMonth; $checkMonth++) {
+                $hasSalary = false;
+                
+                // Check if employee has salary record for this period
+                if ($hrStaff->id) {
+                    // Check salary_records
+                    $hasSalaryRecord = SalaryRecord::where('employee_id', $hrStaff->id)
+                        ->where('month', $checkMonth)
+                        ->where('year', $filterYear)
+                        ->exists();
+                    
+                    // Check expenses
+                    $hasSalaryExpense = Expense::whereIn('expense_type_id', $salaryExpenseTypeIds)
+                        ->where('employee_id', $hrStaff->user_id)
+                        ->where(function($q) use ($checkMonth, $filterYear) {
+                            $q->where(function($subQ) use ($checkMonth, $filterYear) {
+                                $subQ->whereNotNull('salary_month')
+                                     ->where('salary_month', $filterYear . '-' . str_pad($checkMonth, 2, '0', STR_PAD_LEFT));
+                            })->orWhere(function($subQ) use ($checkMonth, $filterYear) {
+                                $subQ->whereNull('salary_month')
+                                     ->whereMonth('expense_date', $checkMonth)
+                                     ->whereYear('expense_date', $filterYear);
+                            });
+                        })
+                        ->exists();
+                    
+                    $hasSalary = $hasSalaryRecord || $hasSalaryExpense;
+                }
+
+                // If no salary record exists, add as unpaid
+                if (!$hasSalary) {
+                    $allSalaries->push((object) [
+                        'id' => null,
+                        'type' => 'missing',
+                        'employee_id' => $hrStaff->id,
+                        'employee' => $hrStaff,
+                        'user_id' => $hrStaff->user_id,
+                        'user' => $hrStaff->user,
+                        'month' => $checkMonth,
+                        'year' => $filterYear,
+                        'month_name' => date('F', mktime(0, 0, 0, $checkMonth, 1)),
+                        'amount' => 0,
+                        'salary_amount' => $hrStaff->salary ?? 0,
+                        'volunteer_amount' => $hrStaff->volunteer_amount ?? null,
+                        'payment_status' => 'unpaid',
+                        'approval_status' => null,
+                        'approved_by' => null,
+                        'approved_at' => null,
+                        'payment_date' => null,
+                        'paid_by' => null,
+                        'paidBy' => null,
+                        'created_by' => null,
+                        'createdBy' => null,
+                        'financial_account' => null,
+                        'notes' => 'No salary record created yet',
+                        'created_at' => now(),
+                    ]);
+                }
+            }
+        }
+
+        // Sort by month and created_at
+        $salaries = $allSalaries->sortBy(function($item) {
+            return $item->year . '-' . str_pad($item->month, 2, '0', STR_PAD_LEFT) . '-' . ($item->created_at ? $item->created_at->timestamp : 0);
+        })->values();
 
         $employee = null;
         if ($validated['employee_id'] ?? null) {

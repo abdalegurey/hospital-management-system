@@ -113,10 +113,13 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Employee</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Period</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Salary</th>
+                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Amount Salary</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Amount</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Approval Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment Date</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Financial Account</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                     </tr>
                 </thead>
@@ -149,6 +152,28 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 {{ $salary->employee->employment_type ?? 'Salary' }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right font-mono">
+                                @if($salary->employee && isset($salary->employee->salary) && $salary->employee->salary > 0)
+                                    ${{ number_format($salary->employee->salary, 2) }}
+                                @elseif($salary->employee && isset($salary->employee->volunteer_amount) && $salary->employee->volunteer_amount > 0)
+                                    ${{ number_format($salary->employee->volunteer_amount, 2) }}
+                                @else
+                                    <span class="text-gray-400">N/A</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right font-mono">
+                                @if(isset($salary->type) && $salary->type === 'missing')
+                                    <span class="text-gray-400">$0.00</span>
+                                @elseif(isset($salary->salary_amount) && $salary->salary_amount > 0)
+                                    ${{ number_format($salary->salary_amount, 2) }}
+                                @elseif($salary->employee && isset($salary->employee->salary) && $salary->employee->salary > 0)
+                                    ${{ number_format($salary->employee->salary, 2) }}
+                                @elseif($salary->employee && isset($salary->employee->volunteer_amount) && $salary->employee->volunteer_amount > 0)
+                                    ${{ number_format($salary->employee->volunteer_amount, 2) }}
+                                @else
+                                    <span class="text-gray-400">N/A</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right font-mono">
                                 @if(isset($salary->type) && $salary->type === 'missing')
@@ -202,6 +227,20 @@
                                     @endif
                                 @else
                                     N/A
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                @php
+                                    $paymentStatus = strtolower($salary->payment_status ?? 'unpaid');
+                                    $financialAccount = $salary->financial_account ?? $salary->financialAccount ?? null;
+                                @endphp
+                                @if(in_array($paymentStatus, ['paid', 'partial']) && $financialAccount)
+                                    <div class="font-medium text-gray-900">{{ $financialAccount->account_name }}</div>
+                                    @if($financialAccount->account_number)
+                                        <div class="text-xs text-gray-500">#{{ $financialAccount->account_number }}</div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
@@ -260,7 +299,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-4 text-center text-gray-500">
+                            <td colspan="12" class="px-6 py-4 text-center text-gray-500">
                                 No salary records found.
                             </td>
                         </tr>

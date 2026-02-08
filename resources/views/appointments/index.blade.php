@@ -166,6 +166,7 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Follow-Up</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Services</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Financial Account</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -323,6 +324,16 @@
                                         <div class="text-xs text-red-600 mt-1 font-semibold">
                                             Due: ${{ number_format($appointment->consultation_fee ?? 0, 2) }}
                                         </div>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 text-sm">
+                                    @if(in_array($appointment->payment_status, ['Paid', 'Partial']) && $appointment->financialAccount)
+                                        <div class="font-medium text-gray-900">{{ $appointment->financialAccount->account_name }}</div>
+                                        @if($appointment->financialAccount->account_number)
+                                            <div class="text-xs text-gray-500">#{{ $appointment->financialAccount->account_number }}</div>
+                                        @endif
+                                    @else
+                                        <span class="text-gray-400">—</span>
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm">

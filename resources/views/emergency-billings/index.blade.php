@@ -115,8 +115,15 @@
                                     <i class="fas {{ $statusBadge[1] }} mr-1"></i>{{ $statusBadge[2] }}
                                 </span>
                             </td>
-                            <td class="px-6 py-4">
-                                <div class="text-sm text-gray-900">{{ $billing->financialAccount->account_name ?? 'N/A' }}</div>
+                            <td class="px-6 py-4 text-sm">
+                                @if(in_array($billing->payment_status, ['Paid', 'Partial']) && $billing->financialAccount)
+                                    <div class="font-medium text-gray-900">{{ $billing->financialAccount->account_name }}</div>
+                                    @if($billing->financialAccount->account_number)
+                                        <div class="text-xs text-gray-500">#{{ $billing->financialAccount->account_number }}</div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4">
                                 <div class="text-sm text-gray-900">{{ $billing->created_at->format('M d, Y') }}</div>

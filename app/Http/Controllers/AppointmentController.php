@@ -39,9 +39,9 @@ class AppointmentController extends Controller
         
         if ($user->role === 'Doctor') {
             $query = Appointment::where('doctor_id', $user->doctor->id)
-                ->with(['patient', 'doctor', 'department']);
+                ->with(['patient', 'doctor', 'department', 'financialAccount']);
         } else {
-            $query = Appointment::with(['patient', 'doctor', 'department']);
+            $query = Appointment::with(['patient', 'doctor', 'department', 'financialAccount']);
         }
 
         // Filter by doctor

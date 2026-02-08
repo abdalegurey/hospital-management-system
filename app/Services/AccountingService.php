@@ -245,6 +245,12 @@ class AccountingService
         
         // Add appointments
         foreach ($appointments as $appointment) {
+            // CRITICAL: Exclude cancelled unpaid/partial appointments - they should not appear in accounting report statistics
+            // Reason: The service was NOT delivered and NO receivable exists
+            if ($appointment->status === \App\Models\Appointment::STATUS_CANCELLED && in_array($appointment->payment_status ?? 'Unpaid', ['Unpaid', 'Partial'], true)) {
+                continue;
+            }
+            
             // Calculate total amount to check if appointment should be included
             $storedFee = $appointment->consultation_fee ?? 0;
             $paymentStatus = $appointment->payment_status ?? 'Unpaid';
@@ -1572,6 +1578,12 @@ class AccountingService
         
         // Add appointments for stats
         foreach ($appointmentsForStats as $appointment) {
+            // CRITICAL: Exclude cancelled unpaid/partial appointments - they should not appear in accounting report statistics
+            // Reason: The service was NOT delivered and NO receivable exists
+            if ($appointment->status === \App\Models\Appointment::STATUS_CANCELLED && in_array($appointment->payment_status ?? 'Unpaid', ['Unpaid', 'Partial'], true)) {
+                continue;
+            }
+            
             // Calculate total amount to check if appointment should be included
             $storedFee = $appointment->consultation_fee ?? 0;
             $paymentStatus = $appointment->payment_status ?? 'Unpaid';

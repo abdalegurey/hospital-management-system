@@ -185,14 +185,24 @@
                     @endif
                     <td>{{ $salary->month_name }} {{ $salary->year }}</td>
                     <td>{{ $salary->employee->employment_type ?? 'Salary' }}</td>
-                    <td class="text-right">${{ number_format($salary->amount, 2) }}</td>
+                    <td class="text-right">
+                        @if(isset($salary->type) && $salary->type === 'missing')
+                            <span style="color: #999;">$0.00</span>
+                        @else
+                            ${{ number_format($salary->amount ?? 0, 2) }}
+                        @endif
+                    </td>
                     <td class="text-center">
                         <span class="status-badge {{ $salary->payment_status === 'paid' ? 'status-paid' : 'status-unpaid' }}">
                             {{ ucfirst($salary->payment_status) }}
                         </span>
                     </td>
                     <td class="text-center">
-                        @if($salary->approval_status === 'approved')
+                        @if(isset($salary->type) && $salary->type === 'expense')
+                            <span class="status-badge" style="background-color: #d1ecf1; color: #0c5460;">N/A</span>
+                        @elseif(isset($salary->type) && $salary->type === 'missing')
+                            <span class="status-badge" style="background-color: #f8d7da; color: #721c24;">N/A</span>
+                        @elseif($salary->approval_status === 'approved')
                             <span class="status-badge status-approved">Approved</span>
                         @elseif($salary->approval_status === 'rejected')
                             <span class="status-badge status-rejected">Rejected</span>
@@ -200,8 +210,8 @@
                             <span class="status-badge status-pending">Pending</span>
                         @endif
                     </td>
-                    <td>{{ $salary->payment_date ? \Carbon\Carbon::parse($salary->payment_date)->format('M d, Y') : 'N/A' }}</td>
-                    <td>{{ $salary->createdBy->name ?? 'N/A' }}</td>
+                    <td>{{ $salary->payment_date ? (is_object($salary->payment_date) && method_exists($salary->payment_date, 'format') ? $salary->payment_date->format('M d, Y') : \Carbon\Carbon::parse($salary->payment_date)->format('M d, Y')) : 'N/A' }}</td>
+                    <td>{{ $salary->createdBy->name ?? ($salary->created_by->name ?? 'N/A') }}</td>
                 </tr>
             @empty
                 <tr>

@@ -100,6 +100,7 @@
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Financial Account</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Created</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
@@ -191,10 +192,20 @@
                                     <i class="fas {{ $statusBadge[1] }} mr-1"></i>{{ $statusBadge[2] }}
                                 </span>
                             </td>
+                            <td class="px-6 py-4 text-sm">
+                                @if(in_array($paymentStatus, ['paid', 'partially_paid']) && $surgery->financialAccount)
+                                    <div class="font-medium text-gray-900">{{ $surgery->financialAccount->account_name }}</div>
+                                    @if($surgery->financialAccount->account_number)
+                                        <div class="text-xs text-gray-500">#{{ $surgery->financialAccount->account_number }}</div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 text-sm text-gray-500">{{ $surgery->created_at->format('M d, Y') }}</td>
                             <td class="px-6 py-4 text-center">
                                 <div class="inline-flex items-center gap-2 justify-center">
-                                    @if($surgery->status !== 'cancelled')
+                                    @if($status !== 'Cancelled')
                                         <a href="{{ route('surgery-payments.show', $surgery) }}" 
                                            class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
                                             <i class="fas fa-money-bill-wave mr-1"></i>{{ $paymentStatus === 'paid' ? 'View' : 'Collect Payment' }}
@@ -235,7 +246,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="8" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="9" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-check-circle text-4xl mb-2 text-green-500"></i>
                                 <div>No surgeries awaiting payment</div>
                             </td>

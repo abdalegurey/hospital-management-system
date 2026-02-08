@@ -1573,7 +1573,7 @@ class LabRequestController extends Controller
             abort(403, 'Access denied.');
         }
 
-        $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'paymentReceiver']);
+        $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'financialAccount']);
 
         // Role-based filtering
         if ($user->role === 'Doctor') {

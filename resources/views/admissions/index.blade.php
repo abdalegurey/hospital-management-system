@@ -55,6 +55,7 @@
                         @if(in_array(auth()->user()->role, ['Receptionist', 'Admin']))
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Discount</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Financial Account</th>
                         @endif
                         @if(auth()->user()->role === 'Receptionist')
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Collect Payment</th>
@@ -168,6 +169,16 @@
                                 </span>
                             </div>
                         </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm">
+                            @if(in_array($admission->payment_status, ['Paid', 'Partial']) && $admission->financialAccount)
+                                <div class="font-medium text-gray-900">{{ $admission->financialAccount->account_name }}</div>
+                                @if($admission->financialAccount->account_number)
+                                    <div class="text-xs text-gray-500">#{{ $admission->financialAccount->account_number }}</div>
+                                @endif
+                            @else
+                                <span class="text-gray-400">—</span>
+                            @endif
+                        </td>
                         @endif
                         @if(auth()->user()->role === 'Receptionist')
                             <td class="px-6 py-4 whitespace-nowrap text-sm">
@@ -204,7 +215,7 @@
                         // Calculate colspan based on user role
                         $colspan = 9; // Base columns: Patient, Doctor, Ward, Equipment, Bed #, Admission Date, Discharge Date, Status, Actions
                         if (in_array(auth()->user()->role, ['Receptionist', 'Admin'])) {
-                            $colspan += 2; // Add Discount and Payment columns
+                            $colspan += 3; // Add Discount, Payment, and Financial Account columns
                         }
                         if (auth()->user()->role === 'Receptionist') {
                             $colspan += 1; // Add Collect Payment column

@@ -40,7 +40,7 @@ class SurgeryPaymentController extends Controller
         $filters = $request->only(['search', 'status', 'start_date', 'end_date', 'payment_status', 'doctor_id']);
         $statusFilter = $filters['status'] ?? 'awaiting_payment';
         
-        $surgeries = Surgery::with(['patient', 'doctor', 'paymentReceivedBy', 'cancelledBy'])
+        $surgeries = Surgery::with(['patient', 'doctor', 'paymentReceivedBy', 'cancelledBy', 'financialAccount'])
             ->where(function($query) {
                 // Show surgeries that are awaiting payment OR partially paid OR cancelled
                 $query->whereIn('status', ['Pending Payment', 'pending_payment', 'awaiting_payment', 'Scheduled', 'scheduled'])
@@ -267,7 +267,7 @@ class SurgeryPaymentController extends Controller
     {
         $filters = $request->only(['search', 'payment_method', 'payment_status', 'start_date', 'end_date', 'doctor_id']);
         
-        $query = Surgery::with(['patient', 'doctor', 'paymentReceivedBy']);
+        $query = Surgery::with(['patient', 'doctor', 'paymentReceivedBy', 'financialAccount']);
 
         // Show all surgeries, not just completed ones
         // Filter by payment status if provided

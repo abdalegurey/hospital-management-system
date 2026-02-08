@@ -2835,18 +2835,38 @@ class AccountingController extends Controller
                     }
                 }
             } elseif ($revenueKey === 'surgeries') {
-                $surgeries = \App\Models\Surgery::whereBetween('surgery_date', [$startDateTime, $endDateTime])
+                // Include surgeries from the date range OR unpaid surgeries created in the date range
+                // This ensures unpaid surgeries are included even if surgery_date is not set or is in the future
+                $surgeries = \App\Models\Surgery::where(function($q) use ($startDateTime, $endDateTime) {
+                        $q->whereBetween('surgery_date', [$startDateTime, $endDateTime])
+                          ->orWhere(function($subQ) use ($startDateTime, $endDateTime) {
+                              // Include unpaid surgeries created in this period
+                              // Support both lowercase and capitalized payment_status values
+                              $subQ->whereBetween('created_at', [$startDateTime, $endDateTime])
+                                   ->where(function($paymentQ) {
+                                       $paymentQ->whereIn('payment_status', ['pending', 'partially_paid', 'unpaid'])
+                                                ->orWhereIn('payment_status', ['Pending', 'Partially Paid', 'Unpaid'])
+                                                ->orWhereNull('payment_status'); // Treat null as unpaid
+                                   });
+                          });
+                    })
                     ->whereNotIn('status', ['Cancelled', 'cancelled'])
                     ->get();
                 
                 foreach ($surgeries as $surgery) {
+                    // ACCRUAL BASIS: Total revenue = surgery_cost - discount (regardless of payment status)
                     $total = max(0, floatval($surgery->surgery_cost ?? $surgery->price ?? 0) - floatval($surgery->discount ?? 0));
                     $paid = floatval($surgery->amount_paid ?? 0);
                     $unpaid = max(0, $total - $paid);
+                    
+                    // For accrual basis: total revenue includes both paid and unpaid amounts
                     $paidAmount += $paid;
                     if ($unpaid > 0) {
-                        if ($paid > 0) $partialAmount += $unpaid;
-                        else $unpaidAmount += $unpaid;
+                        if ($paid > 0) {
+                            $partialAmount += $unpaid;
+                        } else {
+                            $unpaidAmount += $unpaid;
+                        }
                     }
                 }
             } elseif ($revenueKey === 'admissions') {
