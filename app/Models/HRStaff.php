@@ -68,12 +68,28 @@ class HRStaff extends Model
             if (empty($model->employee_id)) {
                 $year = date('Y');
                 $deptCode = $model->department ? substr(strtoupper($model->department->name), 0, 3) : 'EMP';
-                $model->employee_id = $deptCode . '-' . $year . '-' . str_pad(
-                    static::whereYear('hire_date', $year)->count() + 1,
-                    4,
-                    '0',
-                    STR_PAD_LEFT
-                );
+                
+                // Find the next available employee_id by checking existing IDs
+                $prefix = $deptCode . '-' . $year . '-';
+                $existingIds = static::where('employee_id', 'like', $prefix . '%')
+                    ->whereNotNull('employee_id')
+                    ->pluck('employee_id')
+                    ->map(function($id) use ($prefix) {
+                        // Extract the number part
+                        $numberPart = str_replace($prefix, '', $id);
+                        return (int) $numberPart;
+                    })
+                    ->filter()
+                    ->toArray();
+                
+                // Find the next available number
+                $nextNumber = 1;
+                if (!empty($existingIds)) {
+                    $maxNumber = max($existingIds);
+                    $nextNumber = $maxNumber + 1;
+                }
+                
+                $model->employee_id = $prefix . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
             }
             // Set default employment_type if not provided
             if (empty($model->employment_type)) {

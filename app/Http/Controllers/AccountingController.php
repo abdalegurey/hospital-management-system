@@ -188,7 +188,66 @@ class AccountingController extends Controller
             });
         }
         
-        $accounts = $accounts->map(function($account) use ($serviceReceivables, $supplierPayables, $mainReceivableAccount, $mainPayableAccount, $asOfDateTime, $salesDiscountBalance) {
+        // Calculate inventory value once (same as Balance Sheet) to ensure consistency
+        $valuationService = new \App\Services\InventoryValuationService();
+        $calculatedInventoryValue = (float) $valuationService->calculatePurchasedStockValue($asOfDateTime);
+        $calculatedInventoryValue = round($calculatedInventoryValue, 2);
+        
+        // Calculate Inventory Adjustment Loss once (same as Income Statement) to ensure consistency
+        // This matches the exact calculation used in incomeStatement method
+        $inventoryAdjustmentAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where(function($query) {
+                $query->whereIn('account_name', ['Inventory Adjustment loss', 'Inventory Adjustment Loss', 'Inventory Scrap loss'])
+                      ->orWhereRaw('LOWER(account_name) LIKE ?', ['%inventory adjustment%loss%'])
+                      ->orWhereRaw('LOWER(account_name) LIKE ?', ['%inventory scrap%loss%'])
+                      ->orWhereRaw('LOWER(account_name) LIKE ?', ['%inventory adjustment%gain%loss%']);
+            })
+            ->get();
+        
+        $inventoryAdjustmentAccountIds = $inventoryAdjustmentAccounts->pluck('id')->all();
+        
+        // Get all expense transactions (same as Income Statement)
+        $allExpenseTransactions = \App\Models\FinancialTransaction::whereDate('transaction_date', '<=', $asOfDateTime)
+            ->where('transaction_type', 'expense')
+            ->where('status', 'completed')
+            ->where('source_type', '!=', \App\Models\JournalEntry::class)
+            ->whereHas('account', function($q) {
+                $q->where('account_category', 'Expense');
+            })
+            ->get();
+        
+        // Filter for inventory adjustment transactions (same logic as Income Statement)
+        $inventoryAdjustmentTransactions = $allExpenseTransactions->filter(function($transaction) use ($inventoryAdjustmentAccountIds) {
+            return in_array($transaction->account_id, $inventoryAdjustmentAccountIds, true)
+                || $transaction->source_type === \App\Models\StockMovement::class;
+        });
+        
+        // Get ledger expense lines (same as Income Statement)
+        $allLedgerExpenseLines = \App\Models\AccountingTransactionLine::whereHas('account', function($q) {
+                $q->where('account_category', 'Expense');
+            })
+            ->whereHas('transaction', function($query) use ($asOfDateTime) {
+                $query->where('status', 'posted')
+                      ->whereDate('transaction_date', '<=', $asOfDateTime);
+            })
+            ->with('transaction')
+            ->get();
+        
+        // Filter for inventory adjustment ledger lines (same logic as Income Statement)
+        $inventoryAdjustmentLedgerLines = $allLedgerExpenseLines->filter(function($line) use ($inventoryAdjustmentAccountIds) {
+            $transaction = $line->transaction;
+            return in_array($line->account_id, $inventoryAdjustmentAccountIds, true)
+                || ($transaction && $transaction->source_type === \App\Models\StockMovement::class);
+        })->unique('id')->values();
+        
+        // Calculate total inventory adjustment loss (same as Income Statement)
+        $calculatedInventoryAdjustmentLoss = $inventoryAdjustmentTransactions->sum('amount')
+            + $inventoryAdjustmentLedgerLines->sum(function($line) {
+                return floatval($line->debit ?? 0) - floatval($line->credit ?? 0);
+            });
+        $calculatedInventoryAdjustmentLoss = round($calculatedInventoryAdjustmentLoss, 2);
+        
+        $accounts = $accounts->map(function($account) use ($serviceReceivables, $supplierPayables, $mainReceivableAccount, $mainPayableAccount, $asOfDateTime, $salesDiscountBalance, $calculatedInventoryValue, $calculatedInventoryAdjustmentLoss, $inventoryAdjustmentAccountIds) {
             // Special handling for Sales Discount (Contra-Revenue): show computed running balance
             $isSalesDiscount = stripos($account->account_name ?? '', 'sales discount') !== false;
             if ($isSalesDiscount) {
@@ -207,6 +266,31 @@ class AccountingController extends Controller
             if ($isCostOfGoodsSold) {
                 // Use the same calculation as Income Statement to ensure consistency
                 $account->current_balance = $this->calculateCostOfSales(null, $asOfDateTime);
+            } elseif (
+                // Special handling for Inventory Adjustment Gain/loss - use same calculation as Income Statement
+                // Match accounts with "Inventory Adjustment" and "Gain/loss" or "Loss" in name
+                (stripos($account->account_name ?? '', 'inventory adjustment') !== false && 
+                 (stripos($account->account_name ?? '', 'gain') !== false || 
+                  stripos($account->account_name ?? '', 'loss') !== false)) ||
+                (stripos($account->account_name ?? '', 'inventory adjustment loss') !== false) ||
+                (stripos($account->account_name ?? '', 'inventory scrap loss') !== false)
+            ) {
+                // Use the pre-calculated inventory adjustment loss (same as Income Statement)
+                // For expense accounts: debit increases expense, so show as negative
+                $account->current_balance = -$calculatedInventoryAdjustmentLoss;
+            } elseif (
+                // Special handling for Inventory Valuation - use calculated inventory value from actual stock
+                // This ensures inventory value = current stock quantity × cost, not ledger balance
+                // Match by account name (case-insensitive) and account category
+                (stripos($account->account_name ?? '', 'inventory valuation') !== false && $account->account_category === 'Asset') ||
+                (stripos($account->account_name ?? '', 'inventory asset') !== false && $account->account_category === 'Asset') ||
+                (stripos($account->account_name ?? '', 'inventory') !== false && $account->account_category === 'Asset' && 
+                 stripos($account->account_name ?? '', 'adjustment') === false && 
+                 stripos($account->account_name ?? '', 'clearing') === false)
+            ) {
+                // Use the pre-calculated inventory value (same as Balance Sheet)
+                // This ensures both Balance Sheet and Chart of Accounts show the exact same value
+                $account->current_balance = $calculatedInventoryValue;
             } else {
                 // Recalculate balance from all transaction lines (double-entry accounting)
                 $account->recalculateBalance();
@@ -1384,12 +1468,7 @@ class AccountingController extends Controller
             })
             ->exists();
 
-        $showInventoryLine = $totalInventoryValue > 0.01 && ($hasPurchasedStock || ($openingStockExists && $hasSales));
-        $inventoryValue = $showInventoryLine ? $totalInventoryValue : 0;
-
-        // Keep Inventory Valuation account balance in sync with remaining stock value
-        // CRITICAL: Use the calculated inventory value (from actual stock), not the account balance
-        // The account balance should match the calculated value, not the other way around
+        // Get Inventory Valuation account
         $inventoryAccount = \App\Models\FinancialAccount::where('account_category', 'Asset')
             ->where(function($query) {
                 $query->where('account_name', 'like', '%Inventory Valuation%')
@@ -1397,15 +1476,20 @@ class AccountingController extends Controller
                       ->orWhere('account_name', 'like', '%Inventory%');
             })
             ->first();
+        
+        // CRITICAL: Balance sheet MUST always use calculated stock value (from actual inventory)
+        // NOT the account balance. The account balance should be synced TO the calculated value.
+        // This ensures inventory value = current stock quantity × cost, regardless of adjustment entries.
+        // Show inventory if value > 0.01 OR if there's any stock quantity (even without purchase records)
+        // This handles cases where inventory was adjusted without purchase records
+        $hasAnyStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->exists();
+        $showInventoryLine = $totalInventoryValue > 0.01 || ($hasAnyStock && $totalInventoryValue > 0);
+        $inventoryValue = $showInventoryLine ? round($totalInventoryValue, 2) : 0;
+        
+        // ALWAYS sync account balance to match calculated inventory value
+        // This ensures the account balance reflects actual inventory, not historical ledger entries
         if ($inventoryAccount) {
-            // CRITICAL: The inventory value displayed on balance sheet MUST match the calculated value
-            // from actual stock, not the account balance. The account balance should be updated to match.
-            $newBalance = round($inventoryValue, 2);
-            
-            // ALWAYS update account balance to match calculated inventory value (force update)
-            // This ensures the modal and balance sheet show the same value
-            $inventoryAccount->update(['current_balance' => $newBalance]);
-            // Refresh to ensure the update is reflected
+            $inventoryAccount->update(['current_balance' => $inventoryValue]);
             $inventoryAccount->refresh();
         }
         
@@ -2104,8 +2188,23 @@ class AccountingController extends Controller
             })
             ->exists();
 
-        $showInventoryLine = $totalInventoryValue > 0.01 && ($hasPurchasedStock || ($openingStockExists && $hasSales));
-        $inventoryValue = $showInventoryLine ? $totalInventoryValue : 0;
+        // Get Inventory Valuation account
+        $inventoryAccount = \App\Models\FinancialAccount::where('account_category', 'Asset')
+            ->where(function($query) {
+                $query->where('account_name', 'like', '%Inventory Valuation%')
+                      ->orWhere('account_name', 'like', '%Inventory Asset%')
+                      ->orWhere('account_name', 'like', '%Inventory%');
+            })
+            ->first();
+        
+        // CRITICAL: Balance sheet MUST always use calculated stock value (from actual inventory)
+        // NOT the account balance. The account balance should be synced TO the calculated value.
+        // This ensures inventory value = current stock quantity × cost, regardless of adjustment entries.
+        // Show inventory if value > 0.01 OR if there's any stock quantity (even without purchase records)
+        // This handles cases where inventory was adjusted without purchase records
+        $hasAnyStock = \App\Models\Medicine::where('stock_quantity', '>', 0)->exists();
+        $showInventoryLine = $totalInventoryValue > 0.01 || ($hasAnyStock && $totalInventoryValue > 0);
+        $inventoryValue = $showInventoryLine ? round($totalInventoryValue, 2) : 0;
         
         // Prepayments - ACCOUNTING RULE: Prepayments are current assets
         $prepaymentAccounts = \App\Models\FinancialAccount::where('status', 'active')

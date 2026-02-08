@@ -79,6 +79,11 @@
                     <option value="Security">Security</option>
                     <option value="Watchman">Watchman</option>
                     <option value="transplant_hear_doctor">Transplant Hair Doctor</option>
+                    <option value="User">User</option>
+                    <option value="Videographer">Videographer</option>
+                    <option value="Marketer">Marketer</option>
+                    <option value="Anesthesia_Technician">Anesthesia Technician</option>
+                    <option value="Admin">Admin</option>
                 </select>
             </div>
             <div class="mb-4 hidden" id="departmentField">

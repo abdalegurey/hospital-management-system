@@ -521,24 +521,220 @@ class HRReportController extends Controller
             'year' => 'nullable|integer|min:2020|max:2100',
         ]);
 
-        $query = SalaryRecord::with(['employee', 'user', 'paidBy'])
-            ->whereNotNull('volunteer_amount');
+        $hasMonthFilter = isset($validated['month']);
+        $hasYearFilter = isset($validated['year']);
+        $filterMonth = $validated['month'] ?? null;
+        $filterYear = $validated['year'] ?? Carbon::now()->year; // Default to current year if not specified
 
-        if ($validated['month'] ?? null) {
-            $query->where('month', $validated['month']);
+        $allVolunteerPayments = collect();
+
+        // 1. Get volunteer payments from salary_records table
+        // Include records for volunteers (where employee has employment_type = 'Volunteer')
+        // even if volunteer_amount is NULL in the salary record
+        $salaryRecordsQuery = SalaryRecord::with(['employee', 'user', 'paidBy', 'financialAccount'])
+            ->whereHas('employee', function($q) {
+                $q->where('employment_type', 'Volunteer');
+            });
+
+        if ($hasMonthFilter) {
+            $salaryRecordsQuery->where('month', $filterMonth);
         }
 
-        if ($validated['year'] ?? null) {
-            $query->where('year', $validated['year']);
+        if ($hasYearFilter) {
+            $salaryRecordsQuery->where('year', $filterYear);
         } else {
-            $query->where('year', Carbon::now()->year);
+            // If no year specified, default to current year
+            $salaryRecordsQuery->where('year', $filterYear);
         }
 
-        $volunteerPayments = $query->orderBy('year')
-            ->orderBy('month')
-            ->orderBy('employee_id')
+        $salaryRecords = $salaryRecordsQuery->get();
+
+        foreach ($salaryRecords as $record) {
+            // Use volunteer_amount from salary record, or fallback to employee's volunteer_amount
+            $volunteerAmount = $record->volunteer_amount ?? ($record->employee->volunteer_amount ?? 0);
+            
+            // Include all records (even if amount is 0, as it might be unpaid)
+            // The amount will be shown correctly from the employee's volunteer_amount
+            $allVolunteerPayments->push((object) [
+                'id' => $record->id,
+                'type' => 'salary_record',
+                'employee_id' => $record->employee_id,
+                'employee' => $record->employee,
+                'user_id' => $record->user_id,
+                'user' => $record->user,
+                'month' => $record->month,
+                'year' => $record->year,
+                'month_name' => date('F', mktime(0, 0, 0, $record->month, 1)),
+                'volunteer_amount' => $volunteerAmount > 0 ? $volunteerAmount : ($record->employee->volunteer_amount ?? 0),
+                'payment_status' => $record->payment_status,
+                'payment_date' => $record->payment_date,
+                'paid_by' => $record->paidBy,
+                'paidBy' => $record->paidBy,
+                'financial_account' => $record->financialAccount,
+                'created_at' => $record->created_at,
+            ]);
+        }
+
+        // 2. Get volunteer payments from expenses table (salary expenses for volunteers)
+        $salaryExpenseTypeIds = \App\Models\ExpenseType::where('category', 'salary')
+            ->where('status', 'active')
+            ->pluck('id');
+
+        $expensesQuery = \App\Models\Expense::with(['expenseType', 'employee.hrStaff', 'financialAccount', 'approvedBy'])
+            ->whereIn('expense_type_id', $salaryExpenseTypeIds)
+            ->whereNotNull('employee_id')
+            ->whereHas('employee.hrStaff', function($q) {
+                $q->where('employment_type', 'Volunteer');
+            });
+
+        if ($hasMonthFilter) {
+            $expensesQuery->where(function($q) use ($filterMonth, $filterYear) {
+                $q->where(function($subQ) use ($filterMonth, $filterYear) {
+                    $subQ->whereNotNull('salary_month')
+                         ->where('salary_month', $filterYear . '-' . str_pad($filterMonth, 2, '0', STR_PAD_LEFT));
+                })->orWhere(function($subQ) use ($filterMonth, $filterYear) {
+                    $subQ->whereNull('salary_month')
+                         ->whereMonth('expense_date', $filterMonth)
+                         ->whereYear('expense_date', $filterYear);
+                });
+            });
+        } else {
+            // If no month filter, filter by year only
+            $expensesQuery->where(function($q) use ($filterYear) {
+                $q->where(function($subQ) use ($filterYear) {
+                    $subQ->whereNotNull('salary_month')
+                         ->where('salary_month', 'like', $filterYear . '-%');
+                })->orWhere(function($subQ) use ($filterYear) {
+                    $subQ->whereNull('salary_month')
+                         ->whereYear('expense_date', $filterYear);
+                });
+            });
+        }
+
+        $expenses = $expensesQuery->get();
+
+        foreach ($expenses as $expense) {
+            $hrStaff = $expense->employee ? $expense->employee->hrStaff : null;
+            if (!$hrStaff) continue;
+
+            // Extract month and year from expense
+            if ($expense->salary_month) {
+                $parts = explode('-', $expense->salary_month);
+                if (count($parts) === 2) {
+                    $year = (int)$parts[0];
+                    $month = (int)$parts[1];
+                } else {
+                    $month = $hasMonthFilter ? $filterMonth : null;
+                    $year = $filterYear;
+                }
+            } else {
+                $expenseDate = Carbon::parse($expense->expense_date);
+                $year = $expenseDate->year;
+                $month = $expenseDate->month;
+            }
+
+            $allVolunteerPayments->push((object) [
+                'id' => $expense->id,
+                'type' => 'expense',
+                'employee_id' => $hrStaff->id,
+                'employee' => $hrStaff,
+                'user_id' => $expense->employee_id,
+                'user' => $expense->employee,
+                'month' => $month,
+                'year' => $year,
+                'month_name' => date('F', mktime(0, 0, 0, $month, 1)),
+                'volunteer_amount' => $expense->amount,
+                'payment_status' => 'paid', // Expenses are always paid
+                'payment_date' => $expense->expense_date,
+                'paid_by' => $expense->approvedBy,
+                'paidBy' => $expense->approvedBy,
+                'financial_account' => $expense->financialAccount,
+                'created_at' => $expense->created_at,
+            ]);
+        }
+
+        // 3. Get unpaid volunteers who don't have records yet
+        // For "All Months", only check current month (to avoid showing 12 records per volunteer)
+        // For specific month, only check that month
+        $monthsToCheck = $hasMonthFilter ? [$filterMonth] : [Carbon::now()->month];
+        
+        $allVolunteerEmployees = \App\Models\HRStaff::where('status', 'active')
+            ->where('employment_type', 'Volunteer')
+            ->whereNotNull('volunteer_amount')
+            ->with(['user', 'department'])
             ->get();
 
+        foreach ($allVolunteerEmployees as $hrStaff) {
+            foreach ($monthsToCheck as $checkMonth) {
+                // Check if this employee already has a record in our collection for this month
+                $alreadyInCollection = $allVolunteerPayments->contains(function($payment) use ($hrStaff, $checkMonth, $filterYear) {
+                    return isset($payment->employee_id) && $payment->employee_id === $hrStaff->id 
+                        && isset($payment->month) && $payment->month === $checkMonth 
+                        && isset($payment->year) && $payment->year === $filterYear;
+                });
+
+                if ($alreadyInCollection) {
+                    continue; // Skip if already added
+                }
+
+                $hasRecord = false;
+
+                // Check if they have a salary record for this period (for volunteers)
+                $hasSalaryRecord = SalaryRecord::where('employee_id', $hrStaff->id)
+                    ->where('month', $checkMonth)
+                    ->where('year', $filterYear)
+                    ->whereHas('employee', function($q) {
+                        $q->where('employment_type', 'Volunteer');
+                    })
+                    ->exists();
+
+                // Check if they have an expense for this period
+                $hasExpense = \App\Models\Expense::whereIn('expense_type_id', $salaryExpenseTypeIds)
+                    ->where('employee_id', $hrStaff->user_id)
+                    ->where(function($q) use ($checkMonth, $filterYear) {
+                        $q->where(function($subQ) use ($checkMonth, $filterYear) {
+                            $subQ->whereNotNull('salary_month')
+                                 ->where('salary_month', $filterYear . '-' . str_pad($checkMonth, 2, '0', STR_PAD_LEFT));
+                        })->orWhere(function($subQ) use ($checkMonth, $filterYear) {
+                            $subQ->whereNull('salary_month')
+                                 ->whereMonth('expense_date', $checkMonth)
+                                 ->whereYear('expense_date', $filterYear);
+                        });
+                    })
+                    ->exists();
+
+                $hasRecord = $hasSalaryRecord || $hasExpense;
+
+                // If no record exists, add as unpaid
+                if (!$hasRecord) {
+                    $allVolunteerPayments->push((object) [
+                        'id' => null,
+                        'type' => 'missing',
+                        'employee_id' => $hrStaff->id,
+                        'employee' => $hrStaff,
+                        'user_id' => $hrStaff->user_id,
+                        'user' => $hrStaff->user,
+                        'month' => $checkMonth,
+                        'year' => $filterYear,
+                        'month_name' => date('F', mktime(0, 0, 0, $checkMonth, 1)),
+                        'volunteer_amount' => $hrStaff->volunteer_amount ?? 0,
+                        'payment_status' => 'unpaid',
+                        'payment_date' => null,
+                        'paid_by' => null,
+                        'paidBy' => null,
+                        'financial_account' => null,
+                        'created_at' => now(),
+                    ]);
+                }
+            }
+        }
+
+        // Sort the combined payments
+        $volunteerPayments = $allVolunteerPayments->sortBy(function($item) {
+            return $item->year . '-' . str_pad($item->month, 2, '0', STR_PAD_LEFT) . '-' . ($item->employee_id ?? '');
+        })->values();
+
+        // Calculate statistics
         $stats = [
             'total_records' => $volunteerPayments->count(),
             'paid' => $volunteerPayments->where('payment_status', 'paid')->count(),

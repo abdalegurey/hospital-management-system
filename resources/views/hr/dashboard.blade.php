@@ -106,6 +106,11 @@
                         <option value="Security" @selected(($filters['role'] ?? '') === 'Security')>Security</option>
                         <option value="Watchman" @selected(($filters['role'] ?? '') === 'Watchman')>Watchman</option>
                         <option value="transplant_hear_doctor" @selected(($filters['role'] ?? '') === 'transplant_hear_doctor')>Transplant Hair Doctor</option>
+                        <option value="User" @selected(($filters['role'] ?? '') === 'User')>User</option>
+                        <option value="Videographer" @selected(($filters['role'] ?? '') === 'Videographer')>Videographer</option>
+                        <option value="Marketer" @selected(($filters['role'] ?? '') === 'Marketer')>Marketer</option>
+                        <option value="Anesthesia_Technician" @selected(($filters['role'] ?? '') === 'Anesthesia_Technician')>Anesthesia Technician</option>
+                        <option value="Admin" @selected(($filters['role'] ?? '') === 'Admin')>Admin</option>
                     </select>
                 </div>
                 <div>
@@ -377,6 +382,15 @@
                         <option value="Lab_Technician">Lab Technician</option>
                         <option value="Nurse">Nurse</option>
                         <option value="Accountant">Accountant</option>
+                        <option value="Guard">Guard</option>
+                        <option value="Security">Security</option>
+                        <option value="Watchman">Watchman</option>
+                        <option value="transplant_hear_doctor">Transplant Hair Doctor</option>
+                        <option value="User">User</option>
+                        <option value="Videographer">Videographer</option>
+                        <option value="Marketer">Marketer</option>
+                        <option value="Anesthesia_Technician">Anesthesia Technician</option>
+                        <option value="Admin">Admin</option>
                     </select>
                 </div>
                 <div>

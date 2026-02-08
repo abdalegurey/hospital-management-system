@@ -55,6 +55,15 @@
                             <option value="HR_Manager" {{ old('role', $employee->role) == 'HR_Manager' ? 'selected' : '' }}>HR Manager</option>
                             <option value="Accountant" {{ old('role', $employee->role) == 'Accountant' ? 'selected' : '' }}>Accountant</option>
                             <option value="Finance_Officer" {{ old('role', $employee->role) == 'Finance_Officer' ? 'selected' : '' }}>Finance Officer</option>
+                            <option value="Guard" {{ old('role', $employee->role) == 'Guard' ? 'selected' : '' }}>Guard</option>
+                            <option value="Security" {{ old('role', $employee->role) == 'Security' ? 'selected' : '' }}>Security</option>
+                            <option value="Watchman" {{ old('role', $employee->role) == 'Watchman' ? 'selected' : '' }}>Watchman</option>
+                            <option value="transplant_hear_doctor" {{ old('role', $employee->role) == 'transplant_hear_doctor' ? 'selected' : '' }}>Transplant Hair Doctor</option>
+                            <option value="User" {{ old('role', $employee->role) == 'User' ? 'selected' : '' }}>User</option>
+                            <option value="Videographer" {{ old('role', $employee->role) == 'Videographer' ? 'selected' : '' }}>Videographer</option>
+                            <option value="Marketer" {{ old('role', $employee->role) == 'Marketer' ? 'selected' : '' }}>Marketer</option>
+                            <option value="Anesthesia_Technician" {{ old('role', $employee->role) == 'Anesthesia_Technician' ? 'selected' : '' }}>Anesthesia Technician</option>
+                            <option value="Admin" {{ old('role', $employee->role) == 'Admin' ? 'selected' : '' }}>Admin</option>
                         </select>
                         @error('role')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>

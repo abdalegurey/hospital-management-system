@@ -32,9 +32,11 @@ class AuthenticatedSessionController extends Controller
         $user = auth()->user();
         $role = strtolower(trim($user->role ?? ''));
 
-        // BLOCK Guard/Security/Watchman users - redirect to restricted page
-        if (in_array($role, ['guard', 'security', 'watchman'], true)) {
-            return redirect()->route('guard.restricted');
+        // BLOCK non-login roles - these roles cannot access the system
+        $nonLoginRoles = ['user', 'videographer', 'marketer', 'anesthesia_technician', 'guard', 'security', 'watchman'];
+        if (in_array($role, $nonLoginRoles, true)) {
+            Auth::logout();
+            return redirect()->route('login')->with('error', 'Your role does not have access to the system. Please contact an administrator.');
         }
 
         return redirect()->intended(RouteServiceProvider::HOME);

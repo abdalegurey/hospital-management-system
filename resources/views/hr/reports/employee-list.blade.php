@@ -38,6 +38,7 @@
                         <option value="Doctor" {{ ($filters['role'] ?? '') == 'Doctor' ? 'selected' : '' }}>Doctor</option>
                         <option value="Nurse" {{ ($filters['role'] ?? '') == 'Nurse' ? 'selected' : '' }}>Nurse</option>
                         <option value="Receptionist" {{ ($filters['role'] ?? '') == 'Receptionist' ? 'selected' : '' }}>Receptionist</option>
+                        <option value="Finance_Officer" {{ ($filters['role'] ?? '') == 'Finance_Officer' ? 'selected' : '' }}>Finance Officer</option>
                         <option value="Pharmacist" {{ ($filters['role'] ?? '') == 'Pharmacist' ? 'selected' : '' }}>Pharmacist</option>
                         <option value="Lab_Technician" {{ ($filters['role'] ?? '') == 'Lab_Technician' ? 'selected' : '' }}>Lab Technician</option>
                         <option value="HR_Manager" {{ ($filters['role'] ?? '') == 'HR_Manager' ? 'selected' : '' }}>HR Manager</option>
@@ -46,6 +47,10 @@
                         <option value="Guard" {{ ($filters['role'] ?? '') == 'Guard' ? 'selected' : '' }}>Guard</option>
                         <option value="Security" {{ ($filters['role'] ?? '') == 'Security' ? 'selected' : '' }}>Security</option>
                         <option value="Watchman" {{ ($filters['role'] ?? '') == 'Watchman' ? 'selected' : '' }}>Watchman</option>
+                        <option value="User" {{ ($filters['role'] ?? '') == 'User' ? 'selected' : '' }}>User</option>
+                        <option value="Videographer" {{ ($filters['role'] ?? '') == 'Videographer' ? 'selected' : '' }}>Videographer</option>
+                        <option value="Marketer" {{ ($filters['role'] ?? '') == 'Marketer' ? 'selected' : '' }}>Marketer</option>
+                        <option value="Anesthesia_Technician" {{ ($filters['role'] ?? '') == 'Anesthesia_Technician' ? 'selected' : '' }}>Anesthesia Technician</option>
                         <option value="Admin" {{ ($filters['role'] ?? '') == 'Admin' ? 'selected' : '' }}>Admin</option>
                     </select>
                 </div>

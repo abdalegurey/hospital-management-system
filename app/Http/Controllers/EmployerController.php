@@ -25,12 +25,32 @@ class EmployerController extends Controller
      */
     public function index()
     {
-        // Get all active users (status = active)
+        // Get all active users (status = active) with roles
+        // Also include users who have active HRStaff records (even if user status is different)
+        // Exclude Patient role, include all other roles including Pharmacist
         // Load HRStaff relationship to get phone number if available
-        $users = User::where('status', 'active')
+        $users = User::where(function($query) {
+                // Users with active status and roles
+                $query->where('status', 'active')
+                    ->whereNotNull('role')
+                    ->where('role', '!=', 'Patient');
+            })
+            ->orWhereHas('hrStaff', function($q) {
+                // Users who have active HRStaff records (regardless of user status)
+                $q->where('status', 'active');
+            })
             ->with('hrStaff')
-            ->orderBy('created_at', 'desc')
-            ->get();
+            ->get()
+            ->filter(function($user) {
+                // Exclude Patient role
+                if ($user->role === 'Patient') {
+                    return false;
+                }
+                // Include if user is active OR has active HRStaff record
+                return $user->status === 'active' || ($user->hrStaff && $user->hrStaff->status === 'active');
+            })
+            ->sortByDesc('created_at')
+            ->values();
 
         return view('employers.index', compact('users'));
     }

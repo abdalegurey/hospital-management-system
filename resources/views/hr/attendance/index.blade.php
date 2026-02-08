@@ -44,8 +44,10 @@
                         <option value="">All Employees</option>
                         @foreach($staff as $user)
                             @php
-                                $userName = $user->name ?? (trim($user->first_name . ' ' . $user->last_name) ?: 'N/A');
-                                $userRole = $user->role ?? 'N/A';
+                                // Use HRStaff full_name if available, otherwise use user name
+                                $userName = $user->hrStaff->full_name ?? $user->name ?? (trim($user->first_name . ' ' . $user->last_name) ?: 'N/A');
+                                // Use user role from users table (primary source of truth), fallback to HRStaff role
+                                $userRole = $user->role ?? $user->hrStaff->role ?? 'N/A';
                             @endphp
                             <option value="{{ $user->id }}" @selected(($filters['user_id'] ?? '') == $user->id)>
                                 {{ $userName }} ({{ $userRole }})
@@ -93,8 +95,10 @@
                             <option value="">Select Employee</option>
                             @foreach($staff as $user)
                                 @php
-                                    $userName = $user->name ?? (trim($user->first_name . ' ' . $user->last_name) ?: 'N/A');
-                                    $userRole = $user->role ?? 'N/A';
+                                    // Use HRStaff full_name if available, otherwise use user name
+                                    $userName = $user->hrStaff->full_name ?? $user->name ?? (trim($user->first_name . ' ' . $user->last_name) ?: 'N/A');
+                                    // Use user role from users table (primary source of truth), fallback to HRStaff role
+                                    $userRole = $user->role ?? $user->hrStaff->role ?? 'N/A';
                                 @endphp
                                 <option value="{{ $user->id }}">{{ $userName }} ({{ $userRole }})</option>
                             @endforeach

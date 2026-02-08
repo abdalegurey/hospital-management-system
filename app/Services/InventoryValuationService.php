@@ -344,10 +344,41 @@ class InventoryValuationService
                 }
             }
             
-            // Calculate weighted average unit cost
-            if ($totalRemainingQty > 0) {
+            // CRITICAL: If purchase records don't match current stock (e.g., after adjustments),
+            // use medicine's current cost field which reflects the actual adjusted value
+            // This ensures inventory adjustments are correctly reflected in valuation
+            if ($totalRemainingQty > 0 && abs($totalRemainingQty - $remainingQuantity) > 0.01) {
+                // Purchase records exist but don't match current stock - use medicine's current cost
+                // This handles inventory adjustments where stock was changed without purchase records
+                $medicineCost = $medicine->cost ?? $medicine->average_purchase_price ?? 0;
+                if ($medicineCost > 0) {
+                    $totalValue += $remainingQuantity * $medicineCost;
+                } else {
+                    // Last resort: use total_cost / stock_quantity
+                    $totalCost = $medicine->total_cost ?? 0;
+                    if ($totalCost > 0 && $totalStockQuantity > 0) {
+                        $avgCost = $totalCost / $totalStockQuantity;
+                        $totalValue += $remainingQuantity * $avgCost;
+                    }
+                }
+            } elseif ($totalRemainingQty > 0) {
+                // Purchase records match current stock - use weighted average from purchases
                 $weightedAvgCost = $totalRemainingCost / $totalRemainingQty;
                 $totalValue += min($remainingQuantity, $totalRemainingQty) * $weightedAvgCost;
+            } elseif ($remainingQuantity > 0) {
+                // FALLBACK: If no purchase records found (e.g., inventory adjustments), use medicine's current cost
+                // This handles cases where stock exists but purchase records are missing
+                $medicineCost = $medicine->cost ?? $medicine->average_purchase_price ?? 0;
+                if ($medicineCost > 0) {
+                    $totalValue += $remainingQuantity * $medicineCost;
+                } else {
+                    // Last resort: use total_cost / stock_quantity if available
+                    $totalCost = $medicine->total_cost ?? 0;
+                    if ($totalCost > 0 && $totalStockQuantity > 0) {
+                        $avgCost = $totalCost / $totalStockQuantity;
+                        $totalValue += $remainingQuantity * $avgCost;
+                    }
+                }
             }
         }
         
