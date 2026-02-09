@@ -25,7 +25,7 @@
                             @foreach($medicines as $medicine)
                                 <option value="{{ $medicine->id }}"
                                     data-stock="{{ $medicine->stock_quantity }}"
-                                    data-cost="{{ $medicine->average_purchase_price ?? $medicine->cost ?? 0 }}"
+                                    data-cost="{{ $medicine->actual_cost_per_unit ?? $medicine->average_purchase_price ?? $medicine->cost ?? 0 }}"
                                     {{ old('medicine_id') == $medicine->id ? 'selected' : '' }}>
                                     {{ $medicine->name }} (Stock: {{ $medicine->stock_quantity }})
                                 </option>

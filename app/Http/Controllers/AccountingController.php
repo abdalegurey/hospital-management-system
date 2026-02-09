@@ -1452,6 +1452,30 @@ class AccountingController extends Controller
                 }
             }
         }
+        
+        // CRITICAL: For Inventory Valuation accounts, include purchase entries
+        // Purchases don't create AccountingLedger entries, but they should be included in balance
+        // This ensures the balance matches what's shown in the transactions modal
+        if (stripos($account->account_name ?? '', 'Inventory') !== false && $account->account_category === 'Asset') {
+            $purchaseEntries = \App\Models\MedicinePurchase::where('stock_type', 'purchased')
+                ->where(function($query) use ($asOfDateTime) {
+                    $query->whereDate('purchase_date', '<=', $asOfDateTime)
+                          ->orWhereDate('created_at', '<=', $asOfDateTime);
+                })
+                ->get();
+            
+            foreach ($purchaseEntries as $purchase) {
+                $amount = (float) ($purchase->net_cost ?? $purchase->total_cost ?? 0);
+                if ($amount <= 0 && $purchase->purchase_price && $purchase->quantity) {
+                    $amount = (float) $purchase->purchase_price * (float) $purchase->quantity;
+                }
+                
+                if ($amount > 0) {
+                    // Purchases increase inventory (Debit)
+                    $totalDebit += $amount;
+                }
+            }
+        }
 
         $openingBalance = $ledgerLines->isEmpty()
             ? (float) ($account->opening_balance ?? 0)

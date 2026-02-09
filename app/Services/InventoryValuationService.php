@@ -26,14 +26,15 @@ class InventoryValuationService
 
     /**
      * Get available valuation methods
+     * Note: Weighted Average Cost (WAC) and Specific Identification are disabled/inactive
      */
     public static function getAvailableMethods(): array
     {
         return [
-            self::METHOD_WEIGHTED_AVERAGE => 'Weighted Average Cost (WAC)',
+            // self::METHOD_WEIGHTED_AVERAGE => 'Weighted Average Cost (WAC)', // DISABLED
             self::METHOD_FIFO => 'First In, First Out (FIFO)',
             self::METHOD_LIFO => 'Last In, First Out (LIFO)',
-            self::METHOD_SPECIFIC_IDENTIFICATION => 'Specific Identification',
+            // self::METHOD_SPECIFIC_IDENTIFICATION => 'Specific Identification', // DISABLED
         ];
     }
 
@@ -43,7 +44,15 @@ class InventoryValuationService
     public static function getValuationMethod(): string
     {
         $setting = \App\Models\Setting::where('key', 'inventory_valuation_method')->first();
-        return $setting ? $setting->value : self::METHOD_WEIGHTED_AVERAGE; // Default to WAC
+        $savedMethod = $setting ? $setting->value : null;
+        
+        // If saved method is disabled, fall back to FIFO
+        $availableMethods = array_keys(self::getAvailableMethods());
+        if ($savedMethod && in_array($savedMethod, $availableMethods)) {
+            return $savedMethod;
+        }
+        
+        return self::METHOD_FIFO; // Default to FIFO (Weighted Average is disabled)
     }
 
     /**

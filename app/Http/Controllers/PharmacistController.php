@@ -1871,22 +1871,135 @@ class PharmacistController extends Controller
         try {
             $medicine = Medicine::findOrFail($validated['medicine_id']);
             
+            // Store old values for reversal
+            $oldTotal = $sale->total_amount ?? 0;
+            $oldFinancialAccountId = $sale->financial_account_id;
+            $oldQuantity = $sale->quantity;
+            $oldMedicineId = $sale->medicine_id;
+            
             // Calculate new total
             $newTotal = $validated['quantity'] * $validated['unit_price'];
+            $newFinancialAccountId = $validated['financial_account_id'];
             
-            // Update stock if medicine changed or quantity changed
-            if ($sale->medicine_id != $validated['medicine_id'] || $sale->quantity != $validated['quantity']) {
+            // ===== HANDLE FINANCIAL ACCOUNT CHANGES =====
+            if ($oldFinancialAccountId != $newFinancialAccountId) {
+                // Get old and new financial accounts
+                $oldAccount = \App\Models\FinancialAccount::find($oldFinancialAccountId);
+                $newAccount = \App\Models\FinancialAccount::findOrFail($newFinancialAccountId);
+                
+                if ($oldAccount) {
+                    // Reverse old account: Debit (remove money from old account)
+                    // For reversals, we allow negative balance (we're undoing a previous credit)
+                    $oldPreviousBalance = $oldAccount->current_balance;
+                    $oldAccount->decrement('current_balance', $oldTotal);
+                    $oldAccount->refresh();
+                    $oldNewBalance = $oldAccount->current_balance;
+                    
+                    // Create reversal transaction for old account
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $oldAccount->id,
+                        'transaction_type' => 'expense', // Debit = expense type for reversal
+                        'source_type' => 'App\\Models\\PharmacySale',
+                        'source_id' => $sale->id,
+                        'amount' => $oldTotal,
+                        'previous_balance' => $oldPreviousBalance,
+                        'new_balance' => $oldNewBalance,
+                        'payment_method' => 'cash',
+                        'description' => "Reversal: Walk-in sale update - {$sale->medicine_name}",
+                        'notes' => "Sale updated - removed from {$oldAccount->account_name}",
+                        'created_by' => Auth::id(),
+                        'status' => 'completed',
+                        'transaction_date' => now(),
+                    ]);
+                }
+                
+                // Credit new account: Add money to new account
+                $newPreviousBalance = $newAccount->current_balance;
+                $newAccount->credit($newTotal);
+                $newNewBalance = $newAccount->current_balance;
+                
+                // Create new transaction for new account
+                \App\Models\FinancialTransaction::create([
+                    'financial_account_id' => $newAccount->id,
+                    'transaction_type' => 'income',
+                    'source_type' => 'App\\Models\\PharmacySale',
+                    'source_id' => $sale->id,
+                    'amount' => $newTotal,
+                    'previous_balance' => $newPreviousBalance,
+                    'new_balance' => $newNewBalance,
+                    'payment_method' => 'cash',
+                    'description' => "Walk-in sale: {$medicine->name}",
+                    'notes' => "Sale updated - added to {$newAccount->account_name}",
+                    'created_by' => Auth::id(),
+                    'status' => 'completed',
+                    'transaction_date' => $sale->sold_at ?? now(),
+                ]);
+            } elseif ($oldTotal != $newTotal) {
+                // Same account but amount changed - adjust balance
+                $account = \App\Models\FinancialAccount::findOrFail($newFinancialAccountId);
+                $difference = $newTotal - $oldTotal;
+                
+                if ($difference > 0) {
+                    // Amount increased - credit the difference
+                    $previousBalance = $account->current_balance;
+                    $account->credit($difference);
+                    $newBalance = $account->current_balance;
+                    
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $account->id,
+                        'transaction_type' => 'income',
+                        'source_type' => 'App\\Models\\PharmacySale',
+                        'source_id' => $sale->id,
+                        'amount' => $difference,
+                        'previous_balance' => $previousBalance,
+                        'new_balance' => $newBalance,
+                        'payment_method' => 'cash',
+                        'description' => "Adjustment: Walk-in sale update - {$medicine->name}",
+                        'notes' => "Sale amount increased by $" . number_format($difference, 2),
+                        'created_by' => Auth::id(),
+                        'status' => 'completed',
+                        'transaction_date' => $sale->sold_at ?? now(),
+                    ]);
+                } elseif ($difference < 0) {
+                    // Amount decreased - debit the difference
+                    // For adjustments, we allow negative balance (we're correcting a previous credit)
+                    $previousBalance = $account->current_balance;
+                    $account->decrement('current_balance', abs($difference));
+                    $account->refresh();
+                    $newBalance = $account->current_balance;
+                    
+                    \App\Models\FinancialTransaction::create([
+                        'financial_account_id' => $account->id,
+                        'transaction_type' => 'expense',
+                        'source_type' => 'App\\Models\\PharmacySale',
+                        'source_id' => $sale->id,
+                        'amount' => abs($difference),
+                        'previous_balance' => $previousBalance,
+                        'new_balance' => $newBalance,
+                        'payment_method' => 'cash',
+                        'description' => "Adjustment: Walk-in sale update - {$medicine->name}",
+                        'notes' => "Sale amount decreased by $" . number_format(abs($difference), 2),
+                        'created_by' => Auth::id(),
+                        'status' => 'completed',
+                        'transaction_date' => $sale->sold_at ?? now(),
+                    ]);
+                }
+            }
+            
+            // ===== HANDLE INVENTORY CHANGES =====
+            if ($oldMedicineId != $validated['medicine_id'] || $oldQuantity != $validated['quantity']) {
                 // Restore old stock
-                if ($sale->medicine_id) {
-                    $oldMedicine = Medicine::find($sale->medicine_id);
+                if ($oldMedicineId) {
+                    $oldMedicine = Medicine::find($oldMedicineId);
                     if ($oldMedicine) {
-                        $oldMedicine->stock_quantity += $sale->quantity;
+                        $oldMedicine->stock_quantity += $oldQuantity;
                         $oldMedicine->save();
                     }
                 }
                 
                 // Check new stock availability
                 if ($medicine->stock_quantity < $validated['quantity']) {
+                    DB::rollBack();
                     return back()->withErrors([
                         'quantity' => "Insufficient stock for {$medicine->name}. Available: {$medicine->stock_quantity}"
                     ])->withInput();
@@ -1897,21 +2010,38 @@ class PharmacistController extends Controller
                 $medicine->save();
             }
 
-            // Update sale
+            // Update sale record
             $sale->update([
                 'medicine_id' => $medicine->id,
                 'medicine_name' => $medicine->name,
                 'quantity' => $validated['quantity'],
                 'unit_price' => $validated['unit_price'],
                 'total_amount' => $newTotal,
-                'financial_account_id' => $validated['financial_account_id'],
+                'financial_account_id' => $newFinancialAccountId,
                 'notes' => $validated['notes'] ?? null,
             ]);
+            
+            // Update AccountingLedger entries (recreates entries with new values)
+            if ($sale->total_cost !== null && $sale->total_cost > 0) {
+                \App\Services\PharmacySaleAccountingService::updateJournalEntries($sale);
+            }
+            
+            // Recalculate account balances to ensure accuracy
+            if ($oldFinancialAccountId) {
+                $oldAccount = \App\Models\FinancialAccount::find($oldFinancialAccountId);
+                if ($oldAccount) {
+                    $oldAccount->recalculateBalance();
+                }
+            }
+            $newAccount = \App\Models\FinancialAccount::find($newFinancialAccountId);
+            if ($newAccount) {
+                $newAccount->recalculateBalance();
+            }
 
             DB::commit();
 
             return redirect()->route('pharmacist.walk-in-sale')
-                ->with('success', '✅ Walk-in sale updated successfully!');
+                ->with('success', '✅ Walk-in sale updated successfully! Financial accounts and inventory have been updated.');
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -2532,6 +2662,84 @@ class PharmacistController extends Controller
         $this->authorize('inventory.adjust');
 
         $medicines = Medicine::orderBy('name')->get();
+        
+        // Calculate actual cost per unit for each medicine
+        // Use the same calculation as InventoryValuationService to ensure consistency
+        $valuationService = new \App\Services\InventoryValuationService();
+        
+        $medicines = $medicines->map(function($medicine) use ($valuationService) {
+            $stockQuantity = $medicine->stock_quantity ?? 0;
+            if ($stockQuantity > 0) {
+                // Calculate actual cost per unit from purchase records
+                // Use weighted average of remaining purchases after sales
+                $purchases = \App\Models\MedicinePurchase::where('medicine_id', $medicine->id)
+                    ->where('stock_type', 'purchased')
+                    ->orderBy('purchase_date', 'asc')
+                    ->orderBy('created_at', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->get();
+                
+                $sales = \App\Models\PharmacySale::where('medicine_id', $medicine->id)
+                    ->orderBy('sold_at', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->get();
+                
+                // Build purchase queue with remaining quantities
+                $purchaseQueue = [];
+                foreach ($purchases as $purchase) {
+                    $purchaseCost = (float) ($purchase->net_cost ?? $purchase->total_cost ?? 0);
+                    if ($purchaseCost <= 0 && $purchase->purchase_price && $purchase->quantity) {
+                        $purchaseCost = (float) $purchase->purchase_price * (float) $purchase->quantity;
+                    }
+                    $unitCost = $purchase->quantity > 0 ? ($purchaseCost / $purchase->quantity) : 0;
+                    
+                    $purchaseQueue[] = [
+                        'quantity' => $purchase->quantity,
+                        'unit_cost' => $unitCost,
+                    ];
+                }
+                
+                // Deduct sales from purchase queue (FIFO order)
+                foreach ($sales as $sale) {
+                    $saleQty = $sale->quantity ?? 0;
+                    foreach ($purchaseQueue as &$purchase) {
+                        if ($saleQty <= 0) break;
+                        if ($purchase['quantity'] <= 0) continue;
+                        
+                        $deducted = min($purchase['quantity'], $saleQty);
+                        $purchase['quantity'] -= $deducted;
+                        $saleQty -= $deducted;
+                    }
+                }
+                
+                // Calculate weighted average cost from remaining purchases
+                $totalRemainingCost = 0;
+                $totalRemainingQty = 0;
+                foreach ($purchaseQueue as $purchase) {
+                    if ($purchase['quantity'] > 0) {
+                        $totalRemainingCost += $purchase['quantity'] * $purchase['unit_cost'];
+                        $totalRemainingQty += $purchase['quantity'];
+                    }
+                }
+                
+                if ($totalRemainingQty > 0) {
+                    // Use weighted average of remaining purchases
+                    $actualCostPerUnit = $totalRemainingCost / $totalRemainingQty;
+                } elseif ($stockQuantity > 0) {
+                    // Fallback: use medicine's cost field directly
+                    $actualCostPerUnit = $medicine->cost ?? $medicine->average_purchase_price ?? 0;
+                } else {
+                    $actualCostPerUnit = 0;
+                }
+                
+                $medicine->actual_cost_per_unit = round($actualCostPerUnit, 2);
+            } else {
+                $medicine->actual_cost_per_unit = $medicine->average_purchase_price ?? $medicine->cost ?? 0;
+            }
+            
+            return $medicine;
+        });
+        
         $recentAdjustments = StockMovement::with(['medicine', 'user'])
             ->where('movement_type', 'Adjustment')
             ->latest()
