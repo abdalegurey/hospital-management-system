@@ -67,11 +67,15 @@
 
             <!-- Total -->
             <div class="border-t-2 border-gray-300 pt-4 mb-6">
+                @php
+                    // Always derive printable net total from item rows shown on receipt.
+                    $displayNetTotal = !empty($items) ? array_sum(array_column($items, 'total')) : (float) ($total ?? 0);
+                @endphp
                 <div class="flex justify-end">
                     <div class="w-64">
                         <div class="flex justify-between py-1 text-sm text-gray-700">
                             <span>Subtotal:</span>
-                            <span>${{ number_format($subtotal ?? 0, 2) }}</span>
+                            <span>${{ number_format($displayNetTotal, 2) }}</span>
                         </div>
                         @if(($discount ?? 0) > 0)
                         <div class="flex justify-between py-1 text-sm text-red-600">
@@ -81,7 +85,7 @@
                         @endif
                         <div class="flex justify-between py-2 border-t border-gray-200 mt-2 pt-2">
                             <span class="text-lg font-bold text-gray-900">TOTAL:</span>
-                            <span class="text-lg font-bold text-gray-900">${{ number_format($total ?? 0, 2) }}</span>
+                            <span class="text-lg font-bold text-gray-900">${{ number_format($displayNetTotal, 2) }}</span>
                         </div>
                         <div class="flex justify-between py-1 text-sm text-gray-600 mt-2">
                             <span>Payment:</span>

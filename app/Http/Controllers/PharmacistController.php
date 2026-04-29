@@ -638,6 +638,9 @@ class PharmacistController extends Controller
         
         // Calculate NET revenue and cost after returns
         $grossRevenue = $allSales->sum('total_amount');
+        $totalDiscount = $allSales->sum(function ($sale) {
+            return floatval($sale->discount ?? 0);
+        });
         
         // Get returns for the sales in date range
         $saleIds = $allSales->pluck('id');
@@ -730,6 +733,7 @@ class PharmacistController extends Controller
             'totalRevenue',
             'totalCost',
             'totalProfit',
+            'totalDiscount',
             'profitMargin',
             'dailyProfit',
             'monthlyProfit',
@@ -3565,7 +3569,8 @@ class PharmacistController extends Controller
             $unitPrice = (float) ($line->unit_price ?? 0);
             $lineSubtotal = $quantity * $unitPrice;
             $lineDiscount = (float) ($line->discount ?? 0);
-            $lineTotal = (float) ($line->total_amount ?? max(0, $lineSubtotal - $lineDiscount));
+            // Always compute net line total from price/qty/discount to reflect real discounted amount.
+            $lineTotal = max(0, $lineSubtotal - $lineDiscount);
 
             return [
                 'medicine_name' => $line->medicine_name ?? 'N/A',
@@ -3577,9 +3582,11 @@ class PharmacistController extends Controller
             ];
         })->values()->all();
 
-        $subtotal = array_sum(array_column($items, 'subtotal'));
+        $grossSubtotal = array_sum(array_column($items, 'subtotal'));
         $discount = array_sum(array_column($items, 'discount'));
         $total = array_sum(array_column($items, 'total'));
+        // Keep backward compatibility for existing view bindings.
+        $subtotal = $grossSubtotal;
         $pharmacist = $sales->first()?->pharmacist ?? Auth::user();
         $receiptDate = $sales->first()?->sold_at ?? now();
         $accountName = $transaction?->account?->account_name
@@ -3588,6 +3595,7 @@ class PharmacistController extends Controller
         return view('pharmacist.walk-in-receipt', compact(
             'items',
             'subtotal',
+            'grossSubtotal',
             'discount',
             'total',
             'pharmacist',

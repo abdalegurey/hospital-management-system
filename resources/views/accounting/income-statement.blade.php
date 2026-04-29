@@ -1,6 +1,15 @@
 @extends('layouts.app')
 
 @section('content')
+<style>
+    .income-statement-report,
+    .income-statement-report div,
+    .income-statement-report span,
+    .income-statement-report h2,
+    .income-statement-report h3 {
+        font-size: 21px !important;
+    }
+</style>
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         <!-- Navigation Tabs -->
@@ -67,7 +76,7 @@
         </div>
 
         <!-- Income Statement -->
-        <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="bg-white rounded-lg shadow overflow-hidden income-statement-report">
             <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
                 <div class="flex justify-between items-center">
                     <h2 class="text-xl font-bold text-gray-800">Profit and Loss (US)</h2>
@@ -455,24 +464,31 @@
                 </div>
                 
                 <!-- NET OPERATING INCOME -->
-                <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mb-4 {{ $incomeStatement['net_income'] < 0 ? 'text-red-600' : '' }}">
+                <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mb-4 {{ ($incomeStatement['net_operating_income'] ?? $incomeStatement['net_income']) < 0 ? 'text-red-600' : '' }}">
                     <span>Net Operating Income</span>
-                    <span class="font-mono">${{ number_format($incomeStatement['net_income'], 2) }}</span>
+                    <span class="font-mono">${{ number_format($incomeStatement['net_operating_income'] ?? $incomeStatement['net_income'], 2) }}</span>
                 </div>
                 
                 <!-- OTHER INCOME/EXPENSE -->
                 <div class="mb-4">
                     <div class="flex justify-between text-gray-700 px-2 py-1">
                         <span>Other Income</span>
-                        <span class="font-mono">$0.00</span>
+                        <span class="font-mono">${{ number_format($incomeStatement['other_income'] ?? 0, 2) }}</span>
                     </div>
+                    @if(($incomeStatement['inventory_adjustment_gain'] ?? 0) > 0)
+                    <div class="flex justify-between text-sm text-gray-600 hover:bg-gray-50 px-6 py-1 rounded cursor-pointer"
+                         onclick="showAccountDetails('Other Income', 'Increase Adjustment', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        <span>Increase Adjustment</span>
+                        <span class="font-mono">${{ number_format($incomeStatement['inventory_adjustment_gain'], 2) }}</span>
+                    </div>
+                    @endif
                     <div class="flex justify-between text-gray-700 px-2 py-1">
                         <span>Other Expense</span>
-                        <span class="font-mono">$0.00</span>
+                        <span class="font-mono">-${{ number_format($incomeStatement['other_expense'] ?? 0, 2) }}</span>
                     </div>
                     <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mt-2">
                         <span>Net Other Income</span>
-                        <span class="font-mono">$0.00</span>
+                        <span class="font-mono">${{ number_format($incomeStatement['net_other_income'] ?? 0, 2) }}</span>
                     </div>
                 </div>
                 

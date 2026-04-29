@@ -132,6 +132,7 @@
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Quantity</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Purchase Price</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Selling Price</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Discount</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Revenue</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Profit</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment Status</th>
@@ -200,6 +201,9 @@
                                 ${{ number_format($purchasePrice, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700">${{ number_format($sale->unit_price, 2) }}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-red-600 font-semibold">
+                                -${{ number_format((float) ($sale->discount ?? 0), 2) }}
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-green-600 font-semibold">
                                 @php
                                     $netAmount = $sale->net_amount ?? $sale->total_amount;
@@ -243,7 +247,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="12" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="13" class="px-6 py-12 text-center text-gray-500">
                                 No paid sales found for the selected period.
                             </td>
                         </tr>
@@ -251,7 +255,8 @@
                     </tbody>
                     <tfoot class="bg-gray-50">
                         <tr>
-                            <td colspan="6" class="px-6 py-4 text-right font-bold text-gray-900">Totals:</td>
+                            <td colspan="7" class="px-6 py-4 text-right font-bold text-gray-900">Totals:</td>
+                            <td class="px-6 py-4 text-right font-bold text-red-600">-${{ number_format((float) ($totalDiscount ?? 0), 2) }}</td>
                             <td class="px-6 py-4 text-right font-bold text-green-600">${{ number_format($totalRevenue, 2) }}</td>
                             <td class="px-6 py-4 text-right font-bold text-blue-600">${{ number_format($totalProfit, 2) }}</td>
                             <td colspan="4" class="px-6 py-4"></td>

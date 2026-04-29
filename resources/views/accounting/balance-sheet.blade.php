@@ -1,6 +1,15 @@
 @extends('layouts.app')
 
 @section('content')
+<style>
+    .balance-sheet-report,
+    .balance-sheet-report div,
+    .balance-sheet-report span,
+    .balance-sheet-report h3,
+    .balance-sheet-report h4 {
+        font-size: 21px !important;
+    }
+</style>
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         <!-- Navigation Tabs -->
@@ -59,7 +68,7 @@
         </div>
 
         <!-- Balance Sheet Report -->
-        <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="bg-white rounded-lg shadow overflow-hidden balance-sheet-report">
             <div class="bg-gray-50 px-6 py-4 border-b border-gray-200">
                 <div class="flex justify-between items-center">
                     <h2 class="text-xl font-bold text-gray-800">As of {{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('m/d/Y') }}</h2>
