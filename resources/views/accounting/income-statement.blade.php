@@ -32,6 +32,15 @@
                 </p>
             </div>
             <div class="flex gap-3">
+                <a href="{{ route('accounting.income-statement.excel', ['start_date' => $incomeStatement['start_date'], 'end_date' => $incomeStatement['end_date']]) }}"
+                   class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                    <i class="fas fa-file-excel mr-2"></i>Export Excel
+                </a>
+                <a href="{{ route('accounting.income-statement.pdf', ['start_date' => $incomeStatement['start_date'], 'end_date' => $incomeStatement['end_date']]) }}"
+                   class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
+                   target="_blank">
+                    <i class="fas fa-file-pdf mr-2"></i>Export PDF
+                </a>
                 <a href="{{ route('accounting.dashboard') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
                     <i class="fas fa-arrow-left mr-2"></i>Back
                 </a>

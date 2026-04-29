@@ -29,6 +29,10 @@
                 <p class="text-gray-600 mt-1">As of {{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->format('F d, Y') }}</p>
             </div>
             <div class="flex gap-3">
+                <a href="{{ route('accounting.balance-sheet.excel', ['as_of_date' => $balanceSheet['as_of_date']]) }}"
+                   class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                    <i class="fas fa-file-excel mr-2"></i>Export Excel
+                </a>
                 <a href="{{ route('accounting.balance-sheet.pdf', ['as_of_date' => $balanceSheet['as_of_date']]) }}" 
                    class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
                    target="_blank">
@@ -376,11 +380,17 @@
                                     </span>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_retained'] ?? $balanceSheet['equity']['retained_earnings'], 2) }}</span>
                                 </div>
+                                <div class="flex justify-between text-sm text-gray-600">
+                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('retained', 'previous', '{{ $balanceSheet['as_of_date'] }}')">
+                                        Previous Years Retained Earnings
+                                    </span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['equity']['previous_years_retained'] ?? 0, 2) }}</span>
+                                </div>
                             </div>
                             
                             <div class="ml-6 flex justify-between text-sm font-semibold text-gray-700 border-t pt-1 mb-2">
                                 <span>Total Retained Earnings</span>
-                                <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_retained'] ?? $balanceSheet['equity']['retained_earnings'], 2) }}</span>
+                                <span class="font-mono">${{ number_format($balanceSheet['equity']['retained_earnings'] ?? (($balanceSheet['equity']['current_year_retained'] ?? 0) + ($balanceSheet['equity']['previous_years_retained'] ?? 0)), 2) }}</span>
                             </div>
                         </div>
                         

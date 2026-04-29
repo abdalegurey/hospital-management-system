@@ -39,8 +39,12 @@
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Adjustment Type</label>
                         <select name="adjustment_type" class="w-full border-gray-300 rounded-md" required>
+                            <option value="increase" {{ old('adjustment_type') === 'increase' ? 'selected' : '' }}>Increase (Gain)</option>
                             <option value="decrease" {{ old('adjustment_type') === 'decrease' ? 'selected' : '' }}>Decrease (Loss)</option>
                         </select>
+                        <p class="text-xs text-gray-500 mt-1">
+                            Increase posts inventory gain (Debit Inventory, Credit Income). Decrease posts inventory loss (Debit Expense, Credit Inventory).
+                        </p>
                         @error('adjustment_type')
                             <p class="text-sm text-red-600 mt-1">{{ $message }}</p>
                         @enderror

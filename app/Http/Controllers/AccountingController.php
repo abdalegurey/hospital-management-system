@@ -1175,8 +1175,27 @@ class AccountingController extends Controller
 
     private function getPharmacySaleAmounts(\App\Models\PharmacySale $sale): array
     {
-        $totalAmount = floatval($sale->total_amount ?? 0);
+        $storedAmount = floatval($sale->total_amount ?? 0);
         $discount = floatval($sale->discount ?? 0);
+
+        // Walk-in sales store total_amount as payable/net (after discount),
+        // while reports expect gross sales and separate discount presentation.
+        if (($sale->sale_type ?? null) === 'walk-in') {
+            $totalAmount = $storedAmount + $discount; // gross sales
+            $netAmount = $storedAmount;               // paid/net sales
+            $paidAmount = $storedAmount;
+            $balanceAmount = 0.0;
+
+            return [
+                'total' => $totalAmount,
+                'discount' => $discount,
+                'net' => $netAmount,
+                'paid' => $paidAmount,
+                'balance' => $balanceAmount,
+            ];
+        }
+
+        $totalAmount = $storedAmount;
         $paidAmount = max(0, $totalAmount - $discount);
 
         if ($sale->invoice) {
@@ -2139,13 +2158,16 @@ class AccountingController extends Controller
         $previousYearsExpenses = $totalExpenses - $currentYearExpenses;
         $previousYearsCostOfSales = $costOfSales - $currentYearCostOfSales;
         
-        // Current year retained earnings (use income statement net income for same period)
+        // Current year retained earnings should match Income Statement net income for the same period.
         $currentYearRetainedEarnings = $this->getIncomeStatementNetIncome($currentYearStart, $asOfDateTime);
-        
-        // Use current year retained earnings for display and totals to match Income Statement
-        $retainedEarnings = $currentYearRetainedEarnings;
-        $previousYearsRetainedEarnings = 0;
-        
+
+        // Previous years retained earnings must remain in equity on the Balance Sheet.
+        // Otherwise Balance Sheet can become imbalanced when prior-period earnings exist.
+        $previousYearsRetainedEarnings = $previousYearsRevenue - $previousYearsExpenses - $previousYearsCostOfSales;
+
+        // Total retained earnings = previous years + current year.
+        $retainedEarnings = $previousYearsRetainedEarnings + $currentYearRetainedEarnings;
+
         // Recalculate totals to keep Assets = Liabilities + Equity
         $totalEquity = $retainedEarnings + $totalEquityAccounts;
         $balanceCheck = $totalAssets - ($totalLiabilities + $totalEquity);
@@ -2246,20 +2268,28 @@ class AccountingController extends Controller
      */
     public function balanceSheetPdf(Request $request)
     {
-        // Reuse the same calculation logic from balanceSheet method
+        // IMPORTANT: Keep PDF fully aligned with web balance sheet values.
+        // Reuse the already-validated balanceSheet() data instead of duplicating logic.
         $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
-        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+        $view = $this->balanceSheet(new Request(['as_of_date' => $asOfDate]));
 
-        // ===== ASSETS =====
-        // ACCOUNTING RULE: Only show accounts with non-zero balances
-        // CRITICAL: Exclude Liability accounts (like Payable accounts) even if they have account_type = 'Other'
-        $allCashAccounts = \App\Models\FinancialAccount::where('status', 'active')
-            ->where('account_category', '!=', 'Liability') // Exclude liability accounts
-            ->where(function($query) {
-                $query->where('account_type', 'Bank and Cash')
-                      ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other']);
-            })
-            ->get();
+        if (!($view instanceof \Illuminate\View\View)) {
+            abort(500, 'Failed to build balance sheet data for PDF.');
+        }
+
+        $data = $view->getData();
+        $balanceSheet = $data['balanceSheet'] ?? null;
+
+        if (!$balanceSheet) {
+            abort(500, 'Balance sheet data not found for PDF.');
+        }
+
+        $pdf = Pdf::loadView('accounting.balance-sheet-pdf', compact('balanceSheet'))
+            ->setPaper('letter', 'portrait');
+        
+        return $pdf->download('Balance-Sheet-' . $asOfDate . '.pdf');
+
+        // Legacy duplicated implementation kept below but unreachable.
         
         foreach ($allCashAccounts as $account) {
             $account->current_balance = $this->calculateAccountBalanceFromLedgerAndLegacy($account, $asOfDateTime);
@@ -2287,9 +2317,8 @@ class AccountingController extends Controller
             $account->recalculateBalance();
         }
         
-        $serviceReceivables = $debtService->getTotalOutstandingBalance([
-            'date_to' => $asOfDate,
-        ]);
+        // Match Balance Sheet receivables logic and avoid undefined variable.
+        $serviceReceivables = $this->calculateServiceReceivables($asOfDateTime);
         $cancelledReceivableAdjustments = $this->calculateCancelledReceivableAdjustment($asOfDateTime, $receivableAccounts);
         $ledgerReceivables = $receivableAccounts->sum('current_balance') - $cancelledReceivableAdjustments;
         $accountsReceivable = $serviceReceivables + $ledgerReceivables;
@@ -2492,11 +2521,40 @@ class AccountingController extends Controller
         
         $balanceCheck = $totalAssets - ($totalLiabilities + $totalEquity);
         
+        $cashAccountsOnly = $allCashAccounts->filter(function($account) {
+            return in_array(($account->account_type ?? ''), ['Cash'], true)
+                || stripos($account->account_name ?? '', 'cash') !== false;
+        })->values();
+        $bankAccountsOnly = $allCashAccounts->filter(function($account) {
+            return in_array(($account->account_type ?? ''), ['Bank and Cash', 'Bank Account'], true)
+                || stripos($account->account_name ?? '', 'bank') !== false;
+        })->values();
+        $mobileAccountsOnly = $allCashAccounts->filter(function($account) {
+            return in_array(($account->account_type ?? ''), ['Mobile Money'], true)
+                || stripos($account->account_name ?? '', 'evc') !== false
+                || stripos($account->account_name ?? '', 'sahal') !== false;
+        })->values();
+        $cashAccountIds = $cashAccountsOnly->pluck('id')->all();
+        $bankAccountIds = $bankAccountsOnly->pluck('id')->all();
+        $mobileAccountIds = $mobileAccountsOnly->pluck('id')->all();
+        $otherCashAccounts = $allCashAccounts->filter(function($account) use ($cashAccountIds, $bankAccountIds, $mobileAccountIds) {
+            return !in_array($account->id, $cashAccountIds, true)
+                && !in_array($account->id, $bankAccountIds, true)
+                && !in_array($account->id, $mobileAccountIds, true);
+        })->values();
+
         $balanceSheet = [
             'as_of_date' => $asOfDate,
             'assets' => [
                 'current_assets' => [
-                    'cash' => ['accounts' => $allCashAccounts, 'total' => $totalCash],
+                    'cash' => [
+                        'accounts' => $allCashAccounts,
+                        'cash_accounts' => $cashAccountsOnly,
+                        'bank_accounts' => $bankAccountsOnly,
+                        'mobile_accounts' => $mobileAccountsOnly,
+                        'other_accounts' => $otherCashAccounts,
+                        'total' => $totalCash,
+                    ],
                     'accounts_receivable' => $accountsReceivable,
                     'inventory' => $inventoryValue,
                     'inventory_display' => $showInventoryLine ? $inventoryValue : 0,
@@ -2530,9 +2588,36 @@ class AccountingController extends Controller
         ];
         
         $pdf = Pdf::loadView('accounting.balance-sheet-pdf', compact('balanceSheet'))
-            ->setPaper('a4', 'portrait');
+            ->setPaper('letter', 'portrait');
         
         return $pdf->download('Balance-Sheet-' . $asOfDate . '.pdf');
+    }
+
+    /**
+     * Export balance sheet as Excel-compatible CSV.
+     */
+    public function balanceSheetExcel(Request $request)
+    {
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $view = $this->balanceSheet(new Request(['as_of_date' => $asOfDate]));
+
+        if (!($view instanceof \Illuminate\View\View)) {
+            abort(500, 'Failed to build balance sheet data.');
+        }
+
+        $data = $view->getData();
+        $balanceSheet = $data['balanceSheet'] ?? null;
+
+        if (!$balanceSheet) {
+            abort(500, 'Balance sheet data not found.');
+        }
+
+        $filename = 'Balance-Sheet-' . $asOfDate . '.xls';
+
+        return response()
+            ->view('accounting.balance-sheet-excel', compact('balanceSheet'))
+            ->header('Content-Type', 'application/vnd.ms-excel; charset=UTF-8')
+            ->header('Content-Disposition', 'attachment; filename="' . $filename . '"');
     }
 
     public function invoices(Request $request)
@@ -3719,6 +3804,66 @@ class AccountingController extends Controller
         ];
         
         return view('accounting.income-statement', compact('incomeStatement'));
+    }
+
+    /**
+     * Export income statement as Excel-compatible CSV.
+     */
+    public function incomeStatementExcel(Request $request)
+    {
+        $startDate = $request->input('start_date', now()->startOfMonth()->format('Y-m-d'));
+        $endDate = $request->input('end_date', now()->format('Y-m-d'));
+
+        $view = $this->incomeStatement(new Request([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]));
+
+        if (!($view instanceof \Illuminate\View\View)) {
+            abort(500, 'Failed to build income statement data.');
+        }
+
+        $data = $view->getData();
+        $incomeStatement = $data['incomeStatement'] ?? null;
+        if (!$incomeStatement) {
+            abort(500, 'Income statement data not found.');
+        }
+
+        $filename = 'Income-Statement-' . $startDate . '-to-' . $endDate . '.xls';
+
+        return response()
+            ->view('accounting.income-statement-excel', compact('incomeStatement'))
+            ->header('Content-Type', 'application/vnd.ms-excel; charset=UTF-8')
+            ->header('Content-Disposition', 'attachment; filename="' . $filename . '"');
+    }
+
+    /**
+     * Export income statement as PDF.
+     */
+    public function incomeStatementPdf(Request $request)
+    {
+        $startDate = $request->input('start_date', now()->startOfMonth()->format('Y-m-d'));
+        $endDate = $request->input('end_date', now()->format('Y-m-d'));
+
+        $view = $this->incomeStatement(new Request([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]));
+
+        if (!($view instanceof \Illuminate\View\View)) {
+            abort(500, 'Failed to build income statement data for PDF.');
+        }
+
+        $data = $view->getData();
+        $incomeStatement = $data['incomeStatement'] ?? null;
+        if (!$incomeStatement) {
+            abort(500, 'Income statement data not found for PDF.');
+        }
+
+        $pdf = Pdf::loadView('accounting.income-statement-pdf', compact('incomeStatement'))
+            ->setPaper('letter', 'portrait');
+
+        return $pdf->download('Income-Statement-' . $startDate . '-to-' . $endDate . '.pdf');
     }
 
     /**

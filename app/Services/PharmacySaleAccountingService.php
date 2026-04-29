@@ -46,9 +46,11 @@ class PharmacySaleAccountingService
             // Debit: Cash or Accounts Receivable (if credit sale)
             // Credit: Revenue
             
-            $grossRevenueAmount = (float) ($sale->total_amount ?? 0);
             $discountAmount = (float) ($sale->discount ?? 0);
-            $netRevenueAmount = max(0, $grossRevenueAmount - $discountAmount);
+            // For walk-in sales, total_amount is stored as payable amount (after line discount).
+            // Keep cash/bank debit equal to the paid amount and reconstruct gross revenue.
+            $netRevenueAmount = (float) ($sale->total_amount ?? 0);
+            $grossRevenueAmount = $netRevenueAmount + $discountAmount;
             
             if ($sale->financial_account_id) {
                 // Cash sale - Debit Cash Account
@@ -136,11 +138,11 @@ class PharmacySaleAccountingService
                     'created_by' => Auth::id() ?? $sale->pharmacist_id,
                 ]);
                 
-                // Credit: Inventory Asset
+                // Credit: Inventory Valuation (Inventory Asset)
                 $entries[] = AccountingLedger::create([
                     'entry_date' => $entryDateFormatted,
                     'account_type' => 'Asset',
-                    'account_name' => 'Inventory Asset',
+                    'account_name' => 'Inventory Valuation',
                     'entry_type' => 'Credit',
                     'amount' => $cogsAmount,
                     'reference_type' => 'App\\Models\\PharmacySale',

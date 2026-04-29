@@ -16,7 +16,7 @@
         </div>
 
         <!-- Statistics Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+        <div class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-6">
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Today Present</div>
                 <div class="text-3xl font-bold text-green-600">{{ $stats['today_present'] ?? 0 }}</div>
@@ -32,6 +32,18 @@
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Month Present</div>
                 <div class="text-3xl font-bold text-blue-600">{{ $stats['month_present'] ?? 0 }}</div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="text-sm font-medium text-gray-500 uppercase">Today Half Day</div>
+                <div class="text-3xl font-bold text-orange-600">{{ $stats['today_half_day'] ?? 0 }}</div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="text-sm font-medium text-gray-500 uppercase">Today Leave</div>
+                <div class="text-3xl font-bold text-indigo-600">{{ $stats['today_leave'] ?? 0 }}</div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="text-sm font-medium text-gray-500 uppercase">Today Holiday</div>
+                <div class="text-3xl font-bold text-purple-600">{{ $stats['today_holiday'] ?? 0 }}</div>
             </div>
         </div>
 
@@ -75,6 +87,8 @@
                         <option value="Absent" @selected(($filters['status'] ?? '') === 'Absent')>Absent</option>
                         <option value="Late" @selected(($filters['status'] ?? '') === 'Late')>Late</option>
                         <option value="Half Day" @selected(($filters['status'] ?? '') === 'Half Day')>Half Day</option>
+                        <option value="Leave" @selected(($filters['status'] ?? '') === 'Leave')>Leave</option>
+                        <option value="Holiday" @selected(($filters['status'] ?? '') === 'Holiday')>Holiday</option>
                     </select>
                 </div>
                 <div class="flex items-end">

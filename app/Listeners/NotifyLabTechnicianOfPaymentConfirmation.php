@@ -79,7 +79,7 @@ class NotifyLabTechnicianOfPaymentConfirmation
                     userId: $technician->id,
                     type: Notification::TYPE_LAB_REQUEST_PAID, // Lab Technician sees this ONLY after payment
                     title: '✅ Payment Paid Successfully - Lab Request Ready',
-                    message: "Payment is paid successfully for lab request #{$labRequest->id}. Patient: {$patientName}. Amount Paid: ₹{$amountPaid}. Payment Method: {$paymentMethod}. Lab service can now proceed.",
+                    message: "Payment is paid successfully for lab request #{$labRequest->id}. Patient: {$patientName}. Amount Paid: \${$amountPaid}. Payment Method: {$paymentMethod}. Lab service can now proceed.",
                     data: [
                         'booking_id' => $labRequest->id, // Also include as booking_id for clarity
                         'lab_request_id' => $labRequest->id,

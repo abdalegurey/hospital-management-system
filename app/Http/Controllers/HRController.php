@@ -505,9 +505,21 @@ class HRController extends Controller
             'today_present' => EmployeeAttendance::whereDate('attendance_date', $today)->where('status', 'Present')->count(),
             'today_absent' => EmployeeAttendance::whereDate('attendance_date', $today)->where('status', 'Absent')->count(),
             'today_late' => EmployeeAttendance::whereDate('attendance_date', $today)->where('status', 'Late')->count(),
+            'today_half_day' => EmployeeAttendance::whereDate('attendance_date', $today)->where('status', 'Half Day')->count(),
+            'today_leave' => EmployeeAttendance::whereDate('attendance_date', $today)->where('status', 'Leave')->count(),
+            'today_holiday' => EmployeeAttendance::whereDate('attendance_date', $today)->where('status', 'Holiday')->count(),
             'month_present' => EmployeeAttendance::whereMonth('attendance_date', Carbon::now()->month)
                 ->whereYear('attendance_date', Carbon::now()->year)
                 ->where('status', 'Present')->count(),
+            'month_half_day' => EmployeeAttendance::whereMonth('attendance_date', Carbon::now()->month)
+                ->whereYear('attendance_date', Carbon::now()->year)
+                ->where('status', 'Half Day')->count(),
+            'month_leave' => EmployeeAttendance::whereMonth('attendance_date', Carbon::now()->month)
+                ->whereYear('attendance_date', Carbon::now()->year)
+                ->where('status', 'Leave')->count(),
+            'month_holiday' => EmployeeAttendance::whereMonth('attendance_date', Carbon::now()->month)
+                ->whereYear('attendance_date', Carbon::now()->year)
+                ->where('status', 'Holiday')->count(),
         ];
         
         return view('hr.attendance.index', compact('attendance', 'staff', 'filters', 'stats'));

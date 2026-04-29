@@ -18,8 +18,16 @@
                         <select name="employee_id" required class="w-full border-gray-300 rounded-md @error('employee_id') border-red-500 @enderror">
                             <option value="">Select Employee</option>
                             @foreach($employees as $emp)
-                                <option value="{{ $emp->id }}" {{ ($employeeId ?? '') == $emp->id ? 'selected' : '' }}>
-                                    {{ $emp->full_name }} ({{ $emp->role }})
+                                @php
+                                    $empId = data_get($emp, 'id');
+                                    $empName = data_get($emp, 'full_name', 'N/A');
+                                    $empRole = data_get($emp, 'role', 'N/A');
+                                    $employmentType = data_get($emp, 'employment_type', 'Salary');
+                                @endphp
+                                <option value="{{ $empId }}"
+                                        data-employment-type="{{ $employmentType }}"
+                                        {{ ($employeeId ?? '') == $empId ? 'selected' : '' }}>
+                                    {{ $empName }} ({{ $empRole }})
                                 </option>
                             @endforeach
                         </select>
@@ -91,14 +99,15 @@
 
         employeeSelect.addEventListener('change', function() {
             const selectedOption = this.options[this.selectedIndex];
-            const text = selectedOption.text;
+            const employmentType = selectedOption.getAttribute('data-employment-type') || '';
+            const text = selectedOption.text || '';
             
-            if (text.includes('Salary')) {
+            if (employmentType === 'Salary' || text.includes('Salary')) {
                 salaryField.style.display = 'block';
                 volunteerField.style.display = 'none';
                 salaryField.querySelector('input').required = true;
                 volunteerField.querySelector('input').required = false;
-            } else if (text.includes('Volunteer')) {
+            } else if (employmentType === 'Volunteer' || text.includes('Volunteer')) {
                 salaryField.style.display = 'none';
                 volunteerField.style.display = 'block';
                 salaryField.querySelector('input').required = false;

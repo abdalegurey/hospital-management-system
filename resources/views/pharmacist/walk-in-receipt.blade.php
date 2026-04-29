@@ -20,9 +20,9 @@
         <div class="bg-white rounded-lg shadow-lg p-8 print:shadow-none">
             <!-- Receipt Header -->
             <div class="text-center border-b-2 border-gray-200 pb-6 mb-6">
-                <h3 class="text-2xl font-bold text-gray-900 mb-2">Hospital Pharmacy</h3>
+                <h3 class="text-2xl font-bold text-gray-900 mb-2">Horeeye Hospital Pharmacy</h3>
                 <p class="text-sm text-gray-600">CASH SALE RECEIPT</p>
-                <p class="text-xs text-gray-500 mt-2">{{ now()->format('M d, Y h:i A') }}</p>
+                <p class="text-xs text-gray-500 mt-2">{{ ($receiptDate ?? now())->format('M d, Y h:i A') }}</p>
             </div>
 
             <!-- Items Table -->
@@ -33,6 +33,7 @@
                             <th class="text-left py-2 text-sm font-bold text-gray-700">Item</th>
                             <th class="text-center py-2 text-sm font-bold text-gray-700">Qty</th>
                             <th class="text-right py-2 text-sm font-bold text-gray-700">Price</th>
+                            <th class="text-right py-2 text-sm font-bold text-gray-700">Discount</th>
                             <th class="text-right py-2 text-sm font-bold text-gray-700">Total</th>
                         </tr>
                     </thead>
@@ -43,12 +44,19 @@
                                 <td class="py-3 text-sm text-gray-900">{{ $item['medicine_name'] }}</td>
                                 <td class="py-3 text-center text-sm text-gray-700">{{ $item['quantity'] }}</td>
                                 <td class="py-3 text-right text-sm text-gray-700">${{ number_format($item['unit_price'], 2) }}</td>
+                                <td class="py-3 text-right text-sm {{ ($item['discount'] ?? 0) > 0 ? 'text-red-600' : 'text-gray-500' }}">
+                                    @if(($item['discount'] ?? 0) > 0)
+                                        -${{ number_format($item['discount'], 2) }}
+                                    @else
+                                        $0.00
+                                    @endif
+                                </td>
                                 <td class="py-3 text-right text-sm font-semibold text-gray-900">${{ number_format($item['total'], 2) }}</td>
                             </tr>
                             @endforeach
                         @else
                             <tr>
-                                <td colspan="4" class="py-8 text-center text-gray-500">
+                                <td colspan="5" class="py-8 text-center text-gray-500">
                                     No items to display
                                 </td>
                             </tr>
@@ -86,6 +94,9 @@
             <!-- Footer -->
             <div class="border-t border-gray-200 pt-6 text-center">
                 <p class="text-sm text-gray-600 mb-2">Served by: <strong>{{ $pharmacist->name ?? 'Pharmacist' }}</strong></p>
+                @if(!empty($accountName))
+                    <p class="text-xs text-gray-500 mb-2">Account: <strong>{{ $accountName }}</strong></p>
+                @endif
                 <p class="text-sm text-gray-500 mb-4">Thank you for your purchase!</p>
                 <p class="text-xs text-gray-400">This is a cash sale receipt. No invoice generated.</p>
             </div>
@@ -104,12 +115,24 @@
 </div>
 
 <style>
+@page {
+    size: A5 portrait;
+    margin: 10mm;
+}
+
 @media print {
     .no-print, button, a {
         display: none !important;
     }
     body {
         background: white;
+        margin: 0;
+    }
+    .max-w-4xl {
+        max-width: 100% !important;
+    }
+    .bg-white {
+        box-shadow: none !important;
     }
 }
 </style>

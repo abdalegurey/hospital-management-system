@@ -165,7 +165,7 @@ class SurgeryPaymentController extends Controller
         // Validate that cumulative payments do not exceed final amount
         if ($newPaidTotal - $finalAmount > 0.01) {
             return back()
-                ->withErrors(['amount_paid' => "Amount paid cannot exceed the final amount after discount (₹" . number_format($finalAmount, 2) . ")."])
+                ->withErrors(['amount_paid' => "Amount paid cannot exceed the final amount after discount ($" . number_format($finalAmount, 2) . ")."])
                 ->withInput();
         }
 

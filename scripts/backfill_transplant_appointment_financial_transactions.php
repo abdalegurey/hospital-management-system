@@ -87,3 +87,10 @@ DB::transaction(function () use ($appointments, $year, &$created) {
 echo "Done. Created {$created} transaction rows.\n";
 
 
+
+
+
+
+
+
+

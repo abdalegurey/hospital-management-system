@@ -79,7 +79,7 @@
         <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-4">
             <div class="flex items-center justify-between">
                 <div>
-                    <p class="text-blue-100 text-xs font-medium">Today's Cost</p>
+                    <p class="text-blue-100 text-xs font-medium">Cost</p>
                     <p class="text-2xl font-bold mt-1">₹{{ number_format($dailyCost, 2) }}</p>
                 </div>
                 <i class="fas fa-calendar-day text-2xl opacity-50"></i>
@@ -109,7 +109,7 @@
         <div class="bg-gradient-to-br from-red-500 to-red-600 text-white rounded-lg shadow-lg p-4">
             <div class="flex items-center justify-between">
                 <div>
-                    <p class="text-red-100 text-xs font-medium">Total Cost</p>
+                    <p class="text-red-100 text-xs font-medium">Filtered Total Cost</p>
                     <p class="text-2xl font-bold mt-1">₹{{ number_format($totalCost, 2) }}</p>
                 </div>
                 <i class="fas fa-money-bill-wave text-2xl opacity-50"></i>
@@ -209,8 +209,11 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Category</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Batch</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Expiry Date</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit Price</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Selling Price</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Purchase Price</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total Cost</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created At</th>
@@ -292,6 +295,24 @@
                                         {{ $purchase->supplier ? $purchase->supplier->name : '-' }}
                                     @endif
                                 </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                    @if($purchase->batch_number)
+                                        <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded text-xs font-semibold">
+                                            {{ $purchase->batch_number }}
+                                        </span>
+                                    @else
+                                        <span class="text-gray-400">—</span>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                    @if($purchase->expiry_date)
+                                        <span class="px-2 py-1 bg-amber-100 text-amber-800 rounded text-xs font-semibold">
+                                            {{ \Carbon\Carbon::parse($purchase->expiry_date)->format('M d, Y') }}
+                                        </span>
+                                    @else
+                                        <span class="text-gray-400">—</span>
+                                    @endif
+                                </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                                     <div>
                                         <span>{{ $purchase->quantity }}</span>
@@ -303,11 +324,22 @@
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                    ₹{{ number_format((float) ($purchase->medicine->unit_price ?? 0), 2) }}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                     ₹{{ number_format($purchase->purchase_price, 2) }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">
+                                    @php
+                                        $rowQuantity = (float) ($purchase->quantity ?? 0);
+                                        $rowPrice = (float) ($purchase->purchase_price ?? 0);
+                                        $rowTotal = $rowQuantity * $rowPrice;
+                                    @endphp
                                     <div>
-                                        <span>₹{{ number_format($purchase->net_amount, 2) }}</span>
+                                        <span>₹{{ number_format($rowTotal, 2) }}</span>
+                                        <span class="text-xs text-gray-500 block">
+                                            ₹{{ number_format($rowPrice, 2) }} × {{ rtrim(rtrim(number_format($rowQuantity, 2, '.', ''), '0'), '.') }} = ₹{{ number_format($rowTotal, 2) }}
+                                        </span>
                                         @if(($purchase->returned_amount ?? 0) > 0)
                                             <span class="text-xs text-red-600 block">
                                                 (Returned: ₹{{ number_format($purchase->returned_amount, 2) }})

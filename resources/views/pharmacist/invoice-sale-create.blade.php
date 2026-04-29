@@ -60,6 +60,9 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Select Customer (Optional)</label>
+                        <input type="text" id="customer-search"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 mb-2"
+                               placeholder="Search customer by name or phone...">
                         <select name="customer_id" id="customer-select" 
                                 class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
                             <option value="">-- Select Existing Customer --</option>
@@ -107,9 +110,17 @@
                     
                     <div id="medicine-rows">
                         <!-- First row -->
-                        <div class="medicine-row grid grid-cols-1 md:grid-cols-6 gap-4 mb-3">
+                        <div class="medicine-row grid grid-cols-1 md:grid-cols-7 gap-4 mb-3">
                             <div class="md:col-span-2">
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Medicine <span class="text-red-500">*</span></label>
+                                <div class="relative mb-2">
+                                    <input type="text"
+                                           class="medicine-search w-full pl-9 pr-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
+                                           placeholder="Type medicine name...">
+                                    <span class="absolute left-3 top-2.5 text-gray-400">
+                                        <i class="fas fa-search"></i>
+                                    </span>
+                                </div>
                                 <select name="items[0][medicine_id]" required class="medicine-select w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
                                     <option value="">-- Select Medicine --</option>
                                     @foreach($medicines as $medicine)
@@ -130,6 +141,12 @@
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Unit Price <span class="text-red-500">*</span></label>
                                 <input type="number" name="items[0][unit_price]" required min="0" step="0.01"
                                        class="item-price w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
+                                       placeholder="0.00">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
+                                <input type="number" name="items[0][discount]" min="0" step="0.01" value="0.00"
+                                       class="item-discount w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
                                        placeholder="0.00">
                             </div>
                             <div>
@@ -211,12 +228,90 @@
 <script>
 let rowCount = 0;
 
+function buildOptionData(select) {
+    if (!select.dataset.allOptions) {
+        const options = Array.from(select.options).map(option => ({
+            value: option.value,
+            text: option.textContent,
+            price: option.getAttribute('data-price') || '',
+            stock: option.getAttribute('data-stock') || '',
+            name: option.getAttribute('data-name') || '',
+            phone: option.getAttribute('data-phone') || ''
+        }));
+        select.dataset.allOptions = JSON.stringify(options);
+    }
+    return JSON.parse(select.dataset.allOptions || '[]');
+}
+
+function renderFilteredOptions(select, keyword) {
+    const allOptions = buildOptionData(select);
+    const selectedValue = select.value;
+    const term = (keyword || '').trim().toLowerCase();
+    const filtered = term
+        ? allOptions.filter(option => !option.value || option.text.toLowerCase().includes(term))
+        : allOptions;
+
+    select.innerHTML = '';
+    filtered.forEach(optionData => {
+        const option = document.createElement('option');
+        option.value = optionData.value;
+        option.textContent = optionData.text;
+        if (optionData.price !== '') option.setAttribute('data-price', optionData.price);
+        if (optionData.stock !== '') option.setAttribute('data-stock', optionData.stock);
+        if (optionData.name !== '') option.setAttribute('data-name', optionData.name);
+        if (optionData.phone !== '') option.setAttribute('data-phone', optionData.phone);
+        select.appendChild(option);
+    });
+
+    const hasSelected = filtered.some(option => option.value === selectedValue);
+    if (hasSelected) {
+        select.value = selectedValue;
+        return;
+    }
+
+    if (selectedValue) {
+        const selectedOption = allOptions.find(option => option.value === selectedValue);
+        if (selectedOption) {
+            const option = document.createElement('option');
+            option.value = selectedOption.value;
+            option.textContent = selectedOption.text;
+            if (selectedOption.price !== '') option.setAttribute('data-price', selectedOption.price);
+            if (selectedOption.stock !== '') option.setAttribute('data-stock', selectedOption.stock);
+            if (selectedOption.name !== '') option.setAttribute('data-name', selectedOption.name);
+            if (selectedOption.phone !== '') option.setAttribute('data-phone', selectedOption.phone);
+            select.appendChild(option);
+            select.value = selectedValue;
+        }
+    }
+}
+
+function pickFirstMatchingOption(row) {
+    const select = row.querySelector('.medicine-select');
+    if (!select) {
+        return;
+    }
+
+    const firstRealOption = Array.from(select.options).find(option => option.value);
+    if (firstRealOption) {
+        select.value = firstRealOption.value;
+        select.dispatchEvent(new Event('change'));
+    }
+}
+
 function addMedicineRow() {
     rowCount++;
     const row = `
-        <div class="medicine-row grid grid-cols-1 md:grid-cols-6 gap-4 mb-3">
+        <div class="medicine-row grid grid-cols-1 md:grid-cols-7 gap-4 mb-3">
             <div class="md:col-span-2">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Medicine <span class="text-red-500">*</span></label>
+                <div class="relative mb-2">
+                    <input type="text"
+                           class="medicine-search w-full pl-9 pr-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
+                           placeholder="Type medicine name...">
+                    <span class="absolute left-3 top-2.5 text-gray-400">
+                        <i class="fas fa-search"></i>
+                    </span>
+                </div>
                 <select name="items[${rowCount}][medicine_id]" required class="medicine-select w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
                     <option value="">-- Select Medicine --</option>
                     @foreach($medicines as $medicine)
@@ -237,6 +332,12 @@ function addMedicineRow() {
                 <label class="block text-sm font-medium text-gray-700 mb-1">Unit Price <span class="text-red-500">*</span></label>
                 <input type="number" name="items[${rowCount}][unit_price]" required min="0" step="0.01"
                        class="item-price w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
+                       placeholder="0.00">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
+                <input type="number" name="items[${rowCount}][discount]" min="0" step="0.01" value="0.00"
+                       class="item-discount w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
                        placeholder="0.00">
             </div>
             <div>
@@ -263,6 +364,10 @@ function removeRow(button) {
 
 function attachEventListeners() {
     document.querySelectorAll('.medicine-select').forEach(select => {
+        if (select.dataset.changeBound === '1') {
+            return;
+        }
+        select.dataset.changeBound = '1';
         select.addEventListener('change', function() {
             const option = this.options[this.selectedIndex];
             const price = option.getAttribute('data-price');
@@ -282,10 +387,41 @@ function attachEventListeners() {
         });
     });
 
-    document.querySelectorAll('.item-quantity, .item-price').forEach(input => {
+    document.querySelectorAll('.item-quantity, .item-price, .item-discount').forEach(input => {
+        if (input.dataset.inputBound === '1') {
+            return;
+        }
+        input.dataset.inputBound = '1';
         input.addEventListener('input', function() {
             const row = this.closest('.medicine-row');
             calculateRowTotal(row);
+        });
+    });
+
+    document.querySelectorAll('.medicine-row').forEach(row => {
+        const searchInput = row.querySelector('.medicine-search');
+        const select = row.querySelector('.medicine-select');
+        if (!searchInput || !select || searchInput.dataset.searchBound === '1') {
+            return;
+        }
+
+        searchInput.dataset.searchBound = '1';
+        buildOptionData(select);
+        renderFilteredOptions(select, searchInput.value || '');
+
+        searchInput.addEventListener('focus', function() {
+            renderFilteredOptions(select, this.value);
+        });
+
+        searchInput.addEventListener('input', function() {
+            renderFilteredOptions(select, this.value);
+        });
+
+        searchInput.addEventListener('keydown', function(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                pickFirstMatchingOption(row);
+            }
         });
     });
 }
@@ -293,15 +429,25 @@ function attachEventListeners() {
 function calculateRowTotal(row) {
     const quantity = parseFloat(row.querySelector('.item-quantity').value) || 0;
     const price = parseFloat(row.querySelector('.item-price').value) || 0;
-    const total = quantity * price;
+    const discountInput = row.querySelector('.item-discount');
+    const subtotal = quantity * price;
+    const discount = Math.min(parseFloat(discountInput?.value) || 0, subtotal);
+    if (discountInput && ((parseFloat(discountInput.value) || 0) !== discount)) {
+        discountInput.value = discount.toFixed(2);
+    }
+    const total = Math.max(0, subtotal - discount);
     row.querySelector('.item-total').value = total.toFixed(2);
     calculateTotal();
 }
 
 function calculateTotal() {
     let subtotal = 0;
-    document.querySelectorAll('.item-total').forEach(input => {
-        subtotal += parseFloat(input.value) || 0;
+    document.querySelectorAll('.medicine-row').forEach(row => {
+        const quantity = parseFloat(row.querySelector('.item-quantity')?.value) || 0;
+        const price = parseFloat(row.querySelector('.item-price')?.value) || 0;
+        const discount = parseFloat(row.querySelector('.item-discount')?.value) || 0;
+        const lineSubtotal = quantity * price;
+        subtotal += Math.max(0, lineSubtotal - Math.min(discount, lineSubtotal));
     });
     
     const tax = parseFloat(document.getElementById('tax-input').value) || 0;
@@ -321,6 +467,15 @@ if (document.getElementById('customer-select')) {
             document.getElementById('customer-name').value = option.getAttribute('data-name') || '';
             document.getElementById('customer-phone').value = option.getAttribute('data-phone') || '';
         }
+    });
+}
+
+const customerSearchInput = document.getElementById('customer-search');
+const customerSelect = document.getElementById('customer-select');
+if (customerSearchInput && customerSelect) {
+    buildOptionData(customerSelect);
+    customerSearchInput.addEventListener('input', function() {
+        renderFilteredOptions(customerSelect, this.value);
     });
 }
 

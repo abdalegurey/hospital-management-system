@@ -39,15 +39,19 @@
                     
                     <div id="medicine-rows">
                         <!-- First row -->
-                        <div class="medicine-row grid grid-cols-1 md:grid-cols-6 gap-4 mb-3">
+                        <div class="medicine-row grid grid-cols-1 md:grid-cols-7 gap-4 mb-3">
                             <div class="md:col-span-2">
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Medicine <span class="text-red-500">*</span></label>
+                                <input type="text"
+                                       class="medicine-search w-full mb-2 px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+                                       placeholder="Search medicine by name...">
                                 <select name="items[0][medicine_id]" required class="medicine-select w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                                     <option value="">-- Select Medicine --</option>
                                     @foreach($medicines as $medicine)
                                         <option value="{{ $medicine->id }}" 
                                                 data-price="{{ $medicine->unit_price }}"
-                                                data-stock="{{ $medicine->stock_quantity }}">
+                                                data-stock="{{ $medicine->stock_quantity }}"
+                                                data-name="{{ strtolower($medicine->name) }}">
                                             {{ $medicine->name }} (Stock: {{ $medicine->stock_quantity }})
                                         </option>
                                     @endforeach
@@ -63,6 +67,12 @@
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Unit Price <span class="text-red-500">*</span></label>
                                 <input type="number" name="items[0][unit_price]" required min="0" step="0.01"
                                        class="item-price w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+                                       placeholder="0.00">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
+                                <input type="number" name="items[0][discount]" min="0" step="0.01" value="0.00"
+                                       class="item-discount w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
                                        placeholder="0.00">
                             </div>
                             <div>
@@ -115,11 +125,11 @@
                             </select>
                         </div>
                         <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
-                            <input type="number" name="discount" id="discount" min="0" step="0.01" value="0.00"
-                                   class="discount-input w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
-                                   placeholder="0.00">
-                            <p class="text-xs text-gray-500 mt-1">Enter discount amount</p>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Total Item Discounts</label>
+                            <input type="text" id="discount" readonly
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100 font-semibold text-red-600"
+                                   value="$0.00">
+                            <p class="text-xs text-gray-500 mt-1">Calculated from each medicine discount</p>
                         </div>
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-gray-50 p-4 rounded-md">
@@ -172,15 +182,19 @@ let rowCount = 0;
 function addMedicineRow() {
     rowCount++;
     const row = `
-        <div class="medicine-row grid grid-cols-1 md:grid-cols-6 gap-4 mb-3">
+        <div class="medicine-row grid grid-cols-1 md:grid-cols-7 gap-4 mb-3">
             <div class="md:col-span-2">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Medicine <span class="text-red-500">*</span></label>
+                <input type="text"
+                       class="medicine-search w-full mb-2 px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+                       placeholder="Search medicine by name...">
                 <select name="items[${rowCount}][medicine_id]" required class="medicine-select w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                     <option value="">-- Select Medicine --</option>
                     @foreach($medicines as $medicine)
                         <option value="{{ $medicine->id }}" 
                                 data-price="{{ $medicine->unit_price }}"
-                                data-stock="{{ $medicine->stock_quantity }}">
+                                data-stock="{{ $medicine->stock_quantity }}"
+                                data-name="{{ strtolower($medicine->name) }}">
                             {{ $medicine->name }} (Stock: {{ $medicine->stock_quantity }})
                         </option>
                     @endforeach
@@ -199,6 +213,12 @@ function addMedicineRow() {
                        placeholder="0.00">
             </div>
             <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
+                <input type="number" name="items[${rowCount}][discount]" min="0" step="0.01" value="0.00"
+                       class="item-discount w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+                       placeholder="0.00">
+            </div>
+            <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Total</label>
                 <input type="text" name="items[${rowCount}][total]" readonly
                        class="item-total w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100"
@@ -212,7 +232,8 @@ function addMedicineRow() {
         </div>
     `;
     document.getElementById('medicine-rows').insertAdjacentHTML('beforeend', row);
-    attachEventListeners();
+    const rows = document.querySelectorAll('.medicine-row');
+    initializeMedicineRow(rows[rows.length - 1]);
 }
 
 function removeRow(button) {
@@ -220,66 +241,137 @@ function removeRow(button) {
     calculateTotal();
 }
 
-function attachEventListeners() {
-    document.querySelectorAll('.medicine-select').forEach(select => {
+function filterMedicineOptions(row, searchTerm) {
+    const select = row.querySelector('.medicine-select');
+    if (!select) return;
+    const term = (searchTerm || '').trim().toLowerCase();
+    const currentValue = select.value;
+    const allOptions = row._allMedicineOptions || [];
+
+    // Rebuild options so non-matching medicines are fully removed from the dropdown.
+    let rebuilt = '<option value="">-- Select Medicine --</option>';
+    allOptions.forEach((opt) => {
+        const haystack = (opt.name || '').toLowerCase();
+        if (!term || haystack.includes(term)) {
+            rebuilt += `<option value="${opt.value}" data-price="${opt.price}" data-stock="${opt.stock}" data-name="${opt.name.toLowerCase()}">${opt.label}</option>`;
+        }
+    });
+
+    select.innerHTML = rebuilt;
+
+    // Keep selection if still available after filtering.
+    if (currentValue && Array.from(select.options).some(o => o.value === currentValue)) {
+        select.value = currentValue;
+    } else {
+        select.value = '';
+        const hiddenName = row.querySelector('input[name*="[medicine_name]"]');
+        if (hiddenName) hiddenName.value = '';
+        row.querySelector('.item-price').value = '';
+        calculateRowTotal(row);
+    }
+}
+
+function initializeMedicineRow(row) {
+    if (!row || row.dataset.initialized === '1') return;
+    row.dataset.initialized = '1';
+
+    const select = row.querySelector('.medicine-select');
+    const searchInput = row.querySelector('.medicine-search');
+    const qtyInput = row.querySelector('.item-quantity');
+    const priceInput = row.querySelector('.item-price');
+    const discountInput = row.querySelector('.item-discount');
+
+    // Cache all medicines for reliable filtering behavior.
+    if (!row._allMedicineOptions && select) {
+        row._allMedicineOptions = Array.from(select.options)
+            .filter(option => option.value)
+            .map(option => ({
+                value: option.value,
+                label: option.text,
+                price: option.getAttribute('data-price') || '',
+                stock: option.getAttribute('data-stock') || '',
+                name: option.getAttribute('data-name') || option.text,
+            }));
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener('input', function() {
+            filterMedicineOptions(row, this.value);
+        });
+    }
+
+    if (select) {
         select.addEventListener('change', function() {
             const option = this.options[this.selectedIndex];
             const price = option.getAttribute('data-price');
             const stock = option.getAttribute('data-stock');
             const medicineName = option.text.split(' (')[0];
-            
-            const row = this.closest('.medicine-row');
+
             row.querySelector('.item-price').value = price || '';
             row.querySelector('input[name*="[medicine_name]"]').value = medicineName;
-            
-            // Check stock
+            if (searchInput && medicineName) searchInput.value = medicineName;
+
             if (stock && parseInt(stock) <= 0) {
                 alert(`⚠️ ${medicineName} is out of stock!`);
                 this.value = '';
+                row.querySelector('input[name*="[medicine_name]"]').value = '';
                 return;
             }
-            
+
             calculateRowTotal(row);
         });
-    });
+    }
 
-    document.querySelectorAll('.item-quantity, .item-price').forEach(input => {
+    [qtyInput, priceInput, discountInput].forEach(input => {
+        if (!input) return;
         input.addEventListener('input', function() {
-            const row = this.closest('.medicine-row');
             calculateRowTotal(row);
         });
-    });
-
-    // Add discount input listener
-    document.getElementById('discount').addEventListener('input', function() {
-        calculateTotal();
     });
 }
 
 function calculateRowTotal(row) {
     const quantity = parseFloat(row.querySelector('.item-quantity').value) || 0;
     const price = parseFloat(row.querySelector('.item-price').value) || 0;
-    const total = quantity * price;
+    const discountInput = row.querySelector('.item-discount');
+    const subtotal = quantity * price;
+    const discount = Math.min(parseFloat(discountInput.value) || 0, subtotal);
+
+    if ((parseFloat(discountInput.value) || 0) !== discount) {
+        discountInput.value = discount.toFixed(2);
+    }
+
+    const total = Math.max(0, subtotal - discount);
     row.querySelector('.item-total').value = total.toFixed(2);
     calculateTotal();
 }
 
 function calculateTotal() {
     let subtotal = 0;
-    document.querySelectorAll('.item-total').forEach(input => {
-        subtotal += parseFloat(input.value) || 0;
+    let totalDiscount = 0;
+
+    document.querySelectorAll('.medicine-row').forEach(row => {
+        const quantity = parseFloat(row.querySelector('.item-quantity')?.value) || 0;
+        const price = parseFloat(row.querySelector('.item-price')?.value) || 0;
+        const lineSubtotal = quantity * price;
+        const lineDiscount = Math.min(parseFloat(row.querySelector('.item-discount')?.value) || 0, lineSubtotal);
+        subtotal += lineSubtotal;
+        totalDiscount += lineDiscount;
     });
-    
-    const discount = parseFloat(document.getElementById('discount').value) || 0;
-    const grandTotal = Math.max(0, subtotal - discount);
-    
+
+    let grandTotal = 0;
+    document.querySelectorAll('.item-total').forEach(input => {
+        grandTotal += parseFloat(input.value) || 0;
+    });
+
     document.getElementById('subtotal').value = `$${subtotal.toFixed(2)}`;
-    document.getElementById('discount-display').value = `$${discount.toFixed(2)}`;
+    document.getElementById('discount').value = `$${totalDiscount.toFixed(2)}`;
+    document.getElementById('discount-display').value = `$${totalDiscount.toFixed(2)}`;
     document.getElementById('grand-total').value = `$${grandTotal.toFixed(2)}`;
 }
 
 // Initial attachment
-attachEventListeners();
+document.querySelectorAll('.medicine-row').forEach(initializeMedicineRow);
 </script>
 @endsection
 

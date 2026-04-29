@@ -77,6 +77,47 @@
             </div>
         @endif
 
+        <!-- Expiry Date Alerts -->
+        @if(($expiredMedicines->count() ?? 0) > 0 || ($expiringSoonMedicines->count() ?? 0) > 0)
+            <div class="mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                @if(($expiredMedicines->count() ?? 0) > 0)
+                    <div class="bg-red-50 border-l-4 border-red-500 p-4 rounded-lg shadow">
+                        <h3 class="text-lg font-semibold text-red-800 mb-2">
+                            <i class="fas fa-calendar-times mr-2"></i>Expired Medicines ({{ $expiredMedicines->count() }})
+                        </h3>
+                        <div class="space-y-2">
+                            @foreach($expiredMedicines->take(6) as $medicine)
+                                <div class="bg-white p-2 rounded text-sm">
+                                    <span class="font-medium text-gray-900">{{ $medicine->name }}</span>
+                                    <span class="text-red-700 ml-2">
+                                        Expired: {{ \Carbon\Carbon::parse($medicine->expiry_date)->format('M d, Y') }}
+                                    </span>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+
+                @if(($expiringSoonMedicines->count() ?? 0) > 0)
+                    <div class="bg-orange-50 border-l-4 border-orange-500 p-4 rounded-lg shadow">
+                        <h3 class="text-lg font-semibold text-orange-800 mb-2">
+                            <i class="fas fa-calendar-alt mr-2"></i>Expiring Soon (30 days) ({{ $expiringSoonMedicines->count() }})
+                        </h3>
+                        <div class="space-y-2">
+                            @foreach($expiringSoonMedicines->take(6) as $medicine)
+                                <div class="bg-white p-2 rounded text-sm">
+                                    <span class="font-medium text-gray-900">{{ $medicine->name }}</span>
+                                    <span class="text-orange-700 ml-2">
+                                        Expires: {{ \Carbon\Carbon::parse($medicine->expiry_date)->format('M d, Y') }}
+                                    </span>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+            </div>
+        @endif
+
         <!-- Inventory Statistics -->
         <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
             <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-6">
@@ -149,6 +190,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Category</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Current Stock</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Expiry Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Min Level</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Cost</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Cost</th>
@@ -207,6 +249,28 @@
                                 <span class="font-bold {{ $medicine->stock_quantity <= 0 ? 'text-red-600' : ($medicine->isLowStock() ? 'text-yellow-600' : 'text-green-600') }}">
                                     {{ $medicine->stock_quantity }}
                                 </span>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                @if($medicine->expiry_date)
+                                    @php
+                                        $expiryDate = \Carbon\Carbon::parse($medicine->expiry_date);
+                                    @endphp
+                                    @if($expiryDate->isPast())
+                                        <span class="px-2 py-1 bg-red-100 text-red-800 rounded-full text-xs font-bold">
+                                            {{ $expiryDate->format('M d, Y') }} (Expired)
+                                        </span>
+                                    @elseif($expiryDate->lte(now()->addDays(30)))
+                                        <span class="px-2 py-1 bg-orange-100 text-orange-800 rounded-full text-xs font-bold">
+                                            {{ $expiryDate->format('M d, Y') }} (Soon)
+                                        </span>
+                                    @else
+                                        <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-xs font-semibold">
+                                            {{ $expiryDate->format('M d, Y') }}
+                                        </span>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{{ $medicine->min_stock_level ?? 0 }}</td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-semibold">

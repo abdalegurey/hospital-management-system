@@ -82,7 +82,7 @@ class CreateLabRequestPaidNotifications extends Command
                         userId: $technician->id,
                         type: Notification::TYPE_LAB_REQUEST_PAID,
                         title: '✅ Payment Completed - Lab Request Ready',
-                        message: "Payment completed for patient {$patientName}. Booking ID: #{$labRequest->id}. Amount Paid: ₹{$amountPaid}. Payment Method: {$paymentMethod}. Lab service can now proceed.",
+                        message: "Payment completed for patient {$patientName}. Booking ID: #{$labRequest->id}. Amount Paid: \${$amountPaid}. Payment Method: {$paymentMethod}. Lab service can now proceed.",
                         data: [
                             'booking_id' => $labRequest->id,
                             'lab_request_id' => $labRequest->id,

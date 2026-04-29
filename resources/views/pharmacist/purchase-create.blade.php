@@ -162,6 +162,15 @@
             <!-- Hidden field to indicate this is a new medicine purchase -->
             <input type="hidden" name="medicine_type" value="new">
 
+            <!-- Multi Product Mode -->
+            <div class="mb-6 bg-indigo-50 border border-indigo-200 rounded-lg p-4">
+                <label class="flex items-center gap-3">
+                    <input type="checkbox" id="multi_product_mode" class="h-4 w-4 text-indigo-600" checked>
+                    <span class="font-semibold text-indigo-900">Enable multi-product purchase (Add Product rows)</span>
+                </label>
+                <p class="text-sm text-indigo-700 mt-2">Turn this on to add many products in one purchase submit.</p>
+            </div>
+
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <!-- Category Selection - MUST BE FIRST -->
                 <div class="md:col-span-2">
@@ -253,8 +262,21 @@
                     </div>
                 </div>
 
+                <!-- Multi Product Items -->
+                <div class="md:col-span-2 bg-white border border-indigo-200 rounded-lg p-4 hidden" id="multi_product_section">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-lg font-semibold text-indigo-800">
+                            <i class="fas fa-list mr-2"></i>Purchase Items
+                        </h3>
+                        <button type="button" onclick="addPurchaseItemRow()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-lg text-sm">
+                            <i class="fas fa-plus mr-1"></i>Add Product
+                        </button>
+                    </div>
+                    <div id="purchase_items_container" class="space-y-3"></div>
+                </div>
+
                 <!-- New Item Fields -->
-                <div class="md:col-span-2" id="new_medicine_section">
+                <div class="md:col-span-2 hidden" id="new_medicine_section">
                     <div class="bg-green-50 border border-green-200 rounded-lg p-4">
                         <h3 class="text-lg font-semibold text-green-800 mb-4">
                             <i class="fas fa-plus-circle mr-2"></i><span id="new_item_title">New Item Details</span>
@@ -422,48 +444,6 @@
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
                     <p class="text-xs text-gray-500 mt-1">Number of units purchased</p>
-                </div>
-
-                <!-- Discount Section -->
-                <div class="md:col-span-2 bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                    <h3 class="text-sm font-semibold text-gray-700 mb-3">
-                        <i class="fas fa-tag mr-2 text-yellow-600"></i>Discount (Optional)
-                    </h3>
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <!-- Discount Type -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-2">Discount Type</label>
-                            <select name="discount_type" id="discount_type" 
-                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-yellow-500"
-                                    onchange="updateDiscountCalculation()">
-                                <option value="none" {{ old('discount_type', 'none') == 'none' ? 'selected' : '' }}>No Discount</option>
-                                <option value="percentage" {{ old('discount_type') == 'percentage' ? 'selected' : '' }}>Percentage (%)</option>
-                                <option value="fixed" {{ old('discount_type') == 'fixed' ? 'selected' : '' }}>Fixed Amount</option>
-                            </select>
-                        </div>
-                        
-                        <!-- Discount Value -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-2">
-                                Discount Value
-                                <span id="discount_label" class="text-gray-500">(%)</span>
-                            </label>
-                            <input type="number" name="discount_value" id="discount_value" 
-                                   value="{{ old('discount_value', 0) }}" 
-                                   min="0" step="0.01"
-                                   placeholder="0.00"
-                                   class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-yellow-500"
-                                   oninput="updateDiscountCalculation()">
-                        </div>
-                        
-                        <!-- Discount Amount (Calculated) -->
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-2">Discount Amount</label>
-                            <div class="bg-yellow-100 px-4 py-2 rounded-lg border border-yellow-300">
-                                <p class="text-lg font-bold text-yellow-700" id="discount_amount_display">$0.00</p>
-                            </div>
-                        </div>
-                    </div>
                 </div>
 
                 <!-- Cost Summary (Auto-calculated) -->
@@ -651,6 +631,115 @@
 </div>
 
 <script>
+    let purchaseItemIndex = 0;
+
+    function purchaseItemTemplate(index) {
+        return `
+        <div class="border border-gray-200 rounded-lg p-3 bg-gray-50 purchase-item-row">
+            <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Product Name *</label>
+                    <input type="text" name="items[${index}][name]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Medicine Type *</label>
+                    <select name="items[${index}][type_of_medicine_id]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        <option value="">Select type (optional)</option>
+                        @foreach($typeOfMedicines as $type)
+                            <option value="{{ $type->id }}" {{ stripos($type->type_name, 'tablet') !== false ? 'selected' : '' }}>
+                                {{ $type->type_name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Selling Price *</label>
+                    <input type="number" step="0.01" min="0.01" name="items[${index}][selling_price]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Purchase Price *</label>
+                    <input type="number" step="0.01" min="0.01" name="items[${index}][purchase_price]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Quantity *</label>
+                    <input type="number" min="1" name="items[${index}][quantity]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Expiry Date</label>
+                    <input type="date" name="items[${index}][expiry_date]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Discount Type (optional)</label>
+                    <select name="items[${index}][discount_type]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        <option value="none">No Discount</option>
+                        <option value="percentage">Percentage (%)</option>
+                        <option value="fixed">Fixed Amount</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Discount Value</label>
+                    <input type="number" step="0.01" min="0" name="items[${index}][discount_value]" value="0" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Batch</label>
+                    <input type="text" name="items[${index}][batch_number]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div class="flex items-end">
+                    <button type="button" onclick="removePurchaseItemRow(this)" class="w-full bg-red-600 hover:bg-red-700 text-white px-3 py-2 rounded-md">
+                        <i class="fas fa-trash mr-1"></i>Remove
+                    </button>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    function addPurchaseItemRow() {
+        const container = document.getElementById('purchase_items_container');
+        container.insertAdjacentHTML('beforeend', purchaseItemTemplate(purchaseItemIndex));
+        purchaseItemIndex++;
+        calculateTotal();
+    }
+
+    function removePurchaseItemRow(btn) {
+        btn.closest('.purchase-item-row').remove();
+        calculateTotal();
+    }
+
+    function setLegacySingleModeDisabled(disabled) {
+        const legacySelectors = [
+            'input[name="new_medicine_name"]',
+            'select[name="new_type_of_medicine_id"]',
+            'input[name="new_generic_name"]',
+            'input[name="new_manufacturer"]',
+            'input[name="new_product_name"]',
+            'select[name="new_unit_type"]',
+            'input[name="new_unit_price"]',
+            'input[name="new_min_stock"]',
+            'input[name="new_sku"]',
+            'input[name="purchase_price"]',
+            'input[name="quantity"]',
+            'select[name="discount_type"]',
+            'input[name="discount_value"]',
+            'input[name="batch_number"]',
+            'input[name="expiry_date"]'
+        ];
+
+        legacySelectors.forEach(selector => {
+            const field = document.querySelector(selector);
+            if (!field) return;
+            if (disabled) {
+                field.dataset.wasRequired = field.required ? '1' : '0';
+                field.required = false;
+                field.disabled = true;
+            } else {
+                field.disabled = false;
+                if (field.dataset.wasRequired === '1') {
+                    field.required = true;
+                }
+            }
+        });
+    }
+
     // Toggle category-specific fields
     function toggleCategoryFields(category) {
         const pharmacyFields = document.getElementById('pharmacy_fields');
@@ -767,10 +856,66 @@
     document.addEventListener('DOMContentLoaded', function() {
         const selectedCategory = document.querySelector('input[name="category"]:checked')?.value || 'Pharmacy';
         toggleCategoryFields(selectedCategory);
+
+        const multiToggle = document.getElementById('multi_product_mode');
+        const multiSection = document.getElementById('multi_product_section');
+        const legacySection = document.getElementById('new_medicine_section');
+
+        function applyMultiModeUI(enabled) {
+            if (enabled) {
+                multiSection.classList.remove('hidden');
+                if (legacySection) legacySection.classList.add('hidden');
+                setLegacySingleModeDisabled(true);
+                if (document.querySelectorAll('#purchase_items_container .purchase-item-row').length === 0) {
+                    addPurchaseItemRow();
+                }
+            } else {
+                multiSection.classList.add('hidden');
+                if (legacySection) legacySection.classList.remove('hidden');
+                setLegacySingleModeDisabled(false);
+            }
+        }
+
+        multiToggle.addEventListener('change', function() {
+            applyMultiModeUI(this.checked);
+        });
+
+        // Default to multi-product mode
+        applyMultiModeUI(multiToggle.checked);
     });
 
     // Auto-calculate costs with discount
     function calculateTotal() {
+        const isMultiMode = document.getElementById('multi_product_mode')?.checked;
+        if (isMultiMode) {
+            const rows = document.querySelectorAll('#purchase_items_container .purchase-item-row');
+            let grossTotal = 0;
+            let discountAmount = 0;
+
+            rows.forEach((row) => {
+                const quantity = parseFloat(row.querySelector('input[name*="[quantity]"]')?.value || 0);
+                const purchasePrice = parseFloat(row.querySelector('input[name*="[purchase_price]"]')?.value || 0);
+                const lineGross = quantity * purchasePrice;
+                grossTotal += lineGross;
+
+                const discountType = row.querySelector('select[name*="[discount_type]"]')?.value || 'none';
+                const discountValue = parseFloat(row.querySelector('input[name*="[discount_value]"]')?.value || 0);
+
+                if (discountType === 'percentage' && discountValue > 0) {
+                    discountAmount += (lineGross * discountValue) / 100;
+                } else if (discountType === 'fixed' && discountValue > 0) {
+                    discountAmount += Math.min(discountValue, lineGross);
+                }
+            });
+
+            const netCost = Math.max(0, grossTotal - discountAmount);
+            document.getElementById('gross_total_display').textContent = '$' + grossTotal.toFixed(2);
+            document.getElementById('discount_amount_display').textContent = '$' + discountAmount.toFixed(2);
+            document.getElementById('discount_display').textContent = '$' + discountAmount.toFixed(2);
+            document.getElementById('net_cost_display').textContent = '$' + netCost.toFixed(2);
+            return;
+        }
+
         const quantity = parseFloat(document.getElementById('quantity').value) || 0;
         const price = parseFloat(document.getElementById('purchase_price').value) || 0;
         const grossTotal = quantity * price;
@@ -784,33 +929,44 @@
     
     // Update discount calculation
     function updateDiscountCalculation() {
+        const isMultiMode = document.getElementById('multi_product_mode')?.checked;
+        if (isMultiMode) {
+            calculateTotal();
+            return;
+        }
+
         const quantity = parseFloat(document.getElementById('quantity').value) || 0;
         const price = parseFloat(document.getElementById('purchase_price').value) || 0;
         const grossTotal = quantity * price;
         
-        const discountType = document.getElementById('discount_type').value;
-        const discountValue = parseFloat(document.getElementById('discount_value').value) || 0;
+        const discountTypeEl = document.getElementById('discount_type');
+        const discountValueEl = document.getElementById('discount_value');
+        const discountType = discountTypeEl ? discountTypeEl.value : 'none';
+        const discountValue = discountValueEl ? (parseFloat(discountValueEl.value) || 0) : 0;
         let discountAmount = 0;
         
         // Update discount label
         const discountLabel = document.getElementById('discount_label');
         if (discountType === 'percentage') {
-            discountLabel.textContent = '(%)';
+            if (discountLabel) discountLabel.textContent = '(%)';
             if (discountValue > 0) {
                 discountAmount = (grossTotal * discountValue) / 100;
             }
         } else if (discountType === 'fixed') {
-            discountLabel.textContent = '($)';
+            if (discountLabel) discountLabel.textContent = '($)';
             if (discountValue > 0) {
                 discountAmount = Math.min(discountValue, grossTotal);
             }
         } else {
-            discountLabel.textContent = '(%)';
+            if (discountLabel) discountLabel.textContent = '(%)';
             discountAmount = 0;
         }
         
         // Update discount amount display
-        document.getElementById('discount_amount_display').textContent = '$' + discountAmount.toFixed(2);
+        const discountAmountDisplay = document.getElementById('discount_amount_display');
+        if (discountAmountDisplay) {
+            discountAmountDisplay.textContent = '$' + discountAmount.toFixed(2);
+        }
         document.getElementById('discount_display').textContent = '$' + discountAmount.toFixed(2);
         
         // Calculate net cost
@@ -819,11 +975,13 @@
         
         // Enable/disable discount value input
         const discountValueInput = document.getElementById('discount_value');
-        if (discountType === 'none') {
-            discountValueInput.disabled = true;
-            discountValueInput.value = 0;
-        } else {
-            discountValueInput.disabled = false;
+        if (discountValueInput) {
+            if (discountType === 'none') {
+                discountValueInput.disabled = true;
+                discountValueInput.value = 0;
+            } else {
+                discountValueInput.disabled = false;
+            }
         }
     }
 
@@ -858,8 +1016,16 @@
     
     document.getElementById('quantity').addEventListener('input', calculateTotal);
     document.getElementById('purchase_price').addEventListener('input', calculateTotal);
-    document.getElementById('discount_type').addEventListener('change', updateDiscountCalculation);
-    document.getElementById('discount_value').addEventListener('input', updateDiscountCalculation);
+    const discountTypeEl = document.getElementById('discount_type');
+    const discountValueEl = document.getElementById('discount_value');
+    if (discountTypeEl) discountTypeEl.addEventListener('change', updateDiscountCalculation);
+    if (discountValueEl) discountValueEl.addEventListener('input', updateDiscountCalculation);
+    document.getElementById('purchase_items_container').addEventListener('input', function() {
+        calculateTotal();
+    });
+    document.getElementById('purchase_items_container').addEventListener('change', function() {
+        calculateTotal();
+    });
     
     // Calculate on page load if values exist
     calculateTotal();
@@ -986,6 +1152,7 @@
             
             let isValid = true;
             let errorMessages = [];
+            const isMultiMode = document.getElementById('multi_product_mode')?.checked;
             
             try {
                 // Check supplier selection (only required for purchased stock)
@@ -1021,51 +1188,62 @@
                     errorMessages.push('⚠️ Please select a category (Pharmacy or Supermarket).');
                 }
                 
-                // Check new item fields based on category (always in "Add New Item" mode)
-                if (category === 'Pharmacy') {
-                    const medicineNameEl = document.getElementById('new_medicine_name');
-                    const medicineName = medicineNameEl ? medicineNameEl.value.trim() : '';
-                    console.log('New Medicine - Name:', medicineName);
-                    
-                    // Medicine Name is required, but Type is optional
-                    if (!medicineName) {
+                if (isMultiMode) {
+                    const rows = document.querySelectorAll('#purchase_items_container .purchase-item-row');
+                    if (rows.length === 0) {
                         isValid = false;
-                        errorMessages.push('⚠️ Please fill in Medicine Name for Pharmacy items.');
-                        if (medicineNameEl) medicineNameEl.focus();
+                        errorMessages.push('⚠️ Please add at least one product row.');
                     }
-                } else if (category === 'Supermarket') {
-                    const productNameEl = document.getElementById('new_product_name');
-                    const unitTypeEl = document.getElementById('new_unit_type');
-                    const productName = productNameEl ? productNameEl.value.trim() : '';
-                    const unitType = unitTypeEl ? unitTypeEl.value.trim() : '';
-                    console.log('New Product - Name:', productName, 'Unit:', unitType);
-                    
-                    if (!productName || !unitType) {
+
+                    rows.forEach((row, idx) => {
+                        const name = row.querySelector('input[name*="[name]"]')?.value?.trim() || '';
+                        const sellingPrice = parseFloat(row.querySelector('input[name*="[selling_price]"]')?.value || 0);
+                        const purchasePrice = parseFloat(row.querySelector('input[name*="[purchase_price]"]')?.value || 0);
+                        const quantity = parseInt(row.querySelector('input[name*="[quantity]"]')?.value || 0, 10);
+
+                        if (!name || !sellingPrice || sellingPrice <= 0 || !purchasePrice || purchasePrice <= 0 || !quantity || quantity <= 0) {
+                            isValid = false;
+                            errorMessages.push(`⚠️ Please complete Product row #${idx + 1} (name, selling price, purchase price, quantity).`);
+                        }
+                    });
+                } else {
+                    // Legacy single-item validation
+                    if (category === 'Pharmacy') {
+                        const medicineNameEl = document.getElementById('new_medicine_name');
+                        const medicineName = medicineNameEl ? medicineNameEl.value.trim() : '';
+                        if (!medicineName) {
+                            isValid = false;
+                            errorMessages.push('⚠️ Please fill in Medicine Name for Pharmacy items.');
+                            if (medicineNameEl) medicineNameEl.focus();
+                        }
+                    } else if (category === 'Supermarket') {
+                        const productNameEl = document.getElementById('new_product_name');
+                        const unitTypeEl = document.getElementById('new_unit_type');
+                        const productName = productNameEl ? productNameEl.value.trim() : '';
+                        const unitType = unitTypeEl ? unitTypeEl.value.trim() : '';
+                        if (!productName || !unitType) {
+                            isValid = false;
+                            errorMessages.push('⚠️ Please fill in Product Name and Unit Type for Supermarket items.');
+                            if (!productName && productNameEl) productNameEl.focus();
+                            else if (!unitType && unitTypeEl) unitTypeEl.focus();
+                        }
+                    }
+
+                    const purchasePriceEl = document.getElementById('purchase_price');
+                    const purchasePrice = purchasePriceEl ? parseFloat(purchasePriceEl.value) : 0;
+                    if (!purchasePrice || purchasePrice <= 0 || isNaN(purchasePrice)) {
                         isValid = false;
-                        errorMessages.push('⚠️ Please fill in Product Name and Unit Type for Supermarket items.');
-                        if (!productName && productNameEl) productNameEl.focus();
-                        else if (!unitType && unitTypeEl) unitTypeEl.focus();
+                        errorMessages.push('⚠️ Please enter a valid purchase price (greater than 0).');
+                        if (purchasePriceEl) purchasePriceEl.focus();
                     }
-                }
-                
-                // Check purchase price
-                const purchasePriceEl = document.getElementById('purchase_price');
-                const purchasePrice = purchasePriceEl ? parseFloat(purchasePriceEl.value) : 0;
-                console.log('Purchase Price:', purchasePrice);
-                if (!purchasePrice || purchasePrice <= 0 || isNaN(purchasePrice)) {
-                    isValid = false;
-                    errorMessages.push('⚠️ Please enter a valid purchase price (greater than 0).');
-                    if (purchasePriceEl) purchasePriceEl.focus();
-                }
-                
-                // Check quantity
-                const quantityEl = document.getElementById('quantity');
-                const quantity = quantityEl ? parseInt(quantityEl.value) : 0;
-                console.log('Quantity:', quantity);
-                if (!quantity || quantity <= 0 || isNaN(quantity)) {
-                    isValid = false;
-                    errorMessages.push('⚠️ Please enter a valid quantity (greater than 0).');
-                    if (quantityEl) quantityEl.focus();
+
+                    const quantityEl = document.getElementById('quantity');
+                    const quantity = quantityEl ? parseInt(quantityEl.value, 10) : 0;
+                    if (!quantity || quantity <= 0 || isNaN(quantity)) {
+                        isValid = false;
+                        errorMessages.push('⚠️ Please enter a valid quantity (greater than 0).');
+                        if (quantityEl) quantityEl.focus();
+                    }
                 }
                 
                 console.log('Validation result:', isValid, 'Errors:', errorMessages);

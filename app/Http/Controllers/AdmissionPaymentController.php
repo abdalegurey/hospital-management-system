@@ -63,7 +63,7 @@ class AdmissionPaymentController extends Controller
                 $admission->total_amount = $admission->calculateTotalAmount();
                 
                 // Add discount reason to notes
-                $discountNote = "Discount: ₹" . number_format($validated['discount'], 2);
+                $discountNote = "Discount: $" . number_format($validated['discount'], 2);
                 if (!empty($validated['discount_reason'])) {
                     $discountNote .= " (Reason: " . $validated['discount_reason'] . ")";
                 }
@@ -86,9 +86,9 @@ class AdmissionPaymentController extends Controller
                 $validated['notes'] ?? null
             );
 
-            $successMessage = 'Payment of ₹' . number_format($validated['amount'], 2) . ' recorded successfully.';
+            $successMessage = 'Payment of $' . number_format($validated['amount'], 2) . ' recorded successfully.';
             if (!empty($validated['discount']) && $validated['discount'] > 0) {
-                $successMessage .= ' Discount of ₹' . number_format($validated['discount'], 2) . ' applied.';
+                $successMessage .= ' Discount of $' . number_format($validated['discount'], 2) . ' applied.';
             }
 
             return redirect()
@@ -118,7 +118,7 @@ class AdmissionPaymentController extends Controller
 
         return redirect()
             ->route('admissions.billing', $admission)
-            ->with('success', '✅ Discount of ₹' . number_format($validated['discount'], 2) . ' applied successfully!');
+            ->with('success', '✅ Discount of $' . number_format($validated['discount'], 2) . ' applied successfully!');
     }
 
     /**

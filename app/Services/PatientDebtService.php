@@ -369,7 +369,10 @@ class PatientDebtService
     protected function getPharmacyInvoiceDebts(array $filters = []): Collection
     {
         $query = PharmacyInvoice::with(['patient', 'pharmacist'])
-            ->whereIn('payment_status', ['unpaid', 'partially_paid']);
+            ->where(function($q) {
+                $q->whereIn('payment_status', ['unpaid', 'partial', 'partially_paid'])
+                  ->orWhereRaw('COALESCE(grand_total, 0) > COALESCE(amount_paid, 0)');
+            });
 
         // Apply filters
         if (isset($filters['patient_id'])) {
@@ -395,9 +398,10 @@ class PatientDebtService
         }
 
         return $query->get()->map(function ($pharmacyInvoice) {
-            $totalAmount = $pharmacyInvoice->grand_total ?? 0;
-            $paidAmount = $pharmacyInvoice->amount_paid ?? 0;
-            $balance = $pharmacyInvoice->balance ?? ($totalAmount - $paidAmount);
+            $totalAmount = (float) ($pharmacyInvoice->grand_total ?? 0);
+            $paidAmount = min((float) ($pharmacyInvoice->amount_paid ?? 0), $totalAmount);
+            // Always derive receivable from totals to avoid stale stored balance after edits.
+            $balance = max(0, $totalAmount - $paidAmount);
 
             return [
                 'id' => $pharmacyInvoice->id,

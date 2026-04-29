@@ -170,6 +170,8 @@ class HRReportController extends Controller
                 'present' => $attendance->where('status', 'Present')->count(),
                 'absent' => $attendance->where('status', 'Absent')->count(),
                 'late' => $attendance->where('status', 'Late')->count(),
+                'half_day' => $attendance->where('status', 'Half Day')->count(),
+                'holiday' => $attendance->where('status', 'Holiday')->count(),
                 'leave' => $attendance->where('status', 'Leave')->count(),
             ];
         }

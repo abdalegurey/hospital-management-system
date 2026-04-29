@@ -370,6 +370,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('walk-in-sale/create', [App\Http\Controllers\PharmacistController::class, 'createWalkInSale'])->name('walk-in-sale.create');
         Route::post('walk-in-sale', [App\Http\Controllers\PharmacistController::class, 'processWalkInSale'])->name('walk-in-sale.store');
         Route::get('walk-in-sale/receipt', [App\Http\Controllers\PharmacistController::class, 'walkInReceipt'])->name('walk-in-receipt');
+        Route::get('walk-in-sale/{sale}/receipt', [App\Http\Controllers\PharmacistController::class, 'showWalkInSaleReceipt'])->name('walk-in-sale.receipt');
         Route::get('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'viewWalkInSale'])->name('walk-in-sale.view');
         Route::get('walk-in-sale/{sale}/edit', [App\Http\Controllers\PharmacistController::class, 'editWalkInSale'])->name('walk-in-sale.edit');
         Route::put('walk-in-sale/{sale}', [App\Http\Controllers\PharmacistController::class, 'updateWalkInSale'])->name('walk-in-sale.update');
@@ -610,6 +611,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/chart-of-accounts', [App\Http\Controllers\AccountingController::class, 'chartOfAccounts'])->name('chart-of-accounts');
         Route::get('/balance-sheet', [App\Http\Controllers\AccountingController::class, 'balanceSheet'])->name('balance-sheet');
         Route::get('/balance-sheet/pdf', [App\Http\Controllers\AccountingController::class, 'balanceSheetPdf'])->name('balance-sheet.pdf');
+        Route::get('/balance-sheet/excel', [App\Http\Controllers\AccountingController::class, 'balanceSheetExcel'])->name('balance-sheet.excel');
         Route::get('/balance-sheet/comparison', [App\Http\Controllers\AccountingController::class, 'balanceSheetComparison'])->name('balance-sheet.comparison');
         Route::get('/balance-sheet/journals', [App\Http\Controllers\AccountingController::class, 'balanceSheetJournals'])->name('balance-sheet.journals');
         Route::get('/balance-sheet/analytic', [App\Http\Controllers\AccountingController::class, 'balanceSheetAnalytic'])->name('balance-sheet.analytic');
@@ -622,6 +624,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/inventory-details', [App\Http\Controllers\AccountingController::class, 'getInventoryDetails'])->name('inventory-details');
         Route::post('/equity-details', [App\Http\Controllers\AccountingController::class, 'getEquityDetails'])->name('equity-details');
         Route::get('/income-statement', [App\Http\Controllers\AccountingController::class, 'incomeStatement'])->name('income-statement');
+        Route::get('/income-statement/pdf', [App\Http\Controllers\AccountingController::class, 'incomeStatementPdf'])->name('income-statement.pdf');
+        Route::get('/income-statement/excel', [App\Http\Controllers\AccountingController::class, 'incomeStatementExcel'])->name('income-statement.excel');
         Route::get('/income-statement/comparison', [App\Http\Controllers\AccountingController::class, 'incomeStatementComparison'])->name('income-statement.comparison');
         Route::get('/income-statement/journals', [App\Http\Controllers\AccountingController::class, 'incomeStatementJournals'])->name('income-statement.journals');
         Route::get('/income-statement/posted-entries', [App\Http\Controllers\AccountingController::class, 'incomeStatementPostedEntries'])->name('income-statement.posted-entries');

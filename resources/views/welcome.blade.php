@@ -4,6 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Hospital Management System</title>
+     <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="{{asset('assets/css/fontawesome.css')}}" />
+    <link rel="stylesheet" href="{{asset('assets/css/style.css')}}" /> 
+    <script src="{{asset('assets/js/script.js')}}"></script>
+    <script src="{{asset('assets/js/all.min.js')}}"></script> 
     @vite('resources/css/app.css')
 </head>
 <body class="bg-slate-50 text-slate-800">
@@ -29,8 +34,8 @@
             </nav>
 
             <div class="flex gap-3">
-                <a href="#" class="hidden sm:block text-slate-600 hover:text-blue-600 font-medium">Login</a>
-                <a href="#" class="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-semibold shadow hover:scale-105 transition">
+                <a href="/login" class="hidden sm:block text-slate-600 hover:text-blue-600 font-medium">Login</a>
+                <a href="/login" class="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-semibold shadow hover:scale-105 transition">
                     Get Started
                 </a>
             </div>

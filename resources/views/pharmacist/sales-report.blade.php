@@ -241,9 +241,13 @@
                                             $amountPaid = max(0, $sale->total_amount - $discount);
                                         }
                                     } elseif ($sale->discount) {
-                                        // Use sale's own discount if available
+                                        // Walk-in sales store total_amount as net paid amount.
                                         $discount = $sale->discount;
-                                        $amountPaid = max(0, $sale->total_amount - $discount);
+                                        if (($sale->sale_type ?? null) === 'walk-in') {
+                                            $amountPaid = $sale->total_amount;
+                                        } else {
+                                            $amountPaid = max(0, $sale->total_amount - $discount);
+                                        }
                                     }
                                 @endphp
                                 @if($discount > 0)
@@ -324,7 +328,7 @@
                             $totalRefunded = 0;     // Total refunded amount
                             
                             foreach($sales as $sale) {
-                                $totalSales += $sale->total_amount;
+                                $saleGross = $sale->total_amount;
                                 $totalRefunded += $sale->total_refunded_amount ?? 0;
                                 
                                 // Calculate discount for this sale
@@ -350,9 +354,15 @@
                                     }
                                 } elseif ($sale->discount) {
                                     $discount = $sale->discount;
-                                    $amountPaid = max(0, $sale->total_amount - $discount);
+                                    if (($sale->sale_type ?? null) === 'walk-in') {
+                                        $amountPaid = $sale->total_amount;
+                                        $saleGross = $sale->total_amount + $discount;
+                                    } else {
+                                        $amountPaid = max(0, $sale->total_amount - $discount);
+                                    }
                                 }
                                 
+                                $totalSales += $saleGross;
                                 $totalDiscount += $discount;
                                 $totalAmountPaid += $amountPaid;
                             }

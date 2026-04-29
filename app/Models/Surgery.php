@@ -294,8 +294,8 @@ class Surgery extends Model
             $cost = $this->cost;
             $discount = $this->discount ?? 0;
             throw new \InvalidArgumentException(
-                "Amount paid (₹{$amountPaid}) cannot exceed the final amount (₹{$finalAmount}). " .
-                "Final amount = Surgery Cost (₹{$cost}) - Discount (₹{$discount})"
+                "Amount paid (\${$amountPaid}) cannot exceed the final amount (\${$finalAmount}). " .
+                "Final amount = Surgery Cost (\${$cost}) - Discount (\${$discount})"
             );
         }
     }

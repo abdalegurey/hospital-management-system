@@ -10,14 +10,24 @@
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.bunny.net">
   <link href="https://fonts.bunny.net/css?family=figtree:400,500,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ asset('assets/css/fontawesome.css') }}" />
-  <script src="{{ asset('assets/js/all.min.js') }}"></script>
+ 
 
   <!-- Alpine.js -->
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
   
   <!-- Scripts -->
+ <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="{{asset('assets/css/fontawesome.css')}}" />
+    <link rel="stylesheet" href="{{asset('assets/css/style.css')}}" /> 
+    <script src="{{asset('assets/js/script.js')}}"></script>
+    <script src="{{asset('assets/js/all.min.js')}}"></script> 
+    @vite('resources/css/app.css')
+
+      <!-- Scripts -->
   @vite(['resources/css/app.css', 'resources/js/app.js'])
+
+  
   <style>
     :root {
       font-family: 'Source Sans Pro';
@@ -148,7 +158,43 @@
    if (queryField) {
        queryField.value = '';
    }
-    })
+
+   // Global currency symbol normalization: show $ everywhere in UI.
+   const normalizeCurrencySymbols = (root = document.body) => {
+     if (!root) return;
+     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+     let node;
+     while ((node = walker.nextNode())) {
+       if (node.nodeValue && node.nodeValue.includes('₹')) {
+         node.nodeValue = node.nodeValue.replaceAll('₹', '$');
+       }
+     }
+   };
+
+   normalizeCurrencySymbols();
+
+   const observer = new MutationObserver((mutations) => {
+     for (const mutation of mutations) {
+       if (mutation.type === 'characterData' && mutation.target.nodeValue?.includes('₹')) {
+         mutation.target.nodeValue = mutation.target.nodeValue.replaceAll('₹', '$');
+       } else if (mutation.type === 'childList') {
+         mutation.addedNodes.forEach((addedNode) => {
+           if (addedNode.nodeType === Node.TEXT_NODE && addedNode.nodeValue?.includes('₹')) {
+             addedNode.nodeValue = addedNode.nodeValue.replaceAll('₹', '$');
+           } else if (addedNode.nodeType === Node.ELEMENT_NODE) {
+             normalizeCurrencySymbols(addedNode);
+           }
+         });
+       }
+     }
+   });
+
+   observer.observe(document.body, {
+     childList: true,
+     subtree: true,
+     characterData: true,
+   });
+  })
 </script>
 
 @stack('scripts')

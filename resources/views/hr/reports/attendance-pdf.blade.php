@@ -58,6 +58,8 @@
         <p><strong>Present:</strong> {{ $stats['present'] }}</p>
         <p><strong>Absent:</strong> {{ $stats['absent'] }}</p>
         <p><strong>Late:</strong> {{ $stats['late'] }}</p>
+        <p><strong>Half Day:</strong> {{ $stats['half_day'] ?? 0 }}</p>
+        <p><strong>Holiday:</strong> {{ $stats['holiday'] ?? 0 }}</p>
         <p><strong>Leave:</strong> {{ $stats['leave'] }}</p>
     </div>
 

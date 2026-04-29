@@ -190,10 +190,10 @@ class FollowUpService
         $doctor = \App\Models\Doctor::find($doctorId);
         $consultationFee = $doctor->consultation_fee ?? 500;
 
-        $message = 'New appointment - Consultation fee: ₹' . number_format($consultationFee, 2);
+        $message = 'New appointment - Consultation fee: $' . number_format($consultationFee, 2);
         
         if ($followUpStatus['has_follow_up'] && $followUpStatus['is_expired']) {
-            $message = "Previous follow-up expired - New consultation fee: ₹" . number_format($consultationFee, 2);
+            $message = "Previous follow-up expired - New consultation fee: $" . number_format($consultationFee, 2);
         }
 
         return [

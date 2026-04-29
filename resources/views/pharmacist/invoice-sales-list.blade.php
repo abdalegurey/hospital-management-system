@@ -118,6 +118,8 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Customer</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Phone</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Medicine</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Quantity</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Days Unpaid</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
@@ -146,8 +148,36 @@
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
                                 {{ $invoice->customer_phone }}
                             </td>
+                            <td class="px-6 py-4 text-sm text-gray-700">
+                                @php
+                                    $invoiceItems = is_array($invoice->items) ? $invoice->items : [];
+                                    $medicineNames = collect($invoiceItems)
+                                        ->pluck('medicine_name')
+                                        ->filter()
+                                        ->values();
+                                @endphp
+                                @if($medicineNames->isNotEmpty())
+                                    <div class="font-medium">{{ $medicineNames->take(2)->join(', ') }}</div>
+                                    @if($medicineNames->count() > 2)
+                                        <div class="text-xs text-gray-500">+{{ $medicineNames->count() - 2 }} more</div>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-semibold text-gray-800">
+                                @php
+                                    $totalQty = collect($invoiceItems)->sum(function($item) {
+                                        return (int) ($item['quantity'] ?? 0);
+                                    });
+                                @endphp
+                                {{ $totalQty }}
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                <span class="font-bold text-red-600">${{ number_format($invoice->grand_total, 2) }}</span>
+                                @php
+                                    $balanceDue = max(0, (float) $invoice->grand_total - (float) ($invoice->amount_paid ?? 0));
+                                @endphp
+                                <span class="font-bold text-red-600">${{ number_format($balanceDue, 2) }}</span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 @php
@@ -189,7 +219,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="7" class="px-6 py-12 text-center">
+                            <td colspan="9" class="px-6 py-12 text-center">
                                 <div class="flex flex-col items-center">
                                     <i class="fas fa-check-circle text-6xl text-green-300 mb-4"></i>
                                     <p class="text-gray-500 text-lg">No unpaid invoices</p>

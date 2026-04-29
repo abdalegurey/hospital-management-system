@@ -765,7 +765,7 @@ class LabRequestController extends Controller
         // This ensures users cannot enter more than the discounted amount
         if ($paidAmount > $amountAfterDiscount + 0.01) { // Small tolerance for rounding
             return back()->withErrors([
-                'paid_amount' => 'Paid amount (₹' . number_format($paidAmount, 2) . ') cannot exceed the amount after discount (₹' . number_format($amountAfterDiscount, 2) . '). Please enter a maximum of ₹' . number_format($amountAfterDiscount, 2) . '.'
+                'paid_amount' => 'Paid amount ($' . number_format($paidAmount, 2) . ') cannot exceed the amount after discount ($' . number_format($amountAfterDiscount, 2) . '). Please enter a maximum of $' . number_format($amountAfterDiscount, 2) . '.'
             ])->withInput();
         }
 
@@ -911,14 +911,14 @@ class LabRequestController extends Controller
         $approveAfterPayment = $request->boolean('approve_after_payment') && in_array(auth()->user()->role, ['Admin', 'Accountant']);
         
         if ($paymentStatus === 'Paid') {
-            $message = 'Payment processed successfully! Amount paid: ₹' . number_format($paidAmount, 2);
+            $message = 'Payment processed successfully! Amount paid: $' . number_format($paidAmount, 2);
             if ($approveAfterPayment) {
                 $message .= ' Request has been approved and is available for Lab Technician.';
             } else {
                 $message .= ' Request is pending approval.';
             }
         } elseif ($paymentStatus === 'Partial') {
-            $message = 'Partial payment recorded. Paid: ₹' . number_format($paidAmount, 2) . ', Remaining: ₹' . number_format($remainingBalance, 2);
+            $message = 'Partial payment recorded. Paid: $' . number_format($paidAmount, 2) . ', Remaining: $' . number_format($remainingBalance, 2);
             if ($approveAfterPayment) {
                 $message .= ' Request has been approved and Lab Technician can proceed.';
             } else {

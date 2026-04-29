@@ -57,7 +57,7 @@
                 <!-- Medicine Selection -->
                 <div class="mb-6">
                     <h3 class="text-lg font-semibold text-gray-900 mb-4">Medicine Details</h3>
-                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
                         <div class="md:col-span-2">
                             <label class="block text-sm font-medium text-gray-700 mb-1">Medicine <span class="text-red-500">*</span></label>
                             <select name="medicine_id" id="medicine_id" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
@@ -82,12 +82,31 @@
                             <input type="number" name="unit_price" id="unit_price" required min="0" step="0.01" value="{{ old('unit_price', $sale->unit_price) }}"
                                    class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                         </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
+                            <input type="number" name="discount" id="discount" min="0" step="0.01" value="{{ old('discount', $sale->discount ?? 0) }}"
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                        </div>
                     </div>
-                    <div class="mt-4">
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Total Amount</label>
-                        <input type="text" id="total_amount" readonly
-                               class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100 font-bold text-lg"
-                               value="${{ number_format($sale->total_amount, 2) }}">
+                    <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Subtotal</label>
+                            <input type="text" id="subtotal_amount" readonly
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100"
+                                   value="$0.00">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Discount</label>
+                            <input type="text" id="discount_amount" readonly
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100 text-red-600"
+                                   value="$0.00">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Total Amount</label>
+                            <input type="text" id="total_amount" readonly
+                                   class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-100 font-bold text-lg"
+                                   value="${{ number_format($sale->total_amount, 2) }}">
+                        </div>
                     </div>
                 </div>
 
@@ -149,12 +168,23 @@ document.addEventListener('DOMContentLoaded', function() {
     const medicineSelect = document.getElementById('medicine_id');
     const quantityInput = document.getElementById('quantity');
     const unitPriceInput = document.getElementById('unit_price');
+    const discountInput = document.getElementById('discount');
+    const subtotalAmountInput = document.getElementById('subtotal_amount');
+    const discountAmountInput = document.getElementById('discount_amount');
     const totalAmountInput = document.getElementById('total_amount');
 
     function calculateTotal() {
         const quantity = parseFloat(quantityInput.value) || 0;
         const unitPrice = parseFloat(unitPriceInput.value) || 0;
-        const total = quantity * unitPrice;
+        const subtotal = quantity * unitPrice;
+        const discountValue = parseFloat(discountInput.value) || 0;
+        const discount = Math.min(discountValue, subtotal);
+        if (discount !== discountValue) {
+            discountInput.value = discount.toFixed(2);
+        }
+        const total = Math.max(0, subtotal - discount);
+        subtotalAmountInput.value = '$' + subtotal.toFixed(2);
+        discountAmountInput.value = '$' + discount.toFixed(2);
         totalAmountInput.value = '$' + total.toFixed(2);
     }
 
@@ -169,6 +199,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     quantityInput.addEventListener('input', calculateTotal);
     unitPriceInput.addEventListener('input', calculateTotal);
+    discountInput.addEventListener('input', calculateTotal);
 
     // Initial calculation
     calculateTotal();

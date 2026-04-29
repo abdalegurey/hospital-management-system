@@ -251,6 +251,9 @@
                                     <button onclick="viewSale({{ $sale->id }})" class="text-blue-600 hover:text-blue-900" title="View Details">
                                         <i class="fas fa-eye"></i>
                                     </button>
+                                    <a href="{{ route('pharmacist.walk-in-sale.receipt', $sale->id) }}" class="text-indigo-600 hover:text-indigo-900" title="Receipt">
+                                        <i class="fas fa-receipt"></i>
+                                    </a>
                                     <a href="{{ route('pharmacist.walk-in-sale.edit', $sale->id) }}" class="text-yellow-600 hover:text-yellow-900" title="Edit">
                                         <i class="fas fa-edit"></i>
                                     </a>
@@ -326,8 +329,15 @@
 </form>
 
 <script>
+const walkInSaleViewUrlTemplate = @json(route('pharmacist.walk-in-sale.view', ['sale' => '__SALE_ID__']));
+const walkInSaleDeleteUrlTemplate = @json(route('pharmacist.walk-in-sale.delete', ['sale' => '__SALE_ID__']));
+
+function buildWalkInSaleUrl(template, saleId) {
+    return template.replace('__SALE_ID__', saleId);
+}
+
 function viewSale(saleId) {
-    fetch(`{{ url('/pharmacist/walk-in-sale') }}/${saleId}`, {
+    fetch(buildWalkInSaleUrl(walkInSaleViewUrlTemplate, saleId), {
         method: 'GET',
         headers: {
             'Accept': 'application/json',
@@ -336,7 +346,7 @@ function viewSale(saleId) {
     })
         .then(response => {
             if (!response.ok) {
-                throw new Error('Network response was not ok');
+                throw new Error(`Request failed (${response.status})`);
             }
             return response.json();
         })
@@ -398,7 +408,7 @@ function viewSale(saleId) {
         })
         .catch(error => {
             console.error('Error:', error);
-            alert('Failed to load sale details. Please try again.');
+            alert('Failed to load sale details. Please refresh and try again.');
         });
 }
 
@@ -407,7 +417,7 @@ function closeModal() {
 }
 
 function showCOGSBreakdown(saleId) {
-    fetch(`{{ url('/pharmacist/walk-in-sale') }}/${saleId}`, {
+    fetch(buildWalkInSaleUrl(walkInSaleViewUrlTemplate, saleId), {
         method: 'GET',
         headers: {
             'Accept': 'application/json',
@@ -477,7 +487,7 @@ document.getElementById('cogsModal').addEventListener('click', function(e) {
 function confirmDelete(saleId) {
     if (confirm('⚠️ Are you sure you want to delete this walk-in sale? This action cannot be undone.')) {
         const form = document.getElementById('deleteForm');
-        form.action = `/pharmacist/walk-in-sale/${saleId}`;
+        form.action = buildWalkInSaleUrl(walkInSaleDeleteUrlTemplate, saleId);
         form.submit();
     }
 }

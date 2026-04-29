@@ -248,9 +248,14 @@ class PharmacySale extends Model
     public static function calculateNetAmountAfterDiscounts(self $sale): float
     {
         $totalAmount = floatval($sale->total_amount ?? 0);
-        $discount = self::calculateDiscountAmount($sale);
-
-        $netAmount = max(0, $totalAmount - $discount);
+        // Walk-in sales store total_amount as net/payable amount already.
+        // Other sale types may still need discount deduction.
+        if (($sale->sale_type ?? null) === 'walk-in') {
+            $netAmount = $totalAmount;
+        } else {
+            $discount = self::calculateDiscountAmount($sale);
+            $netAmount = max(0, $totalAmount - $discount);
+        }
 
         $returnedAmount = 0.0;
         if ($sale->relationLoaded('returns')) {

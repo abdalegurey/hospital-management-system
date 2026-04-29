@@ -77,7 +77,7 @@
 
         @if(request()->has('start_date'))
             <!-- Statistics -->
-            <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
+            <div class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-6">
                 <div class="bg-white rounded-lg shadow p-6">
                     <div class="text-sm font-medium text-gray-500 uppercase">Total Days</div>
                     <div class="text-3xl font-bold text-blue-600">{{ $stats['total_days'] }}</div>
@@ -93,6 +93,14 @@
                 <div class="bg-white rounded-lg shadow p-6">
                     <div class="text-sm font-medium text-gray-500 uppercase">Late</div>
                     <div class="text-3xl font-bold text-yellow-600">{{ $stats['late'] }}</div>
+                </div>
+                <div class="bg-white rounded-lg shadow p-6">
+                    <div class="text-sm font-medium text-gray-500 uppercase">Half Day</div>
+                    <div class="text-3xl font-bold text-orange-600">{{ $stats['half_day'] ?? 0 }}</div>
+                </div>
+                <div class="bg-white rounded-lg shadow p-6">
+                    <div class="text-sm font-medium text-gray-500 uppercase">Holiday</div>
+                    <div class="text-3xl font-bold text-indigo-600">{{ $stats['holiday'] ?? 0 }}</div>
                 </div>
                 <div class="bg-white rounded-lg shadow p-6">
                     <div class="text-sm font-medium text-gray-500 uppercase">Leave</div>
@@ -136,6 +144,10 @@
                                         <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">Absent</span>
                                     @elseif($record->status === 'Late')
                                         <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-yellow-100 text-yellow-800">Late</span>
+                                    @elseif($record->status === 'Half Day')
+                                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-orange-100 text-orange-800">Half Day</span>
+                                    @elseif($record->status === 'Holiday')
+                                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-indigo-100 text-indigo-800">Holiday</span>
                                     @else
                                         <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800">{{ $record->status }}</span>
                                     @endif

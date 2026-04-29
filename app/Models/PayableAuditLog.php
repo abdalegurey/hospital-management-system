@@ -68,7 +68,7 @@ class PayableAuditLog extends Model
         }
 
         if ($payment) {
-            $base .= ' - Amount: ₹' . number_format($payment->payment_amount, 2);
+            $base .= ' - Amount: $' . number_format($payment->payment_amount, 2);
         }
 
         return $base;
