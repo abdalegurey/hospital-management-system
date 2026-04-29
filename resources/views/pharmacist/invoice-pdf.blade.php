@@ -184,10 +184,11 @@
     <table>
         <thead>
             <tr>
-                <th style="width: 50%;">Item</th>
-                <th style="width: 15%;" class="text-center">Quantity</th>
-                <th style="width: 17.5%;" class="text-right">Unit Price</th>
-                <th style="width: 17.5%;" class="text-right">Total</th>
+                <th style="width: 42%;">Item</th>
+                <th style="width: 12%;" class="text-center">Quantity</th>
+                <th style="width: 15%;" class="text-right">Unit Price</th>
+                <th style="width: 15%;" class="text-right">Discount</th>
+                <th style="width: 16%;" class="text-right">Total</th>
             </tr>
         </thead>
         <tbody>
@@ -196,6 +197,13 @@
                 <td>{{ $item['medicine_name'] }}</td>
                 <td class="text-center">{{ $item['quantity'] }}</td>
                 <td class="text-right">${{ number_format($item['unit_price'], 2) }}</td>
+                <td class="text-right">
+                    @if(((float) ($item['discount'] ?? 0)) > 0)
+                        -${{ number_format((float) ($item['discount'] ?? 0), 2) }}
+                    @else
+                        $0.00
+                    @endif
+                </td>
                 <td class="text-right">${{ number_format($item['total'], 2) }}</td>
             </tr>
             @endforeach

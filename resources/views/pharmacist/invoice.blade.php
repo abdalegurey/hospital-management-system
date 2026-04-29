@@ -3,11 +3,6 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
-        <!-- MANDATORY: Header Image - Full-width (100%), spans entire page width -->
-        <div class="pharmacy-header-image hidden print:block mb-4" style="display: none;">
-            <img src="{{ asset('assets/images/Screenshot 2025-12-24 101443.png') }}" alt="Hospital Header" style="width: 100% !important; max-width: 100% !important; height: auto !important; display: block; margin: 0 !important; padding: 0 !important; border-bottom: 2px solid #e5e7eb;">
-        </div>
-        
         <!-- Header -->
         <div class="mb-6 flex items-center justify-between no-print">
             <div>
@@ -32,10 +27,8 @@
                     <div>
                         <h3 class="text-2xl font-bold text-gray-900 mb-2">Hospital Pharmacy</h3>
                         <div class="text-sm text-gray-600 space-y-1">
-                            <p>Hospital Management System</p>
-                            <p>123 Medical Street</p>
-                            <p>City, State 12345</p>
-                            <p>Phone: (123) 456-7890</p>
+                            <p>Horeeye multispeciality hospital</p>
+                            
                         </div>
                     </div>
                     <div class="text-right">
@@ -75,6 +68,7 @@
                             <th class="border border-gray-300 px-4 py-3 text-left text-sm font-bold text-gray-700">Item</th>
                             <th class="border border-gray-300 px-4 py-3 text-center text-sm font-bold text-gray-700">Quantity</th>
                             <th class="border border-gray-300 px-4 py-3 text-right text-sm font-bold text-gray-700">Unit Price</th>
+                            <th class="border border-gray-300 px-4 py-3 text-right text-sm font-bold text-gray-700">Discount</th>
                             <th class="border border-gray-300 px-4 py-3 text-right text-sm font-bold text-gray-700">Total</th>
                         </tr>
                     </thead>
@@ -84,6 +78,13 @@
                             <td class="border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900">{{ $item['medicine_name'] }}</td>
                             <td class="border border-gray-300 px-4 py-3 text-center text-sm text-gray-700">{{ $item['quantity'] }}</td>
                             <td class="border border-gray-300 px-4 py-3 text-right text-sm text-gray-700">${{ number_format($item['unit_price'], 2) }}</td>
+                            <td class="border border-gray-300 px-4 py-3 text-right text-sm {{ ((float) ($item['discount'] ?? 0)) > 0 ? 'text-red-600' : 'text-gray-500' }}">
+                                @if(((float) ($item['discount'] ?? 0)) > 0)
+                                    -${{ number_format((float) ($item['discount'] ?? 0), 2) }}
+                                @else
+                                    $0.00
+                                @endif
+                            </td>
                             <td class="border border-gray-300 px-4 py-3 text-right text-sm font-semibold text-gray-900">${{ number_format($item['total'], 2) }}</td>
                         </tr>
                         @endforeach
@@ -204,27 +205,47 @@
 
 <style>
 @media print {
+    /* Hide app chrome (sidebar + top navigation/icons) */
+    aside,
+    nav,
+    header,
+    .notification-bell,
+    #menu-button {
+        display: none !important;
+    }
+
+    /* Extra-safe selectors for the fixed top bar */
+    .fixed.top-0.left-0.z-50,
+    .ml-auto.flex.items-center.space-x-4,
+    a[href*="profile"],
+    form[action*="logout"] {
+        display: none !important;
+        visibility: hidden !important;
+    }
+
+    /* Remove layout offsets added for dashboard shell */
+    .pt-20 {
+        padding-top: 0 !important;
+    }
+    #dashboard-main {
+        height: auto !important;
+        overflow: visible !important;
+        padding: 0 !important;
+    }
+
+    /* Use full printable width for invoice only */
+    .max-w-4xl {
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
     .no-print {
         display: none !important;
     }
-    .pharmacy-header-image {
-        display: block !important;
-        width: 100% !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        margin-bottom: 15px !important;
-    }
-    .pharmacy-header-image img {
-        width: 100% !important;
-        max-width: 100% !important;
-        height: auto !important;
-        display: block !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        border-bottom: 2px solid #e5e7eb !important;
-    }
     @page {
-        margin: 0;
+        size: A5 portrait;
+        margin: 8mm;
     }
     body {
         margin: 0;
