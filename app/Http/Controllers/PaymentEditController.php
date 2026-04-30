@@ -60,6 +60,7 @@ class PaymentEditController extends Controller
 
         $validated = $request->validate([
             'amount_paid' => 'required|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
             'payment_method' => 'nullable|string',
             'financial_account_id' => 'required|exists:financial_accounts,id',
             'notes' => 'nullable|string',
@@ -93,42 +94,40 @@ class PaymentEditController extends Controller
         $labRequest->load(['patient', 'doctor', 'paymentReceiver', 'financialAccount']);
         $totalAmount = (float)($labRequest->total_amount ?? 0);
         
-        // Try to find FinancialTransaction first (older system)
-        $transaction = \App\Models\FinancialTransaction::where('source_type', \App\Models\LabRequest::class)
+        // Try to find FinancialTransaction (legacy system)
+        $transaction = \App\Models\FinancialTransaction::where('source_type', LabRequest::class)
             ->where('source_id', $labRequest->id)
             ->where('transaction_type', 'income')
             ->orderBy('created_at', 'desc')
             ->first();
         
-        // If no FinancialTransaction, try to find AccountingTransaction (newer system)
-        if (!$transaction) {
-            $accountingTransaction = \App\Models\AccountingTransaction::where('source_type', \App\Models\LabRequest::class)
-                ->where('source_id', $labRequest->id)
-                ->where('description', 'like', '%Payment%')
-                ->orderBy('created_at', 'desc')
+        // Also try AccountingTransaction (newer system) and prioritize it for edit screen values.
+        $accountingTransaction = \App\Models\AccountingTransaction::where('source_type', LabRequest::class)
+            ->where('source_id', $labRequest->id)
+            ->where('description', 'like', '%Payment%')
+            ->orderBy('created_at', 'desc')
+            ->first();
+        
+        if ($accountingTransaction) {
+            // Find the cash account line (debit side) to get the payment amount and account
+            $cashLine = $accountingTransaction->lines()
+                ->where('debit', '>', 0)
                 ->first();
             
-            if ($accountingTransaction) {
-                // Find the cash account line (debit side) to get the payment amount and account
-                $cashLine = $accountingTransaction->lines()
-                    ->where('debit', '>', 0)
-                    ->first();
-                
-                if ($cashLine) {
-                    // Create a temporary FinancialTransaction-like object for compatibility
-                    $transaction = (object)[
-                        'id' => $accountingTransaction->id,
-                        'amount' => $cashLine->debit,
-                        'financial_account_id' => $cashLine->account_id,
-                        'account' => $cashLine->account,
-                        'created_at' => $accountingTransaction->created_at,
-                        'transaction_type' => 'income',
-                        'source_type' => \App\Models\LabRequest::class,
-                        'source_id' => $labRequest->id,
-                        'is_accounting_transaction' => true,
-                        'accounting_transaction_id' => $accountingTransaction->id,
-                    ];
-                }
+            if ($cashLine) {
+                // Create a temporary FinancialTransaction-like object for compatibility
+                $transaction = (object)[
+                    'id' => $accountingTransaction->id,
+                    'amount' => $cashLine->debit,
+                    'financial_account_id' => $cashLine->account_id,
+                    'account' => $cashLine->account,
+                    'created_at' => $accountingTransaction->created_at,
+                    'transaction_type' => 'income',
+                    'source_type' => LabRequest::class,
+                    'source_id' => $labRequest->id,
+                    'is_accounting_transaction' => true,
+                    'accounting_transaction_id' => $accountingTransaction->id,
+                ];
             }
         }
         
@@ -143,7 +142,23 @@ class PaymentEditController extends Controller
             ->orderBy('account_name')
             ->get();
 
-        return view('payments.edit-lab-request', compact('labRequest', 'totalAmount', 'accounts', 'transaction'));
+        $currentPaidAmount = (float) ($transaction->amount ?? $labRequest->paid_amount ?? 0);
+        $currentAccountId = $transaction->financial_account_id ?? $labRequest->financial_account_id;
+        $currentPaymentMethod = $labRequest->payment_method ?? 'Cash';
+        $currentNotes = $labRequest->payment_notes ?? null;
+        $currentDiscount = (float) ($labRequest->discount ?? 0);
+
+        return view('payments.edit-lab-request', compact(
+            'labRequest',
+            'totalAmount',
+            'accounts',
+            'transaction',
+            'currentPaidAmount',
+            'currentAccountId',
+            'currentPaymentMethod',
+            'currentNotes',
+            'currentDiscount'
+        ));
     }
 
     /**
@@ -157,6 +172,7 @@ class PaymentEditController extends Controller
 
         $validated = $request->validate([
             'paid_amount' => 'required|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
             'payment_method' => 'nullable|string',
             'financial_account_id' => 'required|exists:financial_accounts,id',
             'notes' => 'nullable|string',
@@ -168,7 +184,8 @@ class PaymentEditController extends Controller
                 (float)$validated['paid_amount'],
                 $validated['payment_method'] ?? null,
                 $validated['notes'] ?? null,
-                (int)$validated['financial_account_id']
+                (int)$validated['financial_account_id'],
+                isset($validated['discount']) ? (float) $validated['discount'] : null
             );
 
             return redirect()->route('lab-requests.show', $labRequest)
@@ -198,42 +215,40 @@ class PaymentEditController extends Controller
         $discount = (float)($radiologyRequest->discount ?? 0);
         $amountAfterDiscount = max(0, $totalAmount - $discount);
         
-        // Try to find FinancialTransaction first (older system)
-        $transaction = \App\Models\FinancialTransaction::where('source_type', \App\Models\RadiologyRequest::class)
+        // Try to find FinancialTransaction (legacy system)
+        $transaction = \App\Models\FinancialTransaction::where('source_type', RadiologyRequest::class)
             ->where('source_id', $radiologyRequest->id)
             ->where('transaction_type', 'income')
             ->orderBy('created_at', 'desc')
             ->first();
         
-        // If no FinancialTransaction, try to find AccountingTransaction (newer system)
-        if (!$transaction) {
-            $accountingTransaction = \App\Models\AccountingTransaction::where('source_type', \App\Models\RadiologyRequest::class)
-                ->where('source_id', $radiologyRequest->id)
-                ->where('description', 'like', '%Payment%')
-                ->orderBy('created_at', 'desc')
+        // Also try AccountingTransaction (newer system) and prioritize it for edit screen values.
+        $accountingTransaction = \App\Models\AccountingTransaction::where('source_type', RadiologyRequest::class)
+            ->where('source_id', $radiologyRequest->id)
+            ->where('description', 'like', '%Payment%')
+            ->orderBy('created_at', 'desc')
+            ->first();
+        
+        if ($accountingTransaction) {
+            // Find the cash account line (debit side) to get the payment amount and account
+            $cashLine = $accountingTransaction->lines()
+                ->where('debit', '>', 0)
                 ->first();
             
-            if ($accountingTransaction) {
-                // Find the cash account line (debit side) to get the payment amount and account
-                $cashLine = $accountingTransaction->lines()
-                    ->where('debit', '>', 0)
-                    ->first();
-                
-                if ($cashLine) {
-                    // Create a temporary FinancialTransaction-like object for compatibility
-                    $transaction = (object)[
-                        'id' => $accountingTransaction->id,
-                        'amount' => $cashLine->debit,
-                        'financial_account_id' => $cashLine->account_id,
-                        'account' => $cashLine->account,
-                        'created_at' => $accountingTransaction->created_at,
-                        'transaction_type' => 'income',
-                        'source_type' => \App\Models\RadiologyRequest::class,
-                        'source_id' => $radiologyRequest->id,
-                        'is_accounting_transaction' => true,
-                        'accounting_transaction_id' => $accountingTransaction->id,
-                    ];
-                }
+            if ($cashLine) {
+                // Create a temporary FinancialTransaction-like object for compatibility
+                $transaction = (object)[
+                    'id' => $accountingTransaction->id,
+                    'amount' => $cashLine->debit,
+                    'financial_account_id' => $cashLine->account_id,
+                    'account' => $cashLine->account,
+                    'created_at' => $accountingTransaction->created_at,
+                    'transaction_type' => 'income',
+                    'source_type' => RadiologyRequest::class,
+                    'source_id' => $radiologyRequest->id,
+                    'is_accounting_transaction' => true,
+                    'accounting_transaction_id' => $accountingTransaction->id,
+                ];
             }
         }
         
@@ -244,14 +259,14 @@ class PaymentEditController extends Controller
         
         // Calculate other transactions total (excluding the one being edited)
         // Check both FinancialTransaction and AccountingTransaction
-        $otherTransactionsTotal = \App\Models\FinancialTransaction::where('source_type', \App\Models\RadiologyRequest::class)
+        $otherTransactionsTotal = \App\Models\FinancialTransaction::where('source_type', RadiologyRequest::class)
             ->where('source_id', $radiologyRequest->id)
             ->where('transaction_type', 'income')
             ->where('id', '!=', (isset($transaction->is_accounting_transaction) ? 0 : $transaction->id))
             ->sum('amount');
         
         // Also sum accounting transactions (payment receipts)
-        $otherAccountingTransactions = \App\Models\AccountingTransaction::where('source_type', \App\Models\RadiologyRequest::class)
+        $otherAccountingTransactions = \App\Models\AccountingTransaction::where('source_type', RadiologyRequest::class)
             ->where('source_id', $radiologyRequest->id)
             ->where('description', 'like', '%Payment%')
             ->where('id', '!=', (isset($transaction->accounting_transaction_id) ? $transaction->accounting_transaction_id : 0))
@@ -290,6 +305,7 @@ class PaymentEditController extends Controller
 
         $validated = $request->validate([
             'amount_paid' => 'required|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
             'payment_method' => 'nullable|string',
             'financial_account_id' => 'required|exists:financial_accounts,id',
             'notes' => 'nullable|string',
@@ -301,7 +317,8 @@ class PaymentEditController extends Controller
                 (float)$validated['amount_paid'],
                 $validated['payment_method'] ?? null,
                 $validated['notes'] ?? null,
-                (int)$validated['financial_account_id']
+                (int)$validated['financial_account_id'],
+                isset($validated['discount']) ? (float) $validated['discount'] : null
             );
 
             return redirect()->route('radiology.requests.show', $radiologyRequest)
@@ -321,7 +338,9 @@ class PaymentEditController extends Controller
         }
 
         $surgery->load(['patient', 'doctor', 'paymentReceivedBy', 'financialAccount']);
-        $totalAmount = (float)($surgery->final_amount);
+        $grossAmount = (float)($surgery->surgery_cost ?? $surgery->price ?? $surgery->final_amount ?? 0);
+        $currentDiscount = (float)($surgery->discount ?? 0);
+        $totalAmount = max(0, $grossAmount - $currentDiscount);
         
         // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
@@ -329,7 +348,7 @@ class PaymentEditController extends Controller
             ->orderBy('account_name')
             ->get();
 
-        return view('payments.edit-surgery', compact('surgery', 'totalAmount', 'accounts'));
+        return view('payments.edit-surgery', compact('surgery', 'totalAmount', 'accounts', 'grossAmount', 'currentDiscount'));
     }
 
     /**
@@ -343,6 +362,7 @@ class PaymentEditController extends Controller
 
         $validated = $request->validate([
             'amount_paid' => 'required|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
             'payment_method' => 'nullable|string',
             'financial_account_id' => 'required|exists:financial_accounts,id',
             'notes' => 'nullable|string',
@@ -354,7 +374,8 @@ class PaymentEditController extends Controller
                 (float)$validated['amount_paid'],
                 $validated['payment_method'] ?? null,
                 $validated['notes'] ?? null,
-                (int)$validated['financial_account_id']
+                (int)$validated['financial_account_id'],
+                isset($validated['discount']) ? (float) $validated['discount'] : null
             );
 
             return redirect()->route('surgeries.show', $surgery)
@@ -374,10 +395,12 @@ class PaymentEditController extends Controller
         }
 
         $admission->load(['patient', 'doctor', 'ward', 'paymentReceivedBy', 'financialAccount']);
+        $currentDiscount = (float)($admission->discount ?? 0);
         $totalAmount = (float)($admission->total_amount ?? 0);
         if ($totalAmount <= 0) {
             $totalAmount = $admission->calculateAdmissionCost();
         }
+        $grossAmount = max(0, $totalAmount + $currentDiscount);
         
         // Get only Bank and Cash accounts for selection
         $accounts = \App\Models\FinancialAccount::where('status', 'active')
@@ -385,7 +408,7 @@ class PaymentEditController extends Controller
             ->orderBy('account_name')
             ->get();
 
-        return view('payments.edit-admission', compact('admission', 'totalAmount', 'accounts'));
+        return view('payments.edit-admission', compact('admission', 'totalAmount', 'accounts', 'grossAmount', 'currentDiscount'));
     }
 
     /**
@@ -399,6 +422,7 @@ class PaymentEditController extends Controller
 
         $validated = $request->validate([
             'amount_paid' => 'required|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
             'payment_method' => 'nullable|string',
             'financial_account_id' => 'required|exists:financial_accounts,id',
             'notes' => 'nullable|string',
@@ -410,7 +434,8 @@ class PaymentEditController extends Controller
                 (float)$validated['amount_paid'],
                 $validated['payment_method'] ?? null,
                 $validated['notes'] ?? null,
-                (int)$validated['financial_account_id']
+                (int)$validated['financial_account_id'],
+                isset($validated['discount']) ? (float) $validated['discount'] : null
             );
 
             return redirect()->route('admissions.show', $admission)
@@ -452,6 +477,7 @@ class PaymentEditController extends Controller
 
         $validated = $request->validate([
             'amount_paid' => 'required|numeric|min:0',
+            'discount' => 'nullable|numeric|min:0',
             'financial_account_id' => 'required|exists:financial_accounts,id',
             'notes' => 'nullable|string',
         ]);
@@ -461,7 +487,8 @@ class PaymentEditController extends Controller
                 $emergencyBilling,
                 (float)$validated['amount_paid'],
                 $validated['notes'] ?? null,
-                (int)$validated['financial_account_id']
+                (int)$validated['financial_account_id'],
+                isset($validated['discount']) ? (float) $validated['discount'] : null
             );
 
             return redirect()->route('emergency-billings.show', $emergencyBilling)

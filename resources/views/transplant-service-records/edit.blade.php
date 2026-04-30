@@ -73,7 +73,15 @@
                         @if($canSeeMoney)
                             <div class="flex justify-between">
                                 <span class="text-gray-500">Subtotal</span>
-                                <span class="font-mono">${{ number_format($subtotal, 2) }}</span>
+                                <span class="font-mono" id="summary_subtotal">${{ number_format($subtotal, 2) }}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-500">Discount</span>
+                                <span class="font-mono text-red-700" id="summary_discount">-${{ number_format($discount, 2) }}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-500">Total</span>
+                                <span class="font-mono text-green-700" id="summary_total">${{ number_format($total, 2) }}</span>
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-gray-500">Paid</span>
@@ -81,7 +89,7 @@
                             </div>
                             <div class="flex justify-between border-t pt-2">
                                 <span class="text-gray-500">Balance</span>
-                                <span class="font-mono {{ $isCancelled ? 'text-gray-700' : 'text-red-700' }}">${{ number_format($balance, 2) }}</span>
+                                <span id="summary_balance" class="font-mono {{ $isCancelled ? 'text-gray-700' : 'text-red-700' }}">${{ number_format($balance, 2) }}</span>
                             </div>
                         @endif
                         @if($isCancelled)
@@ -193,7 +201,8 @@
                                     @if($isCancelled)
                                         Services can be edited because this record is cancelled. Status: <strong>Cancelled</strong>
                                     @else
-                                        Services cannot be edited because payment has already been collected. Status: <strong>{{ $transplantServiceRecord->payment_status ?? 'N/A' }}</strong>
+                                        Services cannot be edited because payment has already been collected. Status: <strong>{{ $transplantServiceRecord->payment_status ?? 'N/A' }}</strong>.
+                                        <span class="font-semibold">Discount is still editable below.</span>
                                     @endif
                                 </div>
                             </div>
@@ -335,6 +344,51 @@
             serviceSearch.addEventListener('input', filterServices);
             filterServices(); // Initial filter
         }
+    });
+</script>
+@endif
+
+@if($canSeeMoney)
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const discountInput = document.getElementById('discount');
+        const subtotalEl = document.getElementById('summary_subtotal');
+        const discountEl = document.getElementById('summary_discount');
+        const totalEl = document.getElementById('summary_total');
+        const balanceEl = document.getElementById('summary_balance');
+        if (!discountInput || !subtotalEl || !discountEl || !totalEl || !balanceEl) return;
+
+        const parseMoney = (v) => {
+            const n = parseFloat(String(v ?? '0').replace(/[^0-9.-]/g, ''));
+            return Number.isFinite(n) ? n : 0;
+        };
+
+        const paidAmount = {{ (float) ($paid ?? 0) }};
+
+        // Explicitly keep discount editable even when status is Paid.
+        discountInput.disabled = false;
+        discountInput.readOnly = false;
+
+        const recalcSummary = () => {
+            const subtotal = parseMoney(subtotalEl.textContent);
+            const rawDiscount = parseMoney(discountInput.value);
+            const discount = Math.max(0, Math.min(rawDiscount, subtotal));
+            const total = Math.max(0, subtotal - discount);
+            const balance = Math.max(0, total - paidAmount);
+
+            discountEl.textContent = '-$' + discount.toFixed(2);
+            totalEl.textContent = '$' + total.toFixed(2);
+            balanceEl.textContent = '$' + balance.toFixed(2);
+        };
+
+        discountInput.addEventListener('input', recalcSummary);
+        discountInput.addEventListener('blur', () => {
+            const subtotal = parseMoney(subtotalEl.textContent);
+            const normalized = Math.max(0, Math.min(parseMoney(discountInput.value), subtotal));
+            discountInput.value = normalized.toFixed(2);
+            recalcSummary();
+        });
+        recalcSummary();
     });
 </script>
 @endif

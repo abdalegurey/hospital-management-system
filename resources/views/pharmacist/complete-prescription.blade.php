@@ -5,8 +5,20 @@
     <!-- Header -->
     <div class="flex justify-between items-center mb-6">
         <div>
-            <h1 class="text-3xl font-bold text-gray-900">✅ Complete Prescription #{{ $prescription->id }}</h1>
-            <p class="text-gray-600 mt-1">Record sales and mark prescription as completed</p>
+            <h1 class="text-3xl font-bold text-gray-900">
+                @if(($isEditMode ?? false) === true)
+                    ✏️ Edit Prescription #{{ $prescription->id }}
+                @else
+                    ✅ Complete Prescription #{{ $prescription->id }}
+                @endif
+            </h1>
+            <p class="text-gray-600 mt-1">
+                @if(($isEditMode ?? false) === true)
+                    Update pharmacy sale details using the same completion form
+                @else
+                    Record sales and mark prescription as completed
+                @endif
+            </p>
         </div>
         <a href="{{ route('pharmacist.prescriptions') }}" 
            class="bg-gray-600 text-white px-6 py-3 rounded-lg hover:bg-gray-700 shadow-lg transition">
@@ -114,14 +126,17 @@
                     Enter the medicines dispensed and their prices. You can match from inventory or enter custom medicines.
                 </p>
 
-                <form method="POST" action="{{ route('pharmacist.complete-prescription-submit', $prescription->id) }}" id="salesForm">
+                <form method="POST" action="{{ ($isEditMode ?? false) ? route('pharmacist.prescriptions.update', $prescription->id) : route('pharmacist.complete-prescription-submit', $prescription->id) }}" id="salesForm">
                     @csrf
+                    @if(($isEditMode ?? false) === true)
+                        @method('PUT')
+                    @endif
 
                     <div id="sales-container" class="space-y-4 mb-6">
                         @if($prescription->medicines_data && is_array($prescription->medicines_data))
                             @foreach($prescription->medicines_data as $index => $prescribed)
                             <div class="sale-row border border-gray-200 p-4 rounded-lg bg-gray-50">
-                                <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+                                <div class="grid grid-cols-1 md:grid-cols-7 gap-3">
                                     <!-- Medicine from Inventory (Optional) -->
                                     <div class="md:col-span-2">
                                         <label class="block text-xs font-medium text-gray-700 mb-1">
@@ -170,10 +185,10 @@
                                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500">
                                     </div>
 
-                                    <!-- Unit Price -->
+                                    <!-- Selling Price -->
                                     <div>
                                         <label class="block text-xs font-medium text-gray-700 mb-1">
-                                            Price (₹) <span class="text-red-500">*</span>
+                                            Selling Price (₹) <span class="text-red-500">*</span>
                                         </label>
                                         <input type="number" 
                                                name="sales[{{ $index }}][unit_price]" 
@@ -181,6 +196,22 @@
                                                step="0.01" 
                                                min="0" 
                                                required 
+                                               value="{{ $prescribed['unit_price'] ?? '' }}"
+                                               oninput="calculateTotal({{ $index }})"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500">
+                                    </div>
+
+                                    <!-- Line Discount -->
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">
+                                            Discount (₹)
+                                        </label>
+                                        <input type="number"
+                                               name="sales[{{ $index }}][discount]"
+                                               id="line_discount_{{ $index }}"
+                                               step="0.01"
+                                               min="0"
+                                               value="{{ $prescribed['discount'] ?? 0 }}"
                                                oninput="calculateTotal({{ $index }})"
                                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500">
                                     </div>
@@ -188,9 +219,10 @@
 
                                 <!-- Total Display -->
                                 <div class="mt-3 flex justify-between items-center">
-                                    <div class="text-sm">
-                                        <strong>Total:</strong> 
-                                        <span id="total_{{ $index }}" class="text-green-600 font-bold">₹0.00</span>
+                                    <div class="text-sm space-x-3">
+                                        <span><strong>Gross:</strong> <span id="gross_{{ $index }}" class="font-semibold text-gray-700">₹0.00</span></span>
+                                        <span><strong>Discount:</strong> <span id="discount_{{ $index }}" class="font-semibold text-orange-600">-₹0.00</span></span>
+                                        <span><strong>Total Cost:</strong> <span id="total_{{ $index }}" class="text-green-600 font-bold">₹0.00</span></span>
                                     </div>
                                     @if($index > 0)
                                         <button type="button" 
@@ -214,7 +246,7 @@
                         @else
                             <!-- If no medicine data, show empty form -->
                             <div class="sale-row border border-gray-200 p-4 rounded-lg bg-gray-50">
-                                <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+                                <div class="grid grid-cols-1 md:grid-cols-7 gap-3">
                                     <div class="md:col-span-2">
                                         <label class="block text-xs font-medium text-gray-700 mb-1">From Inventory (Optional)</label>
                                         <select name="sales[0][medicine_id]" 
@@ -243,15 +275,23 @@
                                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500">
                                     </div>
                                     <div>
-                                        <label class="block text-xs font-medium text-gray-700 mb-1">Price (₹) <span class="text-red-500">*</span></label>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Selling Price (₹) <span class="text-red-500">*</span></label>
                                         <input type="number" name="sales[0][unit_price]" id="unit_price_0" step="0.01" min="0" required 
+                                               oninput="calculateTotal(0)"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Discount (₹)</label>
+                                        <input type="number" name="sales[0][discount]" id="line_discount_0" step="0.01" min="0" value="0"
                                                oninput="calculateTotal(0)"
                                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500">
                                     </div>
                                 </div>
                                 <div class="mt-3">
-                                    <div class="text-sm">
-                                        <strong>Total:</strong> <span id="total_0" class="text-green-600 font-bold">₹0.00</span>
+                                    <div class="text-sm space-x-3">
+                                        <span><strong>Gross:</strong> <span id="gross_0" class="font-semibold text-gray-700">₹0.00</span></span>
+                                        <span><strong>Discount:</strong> <span id="discount_0" class="font-semibold text-orange-600">-₹0.00</span></span>
+                                        <span><strong>Total Cost:</strong> <span id="total_0" class="text-green-600 font-bold">₹0.00</span></span>
                                     </div>
                                 </div>
                                 <div class="mt-3">
@@ -269,6 +309,26 @@
                             class="mb-6 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition">
                         <i class="fas fa-plus mr-2"></i>Add More Medicine
                     </button>
+
+                    <!-- Discount -->
+                    <div class="bg-orange-50 border border-orange-200 rounded-lg p-4 mb-4">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Discount (₹)
+                                </label>
+                                <input type="number" name="discount" id="discount"
+                                       step="0.01" min="0" value="{{ old('discount', 0) }}"
+                                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500"
+                                       oninput="calculateGrandTotal(); updatePaymentAmount()">
+                                <p class="text-xs text-gray-500 mt-1">Discount will be deducted from subtotal automatically.</p>
+                            </div>
+                            <div class="text-sm text-right">
+                                <span class="text-gray-600">Discount Applied:</span>
+                                <span id="main-discount-display" class="font-bold text-orange-600">-₹0.00</span>
+                            </div>
+                        </div>
+                    </div>
 
                     <!-- Grand Total -->
                     <div class="bg-green-50 border border-green-300 rounded-lg p-4 mb-6">
@@ -350,18 +410,6 @@
                                         @endif
                                     </div>
 
-                                    <!-- Discount -->
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-2">
-                                            Discount (₹)
-                                        </label>
-                                        <input type="number" name="discount" id="discount" 
-                                               step="0.01" min="0" value="0"
-                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                                               oninput="calculateGrandTotal(); updatePaymentAmount()">
-                                        <p class="text-xs text-gray-500 mt-1">Enter discount amount (optional)</p>
-                                    </div>
-
                                     <!-- Payment Amount -->
                                     <div>
                                         <label class="block text-sm font-medium text-gray-700 mb-2">
@@ -416,7 +464,11 @@
                         </a>
                         <button type="submit" id="submit-btn"
                                 class="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition">
-                            <i class="fas fa-check-circle mr-2"></i>Process Prescription
+                            @if(($isEditMode ?? false) === true)
+                                <i class="fas fa-save mr-2"></i>Update Prescription Sale
+                            @else
+                                <i class="fas fa-check-circle mr-2"></i>Process Prescription
+                            @endif
                         </button>
                     </div>
                 </form>
@@ -489,6 +541,38 @@ function updatePaymentStatus() {
 // Form validation before submit
 document.getElementById('salesForm').addEventListener('submit', function(e) {
     const paymentMethod = document.querySelector('input[name="payment_method"]:checked')?.value;
+    const saleRows = document.querySelectorAll('#sales-container .sale-row');
+    const requestedByMedicine = new Map();
+
+    // Client-side stock guard: if inventory medicine is selected, quantity cannot exceed current stock.
+    for (const row of saleRows) {
+        const medicineSelect = row.querySelector('select[name*="[medicine_id]"]');
+        const quantityInput = row.querySelector('input[name*="[quantity]"]');
+        if (!medicineSelect || !quantityInput) {
+            continue;
+        }
+
+        const selectedOption = medicineSelect.options[medicineSelect.selectedIndex];
+        if (!selectedOption || !selectedOption.value) {
+            continue; // Custom medicine (not linked to inventory) is allowed.
+        }
+
+        const availableStock = parseFloat(selectedOption.dataset.stock || '0') || 0;
+        const requestedQty = parseFloat(quantityInput.value || '0') || 0;
+        const medicineId = selectedOption.value;
+        const currentRequested = requestedByMedicine.get(medicineId) || 0;
+        requestedByMedicine.set(medicineId, currentRequested + requestedQty);
+        quantityInput.classList.remove('border-red-500', 'ring-2', 'ring-red-300');
+
+        if ((requestedByMedicine.get(medicineId) || 0) > availableStock) {
+            e.preventDefault();
+            quantityInput.classList.add('border-red-500', 'ring-2', 'ring-red-300');
+            quantityInput.focus();
+            const medicineName = selectedOption.dataset.name || selectedOption.textContent || 'Selected medicine';
+            alert(`Insufficient inventory for ${medicineName}.\nAvailable stock: ${availableStock}\nRequested quantity: ${requestedByMedicine.get(medicineId)}`);
+            return false;
+        }
+    }
     
     if (!paymentMethod) {
         e.preventDefault();
@@ -528,39 +612,53 @@ function fillMedicineDetails(select, index) {
 function calculateTotal(index) {
     const quantity = parseFloat(document.getElementById('quantity_' + index).value) || 0;
     const unitPrice = parseFloat(document.getElementById('unit_price_' + index).value) || 0;
-    const total = quantity * unitPrice;
-    document.getElementById('total_' + index).textContent = '₹' + total.toFixed(2);
+    const gross = quantity * unitPrice;
+    const lineDiscount = parseFloat(document.getElementById('line_discount_' + index)?.value || 0) || 0;
+    const net = Math.max(0, gross - lineDiscount);
+    const grossElem = document.getElementById('gross_' + index);
+    const discountElem = document.getElementById('discount_' + index);
+    const totalElem = document.getElementById('total_' + index);
+    if (grossElem) grossElem.textContent = '₹' + gross.toFixed(2);
+    if (discountElem) discountElem.textContent = '-₹' + lineDiscount.toFixed(2);
+    if (totalElem) totalElem.textContent = '₹' + net.toFixed(2);
     calculateGrandTotal();
 }
 
 function calculateGrandTotal() {
     let subtotal = 0;
-    document.querySelectorAll('[id^="total_"]').forEach(elem => {
-        const value = parseFloat(elem.textContent.replace('₹', '').replace(',', '')) || 0;
-        subtotal += value;
+    document.querySelectorAll('#sales-container .sale-row').forEach(row => {
+        const quantityInput = row.querySelector('input[name*="[quantity]"]');
+        const unitPriceInput = row.querySelector('input[name*="[unit_price]"]');
+        const lineDiscountInput = row.querySelector('input[name*="[discount]"]');
+
+        const quantity = parseFloat(quantityInput?.value || 0) || 0;
+        const unitPrice = parseFloat(unitPriceInput?.value || 0) || 0;
+        const lineDiscount = parseFloat(lineDiscountInput?.value || 0) || 0;
+        const rowNet = Math.max(0, (quantity * unitPrice) - lineDiscount);
+
+        subtotal += rowNet;
     });
     
-    // Get discount (only if direct payment is selected)
-    const paymentMethod = document.querySelector('input[name="payment_method"]:checked')?.value;
-    let discount = 0;
-    let grandTotal = subtotal;
+    const discount = parseFloat(document.getElementById('discount')?.value || 0) || 0;
+    const grandTotal = Math.max(0, subtotal - discount);
     
-    if (paymentMethod === 'direct_payment') {
-        discount = parseFloat(document.getElementById('discount')?.value || 0) || 0;
-        grandTotal = Math.max(0, subtotal - discount);
-        
-        // Update payment summary display
-        const paymentSubtotal = document.getElementById('payment-subtotal');
-        const paymentDiscount = document.getElementById('payment-discount');
-        const paymentGrandTotal = document.getElementById('payment-grand-total');
-        
-        if (paymentSubtotal) paymentSubtotal.textContent = '₹' + subtotal.toFixed(2);
-        if (paymentDiscount) paymentDiscount.textContent = '-₹' + discount.toFixed(2);
-        if (paymentGrandTotal) paymentGrandTotal.textContent = '₹' + grandTotal.toFixed(2);
-        
-        // Auto-update payment amount when discount or subtotal changes
-        updatePaymentAmount();
+    // Update main discount display
+    const mainDiscountDisplay = document.getElementById('main-discount-display');
+    if (mainDiscountDisplay) {
+        mainDiscountDisplay.textContent = '-₹' + discount.toFixed(2);
     }
+    
+    // Update payment summary display (used in direct payment section)
+    const paymentSubtotal = document.getElementById('payment-subtotal');
+    const paymentDiscount = document.getElementById('payment-discount');
+    const paymentGrandTotal = document.getElementById('payment-grand-total');
+    
+    if (paymentSubtotal) paymentSubtotal.textContent = '₹' + subtotal.toFixed(2);
+    if (paymentDiscount) paymentDiscount.textContent = '-₹' + discount.toFixed(2);
+    if (paymentGrandTotal) paymentGrandTotal.textContent = '₹' + grandTotal.toFixed(2);
+    
+    // Auto-update payment amount when totals change
+    updatePaymentAmount();
     
     // Update main grand total display
     document.getElementById('grand-total').textContent = '₹' + grandTotal.toFixed(2);
@@ -591,7 +689,7 @@ function addSaleRow() {
     const container = document.getElementById('sales-container');
     const rowHtml = `
         <div class="sale-row border border-gray-200 p-4 rounded-lg bg-gray-50">
-            <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+            <div class="grid grid-cols-1 md:grid-cols-7 gap-3">
                 <div class="md:col-span-2">
                     <label class="block text-xs font-medium text-gray-700 mb-1">From Inventory (Optional)</label>
                     <select name="sales[${saleCount}][medicine_id]" 
@@ -620,15 +718,23 @@ function addSaleRow() {
                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-gray-700 mb-1">Price (₹) <span class="text-red-500">*</span></label>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Selling Price (₹) <span class="text-red-500">*</span></label>
                     <input type="number" name="sales[${saleCount}][unit_price]" id="unit_price_${saleCount}" step="0.01" min="0" required 
+                           oninput="calculateTotal(${saleCount})"
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Discount (₹)</label>
+                    <input type="number" name="sales[${saleCount}][discount]" id="line_discount_${saleCount}" step="0.01" min="0" value="0"
                            oninput="calculateTotal(${saleCount})"
                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500">
                 </div>
             </div>
             <div class="mt-3 flex justify-between items-center">
-                <div class="text-sm">
-                    <strong>Total:</strong> <span id="total_${saleCount}" class="text-green-600 font-bold">₹0.00</span>
+                <div class="text-sm space-x-3">
+                    <span><strong>Gross:</strong> <span id="gross_${saleCount}" class="font-semibold text-gray-700">₹0.00</span></span>
+                    <span><strong>Discount:</strong> <span id="discount_${saleCount}" class="font-semibold text-orange-600">-₹0.00</span></span>
+                    <span><strong>Total Cost:</strong> <span id="total_${saleCount}" class="text-green-600 font-bold">₹0.00</span></span>
                 </div>
                 <button type="button" onclick="removeSale(this)" class="text-red-600 hover:text-red-800 text-sm">
                     <i class="fas fa-trash mr-1"></i>Remove

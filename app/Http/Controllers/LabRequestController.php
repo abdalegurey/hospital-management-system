@@ -868,7 +868,7 @@ class LabRequestController extends Controller
         $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
         $grossAmount = (float) ($labRequest->total_amount ?? 0);
         $salesDiscountService->recordRevenueRecognitionIfMissing(
-            sourceType: \App\Models\LabRequest::class,
+            sourceType: LabRequest::class,
             sourceId: $labRequest->id,
             grossAmount: $grossAmount,
             discountAmount: $discount ?? 0,
@@ -880,7 +880,7 @@ class LabRequestController extends Controller
             $transactionAmount = min($paidAmount, $amountAfterDiscount);
             $salesDiscountService->recordPaymentReceipt(
                 cashAccount: $account,
-                sourceType: \App\Models\LabRequest::class,
+                sourceType: LabRequest::class,
                 sourceId: $labRequest->id,
                 amount: $transactionAmount,
                 transactionDate: now(),
@@ -1322,7 +1322,7 @@ class LabRequestController extends Controller
 
         $transplantAppointments = collect();
         if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
-            $transplantAppointments = \App\Models\TransplantAppointment::with(['patient'])
+            $transplantAppointments = TransplantAppointment::with(['patient'])
                 ->where('transplant_doctor_id', auth()->id())
                 ->orderBy('appointment_date', 'desc')
                 ->get();
@@ -1357,7 +1357,7 @@ class LabRequestController extends Controller
 
         // If transplant appointment selected, ensure it belongs to this transplant doctor and sync patient_id
         if (!empty($validated['transplant_appointment_id'])) {
-            $txAppt = \App\Models\TransplantAppointment::with(['patient'])
+            $txAppt = TransplantAppointment::with(['patient'])
                 ->find($validated['transplant_appointment_id']);
             if (!$txAppt) {
                 return back()->withErrors(['transplant_appointment_id' => 'Selected transplant appointment not found.'])->withInput();

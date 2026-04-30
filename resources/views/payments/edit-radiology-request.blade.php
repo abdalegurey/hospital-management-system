@@ -90,13 +90,15 @@
                         Edit This Transaction Amount <span class="text-red-500">*</span>
                     </label>
                     @php
-                        $maxAmount = max(0, $amountAfterDiscount - $otherTransactionsTotal);
+                        $effectiveDiscount = old('discount', $discount);
+                        $effectiveAmountAfterDiscount = max(0, $totalAmount - $effectiveDiscount);
+                        $maxAmount = max(0, $effectiveAmountAfterDiscount - $otherTransactionsTotal);
                         $currentTotal = $otherTransactionsTotal + ($transaction->amount ?? 0);
                     @endphp
                     <input type="number" 
                            step="0.01" 
                            min="0" 
-                           max="{{ $maxAmount > 0 ? $maxAmount : $amountAfterDiscount }}" 
+                           max="{{ $maxAmount > 0 ? $maxAmount : $effectiveAmountAfterDiscount }}" 
                            id="amount_paid" 
                            name="amount_paid" 
                            value="{{ old('amount_paid', $transaction->amount ?? 0) }}"
@@ -106,12 +108,12 @@
                         @if($maxAmount > 0)
                             Maximum: ${{ number_format($maxAmount, 2) }} (Remaining after other payments)
                         @else
-                            Maximum: ${{ number_format($amountAfterDiscount, 2) }} (Total amount after discount)
+                            Maximum: ${{ number_format($effectiveAmountAfterDiscount, 2) }} (Total amount after discount)
                         @endif
                         <br>
                         <span class="text-blue-600">Total after edit: $<span id="total_after_edit">{{ number_format($currentTotal, 2) }}</span></span>
                     </p>
-                    @if($maxAmount == 0 && $currentTotal >= $amountAfterDiscount)
+                    @if($maxAmount == 0 && $currentTotal >= $effectiveAmountAfterDiscount)
                         <p class="text-orange-500 text-xs mt-1">
                             <i class="fas fa-info-circle"></i> 
                             Request is fully paid. You can reduce this payment amount if needed.
@@ -121,20 +123,23 @@
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
                 </div>
-                
-                <script>
-                document.addEventListener('DOMContentLoaded', function() {
-                    const amountInput = document.getElementById('amount_paid');
-                    const totalAfterEdit = document.getElementById('total_after_edit');
-                    const otherTotal = {{ $otherTransactionsTotal }};
-                    
-                    amountInput.addEventListener('input', function() {
-                        const newAmount = parseFloat(this.value) || 0;
-                        const newTotal = otherTotal + newAmount;
-                        totalAfterEdit.textContent = newTotal.toFixed(2);
-                    });
-                });
-                </script>
+
+                <div>
+                    <label for="discount" class="block text-sm font-medium text-gray-700 mb-2">
+                        Discount
+                    </label>
+                    <input type="number"
+                           step="0.01"
+                           min="0"
+                           max="{{ $totalAmount }}"
+                           id="discount"
+                           name="discount"
+                           value="{{ old('discount', $discount) }}"
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    @error('discount')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
 
                 <div>
                     <label for="payment_method" class="block text-sm font-medium text-gray-700 mb-2">
@@ -193,6 +198,10 @@
                             <span id="preview-balance" class="font-bold text-lg text-blue-800 ml-2">$0.00</span>
                         </div>
                         <div>
+                            <span class="text-blue-700">Discount:</span>
+                            <span id="preview-discount" class="font-bold text-lg text-orange-600 ml-2">$0.00</span>
+                        </div>
+                        <div>
                             <span class="text-blue-700">New Status:</span>
                             <span id="preview-status" class="font-medium text-blue-800 ml-2">Unpaid</span>
                         </div>
@@ -217,22 +226,37 @@
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const amountInput = document.getElementById('amount_paid');
+    const discountInput = document.getElementById('discount');
+    const totalAfterEdit = document.getElementById('total_after_edit');
     const previewAmount = document.getElementById('preview-amount');
     const previewBalance = document.getElementById('preview-balance');
+    const previewDiscount = document.getElementById('preview-discount');
     const previewStatus = document.getElementById('preview-status');
+    const otherTotal = {{ $otherTransactionsTotal }};
     const totalAmount = {{ $totalAmount }};
 
     function updatePreview() {
         const amountPaid = parseFloat(amountInput.value) || 0;
-        const balance = Math.max(0, totalAmount - amountPaid);
+        const discount = parseFloat(discountInput.value) || 0;
+        const amountAfterDiscount = Math.max(0, totalAmount - discount);
+        const maxAllowed = Math.max(0, amountAfterDiscount - otherTotal);
+        const validAmountPaid = Math.max(0, Math.min(amountPaid, maxAllowed));
+        const newTotal = otherTotal + validAmountPaid;
+        const balance = Math.max(0, amountAfterDiscount - newTotal);
         
-        previewAmount.textContent = '$' + amountPaid.toFixed(2);
+        if (validAmountPaid !== amountPaid) {
+            amountInput.value = validAmountPaid.toFixed(2);
+        }
+
+        previewAmount.textContent = '$' + validAmountPaid.toFixed(2);
         previewBalance.textContent = '$' + balance.toFixed(2);
+        previewDiscount.textContent = '$' + discount.toFixed(2);
+        totalAfterEdit.textContent = newTotal.toFixed(2);
         
-        if (amountPaid >= totalAmount) {
+        if (newTotal >= amountAfterDiscount && amountAfterDiscount > 0) {
             previewStatus.textContent = 'Paid';
             previewStatus.className = 'font-medium text-green-600 ml-2';
-        } else if (amountPaid > 0) {
+        } else if (newTotal > 0) {
             previewStatus.textContent = 'Partial';
             previewStatus.className = 'font-medium text-yellow-600 ml-2';
         } else {
@@ -242,6 +266,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     amountInput.addEventListener('input', updatePreview);
+    discountInput.addEventListener('input', updatePreview);
     updatePreview();
 });
 </script>

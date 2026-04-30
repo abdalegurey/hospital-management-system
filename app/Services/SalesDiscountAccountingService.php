@@ -116,6 +116,51 @@ class SalesDiscountAccountingService
         );
     }
 
+    public function recordPaymentRefundAdjustment(
+        FinancialAccount $cashAccount,
+        string $sourceType,
+        int|string $sourceId,
+        float $amount,
+        $transactionDate = null,
+        ?string $description = null,
+        ?string $reference = null
+    ): ?AccountingTransaction {
+        $amount = max(0, (float) $amount);
+        if ($amount <= 0.0001) {
+            return null;
+        }
+
+        $accountsReceivable = $this->getOrCreateAccountsReceivableAccount($cashAccount);
+
+        // Reverse part of previously recognized receipt:
+        // Dr Accounts Receivable, Cr Cash/Bank
+        $entries = [
+            [
+                'account_id' => $accountsReceivable->id,
+                'debit' => $amount,
+                'credit' => 0,
+                'description' => $description ?? 'Accounts Receivable Refund Adjustment',
+            ],
+            [
+                'account_id' => $cashAccount->id,
+                'debit' => 0,
+                'credit' => $amount,
+                'description' => $description ?? 'Cash Refund Adjustment',
+            ],
+        ];
+
+        $accountingService = app(DoubleEntryAccountingService::class);
+
+        return $accountingService->createJournalEntry(
+            $entries,
+            $description ?? 'Payment Refund Adjustment',
+            $reference ?? $this->makeReference('RFND', $sourceType, $sourceId),
+            $sourceType,
+            $sourceId,
+            $transactionDate
+        );
+    }
+
     public function applyDiscountAdjustmentIfNeeded(
         string $sourceType,
         int|string $sourceId,
@@ -184,6 +229,90 @@ class SalesDiscountAccountingService
         );
     }
 
+    public function syncRevenueRecognitionToCurrentDiscount(
+        string $sourceType,
+        int|string $sourceId,
+        float $grossAmount,
+        float $discountAmount
+    ): void {
+        $grossAmount = max(0, (float) $grossAmount);
+        $discountAmount = max(0, min((float) $discountAmount, $grossAmount));
+        $netAmount = max(0, $grossAmount - $discountAmount);
+
+        $revenueTransaction = AccountingTransaction::where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('reference', 'like', 'REV-%')
+            ->where('status', 'posted')
+            ->orderBy('id', 'desc')
+            ->first();
+
+        if (!$revenueTransaction) {
+            return;
+        }
+
+        $lines = $revenueTransaction->lines()->with('account')->get();
+        $revenueLine = $lines->where('credit', '>', 0)->sortByDesc('credit')->first();
+        $receivableLine = $lines->first(function ($line) {
+            $name = strtolower((string) ($line->account->account_name ?? ''));
+            $type = strtolower((string) ($line->account->account_type ?? ''));
+            return str_contains($name, 'receivable') || str_contains($type, 'receivable');
+        });
+
+        if (!$revenueLine || !$receivableLine) {
+            return;
+        }
+
+        $salesDiscountAccount = FinancialAccount::whereIn('account_name', ['Sales Discount', 'Sales Discounts'])
+            ->where('status', 'active')
+            ->first();
+
+        $discountLine = $lines->first(function ($line) use ($salesDiscountAccount) {
+            if ($salesDiscountAccount && (int) $line->account_id === (int) $salesDiscountAccount->id) {
+                return true;
+            }
+            $name = strtolower((string) ($line->account->account_name ?? ''));
+            return str_contains($name, 'sales discount');
+        });
+
+        $revenueLine->update(['credit' => $grossAmount, 'debit' => 0]);
+        $receivableLine->update(['debit' => $netAmount, 'credit' => 0]);
+
+        if ($discountAmount > 0.0001) {
+            if ($discountLine) {
+                $discountLine->update(['debit' => $discountAmount, 'credit' => 0]);
+            } elseif ($salesDiscountAccount) {
+                $revenueTransaction->lines()->create([
+                    'account_id' => $salesDiscountAccount->id,
+                    'debit' => $discountAmount,
+                    'credit' => 0,
+                    'description' => "Discount adjustment for source #{$sourceId}",
+                ]);
+            }
+        } elseif ($discountLine) {
+            $discountLine->delete();
+        }
+
+        $discountAdjustments = AccountingTransaction::where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('reference', 'like', 'DISC-%')
+            ->get();
+
+        foreach ($discountAdjustments as $adjustment) {
+            $adjustment->lines()->delete();
+            $adjustment->delete();
+        }
+
+        $revenueTransaction->update(['total_amount' => $grossAmount]);
+
+        $accountIds = $revenueTransaction->lines()->pluck('account_id')->filter()->unique();
+        foreach ($accountIds as $accountId) {
+            $account = FinancialAccount::find($accountId);
+            if ($account) {
+                $account->recalculateBalance();
+            }
+        }
+    }
+
     private function findRevenueRecognitionEntry(string $sourceType, int|string $sourceId): ?AccountingTransaction
     {
         return AccountingTransaction::where('source_type', $sourceType)
@@ -205,6 +334,7 @@ class SalesDiscountAccountingService
             'App\\Models\\Admission' => 'Admission Income',
             'App\\Models\\EmergencyBilling' => 'Emergency Income',
             'App\\Models\\Surgery' => 'Other Service Income',
+            'App\\Models\\TransplantServiceRecord' => 'Services Transplant Hair Income',
             'App\\Models\\Invoice' => 'Other Service Income',
         ];
 

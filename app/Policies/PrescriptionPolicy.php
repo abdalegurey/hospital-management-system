@@ -49,9 +49,14 @@ class PrescriptionPolicy
      */
     public function update(User $user, Prescription $prescription): Response
     {
-        // Only doctors (including transplant hair doctors) can update
+        // Admin and Pharmacist can edit any prescription
+        if (in_array($user->role, ['Admin', 'Pharmacist'], true)) {
+            return Response::allow();
+        }
+
+        // Doctors (including transplant hair doctors) can update their own prescriptions
         if (!in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true) || !$user->doctor) {
-            return Response::deny('Only doctors can edit prescriptions.');
+            return Response::deny('Only doctors, pharmacists, or admins can edit prescriptions.');
         }
 
         // Check if doctor owns this prescription
@@ -59,7 +64,7 @@ class PrescriptionPolicy
             return Response::deny('You can only edit your own prescriptions.');
         }
 
-        // Check if prescription is completed
+        // Doctors cannot edit completed prescriptions
         if ($prescription->status === 'Completed') {
             return Response::deny('Cannot edit a completed prescription. It has already been processed by the pharmacy.');
         }

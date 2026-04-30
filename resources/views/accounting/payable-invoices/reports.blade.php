@@ -9,6 +9,20 @@
                 <p class="text-gray-600 mt-1">Financial reports and summaries</p>
             </div>
             <div class="flex gap-2">
+                <a href="{{ route('payable-invoices.reports.pdf', request()->query()) }}"
+                   target="_blank"
+                   class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700">
+                    <i class="fas fa-file-pdf mr-2"></i>PDF View
+                </a>
+                <a href="{{ route('payable-invoices.reports.pdf', array_merge(request()->query(), ['download' => 1])) }}"
+                   class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                    <i class="fas fa-download mr-2"></i>PDF Download
+                </a>
+                <a href="{{ route('payable-invoices.reports.print', request()->query()) }}"
+                   target="_blank"
+                   class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                    <i class="fas fa-print mr-2"></i>Print
+                </a>
                 <a href="{{ route('payable-invoices.index') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
                     <i class="fas fa-arrow-left mr-2"></i>Back
                 </a>

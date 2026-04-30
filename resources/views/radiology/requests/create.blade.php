@@ -199,9 +199,6 @@
                                 <div class="text-sm text-gray-700">
                                     <strong>Subtotal:</strong> ₹<span id="subtotal">0.00</span>
                                 </div>
-                                <div class="text-sm text-gray-700">
-                                    <strong>Discount:</strong> ₹<span id="discount-display">{{ old('discount', 0) }}</span>
-                                </div>
                                 <div class="text-lg font-bold text-green-700 mt-1">
                                     <strong>Total:</strong> ₹<span id="total-display">0.00</span>
                                 </div>
@@ -239,17 +236,7 @@
                         @error('priority') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                     </div>
 
-                    <!-- Discount (Only for Receptionist) -->
-                    @if($isReceptionist)
-                    <div>
-                        <label for="discount" class="block text-sm font-medium text-gray-700 mb-1">Discount (₹)</label>
-                        <input type="number" name="discount" id="discount" step="0.01" min="0" value="{{ old('discount', 0) }}" 
-                               class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                        @error('discount') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                    </div>
-                    @else
                     <input type="hidden" name="discount" value="0">
-                    @endif
 
                     <!-- STAT Checkbox -->
                     <div class="md:col-span-2">
@@ -311,8 +298,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const selectedList = document.getElementById('selected-tests-list');
     const subtotalEl = document.getElementById('subtotal');
     const totalEl = document.getElementById('total-display');
-    const discountInput = document.getElementById('discount');
-    const discountDisplay = document.getElementById('discount-display');
     const noTestsFound = document.getElementById('no-tests-found');
     const isReceptionist = {{ $isReceptionist ? 'true' : 'false' }};
 
@@ -378,13 +363,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 selected.forEach(cb => {
                     subtotal += parseFloat(cb.getAttribute('data-price') || 0);
                 });
-                
-                const discount = parseFloat(discountInput.value) || 0;
-                const total = Math.max(0, subtotal - discount);
-                
+
                 subtotalEl.textContent = subtotal.toFixed(2);
-                discountDisplay.textContent = discount.toFixed(2);
-                totalEl.textContent = total.toFixed(2);
+                totalEl.textContent = subtotal.toFixed(2);
             }
         } else {
             selectedSummary.classList.add('hidden');
@@ -395,10 +376,6 @@ document.addEventListener('DOMContentLoaded', function() {
     checkboxes.forEach(cb => {
         cb.addEventListener('change', updateSummary);
     });
-
-    if (discountInput) {
-        discountInput.addEventListener('input', updateSummary);
-    }
 
     // Initial update
     updateSummary();

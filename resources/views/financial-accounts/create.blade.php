@@ -92,7 +92,7 @@
                     <!-- Account Category -->
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Account Category *</label>
-                        <select name="account_category" required
+                        <select name="account_category" required disabled
                             class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
                             <option value="">Select Category</option>
                             <option value="Asset" @selected(old('account_category') === 'Asset')>Asset</option>
@@ -164,6 +164,52 @@
     </div>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const accountTypeSelect = document.querySelector('select[name="account_type"]');
+    const accountCategorySelect = document.querySelector('select[name="account_category"]');
+
+    if (!accountTypeSelect || !accountCategorySelect) {
+        return;
+    }
+
+    const typeToCategoryMap = {
+        'Receivable': 'Asset',
+        'Bank and Cash': 'Asset',
+        'Current Assets': 'Asset',
+        'Non-current Assets': 'Asset',
+        'Prepayments': 'Asset',
+        'Fixed Assets': 'Asset',
+        'Payable': 'Liability',
+        'Credit Card': 'Liability',
+        'Current Liability': 'Liability',
+        'Non-current Liability': 'Liability',
+        'Equity': 'Equity',
+        'Current Year Earnings': 'Equity',
+        'Income': 'Income',
+        'Other Income': 'Income',
+        'Expenses': 'Expense',
+        'Other Expenses': 'Expense',
+        'Depreciation': 'Expense',
+        'Cost of Revenue': 'Expense'
+    };
+
+    const syncCategoryFromType = function () {
+        const selectedType = accountTypeSelect.value;
+        const mappedCategory = typeToCategoryMap[selectedType];
+
+        if (mappedCategory) {
+            accountCategorySelect.value = mappedCategory;
+        }
+    };
+
+    accountTypeSelect.addEventListener('change', syncCategoryFromType);
+    syncCategoryFromType();
+});
+</script>
+@endpush
 
 
 

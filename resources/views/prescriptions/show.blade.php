@@ -64,9 +64,15 @@
                 </a>
                 
                 @can('update', $prescription)
-                    <a href="{{ route('prescriptions.edit', $prescription) }}" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 transition">
-                        <i class="fas fa-edit mr-1"></i>Edit
-                    </a>
+                    @if((auth()->user()->role ?? '') === 'Pharmacist')
+                        <a href="{{ route('pharmacist.prescriptions.edit', $prescription) }}" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 transition">
+                            <i class="fas fa-edit mr-1"></i>Edit
+                        </a>
+                    @else
+                        <a href="{{ route('prescriptions.edit', $prescription) }}" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 transition">
+                            <i class="fas fa-edit mr-1"></i>Edit
+                        </a>
+                    @endif
                 @endcan
                 
                 @can('delete', $prescription)

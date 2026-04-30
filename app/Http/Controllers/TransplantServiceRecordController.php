@@ -7,15 +7,20 @@ use App\Models\Patient;
 use App\Models\TransplantAppointment;
 use App\Models\TransplantService;
 use App\Models\TransplantServiceRecord;
+use App\Models\AccountingTransaction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use App\Services\SalesDiscountAccountingService;
 
 class TransplantServiceRecordController extends Controller
 {
+    protected SalesDiscountAccountingService $salesDiscountService;
+
     public function __construct()
     {
         $this->middleware('auth');
+        $this->salesDiscountService = app(SalesDiscountAccountingService::class);
     }
 
     /**
@@ -465,10 +470,9 @@ class TransplantServiceRecordController extends Controller
 
         $newTotal = max(0.0, $subtotal - $newDiscount);
 
-        // Prevent discount from making total less than already collected (no refund flow here)
-        if ($oldPaid > $newTotal + 0.01) {
-            return back()->with('error', 'Discount is too high because there is already collected payment. Please refund first or lower the discount.')->withInput();
-        }
+        // If discount increases after collection, auto-adjust any overpaid amount as refund.
+        $overpaidAmount = max(0.0, $oldPaid - $newTotal);
+        $effectivePaid = max(0.0, $oldPaid - $overpaidAmount);
 
         // If services were changed and there's already payment, prevent it (shouldn't happen due to canEditServices check, but double-check)
         if ($canEditServices && !empty($validated['services']) && $oldPaid > 0.01) {
@@ -509,16 +513,16 @@ class TransplantServiceRecordController extends Controller
             // Force these values to ensure cancellation is properly saved
         } else {
             // Normal status calculation (only if NOT cancelled)
-            $remaining = max(0.0, $newTotal - $oldPaid);
+            $remaining = max(0.0, $newTotal - $effectivePaid);
             $status = 'Unpaid';
             // Only set to Paid if there's actually a total amount > 0 and payment covers it
             // IMPORTANT: Don't set to Paid if total is 0 (which happens when cancelled)
             // Also check: if total is 0 and paid is 0, it should be Unpaid, not Paid
-            if ($newTotal > 0.01 && $oldPaid >= $newTotal - 0.01) {
+            if ($newTotal > 0.01 && $effectivePaid >= $newTotal - 0.01) {
                 $status = 'Paid';
-            } elseif ($oldPaid > 0.01 && $newTotal > 0.01) {
+            } elseif ($effectivePaid > 0.01 && $newTotal > 0.01) {
                 $status = 'Partial';
-            } elseif ($newTotal < 0.01 && $oldPaid < 0.01) {
+            } elseif ($newTotal < 0.01 && $effectivePaid < 0.01) {
                 // If both total and paid are 0, it should be Unpaid (not Paid)
                 $status = 'Unpaid';
             } else {
@@ -528,10 +532,10 @@ class TransplantServiceRecordController extends Controller
 
         $transferAmount = 0.0;
         if ($oldPaid > 0.01 && $oldAccountId > 0 && $newAccountId > 0 && $oldAccountId !== $newAccountId) {
-            $transferAmount = $oldPaid; // move the whole collected amount
+            $transferAmount = $effectivePaid; // move only effective kept amount after discount adjustment
         }
 
-        DB::transaction(function () use ($transplantServiceRecord, $validated, $newDiscount, $newTotal, $remaining, $status, $newAccountId, $oldAccountId, $transferAmount, $canEditServices, $subtotal, $oldPaid) {
+        DB::transaction(function () use ($transplantServiceRecord, $validated, $newDiscount, $newTotal, $remaining, $status, $newAccountId, $oldAccountId, $transferAmount, $canEditServices, $subtotal, $oldPaid, $overpaidAmount, $effectivePaid) {
             // Ensure status is explicitly set and not recalculated
             $finalStatus = $status; // Use the status determined above
             
@@ -551,11 +555,36 @@ class TransplantServiceRecordController extends Controller
                 'subtotal' => $subtotal,
                 'discount' => $newDiscount,
                 'total_amount' => $newTotal,
+                'amount_paid' => $effectivePaid,
                 'remaining_balance' => $remaining,
                 'payment_status' => $finalStatus, // Use final status
                 'notes' => $validated['notes'] ?? $transplantServiceRecord->notes,
                 'financial_account_id' => ($finalStatus === 'Cancelled' || $newAccountId <= 0) ? null : $newAccountId, // Clear account if cancelled
             ]);
+
+            if ($overpaidAmount > 0.01 && $oldAccountId > 0) {
+                /** @var FinancialAccount $refundAccount */
+                $refundAccount = FinancialAccount::where('id', $oldAccountId)->lockForUpdate()->firstOrFail();
+                $refundPrev = (float) ($refundAccount->current_balance ?? 0);
+                $refundNew = $refundPrev - $overpaidAmount;
+                $refundAccount->update(['current_balance' => $refundNew]);
+
+                $this->recordFinancialIncomeTransaction([
+                    'financial_account_id' => $refundAccount->id,
+                    'transaction_type' => 'refund',
+                    'source_type' => TransplantServiceRecord::class,
+                    'source_id' => $transplantServiceRecord->id,
+                    'amount' => $overpaidAmount,
+                    'previous_balance' => $refundPrev,
+                    'new_balance' => $refundNew,
+                    'description' => "Discount refund adjustment for service record #{$transplantServiceRecord->id}",
+                    'notes' => "Auto-adjusted due to discount update by: " . (Auth::user()->name ?? 'system'),
+                    'patient_id' => $transplantServiceRecord->patient_id,
+                    'created_by' => Auth::id(),
+                    'status' => 'completed',
+                    'transaction_date' => now(),
+                ]);
+            }
 
             // Sync services if they can be edited
             if ($canEditServices && !empty($validated['services'])) {
@@ -633,6 +662,23 @@ class TransplantServiceRecordController extends Controller
                 ]);
             }
         });
+
+        // Keep income statement / balance sheet discount and revenue aligned after edits.
+        $this->salesDiscountService->recordRevenueRecognitionIfMissing(
+            sourceType: TransplantServiceRecord::class,
+            sourceId: $transplantServiceRecord->id,
+            grossAmount: (float) $subtotal,
+            discountAmount: (float) $newDiscount,
+            transactionDate: $transplantServiceRecord->created_at ?? now(),
+            description: "Transplant Service Record #{$transplantServiceRecord->id} Revenue"
+        );
+        $this->salesDiscountService->syncRevenueRecognitionToCurrentDiscount(
+            sourceType: TransplantServiceRecord::class,
+            sourceId: $transplantServiceRecord->id,
+            grossAmount: (float) $subtotal,
+            discountAmount: (float) $newDiscount
+        );
+        $this->ensureReceiptAccountingMatchesPaidAmount($transplantServiceRecord, $newAccountId > 0 ? $newAccountId : $oldAccountId);
 
         return redirect()->route('transplant-service-records.show', $transplantServiceRecord)
             ->with('success', '✅ Service record updated successfully!');
@@ -737,10 +783,109 @@ class TransplantServiceRecordController extends Controller
             }
         });
 
+        // Keep discount accounting in sync when receptionist adjusts discount during payment collection.
+        $this->salesDiscountService->recordRevenueRecognitionIfMissing(
+            sourceType: TransplantServiceRecord::class,
+            sourceId: $transplantServiceRecord->id,
+            grossAmount: (float) ($transplantServiceRecord->subtotal ?? 0),
+            discountAmount: (float) $newDiscount,
+            transactionDate: $transplantServiceRecord->created_at ?? now(),
+            description: "Transplant Service Record #{$transplantServiceRecord->id} Revenue"
+        );
+        $this->salesDiscountService->syncRevenueRecognitionToCurrentDiscount(
+            sourceType: TransplantServiceRecord::class,
+            sourceId: $transplantServiceRecord->id,
+            grossAmount: (float) ($transplantServiceRecord->subtotal ?? 0),
+            discountAmount: (float) $newDiscount
+        );
+        $this->ensureReceiptAccountingMatchesPaidAmount($transplantServiceRecord, (int) ($validated['financial_account_id'] ?? 0));
+
         $msg = '✅ Payment recorded successfully!';
         if ($creditedAmount < $amount) {
             $msg .= ' (Amount exceeded remaining balance; only the remaining balance was recorded.)';
         }
         return back()->with('success', $msg);
+    }
+
+    private function ensureReceiptAccountingMatchesPaidAmount(TransplantServiceRecord $record, int $fallbackAccountId = 0): void
+    {
+        $desiredPaid = max(0.0, (float) ($record->amount_paid ?? 0));
+        if ($desiredPaid <= 0.0001) {
+            return;
+        }
+
+        $receiptPosted = (float) AccountingTransaction::where('source_type', TransplantServiceRecord::class)
+            ->where('source_id', $record->id)
+            ->where('reference', 'like', 'RCPT-%')
+            ->where('status', 'posted')
+            ->sum('total_amount');
+        $refundPosted = (float) AccountingTransaction::where('source_type', TransplantServiceRecord::class)
+            ->where('source_id', $record->id)
+            ->where('reference', 'like', 'RFND-%')
+            ->where('status', 'posted')
+            ->sum('total_amount');
+        $netPostedReceipts = $receiptPosted - $refundPosted;
+
+        $accountId = (int) ($record->financial_account_id ?? 0);
+        if ($accountId <= 0) {
+            $accountId = $fallbackAccountId;
+        }
+        if ($accountId <= 0) {
+            return;
+        }
+
+        $account = FinancialAccount::find($accountId);
+        if (!$account) {
+            return;
+        }
+
+        $delta = $desiredPaid - $netPostedReceipts;
+        if ($delta > 0.01) {
+            $this->salesDiscountService->recordPaymentReceipt(
+                cashAccount: $account,
+                sourceType: TransplantServiceRecord::class,
+                sourceId: $record->id,
+                amount: $delta,
+                transactionDate: now(),
+                description: "Transplant Service Record #{$record->id} Payment"
+            );
+        } elseif ($delta < -0.01) {
+            $this->salesDiscountService->recordPaymentRefundAdjustment(
+                cashAccount: $account,
+                sourceType: TransplantServiceRecord::class,
+                sourceId: $record->id,
+                amount: abs($delta),
+                transactionDate: now(),
+                description: "Transplant Service Record #{$record->id} Refund Adjustment"
+            );
+        }
+
+        // Normalize posted receipt/refund cash lines to currently selected account.
+        // This keeps a single cash account for this source and prevents duplicate balances.
+        $cashLineQuery = \App\Models\AccountingTransactionLine::query()
+            ->whereHas('transaction', function ($query) use ($record) {
+                $query->where('source_type', TransplantServiceRecord::class)
+                    ->where('source_id', $record->id)
+                    ->where('status', 'posted')
+                    ->where(function ($sub) {
+                        $sub->where('reference', 'like', 'RCPT-%')
+                            ->orWhere('reference', 'like', 'RFND-%');
+                    });
+            })
+            ->whereHas('account', function ($query) {
+                $query->where('account_type', 'Bank and Cash');
+            });
+
+        $oldCashAccountIds = $cashLineQuery->pluck('account_id')->unique()->filter();
+
+        $cashLineQuery->update(['account_id' => $accountId]);
+
+        $affectedAccountIds = $oldCashAccountIds->push($accountId)->unique()->values();
+        foreach ($affectedAccountIds as $affectedId) {
+            $affected = FinancialAccount::find((int) $affectedId);
+            if ($affected) {
+                $affected->recalculateBalance();
+            }
+        }
     }
 }

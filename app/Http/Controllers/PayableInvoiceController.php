@@ -11,6 +11,7 @@ use App\Services\DoubleEntryAccountingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class PayableInvoiceController extends Controller
 {
@@ -74,7 +75,7 @@ class PayableInvoiceController extends Controller
         $invoices = $query->paginate(20);
         
         // Load destination accounts for each invoice from accounting transactions (optimized)
-        $invoiceIds = $invoices->pluck('id');
+        $invoiceIds = collect($invoices->items())->pluck('id');
         $transactions = \App\Models\AccountingTransaction::where('source_type', PayableInvoice::class)
             ->whereIn('source_id', $invoiceIds)
             ->where('status', 'posted')
@@ -314,7 +315,7 @@ class PayableInvoiceController extends Controller
             ]);
 
             // Create double-entry journal entry using DoubleEntryAccountingService
-            $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
+            $accountingService = app(DoubleEntryAccountingService::class);
             
             $transaction = $accountingService->createPayableInvoiceEntry(
                 destinationAccount: $destinationAccount,
@@ -484,7 +485,7 @@ class PayableInvoiceController extends Controller
             ]);
 
             // Reapply updated accounting effects
-            $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
+            $accountingService = app(DoubleEntryAccountingService::class);
 
             $transaction = $accountingService->createPayableInvoiceEntry(
                 destinationAccount: $destinationAccount,
@@ -536,8 +537,8 @@ class PayableInvoiceController extends Controller
                 ]);
             }
 
-            $payableInvoice->amount_paid = $amountPaid;
-            $payableInvoice->remaining_balance = max(0, $validated['total_amount'] - $amountPaid);
+            $payableInvoice->setAttribute('amount_paid', $amountPaid);
+            $payableInvoice->setAttribute('remaining_balance', max(0, $validated['total_amount'] - $amountPaid));
             $payableInvoice->updatePaymentStatus();
             $payableInvoice->save();
 
@@ -609,6 +610,44 @@ class PayableInvoiceController extends Controller
      */
     public function reports(Request $request)
     {
+        $reportData = $this->buildReportData($request);
+
+        return view('accounting.payable-invoices.reports', $reportData);
+    }
+
+    /**
+     * View/download payable reports as PDF.
+     */
+    public function reportsPdf(Request $request)
+    {
+        $reportData = $this->buildReportData($request);
+        $filename = 'payable-invoices-report-' . $reportData['dateFrom'] . '-to-' . $reportData['dateTo'] . '.pdf';
+
+        $pdf = Pdf::loadView('accounting.payable-invoices.reports-pdf', $reportData)
+            ->setPaper('a4', 'landscape');
+
+        if ($request->boolean('download')) {
+            return $pdf->download($filename);
+        }
+
+        return $pdf->stream($filename);
+    }
+
+    /**
+     * Printable payable reports page.
+     */
+    public function reportsPrint(Request $request)
+    {
+        $reportData = $this->buildReportData($request);
+
+        return view('accounting.payable-invoices.reports-print', $reportData);
+    }
+
+    /**
+     * Build report data for all report outputs.
+     */
+    protected function buildReportData(Request $request): array
+    {
         $dateFrom = $request->date_from ?? Carbon::now()->startOfMonth()->toDateString();
         $dateTo = $request->date_to ?? Carbon::now()->endOfMonth()->toDateString();
 
@@ -632,7 +671,7 @@ class PayableInvoiceController extends Controller
 
         $liabilities = $this->paymentService->getTotalLiabilities();
 
-        return view('accounting.payable-invoices.reports', compact('invoices', 'summary', 'liabilities', 'dateFrom', 'dateTo'));
+        return compact('invoices', 'summary', 'liabilities', 'dateFrom', 'dateTo');
     }
 
     /**

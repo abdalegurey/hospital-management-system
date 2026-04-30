@@ -44,6 +44,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('patients/{patient}/unified-services/pdf', [App\Http\Controllers\PatientController::class, 'generateUnifiedServicesPdf'])->name('patients.unified-services.pdf');
 
     // Appointments Routes
+    Route::get('appointments/department/{department}/doctors', [App\Http\Controllers\AppointmentController::class, 'getDoctorsByDepartment'])->name('appointments.department-doctors');
     Route::resource('appointments', App\Http\Controllers\AppointmentController::class);
     Route::post('appointments/{appointment}/status', [App\Http\Controllers\AppointmentController::class, 'updateStatus'])->name('appointments.status');
     Route::post('appointments/{appointment}/process-payment', [App\Http\Controllers\AppointmentController::class, 'processPayment'])->name('appointments.process-payment');
@@ -280,6 +281,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('prescriptions', [App\Http\Controllers\PharmacistController::class, 'prescriptions'])->name('prescriptions');
         Route::get('prescriptions/{prescription}/complete', [App\Http\Controllers\PharmacistController::class, 'showCompletionForm'])->name('complete-prescription');
         Route::post('prescriptions/{prescription}/complete', [App\Http\Controllers\PharmacistController::class, 'completePrescription'])->name('complete-prescription-submit');
+        Route::get('prescriptions/{prescription}/edit', [App\Http\Controllers\PharmacistController::class, 'editPrescriptionForm'])->name('prescriptions.edit');
+        Route::put('prescriptions/{prescription}/edit', [App\Http\Controllers\PharmacistController::class, 'updatePrescriptionSale'])->name('prescriptions.update');
         Route::post('prescriptions/{prescription}/dispense', [App\Http\Controllers\PharmacistController::class, 'dispense'])->name('prescriptions.dispense');
         
         // Purchases Routes
@@ -692,6 +695,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/create', [App\Http\Controllers\PayableInvoiceController::class, 'create'])->name('create');
         Route::post('/', [App\Http\Controllers\PayableInvoiceController::class, 'store'])->name('store');
         Route::get('/reports', [App\Http\Controllers\PayableInvoiceController::class, 'reports'])->name('reports');
+        Route::get('/reports/pdf', [App\Http\Controllers\PayableInvoiceController::class, 'reportsPdf'])->name('reports.pdf');
+        Route::get('/reports/print', [App\Http\Controllers\PayableInvoiceController::class, 'reportsPrint'])->name('reports.print');
         Route::get('/{payableInvoice}', [App\Http\Controllers\PayableInvoiceController::class, 'show'])->name('show');
         Route::get('/{payableInvoice}/edit', [App\Http\Controllers\PayableInvoiceController::class, 'edit'])->name('edit');
         Route::put('/{payableInvoice}', [App\Http\Controllers\PayableInvoiceController::class, 'update'])->name('update');

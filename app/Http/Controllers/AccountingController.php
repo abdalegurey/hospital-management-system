@@ -207,7 +207,7 @@ class AccountingController extends Controller
         $inventoryAdjustmentAccountIds = $inventoryAdjustmentAccounts->pluck('id')->all();
         
         // Get all expense transactions (same as Income Statement)
-        $allExpenseTransactions = \App\Models\FinancialTransaction::whereDate('transaction_date', '<=', $asOfDateTime)
+        $allExpenseTransactions = FinancialTransaction::whereDate('transaction_date', '<=', $asOfDateTime)
             ->where('transaction_type', 'expense')
             ->where('status', 'completed')
             ->where('source_type', '!=', \App\Models\JournalEntry::class)
@@ -1401,7 +1401,7 @@ class AccountingController extends Controller
         $allLedgerSources = array_merge($ledgerSources, $ledgerSourcesFromAccountingLedger);
         $allLedgerSources = array_unique($allLedgerSources);
 
-        $legacyTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $account->id)
+        $legacyTransactions = FinancialTransaction::where('financial_account_id', $account->id)
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->where('status', 'completed')
             ->where(function($query) {
@@ -1832,7 +1832,7 @@ class AccountingController extends Controller
         // In double-entry accounting, an expense creates TWO transactions:
         // 1. Debit to Expense Account (Chart of Accounts) - this is what we want to count
         // 2. Credit to Cash/Bank Account - this should NOT be counted as an expense
-        $expenseTransactions = \App\Models\FinancialTransaction::whereDate('transaction_date', '<=', $asOfDateTime)
+        $expenseTransactions = FinancialTransaction::whereDate('transaction_date', '<=', $asOfDateTime)
             ->where('transaction_type', 'expense')
             ->where('status', 'completed')
             ->where('source_type', '!=', \App\Models\JournalEntry::class) // Exclude journal entries - count them separately
@@ -2046,7 +2046,7 @@ class AccountingController extends Controller
         
         // Calculate current year expenses the same way as total expenses
         // IMPORTANT: Only count transactions on expense accounts (Chart of Accounts), NOT on cash/bank accounts
-        $currentYearExpenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$currentYearStart, $asOfDateTime])
+        $currentYearExpenseTransactions = FinancialTransaction::whereBetween('transaction_date', [$currentYearStart, $asOfDateTime])
             ->where('transaction_type', 'expense')
             ->where('status', 'completed')
             ->where('source_type', '!=', \App\Models\JournalEntry::class) // Exclude journal entries - count them separately
@@ -2182,7 +2182,7 @@ class AccountingController extends Controller
         // Check for unposted journal entries
         $hasUnpostedEntries = false;
         if (\Schema::hasTable('accounting_ledger')) {
-            $transactionsCount = \App\Models\FinancialTransaction::whereDate('transaction_date', '<=', $asOfDateTime)
+            $transactionsCount = FinancialTransaction::whereDate('transaction_date', '<=', $asOfDateTime)
                 ->where('status', 'completed')
                 ->count();
             
@@ -2448,7 +2448,7 @@ class AccountingController extends Controller
         
         // ===== EQUITY =====
         // CRITICAL: Exclude transactions from cancelled services
-        $totalRevenue = \App\Models\FinancialTransaction::where('transaction_type', 'income')
+        $totalRevenue = FinancialTransaction::where('transaction_type', 'income')
             ->where('status', 'completed')
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->whereNotExists(function($query) {
@@ -2473,7 +2473,7 @@ class AccountingController extends Controller
                     ->whereIn('surgeries.status', ['Cancelled', 'cancelled']);
             })
             ->sum('amount');
-        $totalExpenses = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+        $totalExpenses = FinancialTransaction::where('transaction_type', 'expense')
             ->where('status', 'completed')
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->sum('amount');
@@ -2910,28 +2910,9 @@ class AccountingController extends Controller
         // NOTE: Emergency Billing discounts are already included via AccountingTransactionLine
         // (posted through SalesDiscountAccountingService), so we don't add them directly here to avoid double-counting.
 
-        // Include Transplant Appointment discounts (contra-revenue) even if not posted to Sales Discount account
-        if (\Schema::hasTable('transplant_appointments')) {
-            $txAppointmentDiscounts = \App\Models\TransplantAppointment::whereBetween('appointment_date', [$startDateTime, $endDateTime])
-                ->where(function($q) {
-                    $q->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
-                      ->orWhere(function($subQ) {
-                          $subQ->where('status', \App\Models\TransplantAppointment::STATUS_CANCELLED)
-                               ->where('payment_status', 'Paid');
-                      });
-                })
-                ->where('payment_status', '!=', 'Free')
-                ->sum('discount');
-            $salesDiscountTotal += floatval($txAppointmentDiscounts);
-        }
-
-        // Include Transplant Services discounts (contra-revenue) if present
-        if (\Schema::hasTable('transplant_service_records')) {
-            $txServiceDiscounts = \App\Models\TransplantServiceRecord::whereBetween('created_at', [$startDateTime, $endDateTime])
-                ->whereNotIn('payment_status', ['Cancelled'])
-                ->sum('discount');
-            $salesDiscountTotal += floatval($txServiceDiscounts);
-        }
+        // NOTE: Transplant Appointment and Transplant Service discounts are now posted through
+        // SalesDiscountAccountingService into the Sales Discount account, so we do NOT add their
+        // raw model discount values here (that would double-count against accounting lines).
 
         // NOTE: Lab Request and Radiology Request discounts are already included via AccountingTransactionLine
         // (posted through SalesDiscountAccountingService), so we don't add them directly here to avoid double-counting.
@@ -3051,7 +3032,7 @@ class AccountingController extends Controller
             $journalEntryRevenue = floatval($journalEntryLines->sum('credit')) - floatval($journalEntryLines->sum('debit'));
             
             // Also check FinancialTransaction records for backward compatibility
-            $periodTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $account->id)
+            $periodTransactions = FinancialTransaction::where('financial_account_id', $account->id)
                 ->whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('status', 'completed')
                 ->get();
@@ -3362,7 +3343,7 @@ class AccountingController extends Controller
         
         // CASH COLLECTED (Cash Basis - for comparison)
         // This is what was actually received in cash during the period
-        $cashCollected = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+        $cashCollected = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->whereIn('transaction_type', ['income', 'transfer_in'])
             ->where('status', 'completed')
             ->whereNotExists(function($query) {
@@ -3434,7 +3415,7 @@ class AccountingController extends Controller
         // In double-entry accounting, an expense creates TWO transactions:
         // 1. Debit to Expense Account (Chart of Accounts) - this is what we want to count
         // 2. Credit to Cash/Bank Account - this should NOT be counted as an expense
-        $expenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+        $expenseTransactions = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->where('transaction_type', 'expense')
             ->where('status', 'completed')
             ->where('source_type', '!=', \App\Models\JournalEntry::class) // Exclude journal entries - count them separately
@@ -3796,7 +3777,7 @@ class AccountingController extends Controller
         if (\Schema::hasTable('accounting_ledger')) {
             // Check if there are any FinancialTransactions that haven't been posted to ledger
             // Compare transactions in the period with ledger entries
-            $transactionsInPeriod = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            $transactionsInPeriod = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('status', 'completed')
                 ->count();
             
@@ -3804,7 +3785,7 @@ class AccountingController extends Controller
                 ->count();
             
             // Also check for entries before the period that might affect the period
-            $transactionsBeforePeriod = \App\Models\FinancialTransaction::where('transaction_date', '<', $startDateTime)
+            $transactionsBeforePeriod = FinancialTransaction::where('transaction_date', '<', $startDateTime)
                 ->where('status', 'completed')
                 ->count();
             
@@ -4091,7 +4072,7 @@ class AccountingController extends Controller
                         ->map(function($entry) {
                             $amount = floatval($entry->amount ?? 0);
                             return [
-                                'date' => $entry->entry_date ? \Carbon\Carbon::parse($entry->entry_date)->format('Y-m-d') : now()->format('Y-m-d'),
+                                'date' => $entry->entry_date ? Carbon::parse($entry->entry_date)->format('Y-m-d') : now()->format('Y-m-d'),
                                 'description' => $entry->description ?? 'Sales Discount',
                                 'reference' => $entry->reference_id ? ('LEDGER-' . $entry->reference_id) : 'LEDGER-' . ($entry->id ?? 'N/A'),
                                 'debit' => $entry->entry_type === 'Debit' ? $amount : 0,
@@ -4874,7 +4855,7 @@ class AccountingController extends Controller
                 try {
                     // Get all expense transactions
                     // EXCLUDE journal entry transactions - we'll count those separately by checking actual account types
-                    $allExpenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                    $allExpenseTransactions = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                         ->where('transaction_type', 'expense')
                         ->where('status', 'completed')
                         ->where('source_type', '!=', \App\Models\JournalEntry::class) // Exclude journal entries - count them separately
@@ -5042,7 +5023,7 @@ class AccountingController extends Controller
 
                     $mappedTransactions = [];
 
-                    $expenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                    $expenseTransactions = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                         ->where('transaction_type', 'expense')
                         ->where('status', 'completed')
                         ->where('source_type', '!=', \App\Models\JournalEntry::class)
@@ -5131,7 +5112,7 @@ class AccountingController extends Controller
                 // 1. Debit to Expense Account (Chart of Accounts) - this is what we want to show
                 // 2. Credit to Cash/Bank Account - this should NOT be shown in expense details
                 try {
-                    $transactionsQuery = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+                    $transactionsQuery = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                         ->where('transaction_type', 'expense')
                         ->where('status', 'completed')
                         ->where('source_type', 'App\\Models\\Expense')
@@ -5689,7 +5670,7 @@ class AccountingController extends Controller
                 
                 // Get the date - handle both Carbon and string dates
                 $date = $debt['date'] ?? now();
-                if ($date instanceof \Carbon\Carbon) {
+                if ($date instanceof Carbon) {
                     $dateStr = $date->format('Y-m-d');
                 } else {
                     $dateStr = is_string($date) ? $date : now()->format('Y-m-d');
@@ -6061,7 +6042,7 @@ class AccountingController extends Controller
 
                     $journalEntry = $journalEntryCache[$transaction->source_id];
                     if ($journalEntry) {
-                        $matchedItem = $journalEntry->items
+                        $matchedItem = collect($journalEntry->items)
                             ->first(function($item) use ($line, $debit, $credit) {
                                 $sameAccount = $item->financial_account_id == $line->account_id;
                                 $sameDebit = abs(floatval($item->debit ?? 0) - $debit) < 0.01;
@@ -6853,7 +6834,7 @@ class AccountingController extends Controller
 
         // Include non-ledger financial transactions (legacy/modules)
         // EXCLUDE transactions that are already represented in AccountingTransactionLine or AccountingLedger
-        $legacyTransactions = \App\Models\FinancialTransaction::where('financial_account_id', $accountId)
+        $legacyTransactions = FinancialTransaction::where('financial_account_id', $accountId)
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->where('status', 'completed')
             ->where(function($query) {
@@ -7563,7 +7544,7 @@ class AccountingController extends Controller
             // Retained Earnings = Revenue - Expenses - Cost of Sales - Depreciation
             if ($period === 'current') {
                 // Current year transactions
-                $revenueTransactions = \App\Models\FinancialTransaction::where('transaction_type', 'income')
+                $revenueTransactions = FinancialTransaction::where('transaction_type', 'income')
                     ->where('status', 'completed')
                     ->whereBetween('transaction_date', [$currentYearStart, $asOfDateTime])
                     ->whereNotExists(function($query) {
@@ -7589,7 +7570,7 @@ class AccountingController extends Controller
                     })
                     ->get();
                 
-                $expenseTransactions = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+                $expenseTransactions = FinancialTransaction::where('transaction_type', 'expense')
                     ->where('status', 'completed')
                     ->whereBetween('transaction_date', [$currentYearStart, $asOfDateTime])
                     ->get();
@@ -7625,12 +7606,12 @@ class AccountingController extends Controller
                 $previousYearStart = Carbon::create($currentYear - 1, 1, 1)->startOfDay();
                 $previousYearEnd = $currentYearStart->copy()->subSecond();
                 
-                $revenueTransactions = \App\Models\FinancialTransaction::where('transaction_type', 'income')
+                $revenueTransactions = FinancialTransaction::where('transaction_type', 'income')
                     ->where('status', 'completed')
                     ->whereBetween('transaction_date', [$previousYearStart, $previousYearEnd])
                     ->get();
                 
-                $expenseTransactions = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+                $expenseTransactions = FinancialTransaction::where('transaction_type', 'expense')
                     ->where('status', 'completed')
                     ->whereBetween('transaction_date', [$previousYearStart, $previousYearEnd])
                     ->get();
@@ -7721,7 +7702,7 @@ class AccountingController extends Controller
         
         // Calculate Operating Activities
         $operatingActivities = [
-            'advance_payments_received' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'advance_payments_received' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'income')
                 ->where(function($q) {
                     $q->where('description', 'LIKE', '%advance%')
@@ -7729,7 +7710,7 @@ class AccountingController extends Controller
                       ->orWhere('description', 'LIKE', '%deposit%');
                 })
                 ->sum('amount'),
-            'cash_received_from_operations' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_received_from_operations' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'income')
                 ->where(function($q) {
                     $q->where('description', 'NOT LIKE', '%advance%')
@@ -7737,7 +7718,7 @@ class AccountingController extends Controller
                       ->where('description', 'NOT LIKE', '%deposit%');
                 })
                 ->sum('amount'),
-            'advance_payments_to_suppliers' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'advance_payments_to_suppliers' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'expense')
                 ->where('source_type', 'App\\Models\\SupplierPayment')
                 ->where(function($q) {
@@ -7745,7 +7726,7 @@ class AccountingController extends Controller
                       ->orWhere('description', 'LIKE', '%prepayment%');
                 })
                 ->sum('amount'),
-            'cash_paid_for_operations' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_paid_for_operations' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'expense')
                 ->where(function($q) {
                     $q->where('description', 'NOT LIKE', '%advance%')
@@ -7756,11 +7737,11 @@ class AccountingController extends Controller
         
         // Calculate Investing Activities
         $investingActivities = [
-            'cash_in' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_in' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'income')
                 ->where('source_type', 'App\\Models\\Asset')
                 ->sum('amount'),
-            'cash_out' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_out' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'expense')
                 ->where('source_type', 'App\\Models\\Asset')
                 ->sum('amount'),
@@ -7768,7 +7749,7 @@ class AccountingController extends Controller
         
         // Calculate Financing Activities
         $financingActivities = [
-            'cash_in' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_in' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'income')
                 ->where(function($q) {
                     $q->where('description', 'LIKE', '%loan%')
@@ -7776,7 +7757,7 @@ class AccountingController extends Controller
                       ->orWhere('description', 'LIKE', '%financing%');
                 })
                 ->sum('amount'),
-            'cash_out' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_out' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'expense')
                 ->where(function($q) {
                     $q->where('description', 'LIKE', '%loan repayment%')
@@ -7788,10 +7769,10 @@ class AccountingController extends Controller
         
         // Calculate Unclassified Activities
         $unclassifiedActivities = [
-            'cash_in' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_in' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'transfer_in')
                 ->sum('amount'),
-            'cash_out' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_out' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'transfer_out')
                 ->sum('amount'),
         ];
@@ -7859,7 +7840,7 @@ class AccountingController extends Controller
         
         // Calculate Operating Activities
         $operatingActivities = [
-            'advance_payments_received' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'advance_payments_received' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'income')
                 ->where(function($q) {
                     $q->where('description', 'LIKE', '%advance%')
@@ -7867,7 +7848,7 @@ class AccountingController extends Controller
                       ->orWhere('description', 'LIKE', '%deposit%');
                 })
                 ->sum('amount'),
-            'cash_received_from_operations' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_received_from_operations' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'income')
                 ->where(function($q) {
                     $q->where('description', 'NOT LIKE', '%advance%')
@@ -7875,7 +7856,7 @@ class AccountingController extends Controller
                       ->where('description', 'NOT LIKE', '%deposit%');
                 })
                 ->sum('amount'),
-            'advance_payments_to_suppliers' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'advance_payments_to_suppliers' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'expense')
                 ->where('source_type', 'App\\Models\\SupplierPayment')
                 ->where(function($q) {
@@ -7883,7 +7864,7 @@ class AccountingController extends Controller
                       ->orWhere('description', 'LIKE', '%prepayment%');
                 })
                 ->sum('amount'),
-            'cash_paid_for_operations' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_paid_for_operations' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'expense')
                 ->where(function($q) {
                     $q->where('description', 'NOT LIKE', '%advance%')
@@ -7894,11 +7875,11 @@ class AccountingController extends Controller
         
         // Calculate Investing Activities
         $investingActivities = [
-            'cash_in' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_in' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'income')
                 ->where('source_type', 'App\\Models\\Asset')
                 ->sum('amount'),
-            'cash_out' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_out' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'expense')
                 ->where('source_type', 'App\\Models\\Asset')
                 ->sum('amount'),
@@ -7906,7 +7887,7 @@ class AccountingController extends Controller
         
         // Calculate Financing Activities
         $financingActivities = [
-            'cash_in' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_in' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'income')
                 ->where(function($q) {
                     $q->where('description', 'LIKE', '%loan%')
@@ -7914,7 +7895,7 @@ class AccountingController extends Controller
                       ->orWhere('description', 'LIKE', '%financing%');
                 })
                 ->sum('amount'),
-            'cash_out' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_out' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'expense')
                 ->where(function($q) {
                     $q->where('description', 'LIKE', '%loan repayment%')
@@ -7926,10 +7907,10 @@ class AccountingController extends Controller
         
         // Calculate Unclassified Activities
         $unclassifiedActivities = [
-            'cash_in' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_in' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'transfer_in')
                 ->sum('amount'),
-            'cash_out' => \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+            'cash_out' => FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
                 ->where('transaction_type', 'transfer_out')
                 ->sum('amount'),
         ];
@@ -8002,12 +7983,12 @@ class AccountingController extends Controller
         $previousStartDate = $previousEndDate->copy()->subDays($daysDiff);
         
         // Current period data
-        $currentRevenue = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+        $currentRevenue = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->whereIn('transaction_type', ['income', 'transfer_in'])
             ->where('status', 'completed')
             ->sum('amount');
         
-        $currentExpenses = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+        $currentExpenses = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->whereIn('transaction_type', ['expense', 'transfer_out'])
             ->where('status', 'completed')
             ->sum('amount');
@@ -8015,12 +7996,12 @@ class AccountingController extends Controller
         $currentNetIncome = $currentRevenue - $currentExpenses;
         
         // Previous period data
-        $previousRevenue = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$previousStartDate, $previousEndDate])
+        $previousRevenue = FinancialTransaction::whereBetween('transaction_date', [$previousStartDate, $previousEndDate])
             ->whereIn('transaction_type', ['income', 'transfer_in'])
             ->where('status', 'completed')
             ->sum('amount');
         
-        $previousExpenses = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$previousStartDate, $previousEndDate])
+        $previousExpenses = FinancialTransaction::whereBetween('transaction_date', [$previousStartDate, $previousEndDate])
             ->whereIn('transaction_type', ['expense', 'transfer_out'])
             ->where('status', 'completed')
             ->sum('amount');
@@ -8079,7 +8060,7 @@ class AccountingController extends Controller
         $endDateTime = Carbon::parse($endDate)->endOfDay();
         
         // Get all financial transactions as journals
-        $journalsQuery = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+        $journalsQuery = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->where('status', 'completed')
             ->with(['account', 'source', 'creator']);
         
@@ -8228,12 +8209,12 @@ class AccountingController extends Controller
         $endDateTime = Carbon::parse($endDate)->endOfDay();
         
         // Get actual revenue and expenses
-        $actualRevenue = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+        $actualRevenue = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->whereIn('transaction_type', ['income', 'transfer_in'])
             ->where('status', 'completed')
             ->sum('amount');
         
-        $actualExpenses = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
+        $actualExpenses = FinancialTransaction::whereBetween('transaction_date', [$startDateTime, $endDateTime])
             ->whereIn('transaction_type', ['expense', 'transfer_out'])
             ->where('status', 'completed')
             ->sum('amount');
@@ -8362,7 +8343,7 @@ class AccountingController extends Controller
         $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
         
         // Get all financial transactions up to the balance sheet date
-        $journalsQuery = \App\Models\FinancialTransaction::where('transaction_date', '<=', $asOfDateTime)
+        $journalsQuery = FinancialTransaction::where('transaction_date', '<=', $asOfDateTime)
             ->where('status', 'completed')
             ->with(['account', 'source', 'creator']);
         
@@ -8535,11 +8516,11 @@ class AccountingController extends Controller
         $totalCurrentLiabilities = $accountsPayable;
         $totalLiabilities = $totalCurrentLiabilities;
         
-        $totalRevenue = \App\Models\FinancialTransaction::where('transaction_type', 'income')
+        $totalRevenue = FinancialTransaction::where('transaction_type', 'income')
             ->where('status', 'completed')
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->sum('amount');
-        $totalExpenses = \App\Models\FinancialTransaction::where('transaction_type', 'expense')
+        $totalExpenses = FinancialTransaction::where('transaction_type', 'expense')
             ->where('status', 'completed')
             ->whereDate('transaction_date', '<=', $asOfDateTime)
             ->sum('amount');

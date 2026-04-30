@@ -146,7 +146,7 @@ class EmergencyBillingController extends Controller
             // Revenue recognition (gross) and Sales Discount (contra-revenue)
             $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
             $salesDiscountService->recordRevenueRecognitionIfMissing(
-                sourceType: \App\Models\EmergencyBilling::class,
+                sourceType: EmergencyBilling::class,
                 sourceId: $billing->id,
                 grossAmount: $subtotal,
                 discountAmount: $discount,
@@ -155,7 +155,7 @@ class EmergencyBillingController extends Controller
             );
 
             $salesDiscountService->applyDiscountAdjustmentIfNeeded(
-                sourceType: \App\Models\EmergencyBilling::class,
+                sourceType: EmergencyBilling::class,
                 sourceId: $billing->id,
                 discountAmount: $discount,
                 transactionDate: $billing->created_at ?? now(),
@@ -167,7 +167,7 @@ class EmergencyBillingController extends Controller
                 $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
                 $salesDiscountService->recordPaymentReceipt(
                     cashAccount: $account,
-                    sourceType: \App\Models\EmergencyBilling::class,
+                    sourceType: EmergencyBilling::class,
                     sourceId: $billing->id,
                     amount: $amountPaid,
                     transactionDate: $validated['payment_date'] ? \Carbon\Carbon::parse($validated['payment_date']) : now(),
@@ -297,7 +297,7 @@ class EmergencyBillingController extends Controller
             $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
             $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
             $salesDiscountService->recordRevenueRecognitionIfMissing(
-                sourceType: \App\Models\EmergencyBilling::class,
+                sourceType: EmergencyBilling::class,
                 sourceId: $emergencyBilling->id,
                 grossAmount: $subtotal,
                 discountAmount: $newDiscount,
@@ -306,7 +306,7 @@ class EmergencyBillingController extends Controller
             );
 
             $salesDiscountService->applyDiscountAdjustmentIfNeeded(
-                sourceType: \App\Models\EmergencyBilling::class,
+                sourceType: EmergencyBilling::class,
                 sourceId: $emergencyBilling->id,
                 discountAmount: $newDiscount,
                 transactionDate: $emergencyBilling->created_at ?? now(),
@@ -316,7 +316,7 @@ class EmergencyBillingController extends Controller
             // Record payment receipt (Cash/AR)
             $salesDiscountService->recordPaymentReceipt(
                 cashAccount: $account,
-                sourceType: \App\Models\EmergencyBilling::class,
+                sourceType: EmergencyBilling::class,
                 sourceId: $emergencyBilling->id,
                 amount: $amountToCollect,
                 transactionDate: now(),
@@ -415,14 +415,16 @@ class EmergencyBillingController extends Controller
                     $emergencyBilling,
                     $newAmountPaid,
                     $validated['notes'] ?? null,
-                    $validated['financial_account_id']
+                    $validated['financial_account_id'],
+                    $discount,
+                    $subtotal
                 );
             } elseif ($newAmountPaid > 0 && !empty($validated['financial_account_id'])) {
                 // No existing transaction, create revenue recognition and receipt
                 $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
                 $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
                 $salesDiscountService->recordRevenueRecognitionIfMissing(
-                    sourceType: \App\Models\EmergencyBilling::class,
+                    sourceType: EmergencyBilling::class,
                     sourceId: $emergencyBilling->id,
                     grossAmount: $subtotal,
                     discountAmount: $discount,
@@ -431,7 +433,7 @@ class EmergencyBillingController extends Controller
                 );
 
                 $salesDiscountService->applyDiscountAdjustmentIfNeeded(
-                    sourceType: \App\Models\EmergencyBilling::class,
+                    sourceType: EmergencyBilling::class,
                     sourceId: $emergencyBilling->id,
                     discountAmount: $discount,
                     transactionDate: $emergencyBilling->created_at ?? now(),
@@ -440,7 +442,7 @@ class EmergencyBillingController extends Controller
 
                 $salesDiscountService->recordPaymentReceipt(
                     cashAccount: $account,
-                    sourceType: \App\Models\EmergencyBilling::class,
+                    sourceType: EmergencyBilling::class,
                     sourceId: $emergencyBilling->id,
                     amount: $newAmountPaid,
                     transactionDate: now(),

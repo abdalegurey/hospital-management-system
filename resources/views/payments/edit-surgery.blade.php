@@ -47,8 +47,16 @@
                         <span class="font-bold text-lg text-yellow-800">${{ number_format($surgery->amount_paid ?? 0, 2) }}</span>
                     </div>
                     <div>
-                        <span class="text-yellow-700">Total Amount:</span>
-                        <span class="font-bold text-lg text-yellow-800">${{ number_format($totalAmount, 2) }}</span>
+                        <span class="text-yellow-700">Gross Amount:</span>
+                        <span class="font-bold text-lg text-yellow-800">${{ number_format($grossAmount ?? ($surgery->surgery_cost ?? $surgery->price ?? $totalAmount), 2) }}</span>
+                    </div>
+                    <div>
+                        <span class="text-yellow-700">Discount:</span>
+                        <span class="font-bold text-lg text-orange-600">-${{ number_format($currentDiscount ?? 0, 2) }}</span>
+                    </div>
+                    <div>
+                        <span class="text-yellow-700">Amount After Discount:</span>
+                        <span class="font-bold text-lg text-blue-600">${{ number_format($totalAmount, 2) }}</span>
                     </div>
                     <div>
                         <span class="text-yellow-700">Status:</span>
@@ -75,9 +83,26 @@
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                            required>
                     <p class="text-xs text-gray-500 mt-1">
-                        Maximum: ${{ number_format($totalAmount, 2) }} (Total Amount)
+                        Maximum: ${{ number_format($totalAmount, 2) }} (Amount After Discount)
                     </p>
                     @error('amount_paid')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="discount" class="block text-sm font-medium text-gray-700 mb-2">
+                        Discount
+                    </label>
+                    <input type="number"
+                           step="0.01"
+                           min="0"
+                           max="{{ $grossAmount ?? ($surgery->surgery_cost ?? $surgery->price ?? $totalAmount) }}"
+                           id="discount"
+                           name="discount"
+                           value="{{ old('discount', $currentDiscount ?? 0) }}"
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    @error('discount')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
                 </div>
@@ -139,6 +164,10 @@
                             <span id="preview-balance" class="font-bold text-lg text-blue-800 ml-2">$0.00</span>
                         </div>
                         <div>
+                            <span class="text-blue-700">Discount:</span>
+                            <span id="preview-discount" class="font-bold text-lg text-orange-600 ml-2">$0.00</span>
+                        </div>
+                        <div>
                             <span class="text-blue-700">New Status:</span>
                             <span id="preview-status" class="font-medium text-blue-800 ml-2">Pending</span>
                         </div>
@@ -163,22 +192,32 @@
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const amountInput = document.getElementById('amount_paid');
+    const discountInput = document.getElementById('discount');
     const previewAmount = document.getElementById('preview-amount');
     const previewBalance = document.getElementById('preview-balance');
+    const previewDiscount = document.getElementById('preview-discount');
     const previewStatus = document.getElementById('preview-status');
-    const totalAmount = {{ $totalAmount }};
+    const grossAmount = {{ (float) ($grossAmount ?? ($surgery->surgery_cost ?? $surgery->price ?? $totalAmount)) }};
 
     function updatePreview() {
         const amountPaid = parseFloat(amountInput.value) || 0;
-        const balance = Math.max(0, totalAmount - amountPaid);
+        const discount = parseFloat(discountInput.value) || 0;
+        const amountAfterDiscount = Math.max(0, grossAmount - discount);
+        const validAmountPaid = Math.max(0, Math.min(amountPaid, amountAfterDiscount));
+        const balance = Math.max(0, amountAfterDiscount - validAmountPaid);
+
+        if (validAmountPaid !== amountPaid) {
+            amountInput.value = validAmountPaid.toFixed(2);
+        }
         
-        previewAmount.textContent = '$' + amountPaid.toFixed(2);
+        previewAmount.textContent = '$' + validAmountPaid.toFixed(2);
         previewBalance.textContent = '$' + balance.toFixed(2);
+        previewDiscount.textContent = '$' + discount.toFixed(2);
         
-        if (amountPaid >= totalAmount) {
+        if (validAmountPaid >= amountAfterDiscount && amountAfterDiscount > 0) {
             previewStatus.textContent = 'Paid';
             previewStatus.className = 'font-medium text-green-600 ml-2';
-        } else if (amountPaid > 0) {
+        } else if (validAmountPaid > 0) {
             previewStatus.textContent = 'Partially Paid';
             previewStatus.className = 'font-medium text-yellow-600 ml-2';
         } else {
@@ -188,6 +227,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     amountInput.addEventListener('input', updatePreview);
+    discountInput.addEventListener('input', updatePreview);
     updatePreview();
 });
 </script>

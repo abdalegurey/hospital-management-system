@@ -50,18 +50,6 @@
                     <label for="doctor_id" class="block text-sm font-medium text-gray-700 mb-1">Doctor <span class="text-red-500">*</span></label>
                     <select name="doctor_id" id="doctor_id" class="w-full px-3 py-2 border border-gray-300 rounded-md" required>
                         <option value="">Select Doctor</option>
-                        @if($appointment->doctor_id && $appointment->department_id)
-                            @php
-                                $selectedDept = $departments->firstWhere('id', $appointment->department_id);
-                            @endphp
-                            @if($selectedDept && $selectedDept->doctors)
-                                @foreach($selectedDept->doctors as $doctor)
-                                    <option value="{{ $doctor->id }}" {{ (old('doctor_id', $appointment->doctor_id) == $doctor->id) ? 'selected' : '' }}>
-                                        Dr. {{ $doctor->first_name }} {{ $doctor->last_name }} — ${{ number_format($doctor->consultation_fee ?? 0, 2) }}
-                                    </option>
-                                @endforeach
-                            @endif
-                        @endif
                     </select>
                     @error('doctor_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
@@ -164,8 +152,9 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    // Use the clean departmentsData structure from backend
     const departments = @json($departmentsData ?? $departments);
+    const departmentsList = Array.isArray(departments) ? departments : Object.values(departments || {});
+    const doctorsByDepartmentUrlTemplate = @json(route('appointments.department-doctors', ['department' => '__DEPARTMENT__']));
     const doctorSelect = document.getElementById('doctor_id');
     const departmentSelect = document.getElementById('department_id');
     const consultationFeeDisplay = document.getElementById('consultation_fee_display');
@@ -176,7 +165,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const financialAccountSection = document.getElementById('financial_account_section');
     const financialAccountSelect = document.getElementById('financial_account_id');
     const accountRequired = document.getElementById('account_required');
-    const selectedDoctorId = @json(old('doctor_id', $appointment->doctor_id));
+    let selectedDoctorId = @json(old('doctor_id', $appointment->doctor_id));
     const currentPaymentStatus = @json(old('payment_status', $appointment->payment_status ?? 'Paid'));
 
     function updateFeeDisplay(value, isFree = false) {
@@ -245,28 +234,55 @@ document.addEventListener('DOMContentLoaded', () => {
         handlePaymentStatusChange();
     }
 
-    function populateDoctors() {
+    async function populateDoctors(preferredDoctorId = null) {
         const departmentId = departmentSelect.value;
         doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
-        
-        // Use Number() comparison to handle string/number mismatch
-        const selectedDept = departments.find(dept => Number(dept.id) === Number(departmentId));
-        if (!selectedDept) {
-            console.log('Department not found. ID:', departmentId, 'Available departments:', departments.map(d => ({id: d.id, name: d.name})));
-            return;
-        }
-        if (!selectedDept.doctors || selectedDept.doctors.length === 0) {
-            console.log('No doctors found for department:', selectedDept.name);
+        doctorSelect.disabled = false;
+
+        if (!departmentId) {
+            doctorSelect.disabled = true;
             return;
         }
 
-        selectedDept.doctors.forEach(doctor => {
+        let departmentDoctors = [];
+
+        // Prefer preloaded data from controller to avoid AJAX/network/cache issues.
+        const selectedDept = departmentsList.find(dept => Number(dept.id) === Number(departmentId));
+        const preloadedDoctors = selectedDept?.doctors ?? [];
+        departmentDoctors = Array.isArray(preloadedDoctors) ? preloadedDoctors : Object.values(preloadedDoctors || {});
+
+        // Fallback to AJAX only when preloaded department doctors are empty.
+        if (!departmentDoctors.length) {
+            try {
+                const url = doctorsByDepartmentUrlTemplate.replace('__DEPARTMENT__', encodeURIComponent(departmentId));
+                const response = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                if (!response.ok) {
+                    throw new Error('Failed to load doctors. HTTP ' + response.status);
+                }
+                const payload = await response.json();
+                const rawDoctors = Array.isArray(payload) ? payload : (payload?.doctors ?? []);
+                departmentDoctors = Array.isArray(rawDoctors) ? rawDoctors : Object.values(rawDoctors || {});
+            } catch (error) {
+                console.error('Failed loading doctors from server:', error);
+            }
+        }
+
+        if (!departmentDoctors.length) {
+            doctorSelect.disabled = true;
+            return;
+        }
+
+        let hasSelectedDoctor = false;
+        const preferredId = preferredDoctorId !== null ? preferredDoctorId : selectedDoctorId;
+
+        departmentDoctors.forEach(doctor => {
             const option = document.createElement('option');
             option.value = doctor.id;
             option.textContent = 'Dr. ' + doctor.first_name + ' ' + doctor.last_name + ' — $' + parseFloat(doctor.consultation_fee ?? 0).toFixed(2);
             option.dataset.fee = doctor.consultation_fee ?? 0;
-            if (Number(doctor.id) === Number(selectedDoctorId)) {
+            if (preferredId !== null && Number(doctor.id) === Number(preferredId)) {
                 option.selected = true;
+                hasSelectedDoctor = true;
                 const paymentStatus = paymentStatusSelect ? paymentStatusSelect.value : currentPaymentStatus;
                 if (paymentStatus !== 'Free') {
                     updateFeeDisplay(option.dataset.fee, false);
@@ -274,6 +290,17 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             doctorSelect.appendChild(option);
         });
+
+        // If no preferred doctor exists in the selected department, auto-select the first doctor.
+        if (!hasSelectedDoctor && doctorSelect.options.length > 1) {
+            doctorSelect.selectedIndex = 1;
+            selectedDoctorId = doctorSelect.value;
+            const selectedOption = doctorSelect.options[doctorSelect.selectedIndex];
+            const paymentStatus = paymentStatusSelect ? paymentStatusSelect.value : currentPaymentStatus;
+            if (paymentStatus !== 'Free' && selectedOption) {
+                updateFeeDisplay(selectedOption.dataset.fee ?? 0, false);
+            }
+        }
         
         // Initialize payment status handler after doctors are loaded
         if (paymentStatusSelect) {
@@ -281,11 +308,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    departmentSelect.addEventListener('change', populateDoctors);
+    departmentSelect.addEventListener('change', () => {
+        // Reset sticky doctor selection so department change really updates doctor field.
+        selectedDoctorId = null;
+        populateDoctors(null);
+    });
     doctorSelect.addEventListener('change', event => {
+        selectedDoctorId = event.target.value || null;
         const paymentStatus = paymentStatusSelect ? paymentStatusSelect.value : 'Paid';
         if (paymentStatus !== 'Free') {
-            const fee = event.target.options[event.target.selectedIndex]?.dataset.fee ?? parseFloat(consultationFeeInput.value) || 0;
+            const fee = event.target.options[event.target.selectedIndex]?.dataset.fee ?? (parseFloat(consultationFeeInput.value) || 0);
             updateFeeDisplay(fee, false);
             if (paymentStatus === 'Paid') {
                 amountPaidInput.value = fee.toFixed(2);
@@ -310,13 +342,13 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Populate doctors immediately if we have a department
     if (departmentIdToUse) {
-        populateDoctors();
+        populateDoctors(selectedDoctorId);
     }
     
     // Also try after a short delay as fallback
     setTimeout(() => {
         if (departmentSelect.value && doctorSelect.options.length <= 1) {
-            populateDoctors();
+            populateDoctors(selectedDoctorId);
         }
     }, 100);
 });

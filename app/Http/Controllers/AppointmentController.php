@@ -189,8 +189,8 @@ class AppointmentController extends Controller
             // Get department ID as integer for consistent comparison
             $deptId = (int)$department->id;
             
-            // Explicitly query doctors for THIS department only using integer comparison
-            $doctors = Doctor::whereRaw('CAST(department_id AS UNSIGNED) = ?', [$deptId])
+            // Strict match by department to avoid false positives from dirty values (e.g. "2abc").
+            $doctors = Doctor::whereRaw('TRIM(CAST(department_id AS CHAR)) = ?', [(string) $deptId])
                 ->select('id', 'user_id', 'department_id', 'first_name', 'last_name', 'consultation_fee')
                 ->orderBy('first_name')
                 ->orderBy('last_name')
@@ -202,11 +202,11 @@ class AppointmentController extends Controller
                 return $doctorDeptId === $deptId;
             });
             
-            // Deduplicate by user_id - if same user has multiple records in same department, keep only one
+            // Deduplicate safely: if user_id is null, use doctor id as unique key
+            // so we do not collapse multiple doctors into one entry.
             $uniqueDoctors = $filteredDoctors
-                ->groupBy('user_id')
-                ->map(function($doctorGroup) {
-                    return $doctorGroup->first(); // Take first doctor for each user_id
+                ->unique(function ($doctor) {
+                    return $doctor->user_id ? ('user-' . $doctor->user_id) : ('doctor-' . $doctor->id);
                 })
                 ->values();
             
@@ -366,7 +366,7 @@ class AppointmentController extends Controller
             $grossAmount = (float) ($appointment->consultation_fee ?? 0);
             $discountAmount = (float) ($validated['discount'] ?? 0);
             $salesDiscountService->recordRevenueRecognitionIfMissing(
-                sourceType: \App\Models\Appointment::class,
+                sourceType: Appointment::class,
                 sourceId: $appointment->id,
                 grossAmount: $grossAmount,
                 discountAmount: $discountAmount,
@@ -379,7 +379,7 @@ class AppointmentController extends Controller
                 $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
                 $salesDiscountService->recordPaymentReceipt(
                     cashAccount: $account,
-                    sourceType: \App\Models\Appointment::class,
+                    sourceType: Appointment::class,
                     sourceId: $appointment->id,
                     amount: $validated['amount_paid'],
                     transactionDate: now(),
@@ -449,9 +449,9 @@ class AppointmentController extends Controller
         // Build a clean data structure for JavaScript
         // CRITICAL: Each department should ONLY have doctors where department_id exactly matches
         $departmentsData = $departments->map(function($department) {
-            // Explicitly query doctors for THIS department only with strict equality
-            // Use DB::raw to ensure exact integer comparison
-            $doctors = Doctor::whereRaw('department_id = ?', [(int)$department->id])
+            // Strict match by department to avoid false positives from dirty values (e.g. "2abc").
+            $deptId = (int) $department->id;
+            $doctors = Doctor::whereRaw('TRIM(CAST(department_id AS CHAR)) = ?', [(string) $deptId])
                 ->select('id', 'user_id', 'department_id', 'first_name', 'last_name', 'consultation_fee')
                 ->orderBy('first_name')
                 ->orderBy('last_name')
@@ -477,11 +477,11 @@ class AppointmentController extends Controller
                 return $matches;
             });
             
-            // Deduplicate by user_id - if same user has multiple records in same department, keep only one
+            // Deduplicate safely: if user_id is null, use doctor id as unique key
+            // so we do not collapse multiple doctors into one entry.
             $uniqueDoctors = $filteredDoctors
-                ->groupBy('user_id')
-                ->map(function($doctorGroup) {
-                    return $doctorGroup->first(); // Take first doctor for each user_id
+                ->unique(function ($doctor) {
+                    return $doctor->user_id ? ('user-' . $doctor->user_id) : ('doctor-' . $doctor->id);
                 })
                 ->values();
             
@@ -512,6 +512,50 @@ class AppointmentController extends Controller
         });
 
         return view('appointments.edit', compact('appointment', 'patients', 'departments', 'departmentsData', 'accounts'));
+    }
+
+    /**
+     * Return doctors for a specific department (AJAX).
+     */
+    public function getDoctorsByDepartment($departmentId)
+    {
+        $department = Department::find($departmentId);
+        if (!$department) {
+            return response()->json([
+                'department_id' => null,
+                'doctors' => [],
+            ]);
+        }
+
+        $deptId = (int) $department->id;
+
+        // Use the same strict/normalized matching used in create/edit form builders.
+        // Some rows may contain dirty department_id values (e.g. extra spaces/string casting),
+        // so a plain where('department_id', $deptId) can miss valid doctors.
+        $doctors = Doctor::whereRaw('TRIM(CAST(department_id AS CHAR)) = ?', [(string) $deptId])
+            ->select('id', 'user_id', 'department_id', 'first_name', 'last_name', 'consultation_fee')
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get()
+            ->unique(function ($doctor) {
+                return $doctor->user_id ? ('user-' . $doctor->user_id) : ('doctor-' . $doctor->id);
+            })
+            ->values()
+            ->map(function ($doctor) use ($deptId) {
+                return [
+                    'id' => (int) $doctor->id,
+                    'user_id' => $doctor->user_id,
+                    'department_id' => $deptId,
+                    'first_name' => $doctor->first_name,
+                    'last_name' => $doctor->last_name,
+                    'consultation_fee' => (float) $doctor->consultation_fee,
+                ];
+            });
+
+        return response()->json([
+            'department_id' => $deptId,
+            'doctors' => $doctors,
+        ]);
     }
 
     /**
@@ -548,6 +592,11 @@ class AppointmentController extends Controller
         $validated['is_emergency'] = $request->has('is_emergency') ? (bool)$request->input('is_emergency') : false;
 
         $doctor = Doctor::findOrFail($validated['doctor_id']);
+        if ((int) $doctor->department_id !== (int) $validated['department_id']) {
+            return back()
+                ->withInput()
+                ->withErrors(['doctor_id' => 'Selected doctor does not belong to the selected department.']);
+        }
         $paymentStatus = $validated['payment_status'];
         $doctorFee = $doctor->consultation_fee ?? 0;
         
@@ -748,7 +797,7 @@ class AppointmentController extends Controller
         
         // Update consultation_fee to actual doctor fee when payment is processed
         if ($actualDoctorFee > 0 && ($appointment->consultation_fee == 0 || $appointment->payment_status === 'Unpaid')) {
-            $appointment->consultation_fee = $actualDoctorFee;
+            $appointment->setAttribute('consultation_fee', $actualDoctorFee);
         }
         
         // Validate discount doesn't exceed doctor fee
@@ -768,18 +817,18 @@ class AppointmentController extends Controller
         // Update payment status (considering discount)
         if ($newTotalPaid >= $balanceAfterDiscount) {
             $appointment->payment_status = 'Paid';
-            $appointment->amount_paid = $balanceAfterDiscount;
+            $appointment->setAttribute('amount_paid', $balanceAfterDiscount);
         } elseif ($newTotalPaid > 0) {
             $appointment->payment_status = 'Partial';
-            $appointment->amount_paid = $newTotalPaid;
+            $appointment->setAttribute('amount_paid', $newTotalPaid);
         } else {
             $appointment->payment_status = 'Unpaid';
-            $appointment->amount_paid = 0;
+            $appointment->setAttribute('amount_paid', 0);
             // ACCRUAL BASIS: Keep consultation_fee as doctor's fee (revenue earned)
             // Don't set consultation_fee to 0 - revenue is recognized when service is provided
             // The difference (consultation_fee - amount_paid) = Accounts Receivable
             if ($appointment->consultation_fee == 0) {
-                $appointment->consultation_fee = $actualDoctorFee;
+                $appointment->setAttribute('consultation_fee', $actualDoctorFee);
             }
         }
 
@@ -792,7 +841,7 @@ class AppointmentController extends Controller
             $appointment->payment_received_by = $user->id;
             $appointment->financial_account_id = $account->id;
             $appointment->payment_method = $validated['payment_method'];
-            $appointment->discount = $discount;
+            $appointment->setAttribute('discount', $discount);
             $appointment->save();
 
             // Record revenue recognition and payment receipt (Sales Discount as contra-revenue)
@@ -870,8 +919,8 @@ class AppointmentController extends Controller
 
         // Update consultation_fee and amount_paid based on payment status
         if ($paymentStatus === 'Free') {
-            $appointment->consultation_fee = 0;
-            $appointment->amount_paid = 0;
+            $appointment->setAttribute('consultation_fee', 0);
+            $appointment->setAttribute('amount_paid', 0);
             $appointment->is_free = true;
         } elseif ($paymentStatus === 'Unpaid') {
             // ACCRUAL BASIS: Revenue is recognized when service is provided, not when payment is received
@@ -879,21 +928,21 @@ class AppointmentController extends Controller
             // amount_paid = 0 (no payment received yet)
             // The difference (consultation_fee - amount_paid) = Accounts Receivable
             $doctorFee = $appointment->doctor->consultation_fee ?? 0;
-            $appointment->consultation_fee = $doctorFee;
-            $appointment->amount_paid = 0;
+            $appointment->setAttribute('consultation_fee', (float) $doctorFee);
+            $appointment->setAttribute('amount_paid', 0);
             $appointment->is_free = false;
         } elseif ($paymentStatus === 'Partial') {
             // For partial, consultation_fee should be the doctor's fee
-            $appointment->consultation_fee = $doctorFee;
+            $appointment->setAttribute('consultation_fee', (float) $doctorFee);
             // Keep existing amount_paid if it exists, otherwise set to half
             if (($appointment->amount_paid ?? 0) == 0) {
-                $appointment->amount_paid = $doctorFee / 2;
+                $appointment->setAttribute('amount_paid', ((float) $doctorFee) / 2);
             }
             $appointment->is_free = false;
         } else { // Paid
             // For paid, consultation_fee should be the doctor's fee
-            $appointment->consultation_fee = $doctorFee;
-            $appointment->amount_paid = $doctorFee;
+            $appointment->setAttribute('consultation_fee', (float) $doctorFee);
+            $appointment->setAttribute('amount_paid', (float) $doctorFee);
             $appointment->payment_date = now();
             $appointment->payment_received_by = $user->id;
             $appointment->is_free = false;
@@ -953,10 +1002,12 @@ class AppointmentController extends Controller
 
         $followUpService = app(FollowUpService::class);
         
-        $followUpService->setFollowUp(
-            $appointment,
-            $validated['follow_up_days'],
-            $validated['follow_up_instructions']
+        $followUpService->createFollowUp(
+            action: $appointment,
+            patientId: (int) $appointment->patient_id,
+            doctorId: (int) $appointment->doctor_id,
+            followUpDays: (int) $validated['follow_up_days'],
+            instructions: $validated['follow_up_instructions'] ?? null
         );
 
         return back()->with('success', '✅ Follow-up scheduled for ' . $validated['follow_up_days'] . ' days from now!');
@@ -1098,4 +1149,5 @@ class AppointmentController extends Controller
         
         return $pdf->stream($fileName);
     }
+
 }

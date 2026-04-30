@@ -418,34 +418,6 @@
                     @enderror
                 </div>
 
-                <!-- Purchase Price (Unit) - MUST BE VISIBLE -->
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">
-                        <i class="fas fa-dollar-sign mr-1"></i>Purchase Price (per unit) <span class="text-red-500">*</span>
-                    </label>
-                    <input type="number" name="purchase_price" id="purchase_price" value="{{ old('purchase_price') }}" required min="0.01" step="0.01"
-                           placeholder="0.00"
-                           class="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 @error('purchase_price') border-red-500 @enderror">
-                    @error('purchase_price')
-                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
-                    @enderror
-                    <p class="text-xs text-gray-500 mt-1">Enter the cost per unit purchased from supplier</p>
-                </div>
-
-                <!-- Quantity -->
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">
-                        <i class="fas fa-cubes mr-1"></i>Quantity <span class="text-red-500">*</span>
-                    </label>
-                    <input type="number" name="quantity" id="quantity" value="{{ old('quantity') }}" required min="1"
-                           placeholder="0"
-                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('quantity') border-red-500 @enderror">
-                    @error('quantity')
-                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
-                    @enderror
-                    <p class="text-xs text-gray-500 mt-1">Number of units purchased</p>
-                </div>
-
                 <!-- Cost Summary (Auto-calculated) -->
                 <div class="md:col-span-2">
                     <label class="block text-sm font-medium text-gray-700 mb-2">
@@ -456,7 +428,7 @@
                             <div>
                                 <p class="text-xs text-gray-600 mb-1">Gross Total</p>
                                 <p class="text-xl font-bold text-gray-700" id="gross_total_display">$0.00</p>
-                                <p class="text-xs text-gray-500">Price × Quantity</p>
+                                <p class="text-xs text-gray-500">Sum of product lines</p>
                             </div>
                             <div>
                                 <p class="text-xs text-gray-600 mb-1">Discount</p>
@@ -716,8 +688,6 @@
             'input[name="new_unit_price"]',
             'input[name="new_min_stock"]',
             'input[name="new_sku"]',
-            'input[name="purchase_price"]',
-            'input[name="quantity"]',
             'select[name="discount_type"]',
             'input[name="discount_value"]',
             'input[name="batch_number"]',
@@ -916,15 +886,10 @@
             return;
         }
 
-        const quantity = parseFloat(document.getElementById('quantity').value) || 0;
-        const price = parseFloat(document.getElementById('purchase_price').value) || 0;
-        const grossTotal = quantity * price;
-        
-        // Update gross total display
-        document.getElementById('gross_total_display').textContent = '$' + grossTotal.toFixed(2);
-        
-        // Calculate discount
-        updateDiscountCalculation();
+        // Single-item legacy mode has no price/qty fields on this screen.
+        document.getElementById('gross_total_display').textContent = '$0.00';
+        document.getElementById('discount_display').textContent = '$0.00';
+        document.getElementById('net_cost_display').textContent = '$0.00';
     }
     
     // Update discount calculation
@@ -935,9 +900,7 @@
             return;
         }
 
-        const quantity = parseFloat(document.getElementById('quantity').value) || 0;
-        const price = parseFloat(document.getElementById('purchase_price').value) || 0;
-        const grossTotal = quantity * price;
+        const grossTotal = 0;
         
         const discountTypeEl = document.getElementById('discount_type');
         const discountValueEl = document.getElementById('discount_value');
@@ -1014,8 +977,10 @@
         }
     });
     
-    document.getElementById('quantity').addEventListener('input', calculateTotal);
-    document.getElementById('purchase_price').addEventListener('input', calculateTotal);
+    const quantityEl = document.getElementById('quantity');
+    const purchasePriceEl = document.getElementById('purchase_price');
+    if (quantityEl) quantityEl.addEventListener('input', calculateTotal);
+    if (purchasePriceEl) purchasePriceEl.addEventListener('input', calculateTotal);
     const discountTypeEl = document.getElementById('discount_type');
     const discountValueEl = document.getElementById('discount_value');
     if (discountTypeEl) discountTypeEl.addEventListener('change', updateDiscountCalculation);
@@ -1229,21 +1194,7 @@
                         }
                     }
 
-                    const purchasePriceEl = document.getElementById('purchase_price');
-                    const purchasePrice = purchasePriceEl ? parseFloat(purchasePriceEl.value) : 0;
-                    if (!purchasePrice || purchasePrice <= 0 || isNaN(purchasePrice)) {
-                        isValid = false;
-                        errorMessages.push('⚠️ Please enter a valid purchase price (greater than 0).');
-                        if (purchasePriceEl) purchasePriceEl.focus();
-                    }
-
-                    const quantityEl = document.getElementById('quantity');
-                    const quantity = quantityEl ? parseInt(quantityEl.value, 10) : 0;
-                    if (!quantity || quantity <= 0 || isNaN(quantity)) {
-                        isValid = false;
-                        errorMessages.push('⚠️ Please enter a valid quantity (greater than 0).');
-                        if (quantityEl) quantityEl.focus();
-                    }
+                    // Single-mode purchase price and quantity fields are intentionally removed.
                 }
                 
                 console.log('Validation result:', isValid, 'Errors:', errorMessages);

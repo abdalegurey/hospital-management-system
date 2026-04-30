@@ -43,7 +43,7 @@ class AccountingService
             'amount' => $payment->amount,
             'balance_before' => max(0, $balanceBefore),
             'balance_after' => $invoice->amount_paid,
-            'description' => 'Payment of ' . number_format($payment->amount, 2) . ' received for Invoice ' . $invoice->invoice_number,
+            'description' => 'Payment of ' . number_format((float) ($payment->amount ?? 0), 2) . ' received for Invoice ' . $invoice->invoice_number,
             'notes' => 'Payment Method: ' . $payment->payment_method . ($payment->reference_number ? ' | Reference: ' . $payment->reference_number : ''),
             'created_by' => $payment->processed_by ?? auth()->id(),
             'transaction_date' => $payment->payment_date ?? now(),
@@ -432,8 +432,10 @@ class AccountingService
                 ->where('status', '!=', \App\Models\TransplantAppointment::STATUS_CANCELLED)
                 ->sum(\DB::raw('GREATEST(0, (COALESCE(consultation_fee, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
         }
-        $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - paid_amount)'));
-        $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
+        $outstandingBalance += \App\Models\LabRequest::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->sum(\DB::raw('GREATEST(0, (COALESCE(total_amount, 0) - COALESCE(discount, 0)) - COALESCE(paid_amount, 0))'));
+        $outstandingBalance += \App\Models\RadiologyRequest::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->sum(\DB::raw('GREATEST(0, (COALESCE(total_amount, 0) - COALESCE(discount, 0)) - COALESCE(amount_paid, 0))'));
         $outstandingBalance += \App\Models\Surgery::whereIn('payment_status', ['pending', 'partial'])->sum(\DB::raw('GREATEST(0, surgery_cost - amount_paid)'));
         $outstandingBalance += \App\Models\Admission::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
         $outstandingBalance += \App\Models\EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])->sum(\DB::raw('GREATEST(0, total_amount - amount_paid)'));
@@ -490,7 +492,9 @@ class AccountingService
                 $invoiceDetails->push([
                     'type' => 'Payable Invoice',
                     'invoice_number' => $invoice->invoice_number ?? 'PAY-' . $invoice->id,
-                    'invoice_date' => $invoice->invoice_date->format('Y-m-d'),
+                    'invoice_date' => $invoice->invoice_date
+                        ? Carbon::parse($invoice->invoice_date)->format('Y-m-d')
+                        : now()->format('Y-m-d'),
                     'customer' => $invoice->company_supplier_name ?? 'N/A',
                     'total_amount' => $invoice->total_amount ?? 0,
                     'amount_paid' => $invoice->amount_paid ?? 0,
