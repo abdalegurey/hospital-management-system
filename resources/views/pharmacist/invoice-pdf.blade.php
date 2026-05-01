@@ -236,26 +236,40 @@
             
             <!-- Payment Breakdown -->
             @php
-                $amountPaid = $invoice->amount_paid ?? 0;
-                $grandTotal = $invoice->grand_total;
-                $remainingBalance = $grandTotal - $amountPaid;
-                $paymentStatus = 'unpaid';
-                
-                if ($amountPaid >= $grandTotal) {
+                $grandTotalPdf = (float) ($invoice->grand_total ?? 0);
+                $amountPaidPdf = (float) ($invoice->amount_paid ?? 0);
+                $paymentsDiscountPdf = (float) ($invoice->payments?->sum('discount') ?? 0);
+                $amountDuePdf = max(0.0, $grandTotalPdf - $paymentsDiscountPdf);
+                $remainingBalancePdf = max(0.0, $amountDuePdf - $amountPaidPdf);
+
+                if ($remainingBalancePdf <= 0.01) {
                     $paymentStatus = 'paid';
-                } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
+                } elseif ($amountPaidPdf > 0.01) {
                     $paymentStatus = 'partial';
+                } else {
+                    $paymentStatus = 'unpaid';
                 }
             @endphp
+
+            @if($paymentsDiscountPdf > 0.0001)
+            <div class="totals-row" style="background-color: #e3f2fd;">
+                <span>Payments discount:</span>
+                <span style="color:#e65100;"><strong>- ${{ number_format($paymentsDiscountPdf, 2) }}</strong></span>
+            </div>
+            <div class="totals-row" style="background-color: #e3f2fd;">
+                <span>Amount due after discounts:</span>
+                <span><strong>${{ number_format($amountDuePdf, 2) }}</strong></span>
+            </div>
+            @endif
             
             <div class="totals-row" style="background-color: #e8f5e9; border-top: 2px solid #4caf50;">
                 <span>Amount Paid:</span>
-                <span style="color: #2e7d32;"><strong>${{ number_format($amountPaid, 2) }}</strong></span>
+                <span style="color: #2e7d32;"><strong>${{ number_format($amountPaidPdf, 2) }}</strong></span>
             </div>
             
-            <div class="totals-row" style="background-color: {{ $remainingBalance > 0 ? '#ffebee' : '#e8f5e9' }}; border-top: 2px solid {{ $remainingBalance > 0 ? '#f44336' : '#4caf50' }};">
+            <div class="totals-row" style="background-color: {{ $remainingBalancePdf > 0 ? '#ffebee' : '#e8f5e9' }}; border-top: 2px solid {{ $remainingBalancePdf > 0 ? '#f44336' : '#4caf50' }};">
                 <span>Remaining Balance:</span>
-                <span style="color: {{ $remainingBalance > 0 ? '#c62828' : '#2e7d32' }};"><strong>${{ number_format(max(0, $remainingBalance), 2) }}</strong></span>
+                <span style="color: {{ $remainingBalancePdf > 0 ? '#c62828' : '#2e7d32' }};"><strong>${{ number_format(max(0, $remainingBalancePdf), 2) }}</strong></span>
             </div>
             
             <div class="totals-row" style="background-color: #f3f4f6; border-top: 2px solid #333; font-weight: bold;">
@@ -278,29 +292,29 @@
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
             <div>
                 @php
-                    $amountPaid = $invoice->amount_paid ?? 0;
-                    $grandTotal = $invoice->grand_total;
-                    $remainingBalance = $grandTotal - $amountPaid;
-                    $paymentStatus = 'unpaid';
-                    
-                    if ($amountPaid >= $grandTotal) {
-                        $paymentStatus = 'paid';
-                    } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
-                        $paymentStatus = 'partial';
-                    }
+                    $grandTot2 = (float) ($invoice->grand_total ?? 0);
+                    $amtPaid2 = (float) ($invoice->amount_paid ?? 0);
+                    $payDisc2 = (float) ($invoice->payments?->sum('discount') ?? 0);
+                    $due2 = max(0.0, $grandTot2 - $payDisc2);
+                    $rem2 = max(0.0, $due2 - $amtPaid2);
+                    $paymentStatusFooter = ($rem2 <= 0.01) ? 'paid' : (($amtPaid2 > 0.01) ? 'partial' : 'unpaid');
                 @endphp
                 <p style="margin: 5px 0;"><strong>Payment Status:</strong> 
-                    @if($paymentStatus === 'paid')
+                    @if($paymentStatusFooter === 'paid')
                         <span style="color: #2e7d32; font-weight: bold;">✓ PAID</span>
-                    @elseif($paymentStatus === 'partial')
+                    @elseif($paymentStatusFooter === 'partial')
                         <span style="color: #f57c00; font-weight: bold;">◐ PARTIAL</span>
                     @else
                         <span style="color: #c62828; font-weight: bold;">✗ UNPAID</span>
                     @endif
                 </p>
-                <p style="margin: 5px 0;"><strong>Total Amount:</strong> ${{ number_format($grandTotal, 2) }}</p>
-                <p style="margin: 5px 0;"><strong>Amount Paid:</strong> ${{ number_format($amountPaid, 2) }}</p>
-                <p style="margin: 5px 0;"><strong>Remaining Balance:</strong> ${{ number_format(max(0, $remainingBalance), 2) }}</p>
+                @if($payDisc2 > 0.0001)
+                <p style="margin: 5px 0;"><strong>Payments discount:</strong> -${{ number_format($payDisc2, 2) }}</p>
+                <p style="margin: 5px 0;"><strong>Due after discounts:</strong> ${{ number_format($due2, 2) }}</p>
+                @endif
+                <p style="margin: 5px 0;"><strong>Total Amount:</strong> ${{ number_format($grandTot2, 2) }}</p>
+                <p style="margin: 5px 0;"><strong>Amount Paid:</strong> ${{ number_format($amtPaid2, 2) }}</p>
+                <p style="margin: 5px 0;"><strong>Remaining Balance:</strong> ${{ number_format(max(0, $rem2), 2) }}</p>
                 <p style="margin: 5px 0;"><strong>Sale Type:</strong> {{ ucfirst($invoice->sale_type) }}</p>
             </div>
             <div>

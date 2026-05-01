@@ -117,20 +117,35 @@
                             <span class="text-base font-bold text-gray-900">${{ number_format($invoice->grand_total, 2) }}</span>
                         </div>
                         
-                        <!-- Payment Details -->
+                        <!-- Payment Details (matches PharmacyInvoice::recalculateBalanceAndStatus) -->
                         @php
-                            $amountPaid = $invoice->amount_paid ?? 0;
-                            $grandTotal = $invoice->grand_total;
-                            $remainingBalance = $grandTotal - $amountPaid;
-                            $paymentStatus = 'unpaid';
-                            
-                            if ($amountPaid >= $grandTotal) {
-                                $paymentStatus = 'paid';
-                            } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
-                                $paymentStatus = 'partial';
+                            // Same logic as PharmacyInvoice::recalculateBalanceAndStatus()
+                            $grandTotal = (float) ($invoice->grand_total ?? 0);
+                            $amountPaid = (float) ($invoice->amount_paid ?? 0);
+                            $paymentsDiscountTotal = (float) ($invoice->payments?->sum('discount') ?? 0);
+                            $amountDueAfterPaymentDiscounts = max(0.0, $grandTotal - $paymentsDiscountTotal);
+                            $remainingBalance = max(0.0, $amountDueAfterPaymentDiscounts - $amountPaid);
+
+                            if ($remainingBalance <= 0.01) {
+                                $paymentBadge = 'paid';
+                            } elseif ($amountPaid > 0.01) {
+                                $paymentBadge = 'partial';
+                            } else {
+                                $paymentBadge = 'unpaid';
                             }
                         @endphp
-                        
+
+                        @if($paymentsDiscountTotal > 0.0001)
+                        <div class="px-4 py-2 border-t border-blue-300 flex justify-between bg-blue-50/60">
+                            <span class="text-sm font-medium text-gray-700">Payments discount:</span>
+                            <span class="text-sm font-bold text-orange-600">-${{ number_format($paymentsDiscountTotal, 2) }}</span>
+                        </div>
+                        <div class="px-4 py-2 border-b border-blue-100 flex justify-between bg-blue-50/40">
+                            <span class="text-sm font-medium text-gray-700">Amount due after discounts:</span>
+                            <span class="text-sm font-bold text-gray-900">${{ number_format($amountDueAfterPaymentDiscounts, 2) }}</span>
+                        </div>
+                        @endif
+
                         <div class="px-4 py-2 border-t-2 border-blue-300 bg-blue-50 flex justify-between">
                             <span class="text-sm font-medium text-gray-700">Amount Paid:</span>
                             <span class="text-sm font-bold text-green-600">${{ number_format($amountPaid, 2) }}</span>
@@ -143,9 +158,9 @@
                         </div>
                         <div class="px-4 py-2 bg-gray-100 flex justify-between items-center">
                             <span class="text-sm font-medium text-gray-700">Payment Status:</span>
-                            @if($paymentStatus === 'paid')
+                            @if($paymentBadge === 'paid')
                                 <span class="px-2 py-1 rounded text-xs font-bold bg-green-100 text-green-800">✓ PAID</span>
-                            @elseif($paymentStatus === 'partial')
+                            @elseif($paymentBadge === 'partial')
                                 <span class="px-2 py-1 rounded text-xs font-bold bg-orange-100 text-orange-800">◐ PARTIAL</span>
                             @else
                                 <span class="px-2 py-1 rounded text-xs font-bold bg-red-100 text-red-800">✗ UNPAID</span>
@@ -161,15 +176,18 @@
                     <div>
                         <p><strong>Payment Method:</strong> {{ $invoice->payment_method ? ucfirst(str_replace('_', ' ', $invoice->payment_method)) : 'N/A' }}</p>
                         @php
-                            $amountPaid = $invoice->amount_paid ?? 0;
-                            $grandTotal = $invoice->grand_total;
+                            $grandTotalFooter = (float) ($invoice->grand_total ?? 0);
+                            $amountPaidFooter = (float) ($invoice->amount_paid ?? 0);
+                            $payDiscFooter = (float) ($invoice->payments?->sum('discount') ?? 0);
+                            $dueFooter = max(0.0, $grandTotalFooter - $payDiscFooter);
+                            $remainingFooter = max(0.0, $dueFooter - $amountPaidFooter);
+
                             $paymentStatusDisplay = 'UNPAID';
                             $paymentStatusClass = 'bg-red-100 text-red-800';
-                            
-                            if ($amountPaid >= $grandTotal) {
+                            if ($remainingFooter <= 0.01) {
                                 $paymentStatusDisplay = 'PAID';
                                 $paymentStatusClass = 'bg-green-100 text-green-800';
-                            } elseif ($amountPaid > 0 && $amountPaid < $grandTotal) {
+                            } elseif ($amountPaidFooter > 0.01) {
                                 $paymentStatusDisplay = 'PARTIAL';
                                 $paymentStatusClass = 'bg-orange-100 text-orange-800';
                             }

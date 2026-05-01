@@ -345,6 +345,7 @@
                                         $amountPaid = $invoice->amount_paid ?? 0;
                                         $grandTotal = $invoice->grand_total;
                                         $balance = $grandTotal - $amountPaid;
+                                        $totalPreviousDiscounts = $invoice->payments->sum('discount');
                                         // Allow editing for invoice-type sales that are unpaid or partially paid
                                         $canEdit = $invoice->sale_type === 'invoice' && ($invoice->payment_status === 'unpaid' || $invoice->payment_status === 'partially_paid');
                                     @endphp
@@ -361,7 +362,7 @@
                                         @endif
                                     @endif
                                     @if($balance > 0)
-                                        <button onclick="openPaymentModal({{ $invoice->id }}, '{{ $invoice->invoice_number }}', {{ $grandTotal }}, {{ $amountPaid }}, {{ $balance }})"
+                                        <button onclick="openPaymentModal({{ $invoice->id }}, '{{ $invoice->invoice_number }}', {{ $grandTotal }}, {{ $amountPaid }}, {{ $balance }}, {{ $totalPreviousDiscounts }})"
                                                 class="text-green-600 hover:text-green-900" title="Make Payment">
                                             <i class="fas fa-money-bill-wave"></i>
                                         </button>
@@ -459,6 +460,7 @@
                        class="discount-input w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
                        placeholder="0.00" oninput="calculateBalance()">
                 <p class="text-xs text-gray-500 mt-1">Enter discount amount (optional)</p>
+                <div id="discount_error" class="hidden text-red-600 text-xs mt-1"></div>
             </div>
 
             <div class="mb-4">
@@ -533,6 +535,65 @@
     </div>
 </div>
 
+<!-- Edit Payment Modal -->
+<div id="editPaymentModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
+    <div class="relative top-16 mx-auto p-8 border w-full max-w-md shadow-2xl rounded-lg bg-white">
+        <div class="flex items-center justify-between mb-6">
+            <h3 class="text-2xl font-bold text-gray-900">✏️ Edit Payment</h3>
+            <button type="button" onclick="closeEditPaymentModal()" class="text-gray-400 hover:text-gray-600">
+                <i class="fas fa-times text-2xl"></i>
+            </button>
+        </div>
+        <form id="editInvoicePaymentForm" method="POST" class="space-y-4">
+            @csrf
+            @method('PATCH')
+            <p class="text-sm text-gray-600">Update the payment and the linked bank/cash account will be adjusted automatically (old amount removed, new amount posted).</p>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Financial Account <span class="text-red-500">*</span></label>
+                <select name="financial_account_id" id="edit_financial_account_id" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                    <option value="">-- Select Account --</option>
+                    @foreach($financialAccounts as $account)
+                        <option value="{{ $account->id }}">{{ $account->account_name }} (${{ number_format($account->current_balance, 2) }})</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Amount Paid <span class="text-red-500">*</span></label>
+                <input type="number" name="amount_paid" id="edit_amount_paid" step="0.01" min="0.01" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Discount (this payment)</label>
+                <input type="number" name="discount" id="edit_discount" step="0.01" min="0" value="0" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Payment Method <span class="text-red-500">*</span></label>
+                <select name="payment_method" id="edit_payment_method" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                    <option value="cash">Cash</option>
+                    <option value="card">Card</option>
+                    <option value="mobile">Mobile Payment</option>
+                    <option value="bank_transfer">Bank Transfer</option>
+                    <option value="insurance">Insurance</option>
+                    <option value="other">Other</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Payment Date</label>
+                <input type="datetime-local" name="payment_date" id="edit_payment_date" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+                <textarea name="payment_notes" id="edit_payment_notes" rows="2" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500" placeholder="Optional"></textarea>
+            </div>
+            <div class="flex gap-3 pt-2">
+                <button type="button" onclick="closeEditPaymentModal()" class="flex-1 px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">Cancel</button>
+                <button type="submit" class="flex-1 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                    <i class="fas fa-save mr-2"></i>Save Changes
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- Delete Confirmation Form -->
 <form id="deleteForm" method="POST" style="display: none;">
     @csrf
@@ -540,7 +601,44 @@
 </form>
 
 <script>
-function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0, balance = null) {
+function computePharmacyPaymentTerms(invoiceData, discountRaw, amountPaidNumeric) {
+    const d = invoiceData || {};
+    const discount = Math.max(0, parseFloat(discountRaw) || 0);
+    const amtNow = typeof amountPaidNumeric === 'number' && Number.isFinite(amountPaidNumeric)
+        ? Math.max(0, amountPaidNumeric)
+        : 0;
+
+    const balance = typeof d.balance === 'number' ? d.balance : parseFloat(d.balance) || 0;
+    const totalAmt = typeof d.totalAmount === 'number' ? d.totalAmount : parseFloat(d.totalAmount) || 0;
+    const paidSoFar = typeof d.amountPaid === 'number' ? d.amountPaid : parseFloat(d.amountPaid) || 0;
+    const prevDisc = parseFloat(d.totalPreviousDiscounts) || 0;
+
+    const clippedDiscountFromBalance = Math.min(discount, Math.max(0, balance));
+    const balanceAfterDiscount = Math.max(0, balance - clippedDiscountFromBalance);
+    const totalDiscountsAfter = prevDisc + discount;
+    const totalDueAfterDiscounts = Math.max(0, totalAmt - totalDiscountsAfter);
+    const maxByInvoiceCap = Math.max(0, totalDueAfterDiscounts - paidSoFar);
+    const maxAllowedThisPayment = Math.min(balanceAfterDiscount, maxByInvoiceCap);
+
+    let remainingDisplay = Math.max(0, balanceAfterDiscount - amtNow);
+    if (amtNow > balanceAfterDiscount + 1e-9 && balanceAfterDiscount > 1e-9) {
+        remainingDisplay = balanceAfterDiscount;
+    }
+
+    return {
+        discount,
+        amountPaidNow: amtNow,
+        discountExceedsBalance: discount > balance + 1e-9,
+        totalDiscountsExceedGrand: totalDiscountsAfter > totalAmt + 1e-9,
+        maxAllowedGrandDiscount: Math.max(0, totalAmt - prevDisc),
+        balanceAfterDiscount,
+        maxAllowedThisPayment,
+        remainingDisplay,
+        totalDueAfterDiscounts,
+    };
+}
+
+function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0, balance = null, totalPreviousDiscounts = 0) {
     totalAmount = parseFloat(totalAmount);
     amountPaid = parseFloat(amountPaid) || 0;
     
@@ -557,11 +655,12 @@ function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0,
     // Ensure balance is never negative
     balance = Math.max(0, balance);
     
-    // Store original values for calculations
+    // Store original values for calculations (align with PharmacistController::processInvoicePayment)
     window.currentInvoiceData = {
         totalAmount: totalAmount,
         amountPaid: amountPaid,
-        balance: balance
+        balance: balance,
+        totalPreviousDiscounts: parseFloat(totalPreviousDiscounts) || 0,
     };
     
     document.getElementById('modal_invoice_number').textContent = invoiceNumber;
@@ -604,8 +703,10 @@ function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0,
         statusSelect.value = 'unpaid';
     }
     
-    // Hide error message
+    // Hide error messages
     document.getElementById('amount_error').classList.add('hidden');
+    const discountErr = document.getElementById('discount_error');
+    if (discountErr) discountErr.classList.add('hidden');
     
     document.getElementById('paymentForm').action = `/pharmacy/invoices/${invoiceId}/payment`;
     document.getElementById('paymentModal').classList.remove('hidden');
@@ -614,112 +715,115 @@ function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0,
 function calculateBalance() {
     const invoiceData = window.currentInvoiceData;
     if (!invoiceData) return;
-    
-    const discountInput = parseFloat(document.getElementById('discount').value) || 0;
-    const amountPaidInput = parseFloat(document.getElementById('amount_paid').value) || 0;
-    
-    // Calculate balance after discount
-    const balanceAfterDiscount = Math.max(0, invoiceData.balance - discountInput);
-    const maxAllowed = balanceAfterDiscount;
-    const errorDiv = document.getElementById('amount_error');
 
-    // During typing, only show errors but don't auto-correct values
-    // This allows users to type freely without interruption
-    
-    // Validate discount doesn't exceed balance
-    if (discountInput > invoiceData.balance) {
-        // Discount validation will be handled separately
+    const discountRaw = document.getElementById('discount').value;
+    const paidTrim = document.getElementById('amount_paid').value.trim();
+    let paidParsed = paidTrim === '' ? null : parseFloat(paidTrim);
+    if (paidParsed !== null && !Number.isFinite(paidParsed)) {
+        paidParsed = NaN;
     }
-    
-    // If balance is 0 or less, invoice is already paid
-    if (maxAllowed <= 0) {
-        if (amountPaidInput !== 0 && document.getElementById('amount_paid').value !== '') {
-            errorDiv.textContent = 'Invoice is already fully paid. Amount must be $0.00.';
+    const terms = computePharmacyPaymentTerms(
+        invoiceData,
+        discountRaw,
+        paidParsed === null ? 0 : (Number.isFinite(paidParsed) ? paidParsed : 0)
+    );
+
+    const errorDiv = document.getElementById('amount_error');
+    const discountErrorEl = document.getElementById('discount_error');
+    const discountBlocked = !!(discountErrorEl && (terms.discountExceedsBalance || terms.totalDiscountsExceedGrand));
+
+    if (discountErrorEl) {
+        if (terms.discountExceedsBalance) {
+            discountErrorEl.textContent = 'Discount cannot exceed outstanding balance ($' + invoiceData.balance.toFixed(2) + ').';
+            discountErrorEl.classList.remove('hidden');
+        } else if (terms.totalDiscountsExceedGrand) {
+            discountErrorEl.textContent = 'Total discounts cannot exceed invoice total. Max additional discount: $' + terms.maxAllowedGrandDiscount.toFixed(2) + '.';
+            discountErrorEl.classList.remove('hidden');
+        } else {
+            discountErrorEl.classList.add('hidden');
+        }
+    }
+
+    const maxAllowed = terms.maxAllowedThisPayment;
+
+    if (discountBlocked) {
+        errorDiv.classList.add('hidden');
+    } else if ((maxAllowed <= 0 || invoiceData.balance <= 0) && paidParsed !== null && Number.isFinite(paidParsed) && paidParsed !== 0) {
+        errorDiv.textContent = 'Invoice is already fully paid or no payment is due. Amount must be $0.00.';
+        errorDiv.classList.remove('hidden');
+    } else if (!discountBlocked && invoiceData.balance > 0 && maxAllowed > 0) {
+        if (paidParsed !== null && Number.isFinite(paidParsed) && paidParsed <= 0) {
+            errorDiv.textContent = 'Amount paid must be greater than 0.';
+            errorDiv.classList.remove('hidden');
+        } else if (paidParsed !== null && Number.isFinite(paidParsed) && paidParsed > maxAllowed + 1e-9) {
+            errorDiv.textContent = 'Amount paid cannot exceed the balance after discount ($' + maxAllowed.toFixed(2) + ').';
             errorDiv.classList.remove('hidden');
         } else {
             errorDiv.classList.add('hidden');
         }
     } else {
-        // Validate: Amount must be greater than 0 when there's a balance
-        if (amountPaidInput <= 0 && document.getElementById('amount_paid').value !== '') {
-            errorDiv.textContent = 'Amount paid must be greater than 0.';
-            errorDiv.classList.remove('hidden');
-        } else if (amountPaidInput > maxAllowed) {
-            // Show error but don't auto-correct while typing
-            errorDiv.textContent = 'Amount paid cannot exceed the balance after discount ($' + maxAllowed.toFixed(2) + ').';
-            errorDiv.classList.remove('hidden');
-        } else {
-            // Additional check: ensure total paid (existing + new) doesn't exceed total amount after discount
-            const newTotalPaid = invoiceData.amountPaid + amountPaidInput;
-            const totalAfterDiscount = invoiceData.totalAmount - discountInput;
-            if (newTotalPaid > totalAfterDiscount) {
-                const maxAllowedPayment = totalAfterDiscount - invoiceData.amountPaid;
-                errorDiv.textContent = 'Amount paid cannot exceed the balance after discount ($' + maxAllowedPayment.toFixed(2) + ').';
-                errorDiv.classList.remove('hidden');
-            } else {
-                // Clear error if valid
-                errorDiv.classList.add('hidden');
-            }
-        }
+        errorDiv.classList.add('hidden');
     }
 
-    // Always update the display (remaining balance and payment status)
-    // Calculate: balance = (totalAmount - discount) - (amountPaid + newAmountPaid)
-    const totalAfterDiscount = Math.max(0, invoiceData.totalAmount - discountInput);
-    const newAmountPaid = invoiceData.amountPaid + Math.max(0, amountPaidInput);
-    const currentBalance = Math.max(0, totalAfterDiscount - newAmountPaid);
+    document.getElementById('remaining_balance').value = '$' + terms.remainingDisplay.toFixed(2);
 
-    document.getElementById('remaining_balance').value = '$' + currentBalance.toFixed(2);
+    const paidForStatus = Number.isFinite(paidParsed) ? paidParsed : 0;
+    const overPay = Number.isFinite(paidParsed) && paidParsed > maxAllowed + 1e-9;
+    const invalidDiscount = !!(terms.discountExceedsBalance || terms.totalDiscountsExceedGrand);
+    const settledAfterPaid = paidForStatus > 0 && !(overPay || invalidDiscount) &&
+        paidForStatus + 1e-9 >= terms.balanceAfterDiscount;
 
-    // Update payment status based on new payment
     const statusSelect = document.getElementById('payment_status');
-    if (currentBalance <= 0 && amountPaidInput > 0) {
+    if (settledAfterPaid) {
         statusSelect.value = 'paid';
-    } else if (amountPaidInput > 0 && currentBalance > 0) {
+    } else if (!invalidDiscount && paidForStatus > 0 && paidForStatus <= maxAllowed + 1e-9) {
         statusSelect.value = 'partial';
-    } else if (amountPaidInput <= 0) {
+    } else if (paidTrim === '' || !Number.isFinite(paidParsed) || paidForStatus <= 0) {
         statusSelect.value = 'unpaid';
+    }
+
+    // Keep Amount Paid aligned with discount when Payment Status is "Paid"
+    if (statusSelect.value === 'paid' && !invalidDiscount && terms.maxAllowedThisPayment > 0.01) {
+        const cap = terms.maxAllowedThisPayment;
+        const apEl = document.getElementById('amount_paid');
+        const pv = parseFloat(apEl.value.trim());
+        if (!Number.isFinite(pv) || pv > cap + 1e-9) {
+            apEl.value = cap.toFixed(2);
+            calculateBalance();
+        }
     }
 }
 
 function validateAmountOnBlur() {
     const invoiceData = window.currentInvoiceData;
     if (!invoiceData) return;
-    
-    const amountPaidInput = document.getElementById('amount_paid');
-    const inputValue = parseFloat(amountPaidInput.value) || 0;
-    const maxAllowed = invoiceData.balance;
-    const errorDiv = document.getElementById('amount_error');
 
-    // If balance is 0 or less, force to 0.00
-    if (maxAllowed <= 0) {
-        amountPaidInput.value = '0.00';
+    const amountPaidEl = document.getElementById('amount_paid');
+    const discountRaw = document.getElementById('discount').value;
+    const inputValue = parseFloat(amountPaidEl.value);
+    const errorDiv = document.getElementById('amount_error');
+    const terms = computePharmacyPaymentTerms(
+        invoiceData,
+        discountRaw,
+        Number.isFinite(inputValue) ? inputValue : 0
+    );
+    const maxAllowed = terms.maxAllowedThisPayment;
+
+    if (invoiceData.balance <= 0 || maxAllowed <= 0) {
+        amountPaidEl.value = '0.00';
         errorDiv.classList.add('hidden');
         calculateBalance();
         return;
     }
 
-    // Auto-correct if amount exceeds the maximum
-    if (inputValue > maxAllowed) {
-        amountPaidInput.value = maxAllowed.toFixed(2);
-        errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowed.toFixed(2) + ').';
+    if (Number.isFinite(inputValue) && inputValue > maxAllowed + 1e-9) {
+        amountPaidEl.value = maxAllowed.toFixed(2);
+        errorDiv.textContent = 'Amount paid cannot exceed the balance after discount ($' + maxAllowed.toFixed(2) + ').';
         errorDiv.classList.remove('hidden');
         calculateBalance();
         return;
     }
 
-    // Additional check: ensure total paid (existing + new) doesn't exceed total amount
-    const newTotalPaid = invoiceData.amountPaid + inputValue;
-    if (newTotalPaid > invoiceData.totalAmount) {
-        const maxAllowedPayment = invoiceData.totalAmount - invoiceData.amountPaid;
-        amountPaidInput.value = maxAllowedPayment.toFixed(2);
-        errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowedPayment.toFixed(2) + ').';
-        errorDiv.classList.remove('hidden');
-        calculateBalance();
-        return;
-    }
-
-    // If value is valid, just recalculate
     calculateBalance();
 }
 
@@ -734,9 +838,12 @@ function updatePaymentStatus() {
     amountPaidInput.removeAttribute('readonly');
 
     if (statusSelect.value === 'paid') {
-        const fullBalance = invoiceData.balance;
-        if (fullBalance > 0.01) {
-            amountPaidInput.value = fullBalance.toFixed(2);
+        const discountRaw = document.getElementById('discount').value;
+        const terms = computePharmacyPaymentTerms(invoiceData, discountRaw, 0);
+        const cap = terms.maxAllowedThisPayment;
+
+        if (cap > 0.01) {
+            amountPaidInput.value = cap.toFixed(2);
             amountPaidInput.removeAttribute('max');
             amountPaidInput.min = '0.01';
             errorDiv.classList.add('hidden');
@@ -772,12 +879,28 @@ function validatePaymentForm(event) {
         return false;
     }
 
+    const discountRaw = document.getElementById('discount').value;
     const amountPaidInput = parseFloat(document.getElementById('amount_paid').value) || 0;
-    const maxAllowed = invoiceData.balance;
+    const terms = computePharmacyPaymentTerms(invoiceData, discountRaw, amountPaidInput);
     const errorDiv = document.getElementById('amount_error');
+    const discountErrorEl = document.getElementById('discount_error');
 
-    // If balance is 0 or less, invoice is already paid - allow 0 only
-    if (maxAllowed <= 0) {
+    if (terms.discountExceedsBalance && discountErrorEl) {
+        discountErrorEl.textContent = 'Discount cannot exceed outstanding balance ($' + invoiceData.balance.toFixed(2) + ').';
+        discountErrorEl.classList.remove('hidden');
+        event.preventDefault();
+        return false;
+    }
+    if (terms.totalDiscountsExceedGrand && discountErrorEl) {
+        discountErrorEl.textContent = 'Total discounts cannot exceed invoice total. Max additional discount: $' + terms.maxAllowedGrandDiscount.toFixed(2) + '.';
+        discountErrorEl.classList.remove('hidden');
+        event.preventDefault();
+        return false;
+    }
+
+    const maxAllowed = terms.maxAllowedThisPayment;
+
+    if (maxAllowed <= 0 || invoiceData.balance <= 0) {
         if (amountPaidInput !== 0) {
             errorDiv.textContent = 'Invoice is already fully paid. Amount must be $0.00.';
             errorDiv.classList.remove('hidden');
@@ -787,7 +910,6 @@ function validatePaymentForm(event) {
         return true;
     }
 
-    // Validate: Amount must be greater than 0 when there's a balance
     if (amountPaidInput <= 0) {
         errorDiv.textContent = 'Amount paid must be greater than 0.';
         errorDiv.classList.remove('hidden');
@@ -795,19 +917,8 @@ function validatePaymentForm(event) {
         return false;
     }
 
-    // Validate: Amount must not exceed the balance
-    if (amountPaidInput > maxAllowed) {
-        errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowed.toFixed(2) + ').';
-        errorDiv.classList.remove('hidden');
-        event.preventDefault();
-        return false;
-    }
-
-    // Additional check: ensure total paid (existing + new) doesn't exceed total amount
-    const newTotalPaid = invoiceData.amountPaid + amountPaidInput;
-    if (newTotalPaid > invoiceData.totalAmount) {
-        const maxAllowedPayment = invoiceData.totalAmount - invoiceData.amountPaid;
-        errorDiv.textContent = 'Amount paid cannot exceed the total amount due ($' + maxAllowedPayment.toFixed(2) + ').';
+    if (amountPaidInput > maxAllowed + 1e-9) {
+        errorDiv.textContent = 'Amount paid cannot exceed the balance after discount ($' + maxAllowed.toFixed(2) + ').';
         errorDiv.classList.remove('hidden');
         event.preventDefault();
         return false;
@@ -820,10 +931,13 @@ function closePaymentModal() {
     document.getElementById('paymentModal').classList.add('hidden');
     document.getElementById('paymentForm').reset();
     document.getElementById('amount_error').classList.add('hidden');
+    const discountErr = document.getElementById('discount_error');
+    if (discountErr) discountErr.classList.add('hidden');
     window.currentInvoiceData = null;
 }
 
 function viewPaymentHistory(invoiceId) {
+    window.__lastFetchedPaymentsForEdit = {};
     fetch(`/pharmacy/invoices/${invoiceId}/payment-history`)
         .then(response => {
             if (!response.ok) {
@@ -866,13 +980,20 @@ function viewPaymentHistory(invoiceId) {
             `;
             
             data.payments.forEach((payment, index) => {
+                window.__lastFetchedPaymentsForEdit[payment.id] = payment;
                 html += `
                     <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
                         <div class="flex justify-between items-start mb-2">
                             <span class="text-sm font-bold text-gray-900">Payment #${index + 1}</span>
-                            <span class="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-bold">
-                                ${payment.payment_method}
-                            </span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="openEditInvoicePaymentModal(${invoiceId}, ${payment.id})"
+                                        class="px-3 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 font-semibold">
+                                    Edit Payment
+                                </button>
+                                <span class="px-2 py-1 bg-green-100 text-green-800 rounded text-xs font-bold">
+                                ${payment.payment_method_name || payment.payment_method}
+                                </span>
+                            </div>
                         </div>
                         <div class="grid grid-cols-2 gap-3 text-sm">
                             <div>
@@ -880,12 +1001,16 @@ function viewPaymentHistory(invoiceId) {
                                 <p class="font-bold text-green-600">$${payment.amount_paid}</p>
                             </div>
                             <div>
+                                <p class="text-gray-600">Discount:</p>
+                                <p class="font-bold text-orange-600">${payment.discount}</p>
+                            </div>
+                            <div>
                                 <p class="text-gray-600">Remaining Balance:</p>
                                 <p class="font-bold text-red-600">$${payment.remaining_balance}</p>
                             </div>
                             <div>
                                 <p class="text-gray-600">Date:</p>
-                                <p class="font-semibold">${payment.payment_date}</p>
+                                <p class="font-semibold">${payment.payment_date_display || ''}</p>
                             </div>
                             <div>
                                 <p class="text-gray-600">Received By:</p>
@@ -925,6 +1050,32 @@ function closeHistoryModal() {
     document.getElementById('historyModal').classList.add('hidden');
 }
 
+function openEditInvoicePaymentModal(invoiceId, paymentId) {
+    const p = window.__lastFetchedPaymentsForEdit && window.__lastFetchedPaymentsForEdit[paymentId];
+    if (!p) {
+        alert('Reload payment history and try again.');
+        return;
+    }
+    const form = document.getElementById('editInvoicePaymentForm');
+    form.action = `/pharmacy/invoices/${invoiceId}/payments/${paymentId}`;
+    document.getElementById('edit_amount_paid').value = (p.amount_paid_raw ?? '').toString();
+    document.getElementById('edit_discount').value = (p.discount_raw ?? 0).toString();
+    const acctSel = document.getElementById('edit_financial_account_id');
+    if (p.financial_account_id && acctSel && acctSel.querySelector(`option[value="${p.financial_account_id}"]`)) {
+        acctSel.value = String(p.financial_account_id);
+    } else {
+        acctSel.value = '';
+    }
+    document.getElementById('edit_payment_method').value = p.payment_method || 'cash';
+    document.getElementById('edit_payment_date').value = p.payment_datetime_local || '';
+    document.getElementById('edit_payment_notes').value = p.notes || '';
+    document.getElementById('editPaymentModal').classList.remove('hidden');
+}
+
+function closeEditPaymentModal() {
+    document.getElementById('editPaymentModal').classList.add('hidden');
+}
+
 function confirmDelete(invoiceId) {
     if (confirm('⚠️ Are you sure you want to delete this invoice? This action cannot be undone.')) {
         const form = document.getElementById('deleteForm');
@@ -943,6 +1094,12 @@ document.getElementById('paymentModal').addEventListener('click', function(e) {
 document.getElementById('historyModal').addEventListener('click', function(e) {
     if (e.target === this) {
         closeHistoryModal();
+    }
+});
+
+document.getElementById('editPaymentModal').addEventListener('click', function(e) {
+    if (e.target === this) {
+        closeEditPaymentModal();
     }
 });
 </script>

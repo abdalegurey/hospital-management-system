@@ -357,6 +357,7 @@ Route::middleware(['auth'])->group(function () {
             return redirect()->route('pharmacist.invoice', $invoice)->with('info', 'Please use the payment button on the invoice page to make a payment.');
         });
         Route::post('invoices/{invoice}/payment', [App\Http\Controllers\PharmacistController::class, 'processInvoicePayment'])->name('invoice.payment');
+        Route::patch('invoices/{invoice}/payments/{payment}', [App\Http\Controllers\PharmacistController::class, 'updateInvoicePayment'])->name('invoice.payment.update');
         Route::delete('invoices/{invoice}', [App\Http\Controllers\PharmacistController::class, 'deleteInvoice'])->name('invoice.delete');
         
         // Invoice Sales Routes

@@ -16,6 +16,8 @@ use App\Models\PharmacyCustomer;
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
 use App\Models\AuditLog;
+use App\Models\InvoicePayment;
+use App\Models\FinancialTransaction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -464,7 +466,7 @@ class PharmacistController extends Controller
                 ]);
 
                 // Create financial transaction record with full traceability
-                \App\Models\FinancialTransaction::create([
+                FinancialTransaction::create([
                     'financial_account_id' => $financialAccount->id,
                     'transaction_type' => 'income',
                     'source_type' => 'App\\Models\\PharmacyInvoice',
@@ -1687,7 +1689,7 @@ class PharmacistController extends Controller
                 
                 // Create refund financial transaction (reduces receivables)
                 if ($refundAmount > 0) {
-                    \App\Models\FinancialTransaction::create([
+                    FinancialTransaction::create([
                         'transaction_type' => 'refund',
                         'source_type' => 'App\\Models\\PharmacyReturn',
                         'source_id' => $return->id,
@@ -1985,7 +1987,7 @@ class PharmacistController extends Controller
             $newBalance = $financialAccount->current_balance;
 
             // Create financial transaction for the total sale amount with full traceability
-            \App\Models\FinancialTransaction::create([
+            FinancialTransaction::create([
                 'financial_account_id' => $validated['financial_account_id'],
                 'transaction_type' => 'income',
                 'source_type' => 'App\\Models\\PharmacySale',
@@ -2147,7 +2149,7 @@ class PharmacistController extends Controller
                     $oldNewBalance = $oldAccount->current_balance;
                     
                     // Create reversal transaction for old account
-                    \App\Models\FinancialTransaction::create([
+                    FinancialTransaction::create([
                         'financial_account_id' => $oldAccount->id,
                         'transaction_type' => 'expense', // Debit = expense type for reversal
                         'source_type' => 'App\\Models\\PharmacySale',
@@ -2170,7 +2172,7 @@ class PharmacistController extends Controller
                 $newNewBalance = $newAccount->current_balance;
                 
                 // Create new transaction for new account
-                \App\Models\FinancialTransaction::create([
+                FinancialTransaction::create([
                     'financial_account_id' => $newAccount->id,
                     'transaction_type' => 'income',
                     'source_type' => 'App\\Models\\PharmacySale',
@@ -2196,7 +2198,7 @@ class PharmacistController extends Controller
                     $account->credit($difference);
                     $newBalance = $account->current_balance;
                     
-                    \App\Models\FinancialTransaction::create([
+                    FinancialTransaction::create([
                         'financial_account_id' => $account->id,
                         'transaction_type' => 'income',
                         'source_type' => 'App\\Models\\PharmacySale',
@@ -2219,7 +2221,7 @@ class PharmacistController extends Controller
                     $account->refresh();
                     $newBalance = $account->current_balance;
                     
-                    \App\Models\FinancialTransaction::create([
+                    FinancialTransaction::create([
                         'financial_account_id' => $account->id,
                         'transaction_type' => 'expense',
                         'source_type' => 'App\\Models\\PharmacySale',
@@ -3352,7 +3354,7 @@ class PharmacistController extends Controller
      */
     public function viewInvoice(PharmacyInvoice $invoice)
     {
-        $invoice->load(['prescription', 'patient', 'pharmacist', 'sales.medicine']);
+        $invoice->load(['prescription', 'patient', 'pharmacist', 'sales.medicine', 'payments']);
         return view('pharmacist.invoice', compact('invoice'));
     }
 
@@ -3577,7 +3579,7 @@ class PharmacistController extends Controller
             }
             $transactionNotes .= ' | Payment ID: ' . $payment->id . ' | Processed by: ' . Auth::user()->name;
             
-            \App\Models\FinancialTransaction::create([
+            FinancialTransaction::create([
                 'financial_account_id' => $validated['financial_account_id'],
                 'transaction_type' => 'income',
                 'source_type' => 'App\\Models\\PharmacyInvoice',
@@ -3621,10 +3623,14 @@ class PharmacistController extends Controller
     public function viewPaymentHistory(PharmacyInvoice $invoice)
     {
         try {
-            $invoice->load(['payments.receivedBy', 'financialAccount']);
+            $invoice->load([
+                'financialAccount',
+                'payments' => fn ($q) => $q->orderBy('payment_date')->orderBy('id'),
+                'payments.receivedBy',
+            ]);
             
             // Get financial transactions for this invoice to link payments with accounts
-            $transactions = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\PharmacyInvoice')
+            $transactions = FinancialTransaction::where('source_type', 'App\\Models\\PharmacyInvoice')
                 ->where('source_id', $invoice->id)
                 ->with('account')
                 ->orderBy('transaction_date', 'asc')
@@ -3640,29 +3646,44 @@ class PharmacistController extends Controller
                     'name' => $invoice->financialAccount->account_name,
                     'number' => $invoice->financialAccount->account_number ?? 'N/A',
                 ] : null,
-                'payments' => $invoice->payments->map(function($payment) use ($transactions) {
-                    // Try to find the transaction for this payment (by matching date and amount)
-                    $transaction = $transactions->first(function($t) use ($payment) {
-                        try {
-                            return abs($t->amount - $payment->amount_paid) < 0.01 && 
-                                   $t->transaction_date->format('Y-m-d H:i') === $payment->payment_date->format('Y-m-d H:i');
-                        } catch (\Exception $e) {
-                            return false;
-                        }
+                'payments' => $invoice->payments->map(function($payment) use ($transactions, $invoice) {
+                    $paymentIdMarker = 'Payment ID: '.$payment->id;
+                    $transaction = $transactions->first(function ($t) use ($paymentIdMarker) {
+                        return $t->notes !== null && str_contains((string)$t->notes, $paymentIdMarker);
                     });
-                    
+                    if (!$transaction) {
+                        $transaction = $transactions->first(function ($t) use ($payment) {
+                            try {
+                                return abs((float)$t->amount - (float)$payment->amount_paid) < 0.01
+                                    && $t->transaction_date && $payment->payment_date
+                                    && $t->transaction_date->format('Y-m-d H:i') === $payment->payment_date->format('Y-m-d H:i');
+                            } catch (\Exception $e) {
+                                return false;
+                            }
+                        });
+                    }
+
                     $account = $transaction && $transaction->account ? $transaction->account : null;
-                    
+
                     return [
                         'id' => $payment->id,
                         'amount_paid' => number_format($payment->amount_paid ?? 0, 2),
+                        'amount_paid_raw' => (float)($payment->amount_paid ?? 0),
+                        'discount' => number_format($payment->discount ?? 0, 2),
+                        'discount_raw' => (float)($payment->discount ?? 0),
                         'remaining_balance' => number_format($payment->remaining_balance ?? 0, 2),
-                        'payment_method' => $payment->payment_method_name ?? 'N/A',
-                        'payment_date' => $payment->payment_date ? $payment->payment_date->format('M d, Y h:i A') : 'N/A',
+                        'payment_method' => $payment->payment_method ?? 'N/A',
+                        'payment_method_name' => $payment->payment_method_name ?? 'N/A',
+                        'payment_date_display' => $payment->payment_date ? $payment->payment_date->format('M d, Y h:i A') : 'N/A',
+                        'payment_date_iso' => $payment->payment_date ? $payment->payment_date->format('Y-m-d') : '',
+                        'payment_datetime_local' => $payment->payment_date ? $payment->payment_date->format('Y-m-d\TH:i') : '',
                         'received_by' => $payment->receivedBy ? $payment->receivedBy->name : 'N/A',
                         'notes' => $payment->notes ?? '',
                         'account_name' => $account ? $account->account_name : ($transaction ? 'N/A' : null),
                         'account_number' => $account ? ($account->account_number ?? 'N/A') : ($transaction ? 'N/A' : null),
+                        'financial_account_id' => $transaction ? (int)$transaction->financial_account_id : null,
+                        'financial_transaction_id' => $transaction ? (int)$transaction->id : null,
+                        'invoice_id' => $invoice->id,
                     ];
                 })
             ]);
@@ -3676,6 +3697,203 @@ class PharmacistController extends Controller
                 'error' => 'Failed to load payment history: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Edit an invoice payment and sync the linked Bank/Cash financial account balances.
+     */
+    public function updateInvoicePayment(Request $request, PharmacyInvoice $invoice, InvoicePayment $payment)
+    {
+        if (!in_array(Auth::user()->role, ['Admin', 'Pharmacist'], true)) {
+            abort(403, 'Only pharmacists and admins can edit invoice payments.');
+        }
+
+        if ((int) $payment->invoice_id !== (int) $invoice->id) {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'financial_account_id' => 'required|exists:financial_accounts,id',
+            'amount_paid' => 'required|numeric|min:0.01',
+            'discount' => 'nullable|numeric|min:0',
+            'payment_method' => 'required|in:cash,card,mobile,bank_transfer,insurance,other',
+            'payment_date' => 'nullable|date',
+            'payment_notes' => 'nullable|string|max:500',
+        ]);
+
+        $newPaid = round((float) $validated['amount_paid'], 2);
+        $newDisc = round((float) ($validated['discount'] ?? 0), 2);
+
+        $otherPaid = (float) $invoice->payments()->where('id', '!=', $payment->id)->sum('amount_paid');
+        $otherDisc = (float) $invoice->payments()->where('id', '!=', $payment->id)->sum('discount');
+        $grandTotal = (float) $invoice->grand_total;
+
+        $totalDiscAll = round($otherDisc + $newDisc, 2);
+        if ($totalDiscAll > $grandTotal + 0.0001) {
+            return back()->withErrors(['discount' => 'Total discounts cannot exceed the invoice total.'])->withInput();
+        }
+
+        $totalDueAfterDiscount = max(0.0, $grandTotal - $totalDiscAll);
+        $maxPaidForPayment = round(max(0.0, $totalDueAfterDiscount - $otherPaid), 2);
+        if ($newPaid > $maxPaidForPayment + 0.0001) {
+            return back()
+                ->withErrors(['amount_paid' => 'Amount paid cannot exceed '.$maxPaidForPayment.' after discounts and other payments.'])
+                ->withInput();
+        }
+
+        try {
+            DB::beginTransaction();
+
+            $financialTransaction = $this->resolveFinancialTransactionForPharmacyInvoicePayment($invoice, $payment);
+
+            if ($financialTransaction !== null && (float) $financialTransaction->amount > 0) {
+                $oldAccountId = (int) $financialTransaction->financial_account_id;
+                $oldAmt = round((float) $financialTransaction->amount, 2);
+                $oldAccount = FinancialAccount::where('status', 'active')->lockForUpdate()->findOrFail($oldAccountId);
+                if (! $oldAccount->debit($oldAmt)) {
+                    DB::rollBack();
+
+                    return back()->withErrors([
+                        'financial_account_id' =>
+                            'Could not reverse this payment on '.$oldAccount->account_name.'. The account balance ($'
+                            .number_format((float) $oldAccount->current_balance, 2).
+                            ') is less than $'.number_format($oldAmt, 2).' required to undo this payment.',
+                    ])->withInput();
+                }
+            }
+
+            $newAccount = FinancialAccount::where('status', 'active')->lockForUpdate()->findOrFail((int) $validated['financial_account_id']);
+            $beforeCredit = (float) $newAccount->current_balance;
+            $newAccount->credit($newPaid);
+            $afterCredit = (float) $newAccount->current_balance;
+
+            $paymentDt = isset($validated['payment_date'])
+                ? Carbon::parse($validated['payment_date'])
+                : ($payment->payment_date ?? Carbon::now());
+
+            $notes = trim((string) ($validated['payment_notes'] ?? $payment->notes ?? ''));
+            $transactionNotes = $notes !== '' ? $notes : 'Invoice payment (edited)';
+            if ($newDisc > 0) {
+                $transactionNotes .= ' | Discount: $'.number_format($newDisc, 2);
+            }
+            $transactionNotes .= ' | Payment ID: '.$payment->id.' | Edited by: '.Auth::user()->name;
+
+            if ($financialTransaction !== null) {
+                $financialTransaction->update([
+                    'financial_account_id' => $newAccount->id,
+                    'amount' => $newPaid,
+                    'previous_balance' => $beforeCredit,
+                    'new_balance' => $afterCredit,
+                    'payment_method' => $validated['payment_method'],
+                    'description' => 'Invoice payment: '.$invoice->invoice_number.' - '.($invoice->customer_name ?? 'Customer')
+                        .($newDisc > 0 ? ' (Discount: $'.number_format($newDisc, 2).')' : ''),
+                    'notes' => $transactionNotes,
+                    'edited_by' => Auth::id(),
+                    'edited_at' => now(),
+                    'transaction_date' => $paymentDt,
+                ]);
+            } else {
+                FinancialTransaction::create([
+                    'financial_account_id' => $newAccount->id,
+                    'transaction_type' => 'income',
+                    'source_type' => 'App\\Models\\PharmacyInvoice',
+                    'source_id' => $invoice->id,
+                    'amount' => $newPaid,
+                    'previous_balance' => $beforeCredit,
+                    'new_balance' => $afterCredit,
+                    'payment_method' => $validated['payment_method'],
+                    'description' => 'Invoice payment (edited): '.$invoice->invoice_number.' - '.($invoice->customer_name ?? 'Customer')
+                        .($newDisc > 0 ? ' (Discount: $'.number_format($newDisc, 2).')' : ''),
+                    'notes' => $transactionNotes,
+                    'patient_id' => $invoice->patient_id,
+                    'created_by' => Auth::id(),
+                    'edited_by' => Auth::id(),
+                    'edited_at' => now(),
+                    'status' => 'completed',
+                    'transaction_date' => $paymentDt,
+                ]);
+            }
+
+            $payment->update([
+                'amount_paid' => $newPaid,
+                'discount' => $newDisc,
+                'payment_method' => $validated['payment_method'],
+                'notes' => $notes !== '' ? $notes : null,
+                'received_by' => Auth::id(),
+                'payment_date' => $paymentDt,
+            ]);
+
+            $this->reconcilePharmacyInvoiceFromPaymentRecords($invoice->fresh(['payments']));
+            DB::commit();
+
+            return redirect()->route('pharmacist.invoices')
+                ->with('success', 'Payment updated and financial accounts adjusted for invoice '.$invoice->invoice_number.'.');
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return back()->with('error', 'Failed to update payment: '.$e->getMessage())->withInput();
+        }
+    }
+
+    private function resolveFinancialTransactionForPharmacyInvoicePayment(PharmacyInvoice $invoice, InvoicePayment $payment): ?FinancialTransaction
+    {
+        $marker = 'Payment ID: '.$payment->id;
+
+        $byNote = FinancialTransaction::where('source_type', 'App\\Models\\PharmacyInvoice')
+            ->where('source_id', $invoice->id)
+            ->where('notes', 'like', '%'.$marker.'%')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($byNote !== null) {
+            return $byNote;
+        }
+
+        return FinancialTransaction::where('source_type', 'App\\Models\\PharmacyInvoice')
+            ->where('source_id', $invoice->id)
+            ->where('amount', (float) ($payment->amount_paid ?? 0))
+            ->orderBy('id')
+            ->get()
+            ->first(function ($t) use ($payment) {
+                if (! $payment->payment_date || ! $t->transaction_date) {
+                    return false;
+                }
+
+                return $t->transaction_date->format('Y-m-d H:i') === $payment->payment_date->format('Y-m-d H:i');
+            });
+    }
+
+    private function reconcilePharmacyInvoiceFromPaymentRecords(PharmacyInvoice $invoice): void
+    {
+        $payments = $invoice->payments()->orderBy('payment_date')->orderBy('id')->get();
+        $grandTotal = (float) ($invoice->grand_total ?? 0);
+        $totalDiscounts = (float) $payments->sum('discount');
+        $totalDueAfterDiscounts = max(0.0, $grandTotal - $totalDiscounts);
+        $running = $totalDueAfterDiscounts;
+        $sumPaid = 0.0;
+
+        foreach ($payments as $p) {
+            $ap = (float) ($p->amount_paid ?? 0);
+            $sumPaid += $ap;
+            $running = max(0.0, $running - $ap);
+            $p->setAttribute('remaining_balance', number_format(round($running, 2), 2, '.', ''));
+            $p->save();
+        }
+
+        $invoice->setAttribute('amount_paid', number_format(round($sumPaid, 2), 2, '.', ''));
+        $invoice->setAttribute('balance', number_format(round($running, 2), 2, '.', ''));
+
+        if ($running <= 0.01) {
+            $invoice->payment_status = 'paid';
+            $invoice->setAttribute('balance', '0.00');
+        } elseif ($sumPaid > 0.01 && $running > 0.01) {
+            $invoice->payment_status = 'partially_paid';
+        } else {
+            $invoice->payment_status = 'unpaid';
+        }
+
+        $invoice->save();
     }
 
     /**
@@ -3733,7 +3951,7 @@ class PharmacistController extends Controller
             abort(404);
         }
 
-        $transaction = \App\Models\FinancialTransaction::with('account')
+        $transaction = FinancialTransaction::with('account')
             ->where('source_type', PharmacySale::class)
             ->where(function ($query) use ($sale) {
                 $query->where('source_id', $sale->id)
@@ -3912,7 +4130,7 @@ class PharmacistController extends Controller
             // Create financial transaction (refund - NOT expense!)
             // CRITICAL: Returns are NOT expenses - they're refunds that reduce revenue
             // This transaction tracks cash movement only (for financial account balance tracking)
-            \App\Models\FinancialTransaction::create([
+            FinancialTransaction::create([
                 'financial_account_id' => $financialAccount->id,
                 'transaction_type' => 'refund', // Changed from 'expense' to 'refund'
                 'source_type' => 'App\\Models\\PharmacyReturn',

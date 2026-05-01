@@ -2917,6 +2917,31 @@ class AccountingController extends Controller
         // NOTE: Lab Request and Radiology Request discounts are already included via AccountingTransactionLine
         // (posted through SalesDiscountAccountingService), so we don't add them directly here to avoid double-counting.
 
+        // Pharmacy invoice discounts are stored on invoice_payments and are not always posted
+        // to Sales Discount account lines. Include them so income statement shows
+        // Gross Revenue - Sales Discounts = Net Revenue correctly for pharmacy invoices.
+        if (\Schema::hasTable('invoice_payments')) {
+            $pharmacyInvoiceDiscounts = \App\Models\InvoicePayment::where(function ($query) use ($startDateTime, $endDateTime) {
+                $query->whereBetween('payment_date', [$startDateTime, $endDateTime])
+                    ->orWhere(function ($fallback) use ($startDateTime, $endDateTime) {
+                        $fallback->whereNull('payment_date')
+                            ->whereBetween('created_at', [$startDateTime, $endDateTime]);
+                    });
+            })->sum('discount');
+
+            $salesDiscountTotal += floatval($pharmacyInvoiceDiscounts);
+        }
+
+        // Walk-in pharmacy discounts are kept directly on pharmacy_sales.discount.
+        // Walk-ins are already net in revenue, so add their discounts to contra-revenue display.
+        if (\Schema::hasTable('pharmacy_sales')) {
+            $walkInDiscounts = \App\Models\PharmacySale::whereBetween('sold_at', [$startDateTime, $endDateTime])
+                ->where('sale_type', 'walk-in')
+                ->sum('discount');
+
+            $salesDiscountTotal += floatval($walkInDiscounts);
+        }
+
         // Reverse pharmacy discounts for returned quantities
         $pharmacyReturnDiscountAdjustments = $this->getPharmacyReturnDiscountAdjustments($startDateTime, $endDateTime);
         if (!empty($pharmacyReturnDiscountAdjustments['total'])) {
