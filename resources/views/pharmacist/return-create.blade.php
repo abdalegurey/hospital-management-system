@@ -76,6 +76,15 @@
                 <p class="text-green-700 font-semibold">₹{{ number_format($netAmount ?? 0, 2) }}</p>
             </div>
             @endif
+            @if(isset($alreadyReturnedQty) && $alreadyReturnedQty > 0)
+            <div class="md:col-span-2 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">
+                <p class="text-sm font-semibold text-amber-900">Earlier returns on this sale line</p>
+                <p class="text-sm text-amber-800 mt-1">
+                    {{ $alreadyReturnedQty }} unit(s) already returned · ${{ number_format($alreadyReturnedAmt ?? 0, 2) }} credited back.<br>
+                    Still on sale: <strong>{{ $remainingQty }}</strong> unit(s) · up to <strong>${{ number_format($remainingLineValue ?? 0, 2) }}</strong> refundable if you return all remaining.
+                </p>
+            </div>
+            @endif
             <div>
                 <label class="block text-sm font-medium text-gray-500 mb-1">Payment Account</label>
                 <p class="text-gray-900 font-semibold">
@@ -118,11 +127,11 @@
                         </label>
                         <input type="number" name="quantity" id="return_quantity" 
                                value="{{ old('quantity', 1) }}" 
-                               min="1" max="{{ $sale->quantity }}" required
+                               min="1" max="{{ $remainingQty ?? $sale->quantity }}" required
                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500"
                                oninput="calculateRefund()">
                         <p class="text-xs text-gray-500 mt-1">
-                            Maximum: {{ $sale->quantity }} units (original sale quantity)
+                            Maximum available now: {{ $remainingQty ?? $sale->quantity }} units
                         </p>
                     </div>
 
@@ -223,12 +232,10 @@
 <script>
 function calculateRefund() {
     const returnQuantity = parseFloat(document.getElementById('return_quantity').value) || 0;
-    const originalQuantity = {{ $sale->quantity }};
-    const originalTotal = {{ $netAmount ?? $sale->total_amount }};
-    const unitPrice = {{ $sale->unit_price }};
-    
-    // Calculate proportional refund
-    const refundAmount = (returnQuantity / originalQuantity) * originalTotal;
+    const remainingQty = {{ (int) ($remainingQty ?? $sale->quantity) }};
+    const remainingLineValue = {{ number_format((float) ($remainingLineValue ?? ($netAmount ?? $sale->total_amount ?? 0)), 2, '.', '') }};
+
+    const refundAmount = remainingQty > 0 ? (returnQuantity / remainingQty) * remainingLineValue : 0;
     
     document.getElementById('refund_amount').textContent = '₹' + refundAmount.toFixed(2);
     

@@ -157,6 +157,10 @@
             </div>
         </div>
 
+        @php
+            $__purchaseOldItems = old('items', []);
+            $__purchaseOldItems = is_array($__purchaseOldItems) ? array_values($__purchaseOldItems) : [];
+        @endphp
         <form action="{{ route('pharmacist.purchases.store') }}" method="POST" id="purchaseForm">
             @csrf
             <!-- Hidden field to indicate this is a new medicine purchase -->
@@ -272,7 +276,98 @@
                             <i class="fas fa-plus mr-1"></i>Add Product
                         </button>
                     </div>
-                    <div id="purchase_items_container" class="space-y-3"></div>
+                    <div class="max-h-[min(55vh,28rem)] overflow-y-auto overflow-x-auto rounded-lg border border-indigo-100 bg-slate-50/60 p-2 pr-3">
+                        <div id="purchase_items_container" class="space-y-3 min-w-0">
+                        @foreach($__purchaseOldItems as $idx => $item)
+                            @php
+                                $_row = is_array($item) ? $item : [];
+                                $_discountType = $_row['discount_type'] ?? 'none';
+                                $_qtyErr = $errors->first('items.' . $idx . '.quantity');
+                                $_nameErr = $errors->first('items.' . $idx . '.name');
+                                $_sellErr = $errors->first('items.' . $idx . '.selling_price');
+                                $_purchaseErr = $errors->first('items.' . $idx . '.purchase_price');
+                            @endphp
+                            <div class="border border-gray-200 rounded-lg p-3 bg-gray-50 purchase-item-row">
+                                <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Product Name *</label>
+                                        <input type="text" name="items[{{ $idx }}][name]" value="{{ $_row['name'] ?? '' }}"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-md {{ $errors->has('items.' . $idx . '.name') ? 'border-red-500' : '' }}">
+                                        @if($errors->has('items.' . $idx . '.name'))
+                                            <p class="text-xs text-red-600 mt-0.5">{{ $_nameErr }}</p>
+                                        @endif
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Medicine Type *</label>
+                                        <select name="items[{{ $idx }}][type_of_medicine_id]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                            <option value="">Select type (optional)</option>
+                                            @foreach($typeOfMedicines as $type)
+                                                <option value="{{ $type->id }}" @selected(isset($_row['type_of_medicine_id']) && (string) ($_row['type_of_medicine_id']) === (string) $type->id)>
+                                                    {{ $type->type_name }}
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Selling Price *</label>
+                                        <input type="number" step="0.01" min="0.01" name="items[{{ $idx }}][selling_price]" value="{{ $_row['selling_price'] ?? '' }}"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-md {{ $errors->has('items.' . $idx . '.selling_price') ? 'border-red-500' : '' }}">
+                                        @if($errors->has('items.' . $idx . '.selling_price'))
+                                            <p class="text-xs text-red-600 mt-0.5">{{ $_sellErr }}</p>
+                                        @endif
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Purchase Price *</label>
+                                        <input type="number" step="0.01" min="0.01" name="items[{{ $idx }}][purchase_price]" value="{{ $_row['purchase_price'] ?? '' }}"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-md {{ $errors->has('items.' . $idx . '.purchase_price') ? 'border-red-500' : '' }}">
+                                        @if($errors->has('items.' . $idx . '.purchase_price'))
+                                            <p class="text-xs text-red-600 mt-0.5">{{ $_purchaseErr }}</p>
+                                        @endif
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Quantity *</label>
+                                        <input type="number" min="1" name="items[{{ $idx }}][quantity]" value="{{ $_row['quantity'] ?? '' }}"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-md {{ $errors->has('items.' . $idx . '.quantity') ? 'border-red-500' : '' }}">
+                                        @if($errors->has('items.' . $idx . '.quantity'))
+                                            <p class="text-xs text-red-600 mt-0.5">{{ $_qtyErr }}</p>
+                                        @endif
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Expiry Date</label>
+                                        <input type="date" name="items[{{ $idx }}][expiry_date]" value="{{ old('items.'.$idx.'.expiry_date', isset($_row['expiry_date']) ? substr((string) $_row['expiry_date'], 0, 10) : '') }}"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-md {{ $errors->has('items.' . $idx . '.expiry_date') ? 'border-red-500' : '' }}">
+                                        @error('items.' . $idx . '.expiry_date')
+                                            <p class="text-xs text-red-600 mt-0.5">{{ $message }}</p>
+                                        @enderror
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Discount Type (optional)</label>
+                                        <select name="items[{{ $idx }}][discount_type]" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                            <option value="none" @selected($_discountType === 'none')>No Discount</option>
+                                            <option value="percentage" @selected($_discountType === 'percentage')>Percentage (%)</option>
+                                            <option value="fixed" @selected($_discountType === 'fixed')>Fixed Amount</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Discount Value</label>
+                                        <input type="number" step="0.01" min="0" name="items[{{ $idx }}][discount_value]" value="{{ $_row['discount_value'] ?? '0' }}"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-gray-700 mb-1">Batch</label>
+                                        <input type="text" name="items[{{ $idx }}][batch_number]" value="{{ $_row['batch_number'] ?? '' }}"
+                                               class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                    </div>
+                                    <div class="flex items-end">
+                                        <button type="button" onclick="removePurchaseItemRow(this)" class="w-full bg-red-600 hover:bg-red-700 text-white px-3 py-2 rounded-md">
+                                            <i class="fas fa-trash mr-1"></i>Remove
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        @endforeach
+                        </div>
+                    </div>
                 </div>
 
                 <!-- New Item Fields -->
@@ -288,7 +383,7 @@
                                     <label class="block text-sm font-medium text-gray-700 mb-2">
                                         Medicine Name <span class="text-red-500">*</span>
                                     </label>
-                                    <input type="text" name="new_medicine_name" id="new_medicine_name"
+                                    <input type="text" name="new_medicine_name" id="new_medicine_name" value="{{ old('new_medicine_name') }}"
                                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
                                 </div>
                                 <div>
@@ -308,14 +403,14 @@
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-2">Generic Name</label>
-                                    <input type="text" name="new_generic_name"
+                                    <input type="text" name="new_generic_name" value="{{ old('new_generic_name') }}"
                                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-2">
                                         Manufacturer <span class="text-gray-400 text-xs">(Optional)</span>
                                     </label>
-                                    <input type="text" name="new_manufacturer" id="new_manufacturer"
+                                    <input type="text" name="new_manufacturer" id="new_manufacturer" value="{{ old('new_manufacturer') }}"
                                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                                            placeholder="Enter manufacturer name (optional)">
                                     <p class="text-xs text-gray-500 mt-1">This field is optional</p>
@@ -328,7 +423,7 @@
                                     <label class="block text-sm font-medium text-gray-700 mb-2">
                                         Product Name <span class="text-red-500">*</span>
                                     </label>
-                                    <input type="text" name="new_product_name" id="new_product_name"
+                                    <input type="text" name="new_product_name" id="new_product_name" value="{{ old('new_product_name') }}"
                                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
                                 </div>
                                 <div>
@@ -338,14 +433,14 @@
                                     <select name="new_unit_type" id="new_unit_type"
                                             class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
                                         <option value="">Select unit</option>
-                                        <option value="kg">Kilogram (kg)</option>
-                                        <option value="piece">Piece</option>
-                                        <option value="box">Box</option>
-                                        <option value="pack">Pack</option>
-                                        <option value="bottle">Bottle</option>
-                                        <option value="liter">Liter (L)</option>
-                                        <option value="dozen">Dozen</option>
-                                        <option value="carton">Carton</option>
+                                        <option value="kg" {{ old('new_unit_type') == 'kg' ? 'selected' : '' }}>Kilogram (kg)</option>
+                                        <option value="piece" {{ old('new_unit_type') == 'piece' ? 'selected' : '' }}>Piece</option>
+                                        <option value="box" {{ old('new_unit_type') == 'box' ? 'selected' : '' }}>Box</option>
+                                        <option value="pack" {{ old('new_unit_type') == 'pack' ? 'selected' : '' }}>Pack</option>
+                                        <option value="bottle" {{ old('new_unit_type') == 'bottle' ? 'selected' : '' }}>Bottle</option>
+                                        <option value="liter" {{ old('new_unit_type') == 'liter' ? 'selected' : '' }}>Liter (L)</option>
+                                        <option value="dozen" {{ old('new_unit_type') == 'dozen' ? 'selected' : '' }}>Dozen</option>
+                                        <option value="carton" {{ old('new_unit_type') == 'carton' ? 'selected' : '' }}>Carton</option>
                                     </select>
                                 </div>
                             </div>
@@ -355,19 +450,19 @@
                                 <label class="block text-sm font-medium text-gray-700 mb-2">
                                     Selling Price (per unit) <span class="text-red-500">*</span>
                                 </label>
-                                <input type="number" name="new_unit_price" id="new_unit_price" step="0.01" min="0"
+                                <input type="number" name="new_unit_price" id="new_unit_price" value="{{ old('new_unit_price') }}" step="0.01" min="0"
                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
                             </div>
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 mb-2">Min Stock Level</label>
-                                <input type="number" name="new_min_stock" value="10"
+                                <input type="number" name="new_min_stock" value="{{ old('new_min_stock', '10') }}"
                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
                             </div>
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 mb-2">
                                     SKU/Code <span class="text-gray-400 text-xs">(Optional)</span>
                                 </label>
-                                <input type="text" name="new_sku" id="new_sku"
+                                <input type="text" name="new_sku" id="new_sku" value="{{ old('new_sku') }}"
                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                                        placeholder="Enter SKU/Code (optional, auto-generated if empty)">
                                 <p class="text-xs text-gray-500 mt-1">This field is optional. A unique SKU will be auto-generated if left empty.</p>
@@ -603,7 +698,7 @@
 </div>
 
 <script>
-    let purchaseItemIndex = 0;
+    let purchaseItemIndex = {{ count($__purchaseOldItems) }};
 
     function purchaseItemTemplate(index) {
         return `

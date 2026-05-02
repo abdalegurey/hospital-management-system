@@ -23,7 +23,7 @@
                 @endif
                 @if($totalPaid > 0)
                 <a href="{{ route('inventory.suppliers.payment-history', ['supplier_id' => $supplier->id]) }}" class="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700">
-                    <i class="fas fa-file-invoice-dollar mr-2"></i>Edit Payment
+                    <i class="fas fa-file-invoice-dollar mr-2"></i>Payment history
                 </a>
                 @endif
                 <a href="{{ route('inventory.suppliers.edit', $supplier) }}" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
@@ -256,17 +256,20 @@
                                             {{ ucfirst($item['payment_status']) }}
                                         </span>
                                     </td>
-                                    @can('inventory.manage')
-                                    <td class="px-4 py-3 text-center">
-                                        @if($item['remaining_balance'] > 0)
+                                @can('inventory.manage')
+                                <td class="px-4 py-3 text-center space-x-2 whitespace-nowrap">
+                                    @if($item['remaining_balance'] > 0)
                                             <a href="{{ route('inventory.payment', $item['medicine']) }}" 
                                                class="text-purple-600 hover:text-purple-800 text-xs font-semibold" 
-                                               title="Pay for This Item">
+                                               title="Pay from inventory module">
                                                 <i class="fas fa-dollar-sign mr-1"></i>Pay
                                             </a>
                                         @else
                                             <span class="text-gray-400 text-xs">—</span>
                                         @endif
+                                    <a href="{{ route('pharmacist.inventory.edit', $item['medicine']) }}" class="text-blue-600 hover:text-blue-800 text-xs font-semibold" title="Edit inventory item">
+                                        <i class="fas fa-edit mr-1"></i>Edit
+                                    </a>
                                     </td>
                                     @endcan
                                 </tr>
@@ -423,11 +426,20 @@
                                 <td class="px-4 py-3 text-sm text-gray-700">{{ $payment->createdBy->name ?? 'N/A' }}</td>
                                 @can('inventory.manage')
                                 <td class="px-4 py-3 text-center">
-                                    <a href="{{ route('inventory.suppliers.payment-history', ['supplier_id' => $supplier->id]) }}" 
-                                       class="text-orange-600 hover:text-orange-800" 
-                                       title="Edit Payment">
-                                        <i class="fas fa-edit"></i>
-                                    </a>
+                                    <div class="flex items-center justify-center gap-2">
+                                        <a href="{{ route('inventory.suppliers.payment.edit', $payment) }}" 
+                                           class="text-orange-600 hover:text-orange-800" 
+                                           title="Quick edit">
+                                            <i class="fas fa-edit"></i>
+                                        </a>
+                                        @if(($payment->allocation_children_count ?? 0) > 0 || $payment->parent_supplier_payment_id)
+                                            <a href="{{ route('inventory.suppliers.payment.edit-professional', $payment) }}" 
+                                               class="text-indigo-600 hover:text-indigo-800" 
+                                               title="Batch / professional edit">
+                                                <i class="fas fa-layer-group"></i>
+                                            </a>
+                                        @endif
+                                    </div>
                                 </td>
                                 @endcan
                             </tr>

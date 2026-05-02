@@ -5,10 +5,16 @@
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
         <!-- Header -->
         <div class="mb-6">
-            <div class="flex items-center gap-2 mb-2">
+            <div class="flex flex-wrap items-center gap-3 mb-2">
                 <a href="{{ route('inventory.suppliers.show', $supplier) }}" class="text-blue-600 hover:text-blue-800">
                     <i class="fas fa-arrow-left"></i> Back to Supplier
                 </a>
+                @can('inventory.manage')
+                <span class="text-gray-300">|</span>
+                <a href="{{ route('inventory.suppliers.payment-history', ['supplier_id' => $supplier->id]) }}" class="text-orange-600 hover:text-orange-800 text-sm font-semibold">
+                    <i class="fas fa-history mr-1"></i>View &amp; edit payments
+                </a>
+                @endcan
             </div>
             <h1 class="text-3xl font-bold text-gray-900">💳 Make Supplier Payment</h1>
             <p class="text-gray-600 mt-1">{{ $supplier->name }}</p>
@@ -55,42 +61,57 @@
                         </label>
                         <div class="space-y-2">
                             <label class="flex items-center p-3 border-2 border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 payment-type-option">
-                                <input type="radio" name="payment_type" value="total" checked class="mr-3" onchange="updatePaymentForm()">
+                                <input type="radio" name="payment_type" value="total" class="mr-3" {{ old('payment_type', 'total') === 'total' ? 'checked' : '' }} onchange="updatePaymentForm()">
                                 <div>
                                     <span class="font-semibold">Pay Total Balance</span>
-                                    <p class="text-sm text-gray-500">Pay ${{ number_format($balance, 2) }} (distributed across all items)</p>
+                                    <p class="text-sm text-gray-500">Pay up to ${{ number_format($balance, 2) }} (distributed across all items with outstanding balance)</p>
                                 </div>
                             </label>
                             <label class="flex items-center p-3 border-2 border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 payment-type-option">
-                                <input type="radio" name="payment_type" value="item" class="mr-3" onchange="updatePaymentForm()">
+                                <input type="radio" name="payment_type" value="items" class="mr-3" {{ old('payment_type') === 'items' ? 'checked' : '' }} onchange="updatePaymentForm()">
                                 <div>
-                                    <span class="font-semibold">Pay Single Inventory Item</span>
-                                    <p class="text-sm text-gray-500">Select a specific item to pay</p>
+                                    <span class="font-semibold">Pay Selected Inventory Items</span>
+                                    <p class="text-sm text-gray-500">Check one or more items below; payment splits across them by their remaining balance</p>
                                 </div>
                             </label>
                         </div>
                     </div>
 
-                    <!-- Item Selection (shown when "Pay Single Item" is selected) -->
-                    <div id="item-selection" class="hidden">
-                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                            Select Inventory Item <span class="text-red-500">*</span>
+                    <!-- Checkbox list (shown when paying selected items) -->
+                    <div id="item-selection" class="{{ old('payment_type') === 'items' ? '' : 'hidden' }}">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Select inventory items <span class="text-red-500">*</span>
                         </label>
-                        <select name="medicine_id" 
-                                id="medicine_select"
-                                class="w-full border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-                                onchange="updateItemBalance()">
-                            <option value="">-- Select Item --</option>
+                        <div class="flex flex-wrap gap-2 mb-2">
+                            <button type="button" onclick="toggleAllMedicines(true)" class="text-xs px-3 py-1 bg-gray-200 rounded hover:bg-gray-300">Select all</button>
+                            <button type="button" onclick="toggleAllMedicines(false)" class="text-xs px-3 py-1 bg-gray-200 rounded hover:bg-gray-300">Clear</button>
+                        </div>
+                        <div class="max-h-64 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
                             @foreach($medicines as $item)
-                            <option value="{{ $item['id'] }}" 
-                                    data-balance="{{ $item['balance'] }}"
-                                    data-name="{{ $item['name'] }}">
-                                {{ $item['name'] }} ({{ $item['category'] }}) - Balance: ${{ number_format($item['balance'], 2) }}
-                            </option>
+                            <label class="flex items-start gap-3 px-3 py-2 hover:bg-gray-50 cursor-pointer medicine-row">
+                                <input type="checkbox"
+                                       name="medicine_ids[]"
+                                       value="{{ $item['id'] }}"
+                                       class="mt-1 medicine-cb rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                       data-balance="{{ $item['balance'] }}"
+                                       data-name="{{ $item['name'] }}"
+                                       {{ in_array($item['id'], old('medicine_ids', []), true) ? 'checked' : '' }}
+                                       onchange="syncSelectedBalances()">
+                                <span class="text-sm flex-1">
+                                    <span class="font-semibold text-gray-900">{{ $item['name'] }}</span>
+                                    <span class="text-gray-500"> ({{ $item['category'] }})</span>
+                                    <span class="block text-gray-600 mt-0.5">Outstanding: ${{ number_format($item['balance'], 2) }}</span>
+                                </span>
+                            </label>
                             @endforeach
-                        </select>
-                        <p class="mt-1 text-sm text-gray-500" id="item-balance-info"></p>
+                        </div>
+                        <p class="mt-2 text-sm text-gray-600" id="item-balance-info"></p>
+                        @error('medicine_ids')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
                     </div>
+                    @else
+                    <input type="hidden" name="payment_type" value="total">
                     @endif
 
                     <!-- Payment Amount -->
@@ -188,7 +209,7 @@
                             </option>
                             @endforeach
                         </select>
-                        <p class="mt-1 text-sm text-gray-500">Select the account from which payment will be deducted</p>
+                        <p class="mt-1 text-sm text-gray-500">Cash and bank ledger accounts only — where the payment leaves the hospital.</p>
                         @error('financial_account_id')
                         <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror
@@ -273,51 +294,62 @@
 </div>
 
 <script>
-let currentBalance = {{ $balance }};
+let supplierBalance = {{ $balance }};
+let currentBalance = supplierBalance;
+
+function getPaymentType() {
+    const r = document.querySelector('input[name="payment_type"]:checked');
+    if (r) return r.value;
+    const h = document.querySelector('input[name="payment_type"][type="hidden"]');
+    return h ? h.value : 'total';
+}
 
 function updatePaymentForm() {
-    const paymentType = document.querySelector('input[name="payment_type"]:checked').value;
+    const paymentType = getPaymentType();
     const itemSelection = document.getElementById('item-selection');
-    const medicineSelect = document.getElementById('medicine_select');
     const paymentAmount = document.getElementById('payment_amount');
     
-    if (paymentType === 'item') {
+    if (paymentType === 'items') {
         itemSelection.classList.remove('hidden');
-        medicineSelect.required = true;
-        updateItemBalance();
+        syncSelectedBalances();
     } else {
         itemSelection.classList.add('hidden');
-        medicineSelect.required = false;
-        medicineSelect.value = '';
-        currentBalance = {{ $balance }};
+        document.querySelectorAll('.medicine-cb').forEach(cb => { cb.checked = false; });
+        currentBalance = supplierBalance;
         paymentAmount.max = currentBalance;
         document.getElementById('max-amount').textContent = currentBalance.toFixed(2);
+        document.getElementById('item-balance-info').textContent = '';
         updatePreview();
     }
 }
 
-function updateItemBalance() {
-    const medicineSelect = document.getElementById('medicine_select');
-    const selectedOption = medicineSelect.options[medicineSelect.selectedIndex];
+function toggleAllMedicines(checked) {
+    document.querySelectorAll('.medicine-cb').forEach(cb => { cb.checked = checked; });
+    syncSelectedBalances();
+}
+
+function syncSelectedBalances() {
+    const paymentType = getPaymentType();
+    if (paymentType !== 'items') return;
+
     const paymentAmount = document.getElementById('payment_amount');
     const itemBalanceInfo = document.getElementById('item-balance-info');
-    
-    if (selectedOption.value) {
-        const balance = parseFloat(selectedOption.dataset.balance);
-        const name = selectedOption.dataset.name;
-        currentBalance = balance;
-        paymentAmount.max = balance;
-        document.getElementById('max-amount').textContent = balance.toFixed(2);
-        itemBalanceInfo.textContent = `Selected: ${name} - Balance: $${balance.toFixed(2)}`;
-        paymentAmount.value = '';
-        updatePreview();
+    let sum = 0;
+    const names = [];
+    document.querySelectorAll('.medicine-cb:checked').forEach(cb => {
+        sum += parseFloat(cb.dataset.balance) || 0;
+        names.push(cb.dataset.name);
+    });
+    const cap = Math.min(supplierBalance, sum);
+    currentBalance = cap;
+    paymentAmount.max = cap;
+    document.getElementById('max-amount').textContent = cap.toFixed(2);
+    if (names.length === 0) {
+        itemBalanceInfo.textContent = 'Select at least one item. Maximum payment will match the combined outstanding on checked rows.';
     } else {
-        currentBalance = {{ $balance }};
-        paymentAmount.max = currentBalance;
-        document.getElementById('max-amount').textContent = currentBalance.toFixed(2);
-        itemBalanceInfo.textContent = '';
-        updatePreview();
+        itemBalanceInfo.textContent = `Selected ${names.length} item(s); combined outstanding for selection: $${sum.toFixed(2)} (payment cap: $${cap.toFixed(2)}).`;
     }
+    updatePreview();
 }
 
 function updateDiscountCalculation() {
@@ -364,7 +396,7 @@ function updateDiscountCalculation() {
     }
     
     // Update balance preview
-    const newBalance = Math.max(0, currentBalance - finalAmount);
+    const newBalance = Math.max(0, supplierBalance - finalAmount);
     document.getElementById('new-balance-preview').textContent = newBalance.toFixed(2);
     
     // Enable/disable discount value input
@@ -387,8 +419,29 @@ document.getElementById('payment_amount').addEventListener('input', updatePrevie
 document.getElementById('discount_type').addEventListener('change', updateDiscountCalculation);
 document.getElementById('discount_value').addEventListener('input', updateDiscountCalculation);
 
-// Initialize discount calculation on page load
+(function initPaymentType() {
+    const pt = getPaymentType();
+    if (pt === 'items') {
+        document.getElementById('item-selection').classList.remove('hidden');
+        syncSelectedBalances();
+    } else {
+        currentBalance = supplierBalance;
+        document.getElementById('payment_amount').max = supplierBalance;
+        document.getElementById('max-amount').textContent = supplierBalance.toFixed(2);
+    }
+})();
 updateDiscountCalculation();
+
+document.querySelector('form').addEventListener('submit', function (e) {
+    const paymentType = getPaymentType();
+    if (paymentType === 'items') {
+        const any = document.querySelectorAll('.medicine-cb:checked').length > 0;
+        if (!any) {
+            e.preventDefault();
+            alert('Select at least one inventory item, or choose Pay Total Balance.');
+        }
+    }
+});
 </script>
 @endsection
 

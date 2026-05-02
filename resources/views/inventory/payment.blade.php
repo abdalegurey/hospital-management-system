@@ -162,7 +162,7 @@
                             </option>
                             @endforeach
                         </select>
-                        <p class="mt-1 text-sm text-gray-500">Account from which payment will be deducted</p>
+                        <p class="mt-1 text-sm text-gray-500">Cash and bank ledger accounts only.</p>
                         @error('financial_account_id')
                         <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror

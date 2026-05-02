@@ -191,20 +191,29 @@
                 <th style="width: 16%;" class="text-right">Total</th>
             </tr>
         </thead>
+        @php
+            $__pdfLines = $invoice->displayLineItemsForPrint();
+            $__pdfLinesSubtotal = (float) $__pdfLines->sum(fn ($row) => (float) ($row['total'] ?? 0));
+        @endphp
         <tbody>
-            @foreach($invoice->items as $item)
-            <tr>
-                <td>{{ $item['medicine_name'] }}</td>
-                <td class="text-center">{{ $item['quantity'] }}</td>
-                <td class="text-right">${{ number_format($item['unit_price'], 2) }}</td>
+            @foreach($__pdfLines as $row)
+            <tr style="{{ (($row['quantity'] ?? 0) <= 0 && ($row['qty_returned'] ?? 0) > 0) ? 'background-color:#fff7ed;' : '' }}">
+                <td>{{ $row['medicine_name'] }}</td>
+                <td class="text-center">
+                    {{ $row['quantity'] ?? 0 }}
+                    @if(($row['qty_returned'] ?? 0) > 0)
+                        <div style="font-size: 8px; color:#c2410c;">({{ $row['qty_returned'] }} returned)</div>
+                    @endif
+                </td>
+                <td class="text-right">${{ number_format((float) ($row['unit_price'] ?? 0), 2) }}</td>
                 <td class="text-right">
-                    @if(((float) ($item['discount'] ?? 0)) > 0)
-                        -${{ number_format((float) ($item['discount'] ?? 0), 2) }}
+                    @if(((float) ($row['discount'] ?? 0)) > 0)
+                        -${{ number_format((float) ($row['discount'] ?? 0), 2) }}
                     @else
                         $0.00
                     @endif
                 </td>
-                <td class="text-right">${{ number_format($item['total'], 2) }}</td>
+                <td class="text-right">${{ number_format((float) ($row['total'] ?? 0), 2) }}</td>
             </tr>
             @endforeach
         </tbody>
@@ -215,7 +224,7 @@
         <div class="totals">
             <div class="totals-row">
                 <span>Subtotal:</span>
-                <span><strong>${{ number_format($invoice->subtotal, 2) }}</strong></span>
+                <span><strong>${{ number_format($__pdfLinesSubtotal, 2) }}</strong></span>
             </div>
             @if($invoice->tax > 0)
             <div class="totals-row">

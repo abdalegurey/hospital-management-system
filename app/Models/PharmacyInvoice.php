@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 class PharmacyInvoice extends Model
@@ -72,6 +73,85 @@ class PharmacyInvoice extends Model
     public function sales()
     {
         return $this->hasMany(PharmacySale::class, 'invoice_id');
+    }
+
+    /**
+     * Units still on the invoice (per pharmacy_sale line minus returns).
+     * Falls back to summed JSON items when no sale rows exist.
+     */
+    public function netUnitsSold(): int
+    {
+        if (!$this->relationLoaded('sales')) {
+            $this->load([
+                'sales' => fn ($q) => $q->withSum('returns', 'quantity'),
+            ]);
+        }
+
+        if ($this->sales->isEmpty()) {
+            $items = is_array($this->items) ? $this->items : [];
+
+            return (int) collect($items)->sum(fn ($row) => (int) ($row['quantity'] ?? 0));
+        }
+
+        return (int) $this->sales->sum(function (PharmacySale $sale) {
+            $attrs = $sale->getAttributes();
+            $returned = array_key_exists('returns_sum_quantity', $attrs)
+                ? (int) $attrs['returns_sum_quantity']
+                : (int) $sale->returns()->sum('quantity');
+
+            return max(0, (int) $sale->quantity - $returned);
+        });
+    }
+
+    /**
+     * Line rows for printable invoice (reflects pharmacy returns). Falls back to JSON items when there are no sale rows.
+     *
+     * @return Collection<int, array{medicine_name: string, quantity: int, qty_returned: int, unit_price: float, discount: float, total: float}>
+     */
+    public function displayLineItemsForPrint(): Collection
+    {
+        $this->loadMissing('sales.returns');
+
+        if ($this->sales->isEmpty()) {
+            return collect(is_array($this->items) ? $this->items : [])->values()->map(function ($item) {
+                return [
+                    'medicine_name' => $item['medicine_name'] ?? '',
+                    'quantity' => (int) ($item['quantity'] ?? 0),
+                    'qty_returned' => 0,
+                    'unit_price' => (float) ($item['unit_price'] ?? 0),
+                    'discount' => (float) ($item['discount'] ?? 0),
+                    'total' => (float) ($item['total'] ?? 0),
+                ];
+            });
+        }
+
+        return $this->sales->sortBy('id')->values()->map(function (PharmacySale $sale) {
+            $returnedQty = (int) $sale->returns->sum('quantity');
+            $returnedAmt = (float) $sale->returns->sum('total_amount');
+            $origQty = max(1, (int) $sale->quantity);
+            $remainingQty = max(0, (int) $sale->quantity - $returnedQty);
+            $netTotal = max(0.0, (float) $sale->total_amount - $returnedAmt);
+
+            $origDisc = (float) ($sale->discount ?? 0);
+            $lineDiscShown = round($origDisc * ($remainingQty / $origQty), 2);
+
+            return [
+                'medicine_name' => $sale->medicine_name,
+                'quantity' => $remainingQty,
+                'qty_returned' => $returnedQty,
+                'unit_price' => (float) $sale->unit_price,
+                'discount' => $lineDiscShown,
+                'total' => round($netTotal, 2),
+            ];
+        });
+    }
+
+    /**
+     * Sum of printable line totals (after returns), for subtotal alignment on invoices with sale rows.
+     */
+    public function displayLineItemsSubtotal(): float
+    {
+        return round((float) $this->displayLineItemsForPrint()->sum(fn ($row) => (float) ($row['total'] ?? 0)), 2);
     }
 
     public function payments()

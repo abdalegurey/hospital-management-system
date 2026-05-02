@@ -379,6 +379,22 @@ class FinancialAccount extends Model
         return $query->where('status', 'active');
     }
 
+    /**
+     * @return list<string>
+     */
+    public static function liquidityAccountTypes(): array
+    {
+        return ['Bank and Cash', 'Cash', 'Bank Account'];
+    }
+
+    /**
+     * Accounts that can fund outgoing payments (chart type / legacy enums).
+     */
+    public function scopeLiquidPaymentSources($query)
+    {
+        return $query->whereIn('account_type', self::liquidityAccountTypes());
+    }
+
     public function scopeDefault($query)
     {
         return $query->where('is_default', true);

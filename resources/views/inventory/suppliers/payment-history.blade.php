@@ -162,16 +162,16 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-green-600">
-                                    ₹{{ number_format($payment->amount, 2) }}
+                                    ${{ number_format($payment->amount, 2) }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                    {{ $payment->financialAccount->name ?? 'N/A' }}
+                                    {{ $payment->financialAccount->account_name ?? 'N/A' }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                    ₹{{ number_format($payment->previous_balance, 2) }}
+                                    ${{ number_format($payment->previous_balance, 2) }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                    ₹{{ number_format($payment->new_balance, 2) }}
+                                    ${{ number_format($payment->new_balance, 2) }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                     {{ $payment->createdBy->name ?? 'System' }}
@@ -181,11 +181,20 @@
                                 </td>
                                 @can('inventory.manage')
                                 <td class="px-6 py-4 whitespace-nowrap text-center">
-                                    <a href="{{ route('inventory.suppliers.payment.edit', $payment) }}" 
-                                       class="text-orange-600 hover:text-orange-800 inline-block px-2 py-1" 
-                                       title="Edit Payment">
-                                        <i class="fas fa-edit"></i>
-                                    </a>
+                                    <div class="flex items-center justify-center gap-2">
+                                        <a href="{{ route('inventory.suppliers.payment.edit', $payment) }}" 
+                                           class="text-orange-600 hover:text-orange-800 inline-block p-1" 
+                                           title="Quick edit this row">
+                                            <i class="fas fa-edit"></i>
+                                        </a>
+                                        @if(($payment->allocation_children_count ?? 0) > 0 || $payment->parent_supplier_payment_id)
+                                            <a href="{{ route('inventory.suppliers.payment.edit-professional', $payment) }}" 
+                                               class="text-indigo-600 hover:text-indigo-800 inline-block p-1" 
+                                               title="Professional batch: ledger + item allocations">
+                                                <i class="fas fa-layer-group"></i>
+                                            </a>
+                                        @endif
+                                    </div>
                                 </td>
                                 @endcan
                             </tr>

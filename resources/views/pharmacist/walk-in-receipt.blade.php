@@ -35,14 +35,29 @@
                             <th class="text-right py-2 text-sm font-bold text-gray-700">Price</th>
                             <th class="text-right py-2 text-sm font-bold text-gray-700">Discount</th>
                             <th class="text-right py-2 text-sm font-bold text-gray-700">Total</th>
+                            @if(($anyCanReturn ?? false))
+                            <th class="text-center py-2 text-sm font-bold text-gray-700 whitespace-nowrap">Return</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody>
-                        @if(!empty($items))
+                        @if(($allLinesReturned ?? false))
+                            <tr>
+                                <td colspan="{{ ($anyCanReturn ?? false) ? 6 : 5 }}" class="py-8 text-center text-gray-700">
+                                    <p class="font-medium">All items on this sale were returned.</p>
+                                    <p class="text-sm text-gray-500 mt-1">Nothing left on the receipt · net cash sale $0.00</p>
+                                </td>
+                            </tr>
+                        @elseif(!empty($items))
                             @foreach($items as $item)
                             <tr class="border-b border-gray-100">
                                 <td class="py-3 text-sm text-gray-900">{{ $item['medicine_name'] }}</td>
-                                <td class="py-3 text-center text-sm text-gray-700">{{ $item['quantity'] }}</td>
+                                <td class="py-3 text-center text-sm text-gray-700">
+                                    {{ $item['quantity'] ?? 0 }}
+                                    @if(($item['returned_quantity'] ?? 0) > 0)
+                                        <span class="block text-xs font-normal text-gray-600 mt-0.5">({{ $item['returned_quantity'] }} previously returned)</span>
+                                    @endif
+                                </td>
                                 <td class="py-3 text-right text-sm text-gray-700">${{ number_format($item['unit_price'], 2) }}</td>
                                 <td class="py-3 text-right text-sm {{ ($item['discount'] ?? 0) > 0 ? 'text-red-600' : 'text-gray-500' }}">
                                     @if(($item['discount'] ?? 0) > 0)
@@ -52,11 +67,20 @@
                                     @endif
                                 </td>
                                 <td class="py-3 text-right text-sm font-semibold text-gray-900">${{ number_format($item['total'], 2) }}</td>
+                                @if(($anyCanReturn ?? false))
+                                <td class="py-3 text-center text-xs">
+                                    @if(!empty($item['can_return']) && !empty($item['sale_id']))
+                                        <a href="{{ route('pharmacist.sales.return', $item['sale_id']) }}" class="inline-flex items-center px-2 py-1 rounded bg-orange-600 text-white hover:bg-orange-700 no-print whitespace-nowrap" title="Process return for this line">Return</a>
+                                    @else
+                                        <span class="text-gray-400">—</span>
+                                    @endif
+                                </td>
+                                @endif
                             </tr>
                             @endforeach
                         @else
                             <tr>
-                                <td colspan="5" class="py-8 text-center text-gray-500">
+                                <td colspan="{{ ($anyCanReturn ?? false) ? 6 : 5 }}" class="py-8 text-center text-gray-500">
                                     No items to display
                                 </td>
                             </tr>
@@ -103,6 +127,11 @@
                 @endif
                 <p class="text-sm text-gray-500 mb-4">Thank you for your purchase!</p>
                 <p class="text-xs text-gray-400">This is a cash sale receipt. No invoice generated.</p>
+                @if(($anyCanReturn ?? false))
+                    <p class="text-xs text-blue-700 mt-3 font-medium">
+                        Fully returned medicines are omitted from this receipt. Use <strong>Return</strong> on a row to refund remaining quantity (see <strong>Returns & Refunds</strong> for history).
+                    </p>
+                @endif
             </div>
         </div>
 

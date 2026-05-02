@@ -12,6 +12,7 @@ use App\Models\FinancialAccount;
 use App\Models\FinancialTransaction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 
 class InventoryController extends Controller
@@ -212,8 +213,10 @@ class InventoryController extends Controller
         $totalPaid = $medicine->supplier_paid;
         $balance = $medicine->supplier_balance;
 
-        // Get ONLY active financial accounts
-        $accounts = FinancialAccount::active()->orderBy('account_name')->get();
+        $accounts = FinancialAccount::active()
+            ->liquidPaymentSources()
+            ->orderBy('account_name')
+            ->get();
 
         return view('inventory.payment', compact(
             'medicine',
@@ -244,7 +247,12 @@ class InventoryController extends Controller
         
         $validated = $request->validate([
             'amount' => 'required|numeric|min:0.01',
-            'financial_account_id' => 'required|exists:financial_accounts,id',
+            'financial_account_id' => [
+                'required',
+                Rule::exists('financial_accounts', 'id')->where(fn ($query) => $query
+                    ->where('status', 'active')
+                    ->whereIn('account_type', FinancialAccount::liquidityAccountTypes())),
+            ],
             'payment_method' => 'required|string|max:50',
             'payment_date' => 'nullable|date',
             'notes' => 'nullable|string|max:1000',

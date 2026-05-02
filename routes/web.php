@@ -429,6 +429,8 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/{supplier}/payment', [App\Http\Controllers\SupplierController::class, 'showPaymentForm'])->name('payment')->middleware('can:inventory.manage');
             Route::post('/{supplier}/payment', [App\Http\Controllers\SupplierController::class, 'processPayment'])->name('payment.process')->middleware('can:inventory.manage');
             Route::get('/payments/{supplierPayment}/edit', [App\Http\Controllers\SupplierController::class, 'editPayment'])->name('payment.edit')->middleware('can:inventory.manage');
+            Route::get('/payments/{supplierPayment}/edit-professional', [App\Http\Controllers\SupplierController::class, 'editPaymentProfessional'])->name('payment.edit-professional')->middleware('can:inventory.manage');
+            Route::put('/payments/{supplierPayment}/update-professional', [App\Http\Controllers\SupplierController::class, 'updatePaymentProfessional'])->name('payment.update-professional')->middleware('can:inventory.manage');
             Route::put('/payments/{supplierPayment}', [App\Http\Controllers\SupplierController::class, 'updatePayment'])->name('payment.update')->middleware('can:inventory.manage');
         });
         

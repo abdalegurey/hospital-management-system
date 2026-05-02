@@ -60,7 +60,11 @@
                 </div>
             </div>
 
-            <!-- Items Table -->
+            <!-- Items Table (from pharmacy_sales net of returns when available — matches GRAND TOTAL) -->
+            @php
+                $__invLines = $invoice->displayLineItemsForPrint();
+                $__linesSubtotal = (float) $__invLines->sum(fn ($row) => (float) ($row['total'] ?? 0));
+            @endphp
             <div class="mb-6">
                 <table class="min-w-full border-collapse">
                     <thead>
@@ -73,19 +77,24 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach($invoice->items as $item)
-                        <tr>
-                            <td class="border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900">{{ $item['medicine_name'] }}</td>
-                            <td class="border border-gray-300 px-4 py-3 text-center text-sm text-gray-700">{{ $item['quantity'] }}</td>
-                            <td class="border border-gray-300 px-4 py-3 text-right text-sm text-gray-700">${{ number_format($item['unit_price'], 2) }}</td>
-                            <td class="border border-gray-300 px-4 py-3 text-right text-sm {{ ((float) ($item['discount'] ?? 0)) > 0 ? 'text-red-600' : 'text-gray-500' }}">
-                                @if(((float) ($item['discount'] ?? 0)) > 0)
-                                    -${{ number_format((float) ($item['discount'] ?? 0), 2) }}
+                        @foreach($__invLines as $row)
+                        <tr class="{{ (($row['quantity'] ?? 0) <= 0 && ($row['qty_returned'] ?? 0) > 0) ? 'bg-orange-50' : '' }}">
+                            <td class="border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900">{{ $row['medicine_name'] }}</td>
+                            <td class="border border-gray-300 px-4 py-3 text-center text-sm text-gray-700">
+                                {{ $row['quantity'] ?? 0 }}
+                                @if(($row['qty_returned'] ?? 0) > 0)
+                                    <span class="block text-xs font-normal text-orange-700">({{ $row['qty_returned'] }} returned)</span>
+                                @endif
+                            </td>
+                            <td class="border border-gray-300 px-4 py-3 text-right text-sm text-gray-700">${{ number_format((float) ($row['unit_price'] ?? 0), 2) }}</td>
+                            <td class="border border-gray-300 px-4 py-3 text-right text-sm {{ ((float) ($row['discount'] ?? 0)) > 0 ? 'text-red-600' : 'text-gray-500' }}">
+                                @if(((float) ($row['discount'] ?? 0)) > 0)
+                                    -${{ number_format((float) ($row['discount'] ?? 0), 2) }}
                                 @else
                                     $0.00
                                 @endif
                             </td>
-                            <td class="border border-gray-300 px-4 py-3 text-right text-sm font-semibold text-gray-900">${{ number_format($item['total'], 2) }}</td>
+                            <td class="border border-gray-300 px-4 py-3 text-right text-sm font-semibold text-gray-900">${{ number_format((float) ($row['total'] ?? 0), 2) }}</td>
                         </tr>
                         @endforeach
                     </tbody>
@@ -98,7 +107,7 @@
                     <div class="border border-gray-300">
                         <div class="px-4 py-2 border-b border-gray-300 flex justify-between">
                             <span class="text-sm font-medium text-gray-700">Subtotal:</span>
-                            <span class="text-sm font-semibold">${{ number_format($invoice->subtotal, 2) }}</span>
+                            <span class="text-sm font-semibold">${{ number_format($__linesSubtotal, 2) }}</span>
                         </div>
                         @if($invoice->tax > 0)
                         <div class="px-4 py-2 border-b border-gray-300 flex justify-between">

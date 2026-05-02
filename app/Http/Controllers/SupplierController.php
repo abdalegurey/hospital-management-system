@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
+use App\Models\Medicine;
 use App\Models\MedicinePurchase;
 use App\Models\FinancialAccount;
 use App\Models\AuditLog;
 use App\Models\FinancialTransaction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 
 class SupplierController extends Controller
@@ -192,8 +194,8 @@ class SupplierController extends Controller
         // Purchases (for history tab)
         $purchases = $supplier->purchases()->latest('purchase_date')->get();
         
-        // Payments
-        $payments = $supplier->payments()->latest('payment_date')->get();
+        // Payments (with allocation_children_count for UI links)
+        $payments = $supplier->payments()->withCount('allocationChildren')->latest('payment_date')->get();
 
         // CRITICAL: Recalculate supplier balance FIRST to ensure accuracy
         $supplier->updateBalance();
@@ -307,8 +309,8 @@ class SupplierController extends Controller
         $totalPaid = $supplier->total_paid;
         $balance = $supplier->balance;
 
-        // Get ONLY active financial accounts
         $accounts = FinancialAccount::active()
+            ->liquidPaymentSources()
             ->orderBy('account_name')
             ->get();
 
@@ -317,7 +319,7 @@ class SupplierController extends Controller
 
     /**
      * Process supplier payment
-     * Can pay single item or total balance (distributed across items)
+     * Total balance (all items) or selected items via checkboxes (distributed across those items)
      */
     public function processPayment(Request $request, Supplier $supplier)
     {
@@ -325,15 +327,40 @@ class SupplierController extends Controller
         $this->authorize('supplier.make_payment');
 
         $validated = $request->validate([
+            'payment_type' => 'required|in:total,items',
+            'medicine_ids' => 'nullable|array',
+            'medicine_ids.*' => 'integer|exists:medicines,id',
             'amount' => 'required|numeric|min:0.01',
-            'financial_account_id' => 'required|exists:financial_accounts,id',
+            'financial_account_id' => [
+                'required',
+                Rule::exists('financial_accounts', 'id')->where(fn ($query) => $query
+                    ->where('status', 'active')
+                    ->whereIn('account_type', FinancialAccount::liquidityAccountTypes())),
+            ],
             'payment_method' => 'required|string|max:50',
             'payment_date' => 'nullable|date',
             'notes' => 'nullable|string|max:1000',
-            'medicine_id' => 'nullable|exists:medicines,id', // Optional: pay specific item
             'discount_type' => 'nullable|in:none,percentage,fixed',
             'discount_value' => 'nullable|numeric|min:0',
         ]);
+
+        $selectedMedicines = null;
+        $selectedIds = [];
+
+        if ($validated['payment_type'] === 'items') {
+            $selectedIds = array_values(array_unique(array_filter(array_map('intval', $validated['medicine_ids'] ?? []))));
+            if (count($selectedIds) < 1) {
+                return back()->withErrors(['medicine_ids' => 'Select one or more inventory items to pay for.'])->withInput();
+            }
+            $foundMedicines = $supplier->medicines()->whereIn('medicines.id', $selectedIds)->get();
+            if ($foundMedicines->count() !== count($selectedIds)) {
+                return back()->with('error', 'One or more selected items are not linked to this supplier.')->withInput();
+            }
+            $selectedMedicines = collect($selectedIds)
+                ->map(fn (int $id) => $foundMedicines->firstWhere('id', $id))
+                ->filter()
+                ->values();
+        }
 
         $previousBalance = $supplier->balance;
         $originalAmount = $validated['amount'];
@@ -352,9 +379,15 @@ class SupplierController extends Controller
         // Final payment amount after discount
         $paymentAmount = max(0, $originalAmount - $discountAmount);
 
-        // Check if amount exceeds balance
-        if ($paymentAmount > $previousBalance) {
-            return back()->with('error', 'Payment amount cannot exceed balance (' . number_format($previousBalance, 2) . ')');
+        $maxApplicable = $validated['payment_type'] === 'items' && $selectedMedicines !== null
+            ? (float) $selectedMedicines->sum(fn (\App\Models\Medicine $m) => $m->supplier_balance)
+            : $previousBalance;
+
+        if ($paymentAmount > min($previousBalance, $maxApplicable)) {
+            return back()->with(
+                'error',
+                'Payment amount cannot exceed the applicable outstanding balance ($' . number_format(min($previousBalance, $maxApplicable), 2) . ').'
+            );
         }
 
         // Get financial account and verify it's active
@@ -372,23 +405,22 @@ class SupplierController extends Controller
 
         DB::beginTransaction();
         try {
-            // If medicine_id is provided, pay for that specific item
-            if ($validated['medicine_id']) {
-                $medicine = \App\Models\Medicine::findOrFail($validated['medicine_id']);
-                $itemBalance = $medicine->supplier_balance;
-                
-                if ($paymentAmount > $itemBalance) {
+            if ($validated['payment_type'] === 'items') {
+                $medicines = $selectedMedicines;
+                $names = $medicines->pluck('name')->join(', ');
+                $totalItemBalances = (float) $medicines->sum(fn (\App\Models\Medicine $m) => $m->supplier_balance);
+
+                if ($totalItemBalances <= 0) {
                     DB::rollBack();
-                    return back()->with('error', 'Payment amount cannot exceed item balance (' . number_format($itemBalance, 2) . ')');
+                    return back()->with('error', 'Selected items have no outstanding balance to pay.');
                 }
 
-                // Create payment record for this item
                 $payment = SupplierPayment::create([
                     'supplier_id' => $supplier->id,
-                    'medicine_id' => $medicine->id,
+                    'medicine_id' => null,
                     'financial_account_id' => $validated['financial_account_id'],
-                    'amount' => $paymentAmount, // Final amount after discount
-                    'original_amount' => $originalAmount, // Amount before discount
+                    'amount' => $paymentAmount,
+                    'original_amount' => $originalAmount,
                     'discount_type' => $discountType,
                     'discount_value' => $discountType !== 'none' ? $discountValue : null,
                     'discount_amount' => $discountAmount,
@@ -396,10 +428,49 @@ class SupplierController extends Controller
                     'new_balance' => max(0, $previousBalance - $paymentAmount),
                     'payment_method' => $validated['payment_method'],
                     'payment_date' => $validated['payment_date'] ?? now(),
-                    'notes' => ($validated['notes'] ?? 'Payment for item: ' . $medicine->name) . ($discountAmount > 0 ? ' (Discount: $' . number_format($discountAmount, 2) . ')' : ''),
+                    'notes' => ($validated['notes'] ?? ('Selected inventory items payment: ' . $names))
+                        . ($discountAmount > 0 ? ' (Discount: $' . number_format($discountAmount, 2) . ')' : ''),
                     'created_by' => auth()->id(),
                 ]);
-            } else {
+
+                $remainingPayment = $paymentAmount;
+                foreach ($medicines as $medicine) {
+                    if ($remainingPayment <= 0) {
+                        break;
+                    }
+
+                    $itemBalance = $medicine->supplier_balance;
+                    if ($itemBalance <= 0) {
+                        continue;
+                    }
+
+                    $proportionalPayment = min($itemBalance, ($itemBalance / $totalItemBalances) * $paymentAmount);
+                    $proportionalPayment = min($proportionalPayment, $remainingPayment);
+
+                    $proportionalOriginal = ($itemBalance / $totalItemBalances) * $originalAmount;
+                    $proportionalDiscount = ($itemBalance / $totalItemBalances) * $discountAmount;
+
+                    SupplierPayment::create([
+                        'supplier_id' => $supplier->id,
+                        'parent_supplier_payment_id' => $payment->id,
+                        'medicine_id' => $medicine->id,
+                        'financial_account_id' => $validated['financial_account_id'],
+                        'amount' => $proportionalPayment,
+                        'original_amount' => $proportionalOriginal,
+                        'discount_type' => $discountType,
+                        'discount_value' => $discountType !== 'none' ? $discountValue : null,
+                        'discount_amount' => $proportionalDiscount,
+                        'previous_balance' => $itemBalance,
+                        'new_balance' => max(0, $itemBalance - $proportionalPayment),
+                        'payment_method' => $validated['payment_method'],
+                        'payment_date' => $validated['payment_date'] ?? now(),
+                        'notes' => 'Distributed from selected-items payment',
+                        'created_by' => auth()->id(),
+                    ]);
+
+                    $remainingPayment -= $proportionalPayment;
+                }
+            } elseif ($validated['payment_type'] === 'total') {
                 // Pay total balance - distribute across all items proportionally
                 $medicines = $supplier->medicines()->get();
                 $totalItemBalances = $medicines->sum('supplier_balance');
@@ -446,6 +517,7 @@ class SupplierController extends Controller
                     // Create item-specific payment record
                     SupplierPayment::create([
                         'supplier_id' => $supplier->id,
+                        'parent_supplier_payment_id' => $payment->id,
                         'medicine_id' => $medicine->id,
                         'financial_account_id' => $validated['financial_account_id'],
                         'amount' => $proportionalPayment,
@@ -467,7 +539,10 @@ class SupplierController extends Controller
 
             // Use FinancialTransactionService to properly handle balance updates
             // This will check balance, debit account, and create transaction with proper previous_balance/new_balance
-            $transactionDescription = 'Payment to supplier: ' . $supplier->name . ($validated['medicine_id'] ? ' (Item: ' . $medicine->name . ')' : ' (Total Balance)');
+            $itemsLabel = $validated['payment_type'] === 'items' && isset($medicines)
+                ? 'Selected items (' . ($medicines->pluck('name')->join(', ')) . ')'
+                : 'Total balance';
+            $transactionDescription = 'Payment to supplier: ' . $supplier->name . ' (' . $itemsLabel . ')';
             if ($discountAmount > 0) {
                 $transactionDescription .= ' | Original: $' . number_format($originalAmount, 2) . ' | Discount: -$' . number_format($discountAmount, 2) . ' | Final: $' . number_format($paymentAmount, 2);
             }
@@ -510,8 +585,10 @@ class SupplierController extends Controller
             ], [
                 'supplier_id' => $supplier->id,
                 'supplier_name' => $supplier->name,
-                'medicine_id' => $validated['medicine_id'] ?? null,
-                'medicine_name' => isset($medicine) ? $medicine->name : 'Total Balance',
+                'medicine_id' => null,
+                'medicine_name' => $validated['payment_type'] === 'items'
+                    ? 'Selected items: ' . ($selectedMedicines?->pluck('name')->join(', ') ?? '')
+                    : 'Total balance',
                 'payment_id' => $payment->id,
                 'original_amount' => $originalAmount,
                 'discount_type' => $discountType,
@@ -561,10 +638,10 @@ class SupplierController extends Controller
             $query->where('financial_account_id', $request->financial_account_id);
         }
 
-        $payments = $query->latest('payment_date')->paginate(50);
+        $payments = $query->withCount('allocationChildren')->latest('payment_date')->paginate(50);
 
         $suppliers = Supplier::orderBy('name')->get();
-        $accounts = FinancialAccount::active()->orderBy('account_name')->get();
+        $accounts = FinancialAccount::active()->liquidPaymentSources()->orderBy('account_name')->get();
 
         // Calculate totals and statistics
         $totalPayments = $query->sum('amount');
@@ -600,9 +677,23 @@ class SupplierController extends Controller
         $this->authorize('supplier.make_payment');
         
         $supplierPayment->load(['supplier', 'medicine', 'financialAccount', 'createdBy']);
-        $accounts = FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
-        
-        return view('inventory.suppliers.edit-payment', compact('supplierPayment', 'accounts'));
+        $accounts = FinancialAccount::active()
+            ->liquidPaymentSources()
+            ->orderBy('account_name')
+            ->get();
+
+        $currentAcct = $supplierPayment->financialAccount;
+        if ($currentAcct && ! $accounts->contains('id', $currentAcct->id)) {
+            $accounts = $accounts
+                ->push($currentAcct)
+                ->unique('id')
+                ->sortBy('account_name')
+                ->values();
+        }
+
+        $supplierMedicines = $supplierPayment->supplier->medicines()->orderBy('name')->get(['id', 'name']);
+
+        return view('inventory.suppliers.edit-payment', compact('supplierPayment', 'accounts', 'supplierMedicines'));
     }
 
     /**
@@ -612,97 +703,68 @@ class SupplierController extends Controller
     {
         $this->authorize('supplier.make_payment');
         
+        $liquidityTypes = FinancialAccount::liquidityAccountTypes();
+
         $validated = $request->validate([
             'amount' => 'required|numeric|min:0.01',
-            'financial_account_id' => 'required|exists:financial_accounts,id',
+            'financial_account_id' => [
+                'required',
+                Rule::exists('financial_accounts', 'id')->where(function ($query) use ($supplierPayment, $liquidityTypes) {
+                    $query->where(function ($q) use ($supplierPayment, $liquidityTypes) {
+                        $q->where('status', 'active')
+                            ->whereIn('account_type', $liquidityTypes);
+                    })->orWhere('id', $supplierPayment->financial_account_id);
+                }),
+            ],
             'payment_method' => 'required|string|max:50',
             'payment_date' => 'nullable|date',
             'notes' => 'nullable|string|max:1000',
+            'medicine_id' => 'nullable|exists:medicines,id',
         ]);
 
         DB::beginTransaction();
         try {
             $supplier = $supplierPayment->supplier;
+            $medicineId = $validated['medicine_id'] ?? null;
+            if ($medicineId !== null && ! $supplier->medicines()->where('medicines.id', $medicineId)->exists()) {
+                DB::rollBack();
+
+                return back()->with('error', 'Chosen inventory item is not linked to this supplier.')->withInput();
+            }
+
             $oldAmount = $supplierPayment->amount;
             $newAmount = $validated['amount'];
             $oldAccount = $supplierPayment->financialAccount;
             $newAccount = FinancialAccount::findOrFail($validated['financial_account_id']);
 
-            // Get the financial transaction linked to this payment
             $transaction = FinancialTransaction::where('source_type', SupplierPayment::class)
                 ->where('source_id', $supplierPayment->id)
                 ->where('transaction_type', 'expense')
                 ->first();
 
+            $descMedicine = $medicineId ? Medicine::find($medicineId) : null;
+            $itemLabel = $descMedicine ? ' (Item: ' . $descMedicine->name . ')' : ' (Total Balance)';
+
             if ($transaction) {
-                // Refresh accounts to get current balance
-                $oldAccount->refresh();
-                $newAccount->refresh();
-                
-                // CRITICAL: Handle account balance adjustment
-                if ($oldAccount->id == $newAccount->id) {
-                    // Same account - just adjust the difference
-                    $difference = $newAmount - $oldAmount;
-                    if ($difference > 0) {
-                        // Payment increased - debit more
-                        if ($newAccount->current_balance < $difference) {
-                            DB::rollBack();
-                            return back()->with('error', 'Insufficient balance in the selected account. Available: $' . number_format($newAccount->current_balance, 2))->withInput();
-                        }
-                        $newAccount->debit($difference);
-                    } elseif ($difference < 0) {
-                        // Payment decreased - credit back the difference
-                        $newAccount->credit(abs($difference));
-                    }
-                    $newAccount->save();
-                } else {
-                    // Different accounts - reverse from old, apply to new
-                    // Reverse old transaction from old account (credit = add back)
-                    if ($oldAmount > 0) {
-                        $oldAccount->credit($oldAmount);
-                        $oldAccount->save();
-                    }
+                $ledgerErr = $this->applySupplierExpenseLedgerDelta(
+                    $transaction,
+                    $oldAccount,
+                    $newAccount,
+                    $oldAmount,
+                    $newAmount,
+                    'Payment to supplier: ' . $supplier->name . $itemLabel,
+                    $validated['notes'] ?? null,
+                );
+                if ($ledgerErr !== null) {
+                    DB::rollBack();
 
-                    // Apply new transaction to new account (debit = subtract)
-                    if ($newAccount->current_balance < $newAmount) {
-                        DB::rollBack();
-                        return back()->with('error', 'Insufficient balance in the selected account. Available: $' . number_format($newAccount->current_balance, 2))->withInput();
-                    }
-                    
-                    $newAccount->debit($newAmount);
-                    $newAccount->save();
+                    return back()->with('error', $ledgerErr)->withInput();
                 }
-                
-                // CRITICAL: Recalculate account balance from all transactions to ensure accuracy
-                $newAccount->refresh();
-                $newAccount->recalculateBalance();
-                $newAccount->save();
-                
-                // If old account is different, recalculate it too
-                if ($oldAccount->id != $newAccount->id) {
-                    $oldAccount->refresh();
-                    $oldAccount->recalculateBalance();
-                    $oldAccount->save();
-                }
-
-                // Get balance after recalculation
-                $newAccount->refresh();
-                $previousBalance = $newAccount->current_balance + $newAmount; // Balance before this transaction
-
-                // Update transaction
-                $transaction->update([
-                    'account_id' => $newAccount->id,
-                    'amount' => $newAmount,
-                    'previous_balance' => $previousBalance,
-                    'new_balance' => $newAccount->current_balance,
-                    'description' => 'Payment to supplier: ' . $supplier->name . ($supplierPayment->medicine ? ' (Item: ' . $supplierPayment->medicine->name . ')' : ' (Total Balance)'),
-                    'notes' => $validated['notes'] ?? null,
-                ]);
             }
 
-            // CRITICAL: Update payment record FIRST with new amount
-            // This ensures total_paid calculation includes the updated amount
+            // CRITICAL: Update payment record with new amount and optional inventory item
             $supplierPayment->update([
+                'medicine_id' => $medicineId,
                 'amount' => $newAmount,
                 'financial_account_id' => $validated['financial_account_id'],
                 'payment_method' => $validated['payment_method'],
@@ -712,27 +774,8 @@ class SupplierController extends Controller
 
             // CRITICAL: Refresh supplier to get updated payment data
             $supplier->refresh();
-            
-            // CRITICAL: Recalculate ALL payment balances in chronological order
-            // This ensures previous_balance and new_balance are accurate after amount change
-            $allPayments = $supplier->payments()
-                ->orderBy('payment_date')
-                ->orderBy('id')
-                ->get();
-            
-            // Recalculate ALL payment balances starting from total_payable
-            $totalPayable = $supplier->total_payable;
-            $runningBalance = $totalPayable;
-            
-            foreach ($allPayments as $payment) {
-                $previousBalance = $runningBalance;
-                $runningBalance = max(0, $runningBalance - $payment->amount);
-                
-                $payment->update([
-                    'previous_balance' => $previousBalance,
-                    'new_balance' => $runningBalance,
-                ]);
-            }
+
+            $this->refreshSupplierPaymentRunningBalances($supplier);
             
             // CRITICAL: Recalculate supplier balance AFTER all payment balances are updated
             // This ensures total_balance = total_payable - total_paid (REAL calculation)
@@ -746,8 +789,8 @@ class SupplierController extends Controller
                 $supplier->update(['total_balance' => $calculatedBalance]);
             }
             
-            // Update last payment date if this is the most recent payment
-            $latestPayment = $supplier->payments()->latest('payment_date')->latest('id')->first();
+            // Update last payment date if this is the most recent ledger (root) payment
+            $latestPayment = $supplier->payments()->whereNull('parent_supplier_payment_id')->latest('payment_date')->latest('id')->first();
             if ($latestPayment && $latestPayment->id == $supplierPayment->id) {
                 $supplier->update([
                     'last_payment_date' => $validated['payment_date'] ? \Carbon\Carbon::parse($validated['payment_date']) : $supplierPayment->payment_date,
@@ -766,6 +809,391 @@ class SupplierController extends Controller
             DB::rollBack();
             return back()->with('error', 'Failed to update payment: ' . $e->getMessage())->withInput();
         }
+    }
+
+    /**
+     * Professional batch editor: header + allocation lines, financial account, payables.
+     */
+    public function editPaymentProfessional(SupplierPayment $supplierPayment)
+    {
+        $this->authorize('supplier.make_payment');
+
+        $root = $this->resolvePaymentBatchRoot($supplierPayment);
+        if ($root->id !== $supplierPayment->id) {
+            return redirect()->route('inventory.suppliers.payment.edit-professional', $root);
+        }
+
+        $allocations = $this->allocationChildrenForBatch($root);
+        if ($allocations->isEmpty()) {
+            return redirect()->route('inventory.suppliers.payment.edit', $root)
+                ->with('info', 'This payment has no multi-item breakdown. Use standard edit.');
+        }
+
+        $txn = FinancialTransaction::where('source_type', SupplierPayment::class)
+            ->where('source_id', $root->id)
+            ->where('transaction_type', 'expense')
+            ->first();
+        if (! $txn) {
+            return redirect()->route('inventory.suppliers.payment.edit', $root)
+                ->with('error', 'No expense transaction is linked to this payment; professional batch edit is unavailable.');
+        }
+
+        $supplier = $root->supplier;
+        $accounts = FinancialAccount::active()->liquidPaymentSources()->orderBy('account_name')->get();
+        $currentAcct = $root->financialAccount;
+        if ($currentAcct && ! $accounts->contains('id', $currentAcct->id)) {
+            $accounts = $accounts->push($currentAcct)->unique('id')->sortBy('account_name')->values();
+        }
+        $supplierMedicines = $supplier->medicines()->orderBy('name')->get(['id', 'name']);
+        $allocationByMedicine = $allocations->keyBy('medicine_id');
+
+        return view('inventory.suppliers.edit-payment-professional', compact(
+            'root',
+            'allocations',
+            'allocationByMedicine',
+            'supplier',
+            'accounts',
+            'supplierMedicines',
+            'txn'
+        ));
+    }
+
+    /**
+     * Save batch + allocations; updates cash/bank ledger, balance sheet line, item payables.
+     */
+    public function updatePaymentProfessional(Request $request, SupplierPayment $supplierPayment)
+    {
+        $this->authorize('supplier.make_payment');
+
+        $root = $this->resolvePaymentBatchRoot($supplierPayment);
+        if ($root->id !== $supplierPayment->id) {
+            return redirect()->route('inventory.suppliers.payment.edit-professional', $root)
+                ->with('info', 'Editing the full payment batch.');
+        }
+
+        $allocations = $this->allocationChildrenForBatch($root);
+        if ($allocations->isEmpty()) {
+            return back()->with('error', 'No allocation lines for this batch.');
+        }
+
+        $supplierMedicineIds = $root->supplier->medicines()->pluck('id')->all();
+        $liquidityTypes = FinancialAccount::liquidityAccountTypes();
+
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0.01',
+            'financial_account_id' => [
+                'required',
+                Rule::exists('financial_accounts', 'id')->where(function ($query) use ($root, $liquidityTypes) {
+                    $query->where(function ($q) use ($liquidityTypes) {
+                        $q->where('status', 'active')
+                            ->whereIn('account_type', $liquidityTypes);
+                    })->orWhere('id', $root->financial_account_id);
+                }),
+            ],
+            'payment_method' => 'required|string|max:50',
+            'payment_date' => 'nullable|date',
+            'notes' => 'nullable|string|max:1000',
+            'allocation' => 'nullable|array',
+            'allocation.*.amount' => 'nullable|numeric|min:0',
+        ]);
+
+        $supplier = $root->supplier;
+        $chosen = [];
+        foreach ($request->input('allocation', []) as $medicineId => $row) {
+            $mid = (int) $medicineId;
+            if ($mid <= 0 || ! in_array($mid, $supplierMedicineIds, true)) {
+                return back()->with('error', 'Invalid inventory item in allocation.')->withInput();
+            }
+            if (! empty($row['on'])) {
+                $amt = round((float) ($row['amount'] ?? 0), 2);
+                if ($amt < 0.01) {
+                    return back()->with('error', 'Each checked item needs an allocated amount of at least $0.01.')->withInput();
+                }
+                $chosen[$mid] = $amt;
+            }
+        }
+
+        if (count($chosen) === 0) {
+            return back()->with('error', 'Select at least one inventory item with an amount to allocate this payment.')->withInput();
+        }
+
+        $sumLines = round(array_sum($chosen), 2);
+        $headerAmt = round((float) $validated['amount'], 2);
+        if (abs($sumLines - $headerAmt) > 0.02) {
+            return back()->with(
+                'error',
+                'Checked line totals must equal the batch total: $'.number_format($headerAmt, 2).' (lines sum $'.number_format($sumLines, 2).').',
+            )->withInput();
+        }
+
+        $transaction = FinancialTransaction::where('source_type', SupplierPayment::class)
+            ->where('source_id', $root->id)
+            ->where('transaction_type', 'expense')
+            ->first();
+        if (! $transaction) {
+            return back()->with('error', 'Missing expense transaction for this batch.');
+        }
+
+        $oldAmount = (float) $root->amount;
+        $newAmount = $headerAmt;
+        $oldAccount = $root->financialAccount;
+        $newAccount = FinancialAccount::findOrFail($validated['financial_account_id']);
+
+        $medicineIdsOrdered = collect(array_keys($chosen))->sort()->values()->all();
+        $medicineNames = Medicine::whereIn('id', $medicineIdsOrdered)
+            ->orderBy('name')
+            ->pluck('name')
+            ->implode(', ');
+        $description = 'Payment to supplier: '.$supplier->name.' (Items: '.$medicineNames.')';
+
+        $payDate = $validated['payment_date'] ? Carbon::parse($validated['payment_date']) : $root->payment_date;
+
+        DB::beginTransaction();
+        try {
+            $ledgerErr = $this->applySupplierExpenseLedgerDelta(
+                $transaction,
+                $oldAccount,
+                $newAccount,
+                $oldAmount,
+                $newAmount,
+                $description,
+                $validated['notes'] ?? $root->notes,
+            );
+            if ($ledgerErr !== null) {
+                DB::rollBack();
+
+                return back()->with('error', $ledgerErr)->withInput();
+            }
+
+            $discTotal = (float) ($root->discount_amount ?? 0);
+            $hdrOrig = (float) ($root->original_amount ?? $root->amount);
+
+            $root->update([
+                'amount' => $newAmount,
+                'original_amount' => $hdrOrig,
+                'financial_account_id' => $validated['financial_account_id'],
+                'payment_method' => $validated['payment_method'],
+                'payment_date' => $payDate,
+                'notes' => $validated['notes'] ?? $root->notes,
+            ]);
+
+            $chosenMedicineIds = collect(array_keys($chosen))->map(fn ($id) => (int) $id)->all();
+            SupplierPayment::query()
+                ->where('parent_supplier_payment_id', $root->id)
+                ->whereNotIn('medicine_id', $chosenMedicineIds)
+                ->delete();
+
+            $remainingByMedicine = SupplierPayment::query()
+                ->where('parent_supplier_payment_id', $root->id)
+                ->get()
+                ->keyBy(fn (SupplierPayment $p) => (int) $p->medicine_id);
+
+            foreach ($chosen as $mid => $amt) {
+                $mid = (int) $mid;
+                $ratio = $newAmount > 0 ? $amt / $newAmount : 0;
+                $m = Medicine::find($mid);
+                $itemBalanceBefore = $m ? (float) $m->supplier_balance + $amt : $amt;
+
+                if ($remainingByMedicine->has($mid)) {
+                    /** @var SupplierPayment $child */
+                    $child = $remainingByMedicine->get($mid);
+                    $child->update([
+                        'amount' => $amt,
+                        'original_amount' => round($ratio * $hdrOrig, 2),
+                        'discount_amount' => round($ratio * $discTotal, 2),
+                        'discount_type' => $root->discount_type,
+                        'discount_value' => $root->discount_value,
+                        'financial_account_id' => $validated['financial_account_id'],
+                        'payment_method' => $validated['payment_method'],
+                        'payment_date' => $payDate,
+                        'previous_balance' => max(0, $itemBalanceBefore),
+                        'new_balance' => max(0, $itemBalanceBefore - $amt),
+                    ]);
+                } else {
+                    SupplierPayment::create([
+                        'supplier_id' => $supplier->id,
+                        'parent_supplier_payment_id' => $root->id,
+                        'medicine_id' => $mid,
+                        'financial_account_id' => $validated['financial_account_id'],
+                        'amount' => $amt,
+                        'original_amount' => round($ratio * $hdrOrig, 2),
+                        'discount_type' => $root->discount_type,
+                        'discount_value' => $root->discount_value,
+                        'discount_amount' => round($ratio * $discTotal, 2),
+                        'previous_balance' => max(0, $itemBalanceBefore),
+                        'new_balance' => max(0, $itemBalanceBefore - $amt),
+                        'payment_method' => $validated['payment_method'],
+                        'payment_date' => $payDate,
+                        'notes' => 'Distributed from batch (edited)',
+                        'created_by' => auth()->id(),
+                    ]);
+                }
+            }
+
+            $supplier->refresh();
+            $this->refreshSupplierPaymentRunningBalances($supplier);
+            $supplier->refresh();
+            $supplier->updateBalance();
+            $calculatedBalance = max(0, $supplier->total_payable - $supplier->total_paid);
+            if (abs($supplier->total_balance - $calculatedBalance) > 0.01) {
+                $supplier->update(['total_balance' => $calculatedBalance]);
+            }
+
+            $latestPayment = $supplier->payments()->whereNull('parent_supplier_payment_id')->latest('payment_date')->latest('id')->first();
+            if ($latestPayment && $latestPayment->id === $root->id) {
+                $supplier->update(['last_payment_date' => $payDate]);
+            }
+            $supplier->updateBalance();
+
+            DB::commit();
+
+            return redirect()->route('inventory.suppliers.payment-history', ['supplier_id' => $supplier->id])
+                ->with('success', 'Batch updated: bank/cash ledger, supplier payables, and per-item allocations are in sync.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return back()->with('error', 'Failed to update batch: '.$e->getMessage())->withInput();
+        }
+    }
+
+    /**
+     * Supplier statement running balance: only root rows (not allocation children).
+     */
+    protected function refreshSupplierPaymentRunningBalances(Supplier $supplier): void
+    {
+        $allPayments = $supplier->payments()
+            ->whereNull('parent_supplier_payment_id')
+            ->orderBy('payment_date')
+            ->orderBy('id')
+            ->get();
+        $runningBalance = $supplier->total_payable;
+        foreach ($allPayments as $payment) {
+            $previousBalance = $runningBalance;
+            $runningBalance = max(0, $runningBalance - $payment->amount);
+            $payment->update([
+                'previous_balance' => $previousBalance,
+                'new_balance' => $runningBalance,
+            ]);
+        }
+    }
+
+    protected function resolvePaymentBatchRoot(SupplierPayment $payment): SupplierPayment
+    {
+        $hasTxn = FinancialTransaction::where('source_type', SupplierPayment::class)
+            ->where('source_id', $payment->id)
+            ->where('transaction_type', 'expense')
+            ->exists();
+        if ($hasTxn) {
+            return $payment;
+        }
+        if ($payment->parent_supplier_payment_id) {
+            return SupplierPayment::query()->findOrFail($payment->parent_supplier_payment_id);
+        }
+
+        return $payment;
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Collection<int, SupplierPayment>
+     */
+    protected function allocationChildrenForBatch(SupplierPayment $root)
+    {
+        $direct = $root->allocationChildren()->orderBy('id')->get();
+        if ($direct->isNotEmpty()) {
+            return $direct;
+        }
+
+        $rootExpensePaymentIds = FinancialTransaction::query()
+            ->where('source_type', SupplierPayment::class)
+            ->where('transaction_type', 'expense')
+            ->whereNotNull('source_id')
+            ->pluck('source_id')
+            ->unique()
+            ->all();
+
+        $nextRootId = SupplierPayment::query()
+            ->where('supplier_id', $root->supplier_id)
+            ->whereIn('id', $rootExpensePaymentIds)
+            ->where('id', '>', $root->id)
+            ->orderBy('id')
+            ->value('id');
+
+        return SupplierPayment::query()
+            ->where('supplier_id', $root->supplier_id)
+            ->where('id', '>', $root->id)
+            ->when($nextRootId, fn ($q) => $q->where('id', '<', $nextRootId))
+            ->whereNotNull('medicine_id')
+            ->where(function ($q) {
+                $q->where('notes', 'like', 'Distributed from total payment%')
+                    ->orWhere('notes', 'like', 'Distributed from selected-items payment%');
+            })
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Adjust cash/bank and linked expense FinancialTransaction after an edit.
+     *
+     * @return ?string Null on success, user-facing error on failure (caller should roll back DB).
+     */
+    protected function applySupplierExpenseLedgerDelta(
+        FinancialTransaction $transaction,
+        FinancialAccount $oldAccount,
+        FinancialAccount $newAccount,
+        float $oldAmount,
+        float $newAmount,
+        string $description,
+        ?string $notes,
+    ): ?string {
+        $oldAccount->refresh();
+        $newAccount->refresh();
+
+        if ($oldAccount->id == $newAccount->id) {
+            $difference = $newAmount - $oldAmount;
+            if ($difference > 0) {
+                if ($newAccount->current_balance < $difference) {
+                    return 'Insufficient balance in the selected account. Available: $'.number_format($newAccount->current_balance, 2);
+                }
+                $newAccount->debit($difference);
+            } elseif ($difference < 0) {
+                $newAccount->credit(abs($difference));
+            }
+            $newAccount->save();
+        } else {
+            if ($oldAmount > 0) {
+                $oldAccount->credit($oldAmount);
+                $oldAccount->save();
+            }
+            if ($newAccount->current_balance < $newAmount) {
+                return 'Insufficient balance in the selected account. Available: $'.number_format($newAccount->current_balance, 2);
+            }
+            $newAccount->debit($newAmount);
+            $newAccount->save();
+        }
+
+        $newAccount->refresh();
+        $newAccount->recalculateBalance();
+        $newAccount->save();
+
+        if ($oldAccount->id != $newAccount->id) {
+            $oldAccount->refresh();
+            $oldAccount->recalculateBalance();
+            $oldAccount->save();
+        }
+
+        $newAccount->refresh();
+        $previousBalance = $newAccount->current_balance + $newAmount;
+
+        $transaction->update([
+            'financial_account_id' => $newAccount->id,
+            'amount' => $newAmount,
+            'previous_balance' => $previousBalance,
+            'new_balance' => $newAccount->current_balance,
+            'description' => $description,
+            'notes' => $notes,
+        ]);
+
+        return null;
     }
 }
 

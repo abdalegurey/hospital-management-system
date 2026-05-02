@@ -119,7 +119,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Customer</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Phone</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Medicine</th>
-                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Quantity</th>
+                            <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase" title="Units still on invoice (sold − returns)">Quantity</th>
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Days Unpaid</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
@@ -165,13 +165,8 @@
                                     <span class="text-gray-400">—</span>
                                 @endif
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-semibold text-gray-800">
-                                @php
-                                    $totalQty = collect($invoiceItems)->sum(function($item) {
-                                        return (int) ($item['quantity'] ?? 0);
-                                    });
-                                @endphp
-                                {{ $totalQty }}
+                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-semibold text-gray-800" title="Units remaining after returns">
+                                {{ $invoice->netUnitsSold() }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
                                 @php

@@ -72,6 +72,28 @@
                         @enderror
                     </div>
 
+                    <!-- Inventory item (which line this payment applies to) -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            Inventory item
+                        </label>
+                        <select name="medicine_id"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                            <option value="">— Not tied to one item / aggregate payment —</option>
+                            @foreach($supplierMedicines as $medicine)
+                            <option value="{{ $medicine->id }}" {{ (string) old('medicine_id', $supplierPayment->medicine_id) === (string) $medicine->id ? 'selected' : '' }}>
+                                {{ $medicine->name }}
+                            </option>
+                            @endforeach
+                        </select>
+                        <p class="mt-1 text-xs text-gray-500">
+                            Attach this ledger line to one inventory product for clearer payables breakdown. Only items linked to this supplier are listed.
+                        </p>
+                        @error('medicine_id')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
                     <!-- Financial Account -->
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">
@@ -88,6 +110,7 @@
                             </option>
                             @endforeach
                         </select>
+                        <p class="mt-1 text-xs text-gray-500">Cash and bank accounts only. The previous account is kept in the list if it was a different type.</p>
                         @error('financial_account_id')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror

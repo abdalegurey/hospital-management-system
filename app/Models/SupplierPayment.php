@@ -11,6 +11,7 @@ class SupplierPayment extends Model
 
     protected $fillable = [
         'supplier_id',
+        'parent_supplier_payment_id',
         'medicine_id',
         'financial_account_id',
         'amount',
@@ -42,6 +43,18 @@ class SupplierPayment extends Model
     public function supplier()
     {
         return $this->belongsTo(Supplier::class);
+    }
+
+    /** Header payment when this row is an allocation breakdown */
+    public function parentPayment()
+    {
+        return $this->belongsTo(SupplierPayment::class, 'parent_supplier_payment_id');
+    }
+
+    /** Item-level lines for a grouped payment */
+    public function allocationChildren()
+    {
+        return $this->hasMany(SupplierPayment::class, 'parent_supplier_payment_id')->orderBy('id');
     }
 
     /**

@@ -1056,7 +1056,10 @@ class PharmacistController extends Controller
      */
     public function invoiceSalesList(Request $request)
     {
-        $query = PharmacyInvoice::with(['pharmacist'])
+        $query = PharmacyInvoice::with([
+            'pharmacist',
+            'sales' => fn ($q) => $q->withSum('returns', 'quantity'),
+        ])
             ->where('sale_type', 'invoice')
             ->whereIn('payment_status', ['unpaid', 'partial']);
 
@@ -1595,8 +1598,14 @@ class PharmacistController extends Controller
                     throw new \Exception("Cannot return {$returnQty} units of {$sale->medicine_name}. Only {$availableQty} available.");
                 }
                 
-                // Calculate return amounts
-                $returnAmount = $returnQty * $sale->unit_price;
+                // Credit back billed line revenue (handles per-line discounts; matches grand_total deductions)
+                $lineQty = (int) $sale->quantity;
+                $lineSoldTotal = (float) $sale->total_amount;
+                if ($lineQty > 0 && $lineSoldTotal > 0) {
+                    $returnAmount = round(($lineSoldTotal / $lineQty) * $returnQty, 2);
+                } else {
+                    $returnAmount = round((float) $sale->unit_price * $returnQty, 2);
+                }
                 $returnCost = 0;
                 
                 // Calculate COGS for the returned quantity using valuation service
@@ -1678,17 +1687,16 @@ class PharmacistController extends Controller
                 throw new \Exception('No items selected for return.');
             }
             
-            // Update invoice totals and accounts receivable
-            $invoice->grand_total -= $totalReturnAmount;
-            $invoice->balance -= $totalReturnAmount;
-            
-            // If invoice was partially or fully paid, we need to handle the refund
-            if ($invoice->amount_paid > 0) {
-                $refundAmount = min($totalReturnAmount, $invoice->amount_paid);
-                $invoice->amount_paid -= $refundAmount;
-                
-                // Create refund financial transaction (reduces receivables)
-                if ($refundAmount > 0) {
+            // Reduce billed totals (grand_total/subtotal mirror sum of PharmacySale totals after returns)
+            $invoice->grand_total = max(0, (float) $invoice->grand_total - $totalReturnAmount);
+            $invoice->subtotal = max(0, (float) ($invoice->subtotal ?? 0) - $totalReturnAmount);
+
+            // Refund what was actually collected (cash/credit receipts)
+            $refundAmount = 0.0;
+            if ($invoice->amount_paid > 0 && $totalReturnAmount > 0) {
+                $refundAmount = (float) min($totalReturnAmount, (float) $invoice->amount_paid);
+                if ($refundAmount > 0.0001) {
+                    $invoice->amount_paid = (float) $invoice->amount_paid - $refundAmount;
                     FinancialTransaction::create([
                         'transaction_type' => 'refund',
                         'source_type' => 'App\\Models\\PharmacyReturn',
@@ -1702,19 +1710,8 @@ class PharmacistController extends Controller
                     ]);
                 }
             }
-            
-            // Update payment status
-            if ($invoice->grand_total <= 0) {
-                $invoice->payment_status = 'paid'; // Fully returned
-            } elseif ($invoice->amount_paid >= $invoice->grand_total) {
-                $invoice->payment_status = 'paid';
-            } elseif ($invoice->amount_paid > 0) {
-                $invoice->payment_status = 'partial';
-            } else {
-                $invoice->payment_status = 'unpaid';
-            }
-            
-            $invoice->save();
+
+            $invoice->recalculateBalanceAndStatus();
             
             DB::commit();
             
@@ -3354,7 +3351,7 @@ class PharmacistController extends Controller
      */
     public function viewInvoice(PharmacyInvoice $invoice)
     {
-        $invoice->load(['prescription', 'patient', 'pharmacist', 'sales.medicine', 'payments']);
+        $invoice->load(['prescription', 'patient', 'pharmacist', 'sales.medicine', 'sales.returns', 'payments']);
         return view('pharmacist.invoice', compact('invoice'));
     }
 
@@ -3363,7 +3360,7 @@ class PharmacistController extends Controller
      */
     public function downloadInvoicePDF(PharmacyInvoice $invoice)
     {
-        $invoice->load(['prescription', 'patient', 'pharmacist', 'sales.medicine', 'payments.receivedBy']);
+        $invoice->load(['prescription', 'patient', 'pharmacist', 'sales.medicine', 'sales.returns', 'payments.receivedBy']);
         
         $pdf = PDF::loadView('pharmacist.invoice-pdf', compact('invoice'))
             ->setPaper('a4', 'portrait');
@@ -3939,7 +3936,10 @@ class PharmacistController extends Controller
         $total = session('walk_in_total', 0);
         $pharmacist = Auth::user();
 
-        return view('pharmacist.walk-in-receipt', compact('items', 'subtotal', 'discount', 'total', 'pharmacist'));
+        $anyCanReturn = false;
+        $allLinesReturned = false;
+
+        return view('pharmacist.walk-in-receipt', compact('items', 'subtotal', 'discount', 'total', 'pharmacist', 'anyCanReturn', 'allLinesReturned'));
     }
 
     /**
@@ -3974,43 +3974,61 @@ class PharmacistController extends Controller
             }
         }
 
-        $sales = PharmacySale::with(['pharmacist', 'financialAccount'])
+        $sales = PharmacySale::with(['pharmacist', 'financialAccount', 'returns'])
             ->where('sale_type', 'walk-in')
             ->whereIn('id', $saleIds)
             ->orderBy('id')
             ->get();
 
         if ($sales->isEmpty()) {
-            $sales = collect([$sale->load(['pharmacist', 'financialAccount'])]);
+            $sales = collect([$sale->load(['pharmacist', 'financialAccount', 'returns'])]);
         }
 
+        // Lines reflect NET quantities and amounts after walk-in returns (matches cash received).
         $items = $sales->map(function (PharmacySale $line) {
-            $quantity = (float) ($line->quantity ?? 0);
+            $soldQty = (int) ($line->quantity ?? 0);
+            $soldQtyDenom = max(1, $soldQty);
+            $returnedQty = (int) $line->returns->sum('quantity');
+            $remainingQty = max(0, $soldQty - $returnedQty);
             $unitPrice = (float) ($line->unit_price ?? 0);
-            $lineSubtotal = $quantity * $unitPrice;
-            $lineDiscount = (float) ($line->discount ?? 0);
-            // Always compute net line total from price/qty/discount to reflect real discounted amount.
-            $lineTotal = max(0, $lineSubtotal - $lineDiscount);
+
+            $grossLineSubtotal = $soldQty * $unitPrice;
+            $soldDiscount = (float) ($line->discount ?? 0);
+            $discountPortionRemaining = round($soldDiscount * ($remainingQty / $soldQtyDenom), 2);
+
+            $returnedAmt = (float) $line->returns->sum('total_amount');
+            $lineTotalNet = max(0.0, (float) $line->total_amount - $returnedAmt);
 
             return [
+                'sale_id' => $line->id,
                 'medicine_name' => $line->medicine_name ?? 'N/A',
-                'quantity' => $quantity,
+                'quantity' => $remainingQty,
+                'sold_quantity' => $soldQty,
+                'returned_quantity' => $returnedQty,
                 'unit_price' => $unitPrice,
-                'discount' => $lineDiscount,
-                'subtotal' => $lineSubtotal,
-                'total' => $lineTotal,
+                'discount' => $discountPortionRemaining,
+                'subtotal' => $grossLineSubtotal,
+                'total' => round($lineTotalNet, 2),
+                'can_return' => (bool) $line->financial_account_id && $remainingQty > 0,
             ];
-        })->values()->all();
+        });
 
-        $grossSubtotal = array_sum(array_column($items, 'subtotal'));
-        $discount = array_sum(array_column($items, 'discount'));
-        $total = array_sum(array_column($items, 'total'));
-        // Keep backward compatibility for existing view bindings.
+        // Receipt shows only medicines still kept by the customer (fully returned lines omitted).
+        $lineRows = collect($items);
+        $allLinesReturned = $lineRows->isNotEmpty()
+            && $lineRows->every(fn ($row) => (int) ($row['quantity'] ?? 0) <= 0);
+        $items = $lineRows->filter(fn ($row) => (int) ($row['quantity'] ?? 0) > 0)->values()->all();
+
+        $grossSubtotal = (float) collect($items)->sum(fn ($row) => (float) ($row['quantity'] ?? 0) * (float) ($row['unit_price'] ?? 0));
+        $discount = (float) collect($items)->sum(fn ($row) => (float) ($row['discount'] ?? 0));
+        $total = (float) collect($items)->sum(fn ($row) => (float) ($row['total'] ?? 0));
         $subtotal = $grossSubtotal;
         $pharmacist = $sales->first()?->pharmacist ?? Auth::user();
         $receiptDate = $sales->first()?->sold_at ?? now();
         $accountName = $transaction?->account?->account_name
             ?? $sales->first()?->financialAccount?->account_name;
+
+        $anyCanReturn = collect($items)->contains(fn ($row) => ! empty($row['can_return']));
 
         return view('pharmacist.walk-in-receipt', compact(
             'items',
@@ -4020,7 +4038,9 @@ class PharmacistController extends Controller
             'total',
             'pharmacist',
             'receiptDate',
-            'accountName'
+            'accountName',
+            'anyCanReturn',
+            'allLinesReturned'
         ));
     }
 
@@ -4035,7 +4055,23 @@ class PharmacistController extends Controller
         if (!in_array(Auth::user()->role, ['Admin', 'Pharmacist', 'Accountant'])) {
             abort(403, 'Only Pharmacists, Accountants, and Admins can process returns.');
         }
-        $sale->load(['patient', 'medicine', 'invoice.payments', 'prescription', 'financialAccount']);
+        $sale->load(['patient', 'medicine', 'invoice.payments', 'prescription', 'financialAccount', 'returns']);
+
+        if ($sale->invoice_id) {
+            return redirect()->route('pharmacist.invoice.return', $sale->invoice_id)
+                ->with('info', 'This sale belongs to an invoice — use Invoice Return there so billed totals stay correct.');
+        }
+
+        $soldQtyDenom = max(1, (int) $sale->quantity);
+        $alreadyReturnedQty = (int) $sale->returns->sum('quantity');
+        $alreadyReturnedAmt = (float) $sale->returns->sum('total_amount');
+        $remainingQty = max(0, (int) $sale->quantity - $alreadyReturnedQty);
+        $remainingLineValue = max(0.0, (float) $sale->total_amount - $alreadyReturnedAmt);
+
+        if ($remainingQty < 1) {
+            return redirect()->route('pharmacist.walk-in-sale')->with('error', 'Nothing left to return on this sale line.');
+        }
+
         // Get only Bank and Cash accounts for returns/refunds
         $financialAccounts = FinancialAccount::where('status', 'active')
             ->where('account_type', 'Bank and Cash')
@@ -4045,7 +4081,16 @@ class PharmacistController extends Controller
         $discountAmount = PharmacySale::calculateDiscountAmount($sale);
         $netAmount = max(0, floatval($sale->total_amount ?? 0) - $discountAmount);
         
-        return view('pharmacist.return-create', compact('sale', 'financialAccounts', 'discountAmount', 'netAmount'));
+        return view('pharmacist.return-create', compact(
+            'sale',
+            'financialAccounts',
+            'discountAmount',
+            'netAmount',
+            'alreadyReturnedQty',
+            'alreadyReturnedAmt',
+            'remainingQty',
+            'remainingLineValue'
+        ));
     }
 
     /**
@@ -4057,8 +4102,23 @@ class PharmacistController extends Controller
         if (!in_array(Auth::user()->role, ['Admin', 'Pharmacist', 'Accountant'])) {
             abort(403, 'Only Pharmacists, Accountants, and Admins can process returns.');
         }
+
+        $sale->loadMissing('returns');
+
+        if ($sale->invoice_id) {
+            return redirect()->route('pharmacist.invoice.return', $sale->invoice_id)
+                ->with('error', 'Use invoice return for this sale.');
+        }
+
+        $alreadyReturnedQty = (int) $sale->returns->sum('quantity');
+        $remainingQty = max(0, (int) $sale->quantity - $alreadyReturnedQty);
+
+        if ($remainingQty < 1) {
+            return back()->with('error', 'No quantity remaining to return for this sale line.');
+        }
+
         $validated = $request->validate([
-            'quantity' => 'required|integer|min:1|max:' . $sale->quantity,
+            'quantity' => 'required|integer|min:1|max:' . $remainingQty,
             'financial_account_id' => 'required|exists:financial_accounts,id',
             'reason' => 'required|string|max:500',
             'notes' => 'nullable|string|max:1000',
@@ -4067,10 +4127,9 @@ class PharmacistController extends Controller
         try {
             DB::beginTransaction();
 
-            // Calculate refund amount (use net amount after discount)
-            $discountAmount = PharmacySale::calculateDiscountAmount($sale);
-            $netAmount = max(0, floatval($sale->total_amount ?? 0) - $discountAmount);
-            $refundAmount = ($validated['quantity'] / $sale->quantity) * $netAmount;
+            $alreadyReturnedAmt = (float) $sale->returns->sum('total_amount');
+            $remainingLineValue = max(0.0, (float) $sale->total_amount - $alreadyReturnedAmt);
+            $refundAmount = round(($validated['quantity'] / $remainingQty) * $remainingLineValue, 2);
 
             // Get the financial account (use sale's account or the one specified)
             $financialAccount = FinancialAccount::findOrFail(
@@ -4097,7 +4156,7 @@ class PharmacistController extends Controller
             $purchasePrice = $medicine ? ($medicine->cost ?? $medicine->average_purchase_price ?? 0) : 0;
             $totalCost = $purchasePrice * $validated['quantity'];
             $profitReversed = $refundAmount - $totalCost;
-            $returnType = $validated['quantity'] >= $sale->quantity ? 'full' : 'partial';
+            $returnType = $validated['quantity'] >= $remainingQty ? 'full' : 'partial';
 
             // Create return record
             $return = PharmacyReturn::create([
