@@ -29,6 +29,10 @@ class PayablePaymentService
                 throw new \Exception('Selected account is not active.');
             }
 
+            if (! in_array($account->account_type, FinancialAccount::liquidityAccountTypes(), true)) {
+                throw new \Exception('Please select a Cash or Bank account only.');
+            }
+
             // Validate payment amount
             if ($paymentAmount <= 0) {
                 throw new \Exception('Payment amount must be greater than zero.');
@@ -38,29 +42,22 @@ class PayablePaymentService
                 throw new \Exception('Payment amount cannot exceed remaining balance.');
             }
 
-            // Get account balance before payment
-            $balanceBefore = $account->current_balance;
+            $account->recalculateBalance();
+            $account->refresh();
+            $balanceBefore = (float) $account->current_balance;
 
-            // Check if account has sufficient balance
             if ($balanceBefore < $paymentAmount) {
                 throw new \Exception('Insufficient balance in selected account.');
             }
 
-            // Deduct from financial account
-            if (!$account->debit($paymentAmount)) {
-                throw new \Exception('Failed to deduct from account.');
-            }
-
-            $balanceAfter = $account->current_balance;
-
-            // Create payment record
+            // Create payment record (balance_after updated after journal entry)
             $payment = PayablePayment::create([
                 'payable_invoice_id' => $invoice->id,
                 'financial_account_id' => $accountId,
                 'payment_amount' => $paymentAmount,
                 'payment_date' => $paymentDate,
                 'balance_before' => $balanceBefore,
-                'balance_after' => $balanceAfter,
+                'balance_after' => $balanceBefore,
                 'notes' => $notes,
                 'recorded_by' => auth()->id(),
             ]);
@@ -116,7 +113,15 @@ class PayablePaymentService
                 $paymentDate
             );
             
-            // Also create legacy FinancialTransaction for backward compatibility
+            // Recalculate balances for both accounts
+            $liabilityAccount->recalculateBalance();
+            $account->recalculateBalance();
+            $account->refresh();
+
+            $balanceAfter = (float) $account->current_balance;
+            $payment->update(['balance_after' => $balanceAfter]);
+
+            // Legacy FinancialTransaction for backward compatibility
             FinancialTransaction::create([
                 'financial_account_id' => $accountId,
                 'transaction_type' => 'liability_payment',
@@ -131,10 +136,6 @@ class PayablePaymentService
                 'transaction_date' => $paymentDate,
                 'status' => 'completed',
             ]);
-            
-            // Recalculate balances for both accounts
-            $liabilityAccount->recalculateBalance();
-            $account->recalculateBalance();
 
             DB::commit();
 

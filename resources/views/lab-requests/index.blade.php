@@ -180,6 +180,9 @@
         </div>
 
         <!-- Table -->
+        <!-- Manual journal entry invoices (on account) -->
+        @include('accounting.partials.manual-journal-invoices-section', ['manualJournalInvoices' => $manualJournalInvoices ?? collect()])
+
         <div class="bg-white rounded-lg shadow overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">
@@ -195,6 +198,7 @@
                             @endif
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Requested</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Status</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Journal Entry</th>
                             <th class="px-6 py-4 text-center text-xs font-bold text-white uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -479,6 +483,9 @@
                                             </div>
                                         @endif
                                     </div>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    @include('accounting.partials.journal-ref', ['model' => $request])
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-center text-sm">
                                     <a href="{{ route('lab-requests.show', $request) }}" 

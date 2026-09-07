@@ -5,6 +5,10 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @property int|null $account_id
+ * @property-read AccountingTransaction|null $transaction
+ */
 class AccountingTransactionLine extends Model
 {
     use HasFactory;
@@ -19,8 +23,8 @@ class AccountingTransactionLine extends Model
     ];
 
     protected $casts = [
-        'debit' => 'decimal:2',
-        'credit' => 'decimal:2',
+        'debit' => 'decimal:3',
+        'credit' => 'decimal:3',
     ];
 
     protected static function boot()

@@ -16,3 +16,17 @@ indent_size = 2
 
 [docker-compose.yml]
 indent_size = 4
+
+[*.php]
+# Laravel query-builder column names (e.g. where('status', ...)) trigger false PHP0417/PHP0418 in DevSense PHP Tools.
+php_diagnostic_php0417 = off
+php_diagnostic_php0418 = off
+php_diagnostic_php0406 = off
+php_diagnostic_php6601 = off
+php_diagnostic_php6613 = off
+
+[app/Http/Controllers/AccountingController.php]
+php_diagnostic = off
+
+[app/Http/Controllers/PharmacistController.php]
+php_diagnostic = off

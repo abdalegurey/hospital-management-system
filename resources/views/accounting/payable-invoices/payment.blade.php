@@ -52,19 +52,22 @@
                     </div>
 
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Select Account *</label>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Cash/Bank Account *</label>
                         <select name="financial_account_id" required
                             class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500">
-                            <option value="">Select an account</option>
-                            @foreach($accounts as $account)
+                            <option value="">-- Select cash or bank account --</option>
+                            @forelse($accounts as $account)
                             <option value="{{ $account->id }}" {{ old('financial_account_id') == $account->id ? 'selected' : '' }}>
                                 {{ $account->account_name }} (Balance: ₹{{ number_format($account->current_balance, 2) }})
                             </option>
-                            @endforeach
+                            @empty
+                            <option value="" disabled>No cash or bank accounts found. Please create one first.</option>
+                            @endforelse
                         </select>
                         @error('financial_account_id')
                             <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
                         @enderror
+                        <p class="text-xs text-gray-500 mt-1">Payment will be deducted from this cash or bank account</p>
                     </div>
 
                     <div>

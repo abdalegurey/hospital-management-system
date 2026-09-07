@@ -129,35 +129,45 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4">
-                                    <div class="font-semibold text-gray-900">{{ optional($result->labTest)->test_name ?? 'Custom Test' }}</div>
-                                    <div class="text-xs text-gray-500">{{ optional($result->labTest)->category }}</div>
+                                    <div class="font-semibold text-gray-900">
+                                        {{ (int) ($result->tests_count ?? 1) }} test(s)
+                                    </div>
+                                    <div class="text-xs text-gray-500">Grouped by lab request</div>
                                 </td>
                                 <td class="px-6 py-4">
-                                    <div class="font-semibold text-gray-900">{{ $result->result_value }}</div>
-                                    @if($result->notes)
-                                        <div class="text-xs text-gray-500">{{ \Illuminate\Support\Str::limit($result->notes, 40) }}</div>
-                                    @endif
+                                    <div class="font-semibold text-gray-900">
+                                        {{ $result->labRequest->result_summary ? \Illuminate\Support\Str::limit($result->labRequest->result_summary, 60) : 'Completed results available' }}
+                                    </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     @php
-                                        $status = $result->status ?? 'Pending';
-                                        $statusColors = [
-                                            'Normal' => 'bg-green-100 text-green-700',
-                                            'Abnormal' => 'bg-yellow-100 text-yellow-700',
-                                            'Critical' => 'bg-red-100 text-red-700',
-                                            'Pending' => 'bg-gray-100 text-gray-600',
-                                        ];
+                                        $status = $result->group_status ?? $result->status ?? 'Pending';
+                                        $statusBreakdown = [];
+                                        if ((int) ($result->critical_count ?? 0) > 0) {
+                                            $statusBreakdown[] = ((int) $result->critical_count) . ' Critical';
+                                        }
+                                        if ((int) ($result->abnormal_count ?? 0) > 0) {
+                                            $statusBreakdown[] = ((int) $result->abnormal_count) . ' Abnormal';
+                                        }
+                                        if ((int) ($result->normal_count ?? 0) > 0) {
+                                            $statusBreakdown[] = ((int) $result->normal_count) . ' Normal';
+                                        }
                                     @endphp
-                                    <span class="px-3 py-1 rounded-full text-xs font-semibold {{ $statusColors[$status] ?? 'bg-gray-100 text-gray-600' }}">
-                                        {{ $status }}
-                                    </span>
+                                    @if(!empty($statusBreakdown))
+                                        <div class="text-sm font-semibold text-gray-800">
+                                            {{ implode(', ', $statusBreakdown) }}
+                                        </div>
+                                        <div class="text-xs text-gray-500 mt-1">Grouped request status</div>
+                                    @else
+                                        <span class="text-xs font-semibold text-gray-600">{{ $status }}</span>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <div class="font-semibold text-gray-900">
-                                        {{ optional($result->completed_at)->format('M d, Y') ?? '—' }}
+                                        {{ optional($result->labRequest->completed_at ?? $result->completed_at)->format('M d, Y') ?? '—' }}
                                     </div>
                                     <div class="text-xs text-gray-500">
-                                        {{ optional($result->completed_at)->format('h:i A') ?? '' }}
+                                        {{ optional($result->labRequest->completed_at ?? $result->completed_at)->format('h:i A') ?? '' }}
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
@@ -170,7 +180,7 @@
                                             <i class="fas fa-eye mr-1"></i>View
                                         </a>
                                         @if(in_array(auth()->user()->role, ['Lab Technician', 'Lab_Technician', 'Admin', 'admin'], true))
-                                        <a href="{{ route('lab-results.edit', $result) }}"
+                                        <a href="{{ route('lab-results.create', $result->labRequest) }}"
                                            class="inline-flex items-center px-3 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 text-xs font-semibold">
                                             <i class="fas fa-edit mr-1"></i>Edit
                                         </a>

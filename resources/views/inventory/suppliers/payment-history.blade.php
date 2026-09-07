@@ -144,6 +144,7 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">New Balance</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Paid By</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Notes</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Journal Entry</th>
                             @can('inventory.manage')
                             <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                             @endcan
@@ -178,6 +179,9 @@
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-600">
                                     {{ $payment->notes ?? '-' }}
+                                </td>
+                                <td class="px-6 py-4 text-sm">
+                                    @include('accounting.partials.journal-ref', ['model' => $payment])
                                 </td>
                                 @can('inventory.manage')
                                 <td class="px-6 py-4 whitespace-nowrap text-center">

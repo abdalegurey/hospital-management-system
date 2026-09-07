@@ -18,7 +18,7 @@
                 <h2 class="text-xl font-bold text-white">Department Information</h2>
             </div>
 
-            <form action="{{ route('radiology.radiology-departments.update', $radiologyDepartment) }}" method="POST" class="p-6">
+            <form action="{{ route('radiology.radiology-departments.update', ['department' => $radiologyDepartment]) }}" method="POST" class="p-6">
                 @csrf
                 @method('PUT')
 

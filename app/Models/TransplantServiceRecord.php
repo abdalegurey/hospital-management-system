@@ -8,9 +8,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class TransplantServiceRecord extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, \App\Traits\HasServiceAccountingLinks;
 
     protected $fillable = [
+        'journal_entry_id',
         'patient_id',
         'transplant_doctor_id',
         'transplant_appointment_id',

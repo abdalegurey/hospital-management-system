@@ -8,9 +8,10 @@ use Illuminate\Support\Facades\DB;
 
 class Admission extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Traits\HasServiceAccountingLinks;
 
 	protected $fillable = [
+		'journal_entry_id',
 		'patient_id',
 		'doctor_id',
 		'appointment_id',

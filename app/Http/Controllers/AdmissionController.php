@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\LoadsManualJournalInvoices;
 use App\Models\Admission;
 use App\Models\Appointment;
 use App\Models\Doctor;
@@ -19,6 +20,8 @@ use Barryvdh\DomPDF\Facade\Pdf;
 
 class AdmissionController extends Controller
 {
+    use LoadsManualJournalInvoices;
+
     protected $invoiceService;
 
     public function __construct(InvoiceService $invoiceService)
@@ -58,6 +61,8 @@ class AdmissionController extends Controller
                 'ward',
                 'equipmentUsages.equipment',
                 'financialAccount',
+                'journalEntry',
+                'serviceAccountingLinks.journalEntry',
             ]);
         
         // Filter by payment status (supports single value or array for multiple statuses)
@@ -72,7 +77,9 @@ class AdmissionController extends Controller
         
         $admissions = $query->orderBy('created_at', 'desc')->paginate(10);
 
-        return view('admissions.index', compact('admissions'));
+        $manualJournalInvoices = $this->manualJournalInvoices($request, 'Admission');
+
+        return view('admissions.index', compact('admissions', 'manualJournalInvoices'));
     }
 
     /**
@@ -130,13 +137,13 @@ class AdmissionController extends Controller
      */
     public function store(Request $request)
     {
-        // Only Doctor and Admin can admit patients
-        if (!in_array(Auth::user()->role, ['Doctor', 'Admin'])) {
+        // Only clinical doctors and Admin can admit patients
+        if (!in_array(Auth::user()->role, ['Doctor', 'transplant_hear_doctor', 'Admin'], true)) {
             abort(403, 'Only Doctors and Admins can admit patients.');
         }
 
-        // For Doctor role, only admission_date is mandatory (NO discharge date at creation)
-        $isDoctor = Auth::user()->role === 'Doctor';
+        // For Doctor / transplant doctor role, only admission_date is mandatory (NO discharge date at creation)
+        $isDoctor = in_array(Auth::user()->role, ['Doctor', 'transplant_hear_doctor'], true);
         
         $rules = [
             'appointment_id' => ($isDoctor ? 'required' : 'nullable') . '|exists:appointments,id',
@@ -226,6 +233,9 @@ class AdmissionController extends Controller
 
         $admission = Admission::create($validated);
 
+        app(\App\Services\AppointmentStatusService::class)
+            ->markInProgressFromConsultation($admission->appointment_id);
+
         // Handle equipment usages - store them but don't calculate final cost yet
         // Equipment cost will be recalculated based on actual discharge date
         foreach ($request->input('equipment', []) as $row) {
@@ -266,6 +276,15 @@ class AdmissionController extends Controller
 
         // Increment ward occupancy using model method
         $ward->occupyBed();
+
+        // Recognize ward/equipment revenue on admission (accrual — updated on discharge/payment)
+        try {
+            app(\App\Services\AdmissionBillingService::class)->syncRevenueJournal($admission->fresh(['equipmentUsages.equipment', 'ward']));
+        } catch (\Throwable $e) {
+            \Log::error('Admission revenue recognition failed: '.$e->getMessage(), [
+                'admission_id' => $admission->id,
+            ]);
+        }
 
         // ✅ Dispatch event - Ward Dashboard receives update in real-time
         AdmissionCreated::dispatch($admission);
@@ -619,7 +638,14 @@ class AdmissionController extends Controller
                 $ward->releaseBed();
             }
 
+            $admission->refresh();
+            $admission->load(['equipmentUsages.equipment', 'ward']);
+            app(\App\Services\AdmissionBillingService::class)->syncRevenueJournal($admission);
+
             DB::commit();
+
+            app(\App\Services\AppointmentStatusService::class)
+                ->tryMarkCompletedFromConsultation($admission->appointment_id);
 
             return redirect()->route('admissions.show', $admission)
                 ->with('success', 'Patient discharged successfully! Total amount calculated: $' . number_format($grandTotal, 2));
@@ -669,10 +695,26 @@ class AdmissionController extends Controller
         
         $admission->save();
 
+        // Sync revenue journal when status moves to discharged (non-receptionist path)
+        if (in_array($newStatus, ['Discharged', 'Early Discharge']) && !in_array($oldStatus, ['Discharged', 'Early Discharge'])) {
+            try {
+                app(\App\Services\AdmissionBillingService::class)->syncRevenueJournal($admission->fresh(['equipmentUsages.equipment', 'ward']));
+            } catch (\Throwable $e) {
+                \Log::error('Admission revenue sync on status change failed: '.$e->getMessage(), [
+                    'admission_id' => $admission->id,
+                ]);
+            }
+        }
+
         // ✅ If patient is being discharged, auto-generate invoice
         if (in_array($newStatus, ['Discharged', 'Early Discharge']) && !in_array($oldStatus, ['Discharged', 'Early Discharge'])) {
             $daysAdmitted = $admission->admission_date->diffInDays(now());
             $this->invoiceService->generateAdmissionInvoice($admission, max($daysAdmitted, 1));
+        }
+
+        if (in_array($newStatus, ['Discharged', 'Early Discharge'])) {
+            app(\App\Services\AppointmentStatusService::class)
+                ->tryMarkCompletedFromConsultation($admission->appointment_id);
         }
 
         $message = 'Admission status updated successfully!';
@@ -897,21 +939,11 @@ class AdmissionController extends Controller
             ]);
 
             // Revenue recognition (gross) and Sales Discount (contra-revenue)
-            $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
-            $grossAmount = (float) ($billing['subtotal'] ?? $totalAmount);
-            $discountAmount = (float) ($billing['discount'] ?? 0);
-            $salesDiscountService->recordRevenueRecognitionIfMissing(
-                sourceType: \App\Models\Admission::class,
-                sourceId: $admission->id,
-                grossAmount: $grossAmount,
-                discountAmount: $discountAmount,
-                transactionDate: $admission->admission_date ?? now(),
-                description: "Admission #{$admission->id} Revenue"
-            );
+            app(\App\Services\AdmissionBillingService::class)->syncRevenueJournal($admission->fresh(['equipmentUsages.equipment', 'ward']));
 
             // Record payment receipt (Cash/AR)
             if ($validated['amount_paid'] > 0) {
-                $salesDiscountService->recordPaymentReceipt(
+                app(\App\Services\SalesDiscountAccountingService::class)->recordPaymentReceipt(
                     cashAccount: $account,
                     sourceType: \App\Models\Admission::class,
                     sourceId: $admission->id,

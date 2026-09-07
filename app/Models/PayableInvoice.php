@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Traits\HasJournalEntryReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class PayableInvoice extends Model
 {
-    use HasFactory;
+    use HasFactory, HasJournalEntryReference;
 
     protected $fillable = [
         'invoice_number',
@@ -23,6 +24,7 @@ class PayableInvoice extends Model
         'notes',
         'created_by',
         'updated_by',
+        'journal_entry_id',
     ];
 
     protected $casts = [
@@ -110,6 +112,23 @@ class PayableInvoice extends Model
     public function calculateBalance(): float
     {
         return max(0, $this->total_amount - $this->amount_paid);
+    }
+
+    /**
+     * Recalculate amount_paid and remaining_balance from payment rows.
+     */
+    public function recalculateFromPayments(): void
+    {
+        $paid = (float) $this->payments()->sum('payment_amount');
+        $this->amount_paid = $paid;
+        $this->remaining_balance = max(0, (float) $this->total_amount - $paid);
+        $this->updatePaymentStatus();
+
+        if (! $this->updated_by) {
+            $this->updated_by = auth()->id() ?? $this->created_by ?? 1;
+        }
+
+        $this->save();
     }
 
     /**

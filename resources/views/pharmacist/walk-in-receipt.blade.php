@@ -4,7 +4,7 @@
 <div class="py-6">
     <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
         <!-- Header -->
-        <div class="mb-6 flex items-center justify-between">
+        <div class="mb-6 flex items-center justify-between no-print">
             <div>
                 <h2 class="text-3xl font-bold text-gray-900">🧾 Sale Receipt</h2>
                 <p class="text-gray-600 mt-1">Walk-in cash sale (No invoice)</p>
@@ -128,20 +128,20 @@
                 <p class="text-sm text-gray-500 mb-4">Thank you for your purchase!</p>
                 <p class="text-xs text-gray-400">This is a cash sale receipt. No invoice generated.</p>
                 @if(($anyCanReturn ?? false))
-                    <p class="text-xs text-blue-700 mt-3 font-medium">
+                    <!-- <p class="text-xs text-blue-700 mt-3 font-medium">
                         Fully returned medicines are omitted from this receipt. Use <strong>Return</strong> on a row to refund remaining quantity (see <strong>Returns & Refunds</strong> for history).
-                    </p>
+                    </p> -->
                 @endif
             </div>
         </div>
 
         <!-- Back Button -->
-        <div class="mt-6 flex justify-center gap-4">
+        <div class="mt-6 flex justify-center gap-4 no-print">
             <a href="{{ route('pharmacist.walk-in-sale') }}" class="px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition">
                 <i class="fas fa-plus mr-2"></i>New Sale
             </a>
-            <a href="{{ route('pharmacist.dashboard') }}" class="px-6 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
-                <i class="fas fa-arrow-left mr-2"></i>Back to Dashboard
+            <a href="{{ route('pharmacist.walk-in-sale') }}" class="px-6 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
+                <i class="fas fa-arrow-left mr-2"></i>Back to Walk-in Sales
             </a>
         </div>
     </div>
@@ -150,20 +150,71 @@
 <style>
 @page {
     size: A5 portrait;
-    margin: 10mm;
+    margin: 8mm;
 }
 
 @media print {
-    .no-print, button, a {
+    /* Hide sidebar, nav, and all menu text */
+    #app-sidebar,
+    #sidebar-backdrop,
+    aside,
+    nav,
+    header,
+    .notification-bell,
+    #menu-button,
+    #sidebar-search,
+    #sidebar-close {
+        display: none !important;
+        visibility: hidden !important;
+    }
+
+    .fixed.top-0.left-0.z-50,
+    .ml-auto.flex.items-center.space-x-4,
+    a[href*="profile"],
+    form[action*="logout"] {
+        display: none !important;
+        visibility: hidden !important;
+    }
+
+    .flex.h-screen {
+        display: block !important;
+    }
+
+    .h-full.overflow-hidden.pt-16,
+    .pt-16 {
+        padding-top: 0 !important;
+        overflow: visible !important;
+    }
+
+    #dashboard-main {
+        height: auto !important;
+        overflow: visible !important;
+        padding: 0 !important;
+    }
+
+    .no-print,
+    button,
+    a {
         display: none !important;
     }
+
     body {
-        background: white;
+        background: white !important;
         margin: 0;
+        padding: 0;
     }
+
+    .py-6 {
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+    }
+
     .max-w-4xl {
         max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
     }
+
     .bg-white {
         box-shadow: none !important;
     }

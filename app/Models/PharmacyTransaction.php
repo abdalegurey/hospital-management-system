@@ -40,6 +40,62 @@ class PharmacyTransaction extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /**
+     * Extract invoice number from IN transaction notes.
+     */
+    public static function extractInvoiceNumberFromNotes(?string $notes): ?string
+    {
+        if (! filled($notes)) {
+            return null;
+        }
+
+        if (preg_match('/Invoice:\s*([^\s,.(]+)/i', $notes, $matches)) {
+            return trim($matches[1]);
+        }
+
+        if (preg_match('/Purchase:\s*([^\s,.(]+)/i', $notes, $matches)) {
+            return trim($matches[1]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Linked medicine purchase for IN / restock rows (when notes contain invoice number).
+     */
+    public function resolvedMedicinePurchase(): ?MedicinePurchase
+    {
+        if ($this->transaction_type !== 'IN') {
+            return null;
+        }
+
+        if ($this->relationLoaded('medicinePurchase') && $this->medicinePurchase) {
+            return $this->medicinePurchase;
+        }
+
+        $invoiceNumber = self::extractInvoiceNumberFromNotes($this->notes);
+        if (! $invoiceNumber) {
+            return null;
+        }
+
+        return MedicinePurchase::query()
+            ->where('invoice_number', $invoiceNumber)
+            ->first();
+    }
+
+    public function resolvedPurchaseDate(): ?Carbon
+    {
+        if ($this->transaction_type !== 'IN') {
+            return null;
+        }
+
+        $purchase = $this->resolvedMedicinePurchase();
+
+        return $purchase?->purchase_date
+            ? Carbon::parse($purchase->purchase_date)
+            : ($this->transaction_date ? Carbon::parse($this->transaction_date) : null);
+    }
+
     // Scopes
     public function scopeInTransactions($query)
     {

@@ -31,17 +31,32 @@ class PatientController extends Controller
         $filters = $request->only(['search', 'start_date', 'end_date']);
 
         $patientsQuery = Patient::query()
+            ->select([
+                'id',
+                'first_name',
+                'last_name',
+                'age',
+                'date_of_birth',
+                'gender',
+                'address',
+                'phone',
+                'created_at',
+            ])
             ->keyword($filters['search'] ?? null)
             ->filterDateRange($filters['start_date'] ?? null, $filters['end_date'] ?? null)
             ->orderByDesc('created_at');
 
-        $patients = $patientsQuery->paginate(15)->appends(request()->query());
-        $totalPatients = (clone $patientsQuery)->count();
+        $patients = $patientsQuery->paginate(15)->appends($request->query());
+
+        $patientsWithServiceRecords = Auth::user()->can('patients.manage')
+            ? Patient::idsWithLinkedServices($patients->pluck('id'))
+            : [];
 
         return view('patients.index', [
             'patients' => $patients,
             'filters' => $filters,
-            'totalPatients' => $totalPatients,
+            'totalPatients' => $patients->total(),
+            'patientsWithServiceRecords' => $patientsWithServiceRecords,
         ]);
     }
 
@@ -120,15 +135,23 @@ class PatientController extends Controller
         
         foreach ($emergencyBillings as $eb) {
             if ($eb->services && $eb->services->count() > 0) {
+                $linesUnitSum = $eb->services->sum(fn ($service) => (float) ($service->pivot->service_price ?? $service->price ?? 0));
+                $parentTotal = (float) ($eb->total_amount ?? $linesUnitSum);
+                $parentDiscount = (float) ($eb->discount ?? 0);
+                $parentPaid = (float) ($eb->amount_paid ?? 0);
+
                 foreach ($eb->services as $service) {
+                    $unitPrice = (float) ($service->pivot->service_price ?? $service->price ?? 0);
+                    $amounts = $this->proportionalLineAmounts($unitPrice, $linesUnitSum, $parentTotal, $parentDiscount, $parentPaid);
+
                     $allServices->push([
                         'type' => 'Emergency',
                         'service_name' => $service->service_name ?? 'Emergency Service',
                         'date' => $eb->created_at,
-                        'amount' => $service->pivot->service_price ?? $service->price ?? 0,
-                        'total_amount' => $eb->total_amount ?? 0,
-                        'discount' => $eb->discount ?? 0,
-                        'paid_amount' => $eb->amount_paid ?? 0,
+                        'amount' => $unitPrice,
+                        'total_amount' => $amounts['total_amount'],
+                        'discount' => $amounts['discount'],
+                        'paid_amount' => $amounts['paid_amount'],
                         'payment_status' => $eb->payment_status ?? 'Unpaid',
                         'reference_id' => 'EMG-' . $eb->id,
                         'reference' => $eb,
@@ -152,7 +175,7 @@ class PatientController extends Controller
         }
 
         // 2. Pharmacy Invoices (Medicines)
-        $pharmacyInvoices = \App\Models\PharmacyInvoice::with(['sales', 'pharmacist', 'financialAccount'])
+        $pharmacyInvoices = PharmacyInvoice::with(['sales', 'pharmacist', 'financialAccount'])
             ->where('patient_id', $patient->id);
         if ($dateFrom) {
             $pharmacyInvoices->whereDate('invoice_date', '>=', $dateFrom);
@@ -241,16 +264,24 @@ class PatientController extends Controller
                     'reference' => $lr,
                 ]);
             } else {
+                $linesUnitSum = $testDetails->sum(fn ($test) => (float) ($test->price ?? 0));
+                $parentTotal = (float) ($lr->total_amount ?? $linesUnitSum);
+                $parentDiscount = (float) ($lr->discount ?? 0);
+                $parentPaid = (float) ($lr->paid_amount ?? 0);
+
                 foreach ($testDetails as $test) {
+                    $unitPrice = (float) ($test->price ?? 0);
+                    $amounts = $this->proportionalLineAmounts($unitPrice, $linesUnitSum, $parentTotal, $parentDiscount, $parentPaid);
+
                     $allServices->push([
                         'type' => 'Lab',
                         'service_name' => $test->test_name ?? 'Lab Test',
                         'date' => $lr->created_at,
-                        'amount' => $test->price ?? 0,
-                        'total_amount' => $lr->total_amount ?? 0,
-                        'discount' => $lr->discount ?? 0,
-                        'paid_amount' => $lr->paid_amount ?? 0,
-                    'payment_status' => $lr->payment_status ?? 'Unpaid',
+                        'amount' => $unitPrice,
+                        'total_amount' => $amounts['total_amount'],
+                        'discount' => $amounts['discount'],
+                        'paid_amount' => $amounts['paid_amount'],
+                        'payment_status' => $lr->payment_status ?? 'Unpaid',
                         'reference_id' => 'LAB-' . $lr->id,
                         'reference' => $lr,
                     ]);
@@ -290,15 +321,23 @@ class PatientController extends Controller
                     'reference' => $rr,
                 ]);
             } else {
+                $linesUnitSum = $tests->sum(fn ($test) => (float) ($test->pivot->test_price ?? $test->price ?? $rr->test_price ?? 0));
+                $parentTotal = (float) ($rr->total_amount ?? $linesUnitSum);
+                $parentDiscount = (float) ($rr->discount ?? 0);
+                $parentPaid = (float) ($rr->amount_paid ?? 0);
+
                 foreach ($tests as $test) {
+                    $unitPrice = (float) ($test->pivot->test_price ?? $test->price ?? $rr->test_price ?? 0);
+                    $amounts = $this->proportionalLineAmounts($unitPrice, $linesUnitSum, $parentTotal, $parentDiscount, $parentPaid);
+
                     $allServices->push([
                         'type' => 'Radiology',
                         'service_name' => $test->test_name ?? $test->name ?? 'Radiology Test',
                         'date' => $rr->created_at,
-                        'amount' => $test->pivot->test_price ?? $test->price ?? $rr->test_price ?? 0,
-                        'total_amount' => $rr->total_amount ?? 0,
-                        'discount' => $rr->discount ?? 0,
-                        'paid_amount' => $rr->amount_paid ?? 0,
+                        'amount' => $unitPrice,
+                        'total_amount' => $amounts['total_amount'],
+                        'discount' => $amounts['discount'],
+                        'paid_amount' => $amounts['paid_amount'],
                         'payment_status' => $rr->payment_status ?? 'Unpaid',
                         'reference_id' => $rr->request_number ?? 'RAD-' . $rr->id,
                         'reference' => $rr,
@@ -402,7 +441,7 @@ class PatientController extends Controller
         }
 
         // 8. Prescriptions
-        $prescriptions = \App\Models\Prescription::with(['doctor', 'pharmacyInvoice', 'medicines'])
+        $prescriptions = Prescription::with(['doctor', 'pharmacyInvoice', 'medicines'])
             ->where('patient_id', $patient->id);
         if ($dateFrom) {
             $prescriptions->whereDate('created_at', '>=', $dateFrom);
@@ -524,15 +563,23 @@ class PatientController extends Controller
         
         foreach ($emergencyBillings as $eb) {
             if ($eb->services && $eb->services->count() > 0) {
+                $linesUnitSum = $eb->services->sum(fn ($service) => (float) ($service->pivot->service_price ?? $service->price ?? 0));
+                $parentTotal = (float) ($eb->total_amount ?? $linesUnitSum);
+                $parentDiscount = (float) ($eb->discount ?? 0);
+                $parentPaid = (float) ($eb->amount_paid ?? 0);
+
                 foreach ($eb->services as $service) {
+                    $unitPrice = (float) ($service->pivot->service_price ?? $service->price ?? 0);
+                    $amounts = $this->proportionalLineAmounts($unitPrice, $linesUnitSum, $parentTotal, $parentDiscount, $parentPaid);
+
                     $allServices->push([
                         'type' => 'Emergency',
                         'service_name' => $service->service_name ?? 'Emergency Service',
                         'date' => $eb->created_at,
-                        'amount' => $service->pivot->service_price ?? $service->price ?? 0,
-                        'total_amount' => $eb->total_amount ?? 0,
-                        'discount' => $eb->discount ?? 0,
-                        'paid_amount' => $eb->amount_paid ?? 0,
+                        'amount' => $unitPrice,
+                        'total_amount' => $amounts['total_amount'],
+                        'discount' => $amounts['discount'],
+                        'paid_amount' => $amounts['paid_amount'],
                         'payment_status' => $eb->payment_status ?? 'Unpaid',
                         'reference_id' => 'EMG-' . $eb->id,
                         'reference' => $eb,
@@ -642,15 +689,23 @@ class PatientController extends Controller
                     'reference' => $lr,
                 ]);
             } else {
+                $linesUnitSum = $testDetails->sum(fn ($test) => (float) ($test->price ?? 0));
+                $parentTotal = (float) ($lr->total_amount ?? $linesUnitSum);
+                $parentDiscount = (float) ($lr->discount ?? 0);
+                $parentPaid = (float) ($lr->paid_amount ?? 0);
+
                 foreach ($testDetails as $test) {
+                    $unitPrice = (float) ($test->price ?? 0);
+                    $amounts = $this->proportionalLineAmounts($unitPrice, $linesUnitSum, $parentTotal, $parentDiscount, $parentPaid);
+
                     $allServices->push([
                         'type' => 'Lab',
                         'service_name' => $test->test_name ?? 'Lab Test',
                         'date' => $lr->created_at,
-                        'amount' => $test->price ?? 0,
-                        'total_amount' => $lr->total_amount ?? 0,
-                        'discount' => $lr->discount ?? 0,
-                        'paid_amount' => $lr->paid_amount ?? 0,
+                        'amount' => $unitPrice,
+                        'total_amount' => $amounts['total_amount'],
+                        'discount' => $amounts['discount'],
+                        'paid_amount' => $amounts['paid_amount'],
                         'payment_status' => $lr->payment_status ?? 'Unpaid',
                         'reference_id' => 'LAB-' . $lr->id,
                         'reference' => $lr,
@@ -690,15 +745,23 @@ class PatientController extends Controller
                     'reference' => $rr,
                 ]);
             } else {
+                $linesUnitSum = $tests->sum(fn ($test) => (float) ($test->pivot->test_price ?? $test->price ?? $rr->test_price ?? 0));
+                $parentTotal = (float) ($rr->total_amount ?? $linesUnitSum);
+                $parentDiscount = (float) ($rr->discount ?? 0);
+                $parentPaid = (float) ($rr->amount_paid ?? 0);
+
                 foreach ($tests as $test) {
+                    $unitPrice = (float) ($test->pivot->test_price ?? $test->price ?? $rr->test_price ?? 0);
+                    $amounts = $this->proportionalLineAmounts($unitPrice, $linesUnitSum, $parentTotal, $parentDiscount, $parentPaid);
+
                     $allServices->push([
                         'type' => 'Radiology',
                         'service_name' => $test->test_name ?? $test->name ?? 'Radiology Test',
                         'date' => $rr->created_at,
-                        'amount' => $test->pivot->test_price ?? $test->price ?? $rr->test_price ?? 0,
-                        'total_amount' => $rr->total_amount ?? 0,
-                        'discount' => $rr->discount ?? 0,
-                        'paid_amount' => $rr->amount_paid ?? 0,
+                        'amount' => $unitPrice,
+                        'total_amount' => $amounts['total_amount'],
+                        'discount' => $amounts['discount'],
+                        'paid_amount' => $amounts['paid_amount'],
                         'payment_status' => $rr->payment_status ?? 'Unpaid',
                         'reference_id' => $rr->request_number ?? 'RAD-' . $rr->id,
                         'reference' => $rr,
@@ -801,7 +864,7 @@ class PatientController extends Controller
         }
 
         // 8. Prescriptions
-        $prescriptions = \App\Models\Prescription::with(['doctor', 'pharmacyInvoice', 'medicines'])
+        $prescriptions = Prescription::with(['doctor', 'pharmacyInvoice', 'medicines'])
             ->where('patient_id', $patient->id);
         if ($dateFrom) {
             $prescriptions->whereDate('created_at', '>=', $dateFrom);
@@ -940,7 +1003,17 @@ class PatientController extends Controller
 
     public function destroy(Patient $patient)
     {
+        if ($patient->hasServiceRecords()) {
+            $count = $patient->serviceRecordsCount();
+
+            return back()->with(
+                'error',
+                "Cannot delete this patient. They have {$count} linked service record(s) (appointments, prescriptions, lab, radiology, surgery, admission, emergency, transplant, or invoices). Remove or reassign those records first."
+            );
+        }
+
         $patient->delete();
+
         return redirect()->route('patients.index')
             ->with('success', '✅ Patient deleted successfully!');
     }
@@ -1552,5 +1625,27 @@ class PatientController extends Controller
             'female' => 'Female',
             default => 'Other',
         };
+    }
+
+    /**
+     * Split parent billing totals across line items (avoids double-counting multi-test lab/radiology rows).
+     */
+    private function proportionalLineAmounts(float $lineUnitPrice, float $linesUnitSum, float $parentTotal, float $parentDiscount, float $parentPaid): array
+    {
+        if ($linesUnitSum <= 0) {
+            return [
+                'total_amount' => $parentTotal,
+                'discount' => $parentDiscount,
+                'paid_amount' => $parentPaid,
+            ];
+        }
+
+        $ratio = $lineUnitPrice / $linesUnitSum;
+
+        return [
+            'total_amount' => round($parentTotal * $ratio, 2),
+            'discount' => round($parentDiscount * $ratio, 2),
+            'paid_amount' => round($parentPaid * $ratio, 2),
+        ];
     }
 }

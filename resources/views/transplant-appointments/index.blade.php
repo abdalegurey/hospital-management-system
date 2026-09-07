@@ -8,7 +8,7 @@
         $canSeeMoney = in_array($normalizedRole, ['receptionist', 'admin', 'hr_manager'], true);
         $canCollectPayment = in_array($normalizedRole, ['receptionist', 'admin'], true);
         $isAdmin = $normalizedRole === 'admin';
-        $tableColspan = 6 + ($canSeeMoney ? 2 : 0) + ($canCollectPayment ? 1 : 0);
+        $tableColspan = 7 + ($canSeeMoney ? 3 : 0) + ($canCollectPayment ? 1 : 0);
     @endphp
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         @if(session('success'))
@@ -85,8 +85,8 @@
                             @if(auth()->user()->role === 'transplant_hear_doctor') disabled @endif>
                         @php $docId = $filters['transplant_doctor_id'] ?? request('transplant_doctor_id'); @endphp
                         <option value="">All</option>
-                        @foreach(($transplantDoctors ?? []) as $doc)
-                            <option value="{{ $doc->id }}" @selected((string)$docId === (string)$doc->id)>
+                        @foreach($transplantDoctors as $doc)
+                            <option value="{{ $doc->id }}" @selected((string) $docId === (string) $doc->id)>
                                 {{ $doc->name }}
                             </option>
                         @endforeach
@@ -156,6 +156,8 @@
             </div>
         </div>
 
+        @include('accounting.partials.manual-journal-invoices-section', ['manualJournalInvoices' => $manualJournalInvoices ?? collect()])
+
         <div class="bg-white shadow rounded-xl overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">
@@ -173,6 +175,7 @@
                             @if($canCollectPayment)
                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Services Payment</th>
                             @endif
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Journal Entry</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                         </tr>
@@ -266,6 +269,9 @@
                                         @endif
                                     </td>
                                 @endif
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    @include('accounting.partials.journal-ref', ['model' => $appointment])
+                                </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     <span class="px-2 py-1 text-xs font-semibold rounded-full
                                         {{ $appointment->status === 'scheduled' ? 'bg-blue-100 text-blue-800' :

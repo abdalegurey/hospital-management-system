@@ -60,6 +60,12 @@
             </div>
         </div>
 
+        @if($purchase->stock_type === 'purchased')
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            @include('pharmacist.partials.purchase-payment-display', ['purchase' => $purchase, 'label' => 'Payment Type'])
+        </div>
+        @endif
+
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
                 <h3 class="text-xs font-semibold text-gray-500 uppercase mb-1">Purchase Date</h3>

@@ -11,6 +11,9 @@ use App\Models\Appointment;
 use App\Models\EmergencyBilling;
 use App\Models\TransplantAppointment;
 use App\Models\TransplantServiceRecord;
+use App\Models\FinancialAccount;
+use App\Models\JournalEntry;
+use App\Models\Patient;
 use Illuminate\Support\Collection;
 use Carbon\Carbon;
 
@@ -58,6 +61,10 @@ class PatientDebtService
         // Get Transplant Service Record debts
         $transplantServiceDebts = $this->getTransplantServiceDebts($filters);
         $debts = $debts->merge($transplantServiceDebts);
+
+        // Posted journal entries: customer sale on account (Accounts Receivable)
+        $journalDebts = $this->getJournalReceivableDebts($filters);
+        $debts = $debts->merge($journalDebts);
 
         // Sort by date (newest first)
         return $debts->sortByDesc(function ($debt) {
@@ -369,6 +376,7 @@ class PatientDebtService
     protected function getPharmacyInvoiceDebts(array $filters = []): Collection
     {
         $query = PharmacyInvoice::with(['patient', 'pharmacist'])
+            ->withSum('payments', 'discount')
             ->where(function($q) {
                 $q->whereIn('payment_status', ['unpaid', 'partial', 'partially_paid'])
                   ->orWhereRaw('COALESCE(grand_total, 0) > COALESCE(amount_paid, 0)');
@@ -398,10 +406,12 @@ class PatientDebtService
         }
 
         return $query->get()->map(function ($pharmacyInvoice) {
-            $totalAmount = (float) ($pharmacyInvoice->grand_total ?? 0);
-            $paidAmount = min((float) ($pharmacyInvoice->amount_paid ?? 0), $totalAmount);
-            // Always derive receivable from totals to avoid stale stored balance after edits.
-            $balance = max(0, $totalAmount - $paidAmount);
+            $grand = (float) ($pharmacyInvoice->grand_total ?? 0);
+            $paymentDiscounts = (float) ($pharmacyInvoice->payments_sum_discount ?? 0);
+            $netDue = max(0, $grand - $paymentDiscounts);
+            $paidAmount = (float) ($pharmacyInvoice->amount_paid ?? 0);
+            // Match PharmacyInvoice::recalculateBalanceAndStatus (invoice discount already in grand_total).
+            $balance = max(0, $netDue - $paidAmount);
 
             return [
                 'id' => $pharmacyInvoice->id,
@@ -415,7 +425,7 @@ class PatientDebtService
                 'patient_phone' => $pharmacyInvoice->patient 
                     ? ($pharmacyInvoice->patient->phone ?? $pharmacyInvoice->patient->mobile ?? $pharmacyInvoice->customer_phone ?? 'N/A') 
                     : ($pharmacyInvoice->customer_phone ?? 'N/A'),
-                'total_amount' => $totalAmount,
+                'total_amount' => $grand,
                 'paid_amount' => $paidAmount,
                 'balance' => max(0, $balance),
                 'payment_status' => $this->normalizePaymentStatus($pharmacyInvoice->payment_status),
@@ -693,6 +703,253 @@ class PatientDebtService
                 'model' => $serviceRecord,
             ];
         })->filter();
+    }
+
+    /**
+     * Debts from posted journal entries (Customer Sale on Account — DR Accounts Receivable).
+     */
+    protected function getJournalReceivableDebts(array $filters = []): Collection
+    {
+        $receivableAccountIds = $this->getReceivableAccountIds();
+        if ($receivableAccountIds->isEmpty()) {
+            return collect();
+        }
+
+        $query = JournalEntry::query()
+            ->with(['items.account'])
+            ->posted()
+            ->whereHas('items', function ($q) use ($receivableAccountIds) {
+                $q->whereIn('financial_account_id', $receivableAccountIds)
+                    ->where('debit', '>', 0)
+                    ->where(function ($partnerQ) {
+                        $partnerQ->where('partner', 'like', '%(Patient)%')
+                            ->orWhere('notes', 'like', '%patient_id%');
+                    });
+            });
+
+        if (isset($filters['date_from'])) {
+            $query->whereDate('accounting_date', '>=', $filters['date_from']);
+        }
+
+        if (isset($filters['date_to'])) {
+            $query->whereDate('accounting_date', '<=', $filters['date_to']);
+        }
+
+        if (isset($filters['journal_entry_id'])) {
+            $query->where('id', (int) $filters['journal_entry_id']);
+        }
+
+        $entries = $query->orderBy('accounting_date')->orderBy('id')->get();
+
+        $debts = $entries->map(function (JournalEntry $entry) use ($receivableAccountIds) {
+            $arItem = $entry->items->first(function ($item) use ($receivableAccountIds) {
+                return $receivableAccountIds->contains($item->financial_account_id) && (float) $item->debit > 0;
+            });
+
+            if (! $arItem) {
+                return null;
+            }
+
+            $patient = $this->resolvePatientFromJournalItem($arItem);
+            $incomeItem = $entry->items->first(function ($item) use ($receivableAccountIds) {
+                return (float) $item->credit > 0
+                    && $item->account
+                    && $item->account->account_category === 'Income';
+            });
+
+            $totalAmount = (float) $arItem->debit;
+            $incomeName = $incomeItem?->account?->account_name ?? 'Journal Entry';
+            $serviceType = $this->mapJournalIncomeToServiceType($incomeName);
+
+            return [
+                'id' => $entry->id,
+                'type' => 'Journal Entry',
+                'service_type' => $serviceType,
+                'service_label' => $incomeName,
+                'reference_id' => $entry->entry_number,
+                'patient_id' => $patient?->id,
+                'patient_name' => $patient
+                    ? trim($patient->first_name . ' ' . $patient->last_name)
+                    : $this->stripPartnerTypeSuffix($arItem->partner),
+                'patient_phone' => $patient?->phone ?? 'N/A',
+                'total_amount' => $totalAmount,
+                'paid_amount' => 0.0,
+                'balance' => $totalAmount,
+                'payment_status' => 'Unpaid',
+                'date' => $entry->accounting_date ?? $entry->created_at ?? now(),
+                'model' => $entry,
+                'partner_key' => strtolower(trim($this->stripPartnerTypeSuffix($arItem->partner ?? ''))),
+            ];
+        })->filter()->values();
+
+        $debts = $this->applyJournalReceivablePayments($debts, $receivableAccountIds);
+
+        if (isset($filters['patient_id'])) {
+            $debts = $debts->where('patient_id', (int) $filters['patient_id'])->values();
+        }
+
+        if (isset($filters['payment_status'])) {
+            $debts = $debts->filter(function ($debt) use ($filters) {
+                $status = strtolower($filters['payment_status']);
+                if ($status === 'unpaid') {
+                    return $debt['payment_status'] === 'Unpaid';
+                }
+                if ($status === 'partial') {
+                    return $debt['payment_status'] === 'Partial';
+                }
+
+                return true;
+            })->values();
+        }
+
+        return $debts->filter(function ($debt) use ($filters) {
+            if ($filters['include_zero_balance'] ?? false) {
+                return true;
+            }
+
+            return ($debt['balance'] ?? 0) > 0.009;
+        })->values();
+    }
+
+    /**
+     * Single manual journal invoice (sale on account) with current balance.
+     */
+    public function findManualJournalInvoiceById(int $journalEntryId): ?array
+    {
+        return $this->getJournalReceivableDebts([
+            'journal_entry_id' => $journalEntryId,
+            'include_zero_balance' => true,
+        ])->firstWhere('id', $journalEntryId);
+    }
+
+    /**
+     * Posted manual journal entries (customer sale on account) — for service payment screens.
+     */
+    public function getManualJournalInvoices(array $filters = []): Collection
+    {
+        return $this->getJournalReceivableDebts($filters);
+    }
+
+    /**
+     * Allocate customer payment journal entries (CR Accounts Receivable) against sale debts FIFO.
+     */
+    protected function applyJournalReceivablePayments(Collection $debts, Collection $receivableAccountIds): Collection
+    {
+        if ($debts->isEmpty()) {
+            return $debts;
+        }
+
+        $payments = JournalEntry::query()
+            ->with('items')
+            ->posted()
+            ->whereHas('items', function ($q) use ($receivableAccountIds) {
+                $q->whereIn('financial_account_id', $receivableAccountIds)
+                    ->where('credit', '>', 0)
+                    ->where('partner', 'like', '%(Patient)%');
+            })
+            ->orderBy('accounting_date')
+            ->orderBy('id')
+            ->get()
+            ->flatMap(function (JournalEntry $entry) use ($receivableAccountIds) {
+                return $entry->items
+                    ->filter(fn ($item) => $receivableAccountIds->contains($item->financial_account_id) && (float) $item->credit > 0)
+                    ->map(fn ($item) => [
+                        'amount' => (float) $item->credit,
+                        'partner_key' => strtolower(trim($this->stripPartnerTypeSuffix($item->partner ?? ''))),
+                        'remaining' => (float) $item->credit,
+                    ]);
+            })
+            ->groupBy('partner_key');
+
+        return $debts->groupBy('partner_key')->flatMap(function ($partnerDebts, $partnerKey) use ($payments) {
+            $queue = collect($payments->get($partnerKey, []))->values();
+            $paymentIndex = 0;
+            $paymentRemaining = $queue[$paymentIndex]['remaining'] ?? 0.0;
+
+            return $partnerDebts->sortBy('date')->values()->map(function ($debt) use (&$queue, &$paymentIndex, &$paymentRemaining) {
+                $remaining = (float) $debt['total_amount'];
+                $paid = 0.0;
+
+                while ($remaining > 0.009 && $paymentIndex < $queue->count()) {
+                    $apply = min($remaining, $paymentRemaining);
+                    $paid += $apply;
+                    $remaining -= $apply;
+                    $paymentRemaining -= $apply;
+
+                    if ($paymentRemaining <= 0.009) {
+                        $paymentIndex++;
+                        $paymentRemaining = $queue[$paymentIndex]['remaining'] ?? 0.0;
+                    }
+                }
+
+                $balance = max(0, (float) $debt['total_amount'] - $paid);
+                $debt['paid_amount'] = $paid;
+                $debt['balance'] = $balance;
+                $debt['payment_status'] = $paid <= 0.009
+                    ? 'Unpaid'
+                    : ($balance > 0.009 ? 'Partial' : 'Paid');
+
+                unset($debt['partner_key']);
+
+                return $debt;
+            });
+        })->values();
+    }
+
+    protected function getReceivableAccountIds(): Collection
+    {
+        return FinancialAccount::query()
+            ->where('status', 'active')
+            ->where(function ($q) {
+                $q->where('account_type', 'Receivable')
+                    ->orWhere('account_name', 'like', '%receivable%');
+            })
+            ->pluck('id');
+    }
+
+    protected function resolvePatientFromJournalItem($item): ?Patient
+    {
+        if ($item->notes) {
+            $meta = json_decode($item->notes, true);
+            if (is_array($meta) && ! empty($meta['patient_id'])) {
+                return Patient::find($meta['patient_id']);
+            }
+        }
+
+        $name = $this->stripPartnerTypeSuffix($item->partner ?? '');
+        if ($name === '') {
+            return null;
+        }
+
+        return Patient::query()
+            ->whereRaw("LOWER(TRIM(CONCAT(COALESCE(first_name,''), ' ', COALESCE(last_name,'')))) = ?", [strtolower($name)])
+            ->first();
+    }
+
+    protected function stripPartnerTypeSuffix(?string $partner): string
+    {
+        if (! $partner) {
+            return '';
+        }
+
+        return trim(preg_replace('/\s*\((Patient|Customer)\)\s*$/i', '', $partner));
+    }
+
+    protected function mapJournalIncomeToServiceType(string $incomeName): string
+    {
+        $map = [
+            'Laboratory Income' => 'Lab',
+            'Radiology Income' => 'Radiology',
+            'Surgery Income' => 'Surgery',
+            'Admission Income' => 'Admission',
+            'Emergency Income' => 'Emergency',
+            'Appointment Income' => 'Appointment',
+            'Pharmacy Sales Income' => 'Pharmacy',
+            'Appointment Transplant Hair Income' => 'Appointment for Transplant Hair',
+            'Services Transplant Hair Income' => 'Services for Transplant Hair',
+        ];
+
+        return $map[$incomeName] ?? $incomeName;
     }
 
     /**

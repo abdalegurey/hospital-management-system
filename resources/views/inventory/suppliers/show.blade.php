@@ -70,6 +70,29 @@
                 </div>
             </div>
 
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
+                <div>
+                    <p class="text-sm text-gray-600 mb-1"><i class="fas fa-calendar-alt text-gray-400 mr-2"></i>Last Purchase</p>
+                    <p class="text-gray-900">
+                        @if($lastPurchaseDate)
+                            {{ \Carbon\Carbon::parse($lastPurchaseDate)->format('M d, Y') }}
+                        @else
+                            N/A
+                        @endif
+                    </p>
+                </div>
+                <div>
+                    <p class="text-sm text-gray-600 mb-1"><i class="fas fa-calendar-check text-gray-400 mr-2"></i>Last Payment</p>
+                    <p class="text-gray-900">
+                        @if($lastPaymentDate)
+                            {{ $lastPaymentDate->format('M d, Y') }}
+                        @else
+                            N/A
+                        @endif
+                    </p>
+                </div>
+            </div>
+
             @if($supplier->address)
             <div class="mt-6">
                 <p class="text-sm text-gray-600 mb-1">Address</p>
@@ -186,6 +209,7 @@
                         <thead class="bg-gray-50">
                             <tr>
                                 <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Inventory Item</th>
+                                <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
                                 <th class="px-4 py-3 text-center text-xs font-bold text-gray-700 uppercase">Category</th>
                                 <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Qty</th>
                                 <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Unit Price</th>
@@ -208,6 +232,23 @@
                                            class="text-blue-600 hover:text-blue-800 font-semibold">
                                             {{ $item['name'] }}
                                         </a>
+                                    </td>
+                                    <td class="px-4 py-3 text-sm text-gray-700 whitespace-nowrap">
+                                        @php
+                                            $firstDate = $item['first_purchase_date'] ?? null;
+                                            $lastDate = $item['last_purchase_date'] ?? null;
+                                        @endphp
+                                        @if($firstDate && $lastDate)
+                                            @if(\Carbon\Carbon::parse($firstDate)->isSameDay(\Carbon\Carbon::parse($lastDate)))
+                                                {{ \Carbon\Carbon::parse($firstDate)->format('M d, Y') }}
+                                            @else
+                                                {{ \Carbon\Carbon::parse($firstDate)->format('M d, Y') }}
+                                                –
+                                                {{ \Carbon\Carbon::parse($lastDate)->format('M d, Y') }}
+                                            @endif
+                                        @else
+                                            <span class="text-gray-400">—</span>
+                                        @endif
                                     </td>
                                     <td class="px-4 py-3 text-center">
                                         @if($item['category'] === 'Pharmacy')
@@ -278,7 +319,7 @@
                         <!-- VISIBLE ADDITION FOOTER -->
                         <tfoot class="bg-blue-50 border-t-4 border-blue-500">
                             <tr>
-                                <td colspan="3" class="px-4 py-4 text-right font-bold text-gray-900">
+                                <td colspan="4" class="px-4 py-4 text-right font-bold text-gray-900">
                                     <span class="text-lg">TOTAL = </span>
                                     <span class="text-sm text-gray-600">
                                         @foreach($itemsBreakdown as $index => $item)
@@ -396,6 +437,7 @@
                                 <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Account</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Method</th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Paid By</th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold text-gray-700">Journal Entry</th>
                                 @can('inventory.manage')
                                 <th class="px-4 py-3 text-center text-xs font-semibold text-gray-700">Actions</th>
                                 @endcan
@@ -424,6 +466,9 @@
                                     <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs">{{ ucwords(str_replace('_', ' ', $payment->payment_method)) }}</span>
                                 </td>
                                 <td class="px-4 py-3 text-sm text-gray-700">{{ $payment->createdBy->name ?? 'N/A' }}</td>
+                                <td class="px-4 py-3 text-sm">
+                                    @include('accounting.partials.journal-ref', ['model' => $payment])
+                                </td>
                                 @can('inventory.manage')
                                 <td class="px-4 py-3 text-center">
                                     <div class="flex items-center justify-center gap-2">

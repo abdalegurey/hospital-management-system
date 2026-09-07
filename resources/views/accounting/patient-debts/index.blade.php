@@ -231,7 +231,7 @@
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4">
                                 <span class="px-2 py-1 rounded text-xs font-semibold bg-blue-100 text-blue-800">
-                                    {{ $debt['service_type'] }}
+                                    {{ $debt['service_label'] ?? $debt['service_type'] }}
                                 </span>
                             </td>
                             <td class="px-6 py-4 font-semibold">{{ $debt['reference_id'] }}</td>
@@ -272,6 +272,12 @@
                             </td>
                             <td class="px-6 py-4 text-center">
                                 <div class="flex items-center justify-center gap-2">
+                                    @if($debt['type'] === 'Journal Entry')
+                                        <a href="{{ route('accounting.journal-entries.show', $debt['id']) }}"
+                                           class="text-indigo-600 hover:text-indigo-800" title="View Journal Entry">
+                                            <i class="fas fa-eye"></i>
+                                        </a>
+                                    @else
                                     <form action="{{ route('patient-debts.print-invoice') }}" method="POST" class="inline">
                                         @csrf
                                         <input type="hidden" name="type" value="{{ $debt['type'] }}">
@@ -289,6 +295,7 @@
                                             <i class="fas fa-download"></i>
                                         </button>
                                     </form>
+                                    @endif
                                 </div>
                             </td>
                         </tr>

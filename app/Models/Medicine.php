@@ -2,14 +2,18 @@
 
 namespace App\Models;
 
+use App\Traits\HasJournalEntryReference;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Medicine extends Model
 {
-    use HasFactory;
+    use HasFactory, HasJournalEntryReference;
 
     protected $fillable = [
+        'journal_entry_id',
         'name',
         'sku',
         'generic_name',
@@ -38,9 +42,9 @@ class Medicine extends Model
         'expiry_date'   => 'date',
         'unit_price'    => 'decimal:2',
         'selling_price' => 'decimal:2',
-        'cost'          => 'decimal:2',
-        'average_purchase_price' => 'decimal:2',
-        'total_cost'    => 'decimal:2',
+        'cost'          => 'decimal:4',
+        'average_purchase_price' => 'decimal:4',
+        'total_cost'    => 'decimal:4',
     ];
 
     public function category()
@@ -96,7 +100,7 @@ class Medicine extends Model
     /**
      * Get supplier payments for this medicine
      */
-    public function supplierPayments()
+    public function supplierPayments(): HasMany
     {
         return $this->hasMany(SupplierPayment::class);
     }
@@ -116,20 +120,17 @@ class Medicine extends Model
 
     /**
      * Get total payable to supplier for this item
-     * Uses net_cost (after discount) for accurate accounting
+     * Canonical line costs (qty × purchase_price − discount); avoids inflated stored net_cost.
      * CRITICAL: Excludes opening stock (opening stock has no supplier and no payable)
      */
     public function getSupplierPayableAttribute()
     {
-        // CRITICAL: Only include purchased stock, exclude opening stock
-        $purchases = $this->purchases()
-            ->whereNotNull('supplier_id')
-            ->where('stock_type', 'purchased') // Exclude opening stock
-            ->get();
-        // Use net_cost if available, otherwise fallback to total_cost for backward compatibility
-        return $purchases->sum(function($purchase) {
-            return $purchase->net_cost ?? $purchase->total_cost ?? 0;
-        });
+        return MedicinePurchase::aggregateSumComputedLineNet(
+            MedicinePurchase::query()
+                ->where('medicine_id', $this->id)
+                ->whereNotNull('supplier_id')
+                ->where('stock_type', 'purchased')
+        );
     }
 
     /**
@@ -153,6 +154,70 @@ class Medicine extends Model
     public function getSupplierBalanceAttribute()
     {
         return max(0, $this->supplier_payable - $this->supplier_paid);
+    }
+
+    /**
+     * On-account pharmacy purchases for this item from a specific supplier.
+     */
+    public function supplierOnAccountPurchasesForSupplierQuery(Supplier|int $supplier)
+    {
+        $supplierModel = $supplier instanceof Supplier
+            ? $supplier
+            : Supplier::query()->find((int) $supplier);
+
+        if (! $supplierModel) {
+            return MedicinePurchase::query()->whereRaw('1 = 0');
+        }
+
+        return $supplierModel->pharmacyOnAccountPurchasesQuery()
+            ->where('medicine_id', $this->id);
+    }
+
+    /**
+     * Payable to a specific supplier for this item (on-account purchases only).
+     */
+    public function supplierPayableFor(Supplier|int $supplier): float
+    {
+        return MedicinePurchase::aggregateSumComputedLineNet(
+            $this->supplierOnAccountPurchasesForSupplierQuery($supplier)
+        );
+    }
+
+    /**
+     * Paid to a specific supplier for this item (real payments with ledger transactions).
+     */
+    public function supplierPaidFor(Supplier|int $supplier): float
+    {
+        $supplierModel = $supplier instanceof Supplier
+            ? $supplier
+            : Supplier::query()->find((int) $supplier);
+
+        if (! $supplierModel) {
+            return 0.0;
+        }
+
+        $settledRootIds = $supplierModel->settledPharmacyPaymentIds();
+        if ($settledRootIds === []) {
+            return 0.0;
+        }
+
+        return (float) $this->supplierPayments()
+            ->where('supplier_id', $supplierModel->id)
+            ->where(function ($query) use ($settledRootIds) {
+                $query->where(function ($direct) use ($settledRootIds) {
+                    $direct->whereIn('id', $settledRootIds)
+                        ->whereNotNull('medicine_id');
+                })->orWhereIn('parent_supplier_payment_id', $settledRootIds);
+            })
+            ->sum('amount');
+    }
+
+    /**
+     * Outstanding balance owed to a specific supplier for this item.
+     */
+    public function supplierBalanceFor(Supplier|int $supplier): float
+    {
+        return max(0, round($this->supplierPayableFor($supplier) - $this->supplierPaidFor($supplier), 2));
     }
 
     /**
@@ -194,7 +259,11 @@ class Medicine extends Model
     // Check if expiring soon (within 30 days)
     public function isExpiringSoon()
     {
-        return $this->expiry_date && $this->expiry_date->isBefore(now()->addDays(30));
+        if (empty($this->expiry_date)) {
+            return false;
+        }
+
+        return Carbon::parse((string) $this->expiry_date)->lt(now()->addDays(30));
     }
 
     // Update stock based on transaction
@@ -290,8 +359,30 @@ class Medicine extends Model
         $totalQuantity = $this->stock_quantity + $newQuantity;
         
         if ($totalQuantity > 0) {
-            $this->average_purchase_price = ($currentTotalValue + $newTotalValue) / $totalQuantity;
+            $this->setAttribute('average_purchase_price', round((($currentTotalValue + $newTotalValue) / $totalQuantity), 2));
             $this->save();
         }
+    }
+
+    /**
+     * Medicine form factor for pharmacy sale drop-downs (e.g. Pharmacy Tablets, Syrup).
+     */
+    public function displayMedicineTypeLabel(): string
+    {
+        $this->loadMissing('typeOfMedicine');
+
+        if ($this->typeOfMedicine && filled($this->typeOfMedicine->type_name)) {
+            return trim((string) $this->typeOfMedicine->type_name);
+        }
+
+        return match ($this->medicine_type ?? '') {
+            'syrup' => 'Syrup / Sharoobo',
+            'tablet' => 'Tablet / Pills',
+            'injection' => 'Injection / Irbado',
+            'iv_fluid' => 'IV Fluid / Drip / Faleembo',
+            default => filled($this->medicine_type)
+                ? ucfirst(str_replace('_', ' ', (string) $this->medicine_type))
+                : '',
+        };
     }
 }

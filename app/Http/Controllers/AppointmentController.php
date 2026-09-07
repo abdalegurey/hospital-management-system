@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\LoadsManualJournalInvoices;
 use App\Models\Appointment;
 use App\Models\Patient;
 use App\Models\Doctor;
+use App\Services\DoctorProfileService;
 use App\Models\Department;
 use App\Events\AppointmentScheduled;
+use App\Events\AppointmentDoctorReassigned;
 use App\Events\AppointmentStarted;
 use App\Services\FollowUpService;
 use Illuminate\Http\Request;
@@ -19,6 +22,8 @@ use App\Models\StatusChangeLog;
 
 class AppointmentController extends Controller
 {
+    use LoadsManualJournalInvoices;
+
     public function __construct()
     {
         // Granular permissions for each action
@@ -39,9 +44,9 @@ class AppointmentController extends Controller
         
         if ($user->role === 'Doctor') {
             $query = Appointment::where('doctor_id', $user->doctor->id)
-                ->with(['patient', 'doctor', 'department', 'financialAccount']);
+                ->with(['patient', 'doctor', 'department', 'financialAccount', 'journalEntry']);
         } else {
-            $query = Appointment::with(['patient', 'doctor', 'department', 'financialAccount']);
+            $query = Appointment::with(['patient', 'doctor', 'department', 'financialAccount', 'journalEntry', 'serviceAccountingLinks.journalEntry']);
         }
 
         // Filter by doctor
@@ -168,7 +173,9 @@ class AppointmentController extends Controller
             ];
         }
 
-        return view('appointments.index', compact('appointments', 'statusOptions', 'filters', 'doctors', 'departments', 'doctorsByDepartment'));
+        $manualJournalInvoices = $this->manualJournalInvoices($request, 'Appointment');
+
+        return view('appointments.index', compact('appointments', 'statusOptions', 'filters', 'doctors', 'departments', 'doctorsByDepartment', 'manualJournalInvoices'));
     }
 
     /**
@@ -176,6 +183,8 @@ class AppointmentController extends Controller
      */
     public function create(Request $request)
     {
+        app(DoctorProfileService::class)->syncTransplantDoctorProfiles();
+
         $patients = Patient::orderBy('first_name')->get(['id', 'first_name', 'last_name']);
         
         // Load departments
@@ -360,33 +369,14 @@ class AppointmentController extends Controller
             }
             
             $appointment = Appointment::create($validated);
-            
-            // Revenue recognition (gross) and Sales Discount (contra-revenue)
-            $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
-            $grossAmount = (float) ($appointment->consultation_fee ?? 0);
-            $discountAmount = (float) ($validated['discount'] ?? 0);
-            $salesDiscountService->recordRevenueRecognitionIfMissing(
-                sourceType: Appointment::class,
-                sourceId: $appointment->id,
-                grossAmount: $grossAmount,
-                discountAmount: $discountAmount,
-                transactionDate: $appointment->appointment_date ?? now(),
-                description: "Appointment #{$appointment->id} Revenue"
+
+            app(\App\Services\SalesDiscountAccountingService::class)->syncAppointmentBilling(
+                $appointment->fresh(['doctor', 'patient']),
+                'Unpaid',
+                0,
+                null
             );
 
-            // Record payment receipt if payment was made
-            if (in_array($paymentStatus, ['Paid', 'Partial']) && isset($validated['financial_account_id']) && $validated['amount_paid'] > 0) {
-                $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
-                $salesDiscountService->recordPaymentReceipt(
-                    cashAccount: $account,
-                    sourceType: Appointment::class,
-                    sourceId: $appointment->id,
-                    amount: $validated['amount_paid'],
-                    transactionDate: now(),
-                    description: "Appointment #{$appointment->id} Payment"
-                );
-            }
-            
             DB::commit();
             
             // Notify assigned doctor via broadcasting (if enabled)
@@ -411,7 +401,7 @@ class AppointmentController extends Controller
     public function show(Appointment $appointment)
     {
         $user = Auth::user();
-        if ($user->role === 'Doctor') {
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
             // Prevent doctors from viewing appointments not assigned to them
             if (!$user->doctor || $appointment->doctor_id !== $user->doctor->id) {
                 abort(403, 'Unauthorized');
@@ -434,6 +424,8 @@ class AppointmentController extends Controller
      */
     public function edit(Appointment $appointment)
     {
+        app(DoctorProfileService::class)->syncTransplantDoctorProfiles();
+
         $appointment->load(['patient', 'doctor', 'department']);
         $patients = Patient::orderBy('first_name')->get(['id', 'first_name', 'last_name']);
         
@@ -519,6 +511,8 @@ class AppointmentController extends Controller
      */
     public function getDoctorsByDepartment($departmentId)
     {
+        app(DoctorProfileService::class)->syncTransplantDoctorProfiles();
+
         $department = Department::find($departmentId);
         if (!$department) {
             return response()->json([
@@ -597,12 +591,21 @@ class AppointmentController extends Controller
                 ->withInput()
                 ->withErrors(['doctor_id' => 'Selected doctor does not belong to the selected department.']);
         }
+
+        $oldDoctorId = (int) $appointment->doctor_id;
+        $newDoctorId = (int) $validated['doctor_id'];
+        $doctorChanged = $oldDoctorId !== $newDoctorId;
+        $previousDoctor = $doctorChanged
+            ? Doctor::with('user')->find($oldDoctorId)
+            : null;
+
         $paymentStatus = $validated['payment_status'];
         $doctorFee = $doctor->consultation_fee ?? 0;
         
         // Store old payment info for transaction updates
         $oldAccountId = $appointment->financial_account_id;
-        $oldAmountPaid = $appointment->amount_paid ?? 0;
+        $oldAmountPaid = (float) ($appointment->amount_paid ?? 0);
+        $oldConsultationFee = (float) ($appointment->consultation_fee ?? 0);
         $oldPaymentStatus = $appointment->payment_status;
         
         // Set consultation_fee based on payment status
@@ -612,11 +615,11 @@ class AppointmentController extends Controller
             $validated['is_free'] = true;
             $validated['financial_account_id'] = null; // Clear account for Free
         } elseif ($paymentStatus === 'Unpaid') {
-            // For unpaid, consultation_fee should be 0 so it doesn't count in revenue
-            $validated['consultation_fee'] = 0;
+            // Accrual: fee is earned → AR; cash collected later
+            $validated['consultation_fee'] = $doctorFee;
             $validated['amount_paid'] = 0;
             $validated['is_free'] = false;
-            $validated['financial_account_id'] = null; // Clear account for Unpaid
+            $validated['financial_account_id'] = null;
         } elseif ($paymentStatus === 'Partial') {
             // For partial, consultation_fee should be the doctor's fee
             $validated['consultation_fee'] = $doctorFee;
@@ -635,125 +638,23 @@ class AppointmentController extends Controller
             $validated['is_free'] = false;
         }
 
-        // Update appointment
-        $appointment->update($validated);
-        
-        // Update financial transaction if payment info changed
-        if (in_array($paymentStatus, ['Paid', 'Partial']) && $validated['amount_paid'] > 0) {
-            $newAccountId = $validated['financial_account_id'] ?? null;
-            $newAmountPaid = $validated['amount_paid'] ?? 0;
-            
-            // Check if we need to update the financial transaction
-            $transaction = \App\Models\FinancialTransaction::where('source_type', Appointment::class)
-                ->where('source_id', $appointment->id)
-                ->where('transaction_type', 'income')
-                ->orderBy('created_at', 'desc')
-                ->first();
-            
-            // Also check for AccountingTransaction (newer system)
-            $accountingTransaction = null;
-            if (!$transaction) {
-                $accountingTransaction = \App\Models\AccountingTransaction::where('source_type', Appointment::class)
-                    ->where('source_id', $appointment->id)
-                    ->where(function($query) use ($appointment) {
-                        $query->where('description', 'like', '%Payment%')
-                              ->orWhere('reference', 'like', '%APPOINTMENT-' . $appointment->id . '%')
-                              ->orWhere('reference', 'like', 'RCPT-APPOINTMENT-%');
-                    })
-                    ->orderBy('created_at', 'desc')
-                    ->first();
-            }
-            
-            if ($transaction) {
-                // Update existing FinancialTransaction
-                $newAccount = $newAccountId ? \App\Models\FinancialAccount::findOrFail($newAccountId) : null;
-                $oldAccount = $oldAccountId ? \App\Models\FinancialAccount::find($oldAccountId) : null;
-                
-                // If account changed or amount changed, update transaction
-                if ($oldAccountId != $newAccountId || $oldAmountPaid != $newAmountPaid) {
-                    // Reverse old transaction if account changed
-                    if ($oldAccount && $oldAmountPaid > 0) {
-                        $oldAccount->debit($oldAmountPaid);
-                        $oldAccount->save();
-                    }
-                    
-                    // Apply new transaction if new account exists
-                    if ($newAccount && $newAmountPaid > 0) {
-                        $previousBalance = $newAccount->current_balance;
-                        $newAccount->credit($newAmountPaid);
-                        $newAccount->save();
-                        $newAccount->refresh();
-                        
-                        $transaction->update([
-                            'financial_account_id' => $newAccount->id,
-                            'amount' => $newAmountPaid,
-                            'previous_balance' => $previousBalance,
-                            'new_balance' => $newAccount->current_balance,
-                            'notes' => 'Updated via appointment edit',
-                        ]);
-                    }
-                }
-            } elseif ($accountingTransaction) {
-                // Use PaymentEditService for AccountingTransaction (prevents duplicates)
-                $paymentEditService = app(\App\Services\PaymentEditService::class);
-                $paymentEditService->editAppointmentPayment(
-                    appointment: $appointment,
-                    newAmount: $newAmountPaid,
-                    paymentMethod: $validated['payment_method'] ?? null,
-                    notes: 'Updated via appointment edit',
-                    newAccountId: $newAccountId
-                );
-            } elseif ($newAccountId && $newAmountPaid > 0) {
-                // Create new payment receipt ONLY if no existing transaction found
-                $newAccount = \App\Models\FinancialAccount::findOrFail($newAccountId);
-                $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
-                $grossAmount = (float) ($appointment->consultation_fee ?? 0);
-                $discountAmount = (float) ($appointment->discount ?? 0);
-                $salesDiscountService->recordRevenueRecognitionIfMissing(
-                    sourceType: Appointment::class,
-                    sourceId: $appointment->id,
-                    grossAmount: $grossAmount,
-                    discountAmount: $discountAmount,
-                    transactionDate: $appointment->appointment_date ?? now(),
-                    description: "Appointment #{$appointment->id} Revenue"
-                );
+        DB::transaction(function () use ($appointment, $validated, $oldPaymentStatus, $oldAmountPaid, $oldAccountId, $oldConsultationFee) {
+            $appointment->update($validated);
 
-                $salesDiscountService->applyDiscountAdjustmentIfNeeded(
-                    sourceType: Appointment::class,
-                    sourceId: $appointment->id,
-                    discountAmount: $discountAmount,
-                    transactionDate: $appointment->appointment_date ?? now(),
-                    description: "Appointment #{$appointment->id} Discount"
-                );
+            app(\App\Services\SalesDiscountAccountingService::class)->syncAppointmentBilling(
+                $appointment->fresh(['doctor', 'patient']),
+                $oldPaymentStatus,
+                $oldAmountPaid,
+                $oldAccountId ? (int) $oldAccountId : null,
+                $oldConsultationFee
+            );
+        });
 
-                $salesDiscountService->recordPaymentReceipt(
-                    cashAccount: $newAccount,
-                    sourceType: Appointment::class,
-                    sourceId: $appointment->id,
-                    amount: $newAmountPaid,
-                    transactionDate: now(),
-                    description: "Appointment #{$appointment->id} Payment"
-                );
-            }
-        } elseif (in_array($oldPaymentStatus, ['Paid', 'Partial']) && !in_array($paymentStatus, ['Paid', 'Partial'])) {
-            // If payment status changed from Paid/Partial to Unpaid/Free, reverse transaction
-            $transaction = \App\Models\FinancialTransaction::where('source_type', Appointment::class)
-                ->where('source_id', $appointment->id)
-                ->where('transaction_type', 'income')
-                ->orderBy('created_at', 'desc')
-                ->first();
-            
-            if ($transaction && $oldAccountId && $oldAmountPaid > 0) {
-                $oldAccount = \App\Models\FinancialAccount::find($oldAccountId);
-                if ($oldAccount) {
-                    $oldAccount->debit($oldAmountPaid);
-                    $oldAccount->save();
-                }
-                // Optionally delete or mark transaction as reversed
-                $transaction->update([
-                    'notes' => ($transaction->notes ?? '') . ' | Reversed: Payment status changed to ' . $paymentStatus,
-                ]);
-            }
+        if ($doctorChanged) {
+            AppointmentDoctorReassigned::dispatch(
+                $appointment->fresh(['patient', 'doctor.user', 'department']),
+                $previousDoctor
+            );
         }
 
         return redirect()->route('appointments.show', $appointment)
@@ -914,6 +815,10 @@ class AppointmentController extends Controller
             $appointment->load('doctor');
         }
 
+        $oldPaymentStatus = $appointment->payment_status;
+        $oldAmountPaid = (float) ($appointment->amount_paid ?? 0);
+        $oldConsultationFee = (float) ($appointment->consultation_fee ?? 0);
+        $oldAccountId = $appointment->financial_account_id;
         $paymentStatus = $validated['payment_status'];
         $doctorFee = $appointment->doctor->consultation_fee ?? 0;
 
@@ -948,8 +853,28 @@ class AppointmentController extends Controller
             $appointment->is_free = false;
         }
 
-        $appointment->payment_status = $paymentStatus;
-        $appointment->save();
+        if (in_array($paymentStatus, ['Paid', 'Partial'], true)) {
+            $request->validate([
+                'financial_account_id' => 'required|exists:financial_accounts,id',
+            ]);
+            $appointment->financial_account_id = $request->input('financial_account_id');
+        } else {
+            $appointment->financial_account_id = null;
+        }
+
+        DB::transaction(function () use ($appointment, $paymentStatus, $oldPaymentStatus, $oldAmountPaid, $oldAccountId, $oldConsultationFee) {
+            $appointment->payment_status = $paymentStatus;
+            $appointment->save();
+            $appointment->refresh();
+
+            app(\App\Services\SalesDiscountAccountingService::class)->syncAppointmentBilling(
+                appointment: $appointment,
+                oldPaymentStatus: $oldPaymentStatus,
+                oldAmountPaid: $oldAmountPaid,
+                oldFinancialAccountId: $oldAccountId ? (int) $oldAccountId : null,
+                oldConsultationFee: $oldConsultationFee
+            );
+        });
 
         return back()->with('success', '✅ Payment status updated to ' . $paymentStatus . ' successfully!');
     }

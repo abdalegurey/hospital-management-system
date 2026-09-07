@@ -201,8 +201,14 @@
                 <div class="info-value">
                     @if($labRequest->doctor)
                         Dr. {{ $labRequest->doctor->first_name }} {{ $labRequest->doctor->last_name }}
+                    @elseif($labRequest->receptionist)
+                        {{ $labRequest->receptionist->name }} (Receptionist)
+                    @elseif($labRequest->creator)
+                        {{ $labRequest->creator->name }}
                     @elseif($labRequest->doctor_name)
                         {{ $labRequest->doctor_name }}
+                    @elseif($labRequest->receptionist_name)
+                        {{ $labRequest->receptionist_name }}
                     @else
                         N/A
                     @endif

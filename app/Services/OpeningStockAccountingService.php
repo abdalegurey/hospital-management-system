@@ -2,149 +2,67 @@
 
 namespace App\Services;
 
+use App\Models\AccountingTransaction;
+use App\Models\JournalEntry;
+use App\Models\JournalEntryItem;
 use App\Models\MedicinePurchase;
-use App\Models\FinancialAccount;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Opening Stock Accounting Service
- * 
- * NOTE: This service is DEPRECATED for Excel imports.
- * 
- * CRITICAL ACCOUNTING RULE:
- * Opening Stock imports from Excel are DATA INITIALIZATION ONLY.
- * They MUST NOT create journal entries that affect equity accounts.
- * 
- * Opening Stock represents inventory that existed BEFORE the system started.
- * It was already paid in the past and MUST NOT create accounting imbalance.
- * 
- * When importing Opening Stock from Excel:
- * - NO journal entries should be created
- * - Opening Equity (Fixed Asset) MUST remain $0.00
- * - Only inventory quantities and costs are updated
- * - Inventory Valuation is calculated from actual stock, not journal entries
- * 
- * This service is kept for potential manual journal entry creation if needed,
- * but is NOT called during Excel imports.
+ * Posts opening stock inventory to the general ledger using the opening_stock journal rule:
+ * Debit Inventory Valuation — Credit Opening Equity (inventory for sale).
  */
 class OpeningStockAccountingService
 {
-    /**
-     * Create accounting entry for opening stock purchase
-     * 
-     * WARNING: This method is NOT called for Excel imports.
-     * Excel imports are data initialization only - no journal entries.
-     * 
-     * @param MedicinePurchase $purchase
-     * @return void
-     * @throws \Exception
-     * @deprecated For Excel imports - use data initialization only
-     */
     public static function createOpeningStockEntry(MedicinePurchase $purchase): void
     {
         if ($purchase->stock_type !== 'opening') {
-            throw new \Exception('This method should only be called for opening stock purchases.');
+            throw new \Exception('Opening stock accounting can only be posted for opening stock purchases.');
         }
 
-        DB::beginTransaction();
+        $amount = self::purchaseLineAmount($purchase);
+        if ($amount <= 0) {
+            return;
+        }
+
+        $purchase->loadMissing('medicine');
+
+        $medicineName = $purchase->medicine ? $purchase->medicine->name : 'Inventory item';
+        $context = [
+            'product' => $medicineName,
+            'invoice' => $purchase->invoice_number ?? '',
+            'qty' => (string) $purchase->quantity,
+        ];
+
+        $ruleService = app(JournalAccountingRuleService::class);
+        $entries = $ruleService->buildEntriesFromRule('opening_stock', $amount, $context);
+
+        if ($entries === []) {
+            return;
+        }
+
+        $description = $ruleService->buildDescriptionFromRule('opening_stock', $context, $amount);
+        if ($purchase->invoice_number) {
+            $description .= ' — Invoice: ' . $purchase->invoice_number;
+        }
+        $description .= ' (Qty: ' . $purchase->quantity . ')';
+
         try {
-            // Get the net cost (after discount)
-            $amount = (float) ($purchase->net_cost ?? $purchase->total_cost ?? 0);
-            
-            if ($amount <= 0) {
-                // No accounting entry needed for zero-cost opening stock
-                DB::commit();
-                return;
-            }
-
-            // Find Inventory Valuation account (Asset)
-            $inventoryAccount = FinancialAccount::where('account_category', 'Asset')
-                ->where(function($query) {
-                    $query->where('account_name', 'like', '%Inventory Valuation%')
-                          ->orWhere('account_name', 'like', '%Inventory Asset%')
-                          ->orWhere('account_name', 'like', '%Inventory%');
-                })
-                ->where('status', 'active')
-                ->first();
-
-            if (!$inventoryAccount) {
-                throw new \Exception('Inventory Valuation account not found. Please ensure it exists in Chart of Accounts.');
-            }
-
-            // Find Opening Equity (inventory for sale) account - NOT fixed asset
-            // CRITICAL: Opening stock should use "Opening Equity (inventory for sale)", not "Opening Equity (fixed asset)"
-            $openingEquityAccount = FinancialAccount::where('account_category', 'Equity')
-                ->where(function($query) {
-                    $query->where('account_name', 'like', '%Opening Equity (inventory for sale)%')
-                          ->orWhere('account_name', 'like', '%Opening Equity%inventory%')
-                          ->orWhere('account_name', 'like', '%Opening Stock%');
-                })
-                ->where('status', 'active')
-                ->first();
-
-            // If not found, try broader search but EXCLUDE fixed asset
-            if (!$openingEquityAccount) {
-                $openingEquityAccount = FinancialAccount::where('account_category', 'Equity')
-                    ->where(function($query) {
-                        $query->where('account_name', 'like', '%Opening Balance%')
-                              ->orWhere('account_name', 'like', '%Opening Equity%');
-                    })
-                    ->whereRaw('LOWER(account_name) NOT LIKE ?', ['%fixed asset%'])
-                    ->where('status', 'active')
-                    ->first();
-            }
-
-            // Last resort: find any equity account except fixed asset
-            if (!$openingEquityAccount) {
-                $openingEquityAccount = FinancialAccount::where('account_category', 'Equity')
-                    ->whereRaw('LOWER(account_name) NOT LIKE ?', ['%fixed asset%'])
-                    ->where('status', 'active')
-                    ->first();
-            }
-
-            if (!$openingEquityAccount) {
-                throw new \Exception('Opening Balance Equity account not found. Please ensure an Equity account exists in Chart of Accounts.');
-            }
-
-            // Create journal entry using DoubleEntryAccountingService
-            $accountingService = app(DoubleEntryAccountingService::class);
-            
-            $medicineName = $purchase->medicine ? $purchase->medicine->name : 'Medicine';
-            $description = "Opening Stock Entry - {$medicineName} (Qty: {$purchase->quantity})";
-            if ($purchase->invoice_number) {
-                $description .= " - Invoice: {$purchase->invoice_number}";
-            }
-
-            $entries = [
-                [
-                    'account_id' => $inventoryAccount->id,
-                    'debit' => $amount,
-                    'credit' => 0,
-                    'description' => $description,
-                ],
-                [
-                    'account_id' => $openingEquityAccount->id,
-                    'debit' => 0,
-                    'credit' => $amount,
-                    'description' => $description,
-                ],
-            ];
-
-            $transactionDate = $purchase->purchase_date ?: now();
-            
-            $accountingService->createJournalEntry(
+            $transaction = app(DoubleEntryAccountingService::class)->createJournalEntry(
                 $entries,
                 $description,
                 'OPEN-STOCK-' . $purchase->id,
                 MedicinePurchase::class,
                 $purchase->id,
-                $transactionDate
+                $purchase->purchase_date ?: now()
             );
 
-            DB::commit();
+            if ($transaction->journal_entry_id) {
+                MedicinePurchaseAccountingService::attachJournalLinks($purchase, $transaction->journal_entry_id);
+            }
         } catch (\Exception $e) {
-            DB::rollBack();
             Log::error('Failed to create opening stock accounting entry', [
                 'purchase_id' => $purchase->id,
                 'error' => $e->getMessage(),
@@ -153,5 +71,173 @@ class OpeningStockAccountingService
             throw $e;
         }
     }
-}
 
+    /**
+     * One journal entry for an entire Excel opening-stock import (all lines in the file).
+     *
+     * @param  iterable<int, MedicinePurchase>  $purchases
+     */
+    public static function createBulkOpeningStockEntry(
+        iterable $purchases,
+        string $batchReference,
+        ?string $sourceLabel = null,
+        $transactionDate = null
+    ): ?AccountingTransaction {
+        $collection = $purchases instanceof Collection
+            ? $purchases
+            : collect($purchases);
+
+        if ($collection->isEmpty()) {
+            return null;
+        }
+
+        if (JournalEntry::where('reference', $batchReference)->where('status', 'posted')->exists()) {
+            return null;
+        }
+
+        $totalAmount = 0.0;
+        $totalQty = 0;
+        foreach ($collection as $purchase) {
+            $totalAmount += self::purchaseLineAmount($purchase);
+            $totalQty += (int) ($purchase->quantity ?? 0);
+        }
+
+        if ($totalAmount <= 0) {
+            return null;
+        }
+
+        $itemCount = $collection->count();
+        $context = [
+            'product' => $itemCount . ' opening stock item' . ($itemCount === 1 ? '' : 's'),
+            'invoice' => $sourceLabel ?? $batchReference,
+            'qty' => (string) $totalQty,
+        ];
+
+        $ruleService = app(JournalAccountingRuleService::class);
+        $entries = $ruleService->buildEntriesFromRule('opening_stock', $totalAmount, $context);
+
+        if ($entries === []) {
+            return null;
+        }
+
+        $description = 'Opening Stock Import — ' . $itemCount . ' item(s)';
+        if ($sourceLabel) {
+            $description .= ' — File: ' . $sourceLabel;
+        }
+        $description .= ' — Total qty: ' . $totalQty . ' — Amount: $' . number_format($totalAmount, 2, '.', '');
+
+        $firstPurchase = $collection->first();
+        $date = $transactionDate ?? $firstPurchase?->purchase_date ?? now();
+
+        try {
+            return app(DoubleEntryAccountingService::class)->createJournalEntry(
+                $entries,
+                $description,
+                $batchReference,
+                MedicinePurchase::class,
+                $firstPurchase?->id,
+                $date
+            );
+        } catch (\Exception $e) {
+            Log::error('Failed to create bulk opening stock accounting entry', [
+                'batch_reference' => $batchReference,
+                'item_count' => $itemCount,
+                'error' => $e->getMessage(),
+            ]);
+            throw $e;
+        }
+    }
+
+    /**
+     * Merge per-line OPEN-STOCK-{id} journal entries into one OPEN-STOCK-IMPORT-* entry.
+     *
+     * @return array{merged: int, reference: string|null, total: float}
+     */
+    public static function consolidatePerPurchaseEntries(): array
+    {
+        $transactions = AccountingTransaction::query()
+            ->where('status', 'posted')
+            ->where('reference', 'like', 'OPEN-STOCK-%')
+            ->where('reference', 'not like', 'OPEN-STOCK-IMPORT%')
+            ->with('lines')
+            ->get();
+
+        if ($transactions->count() <= 1) {
+            return ['merged' => 0, 'reference' => null, 'total' => 0.0];
+        }
+
+        $purchaseIds = $transactions
+            ->where('source_type', MedicinePurchase::class)
+            ->pluck('source_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $purchases = MedicinePurchase::query()
+            ->whereIn('id', $purchaseIds)
+            ->where('stock_type', 'opening')
+            ->get();
+
+        $accounting = app(DoubleEntryAccountingService::class);
+        $affectedAccountIds = [];
+
+        DB::beginTransaction();
+        try {
+            foreach ($transactions as $transaction) {
+                foreach ($transaction->lines as $line) {
+                    if ($line->account_id) {
+                        $affectedAccountIds[] = (int) $line->account_id;
+                    }
+                }
+
+                $accounting->reverseTransactionBalances($transaction);
+
+                if ($transaction->journal_entry_id) {
+                    JournalEntryItem::where('journal_entry_id', $transaction->journal_entry_id)->delete();
+                    JournalEntry::where('id', $transaction->journal_entry_id)->delete();
+                }
+
+                $transaction->lines()->delete();
+                $transaction->delete();
+            }
+
+            foreach (array_unique($affectedAccountIds) as $accountId) {
+                $account = \App\Models\FinancialAccount::find($accountId);
+                if ($account) {
+                    $accounting->recalculateAccountBalance($account);
+                }
+            }
+
+            $batchReference = 'OPEN-STOCK-IMPORT-' . now()->format('Ymd-His');
+            self::createBulkOpeningStockEntry(
+                $purchases,
+                $batchReference,
+                'Consolidated opening stock import',
+                $purchases->first()?->purchase_date ?? now()
+            );
+
+            DB::commit();
+
+            $total = $purchases->sum(fn (MedicinePurchase $p) => self::purchaseLineAmount($p));
+
+            return [
+                'merged' => $transactions->count(),
+                'reference' => $batchReference,
+                'total' => round($total, 2),
+            ];
+        } catch (\Exception $e) {
+            DB::rollBack();
+            throw $e;
+        }
+    }
+
+    private static function purchaseLineAmount(MedicinePurchase $purchase): float
+    {
+        $amount = (float) ($purchase->net_cost ?? $purchase->total_cost ?? 0);
+        if ($amount <= 0 && $purchase->purchase_price && $purchase->quantity) {
+            $amount = (float) $purchase->purchase_price * (float) $purchase->quantity;
+        }
+
+        return max(0.0, $amount);
+    }
+}

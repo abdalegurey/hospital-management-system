@@ -16,69 +16,87 @@
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <form method="GET" action="{{ route('pharmacist.transactions') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Transaction Type</label>
-                    <select name="type" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
-                        <option value="">All Types</option>
-                        <option value="IN" {{ request('type') == 'IN' ? 'selected' : '' }}>IN (Restock)</option>
-                        <option value="OUT" {{ request('type') == 'OUT' ? 'selected' : '' }}>OUT (Sale)</option>
-                    </select>
+            <form method="GET" action="{{ route('pharmacist.transactions') }}" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Transaction Type</label>
+                        <select name="type" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                            <option value="">All Types</option>
+                            <option value="IN" {{ request('type') == 'IN' ? 'selected' : '' }}>IN (Restock)</option>
+                            <option value="OUT" {{ request('type') == 'OUT' ? 'selected' : '' }}>OUT (Sale)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Sale Type (OUT only)</label>
+                        <select name="sale_type" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                            <option value="">All Sales</option>
+                            <option value="prescription" {{ request('sale_type') == 'prescription' ? 'selected' : '' }}>Prescription</option>
+                            <option value="invoice" {{ request('sale_type') == 'invoice' ? 'selected' : '' }}>Invoice</option>
+                            <option value="walk-in" {{ request('sale_type') == 'walk-in' ? 'selected' : '' }}>Walk-in</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Medicine Type</label>
+                        <select name="type_of_medicine_id" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                            <option value="">All Types</option>
+                            @foreach($typeOfMedicines as $type)
+                                <option value="{{ $type->id }}" {{ request('type_of_medicine_id') == $type->id ? 'selected' : '' }}>
+                                    {{ $type->type_name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Medicine</label>
+                        @include('pharmacist.partials.medicine-search-combobox', [
+                            'medicines' => $medicines,
+                            'selectedId' => request('medicine_id'),
+                            'required' => false,
+                            'compact' => true,
+                            'emptyOptionLabel' => 'All Medicines',
+                            'placeholder' => 'Search medicine...',
+                            'optionsPartial' => 'pharmacist.partials.medicine-transaction-filter-option',
+                        ])
+                    </div>
                 </div>
 
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Sale Type (OUT only)</label>
-                    <select name="sale_type" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
-                        <option value="">All Sales</option>
-                        <option value="prescription" {{ request('sale_type') == 'prescription' ? 'selected' : '' }}>Prescription</option>
-                        <option value="invoice" {{ request('sale_type') == 'invoice' ? 'selected' : '' }}>Invoice</option>
-                        <option value="walk-in" {{ request('sale_type') == 'walk-in' ? 'selected' : '' }}>Walk-in</option>
-                    </select>
-                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 pt-2 border-t border-gray-100">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Purchase Date From</label>
+                        <input type="date" name="purchase_from_date" value="{{ request('purchase_from_date') }}"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                    </div>
 
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Medicine</label>
-                    <select name="medicine_id" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
-                        <option value="">All Medicines</option>
-                        @foreach($medicines as $medicine)
-                            <option value="{{ $medicine->id }}" {{ request('medicine_id') == $medicine->id ? 'selected' : '' }}>
-                                {{ $medicine->name }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Purchase Date To</label>
+                        <input type="date" name="purchase_to_date" value="{{ request('purchase_to_date') }}"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                    </div>
 
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Medicine Type</label>
-                    <select name="type_of_medicine_id" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
-                        <option value="">All Types</option>
-                        @foreach($typeOfMedicines as $type)
-                            <option value="{{ $type->id }}" {{ request('type_of_medicine_id') == $type->id ? 'selected' : '' }}>
-                                {{ $type->type_name }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Recorded From</label>
+                        <input type="date" name="from_date" value="{{ request('from_date') }}"
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                    </div>
 
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">From Date</label>
-                    <input type="date" name="from_date" value="{{ request('from_date') }}"
-                           class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
-                </div>
-
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">To Date</label>
-                    <div class="flex gap-2">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Recorded To</label>
                         <input type="date" name="to_date" value="{{ request('to_date') }}"
-                               class="flex-1 px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
-                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
-                            <i class="fas fa-search"></i>
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <div class="flex items-end">
+                        <button type="submit" class="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition">
+                            <i class="fas fa-search mr-2"></i>Search
                         </button>
                     </div>
                 </div>
             </form>
 
-            @if(request()->anyFilled(['type', 'sale_type', 'medicine_id', 'type_of_medicine_id', 'from_date', 'to_date']))
+            @if(request()->anyFilled(['type', 'sale_type', 'medicine_id', 'type_of_medicine_id', 'purchase_from_date', 'purchase_to_date', 'from_date', 'to_date']))
                 <div class="mt-4 text-center">
                     <a href="{{ route('pharmacist.transactions') }}" class="text-blue-600 hover:text-blue-800 text-sm font-medium">
                         <i class="fas fa-redo mr-1"></i>Clear Filters
@@ -94,6 +112,7 @@
                     <thead class="bg-gray-50">
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date & Time</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Purchase Date</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Medicine</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Med. Form</th>
@@ -113,6 +132,24 @@
                                 <div class="text-xs text-gray-500">
                                     {{ $transaction->transaction_date->format('h:i A') }}
                                 </div>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                                @if($transaction->transaction_type === 'IN')
+                                    @php
+                                        $purchaseDate = $transaction->resolvedPurchaseDate();
+                                        $linkedPurchase = $transaction->resolvedMedicinePurchase();
+                                    @endphp
+                                    @if($purchaseDate)
+                                        <span class="font-medium text-gray-900">{{ $purchaseDate->format('M d, Y') }}</span>
+                                        @if($linkedPurchase?->invoice_number)
+                                            <div class="text-xs text-gray-500">{{ $linkedPurchase->invoice_number }}</div>
+                                        @endif
+                                    @else
+                                        <span class="text-gray-400">—</span>
+                                    @endif
+                                @else
+                                    <span class="text-gray-400">—</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 @if($transaction->transaction_type === 'IN')
@@ -184,7 +221,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-12 text-center">
+                            <td colspan="11" class="px-6 py-12 text-center">
                                 <div class="flex flex-col items-center">
                                     <i class="fas fa-clipboard-check text-6xl text-gray-300 mb-4"></i>
                                     <p class="text-gray-500 text-lg">No transactions found</p>
@@ -206,5 +243,14 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const combobox = document.querySelector('.medicine-search-combobox');
+    if (combobox && window.MedicineSearchCombobox) {
+        MedicineSearchCombobox.init(combobox);
+    }
+});
+</script>
 @endsection
 

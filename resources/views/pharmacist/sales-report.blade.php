@@ -81,11 +81,10 @@
                 
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2">Category</label>
-                    <select name="category" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
-                        <option value="">All Categories</option>
-                        <option value="Pharmacy" {{ request('category') == 'Pharmacy' ? 'selected' : '' }}>Pharmacy</option>
-                        <option value="Supermarket" {{ request('category') == 'Supermarket' ? 'selected' : '' }}>Supermarket</option>
-                    </select>
+                    @include('pharmacist.partials.category-search-combobox', [
+                        'categories' => $categories,
+                        'selectedValue' => request('category'),
+                    ])
                 </div>
                 
                 <div>
@@ -144,6 +143,34 @@
         </form>
     </div>
 
+    @if($fromDate && $toDate)
+        <div class="bg-gradient-to-br from-amber-500 to-orange-600 text-white rounded-lg shadow-lg p-6 mb-6">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div>
+                    <p class="text-amber-100 text-sm font-medium">Filtered Period</p>
+                    <p class="text-lg font-semibold mt-1">
+                        {{ \Carbon\Carbon::parse($fromDate)->format('M d, Y') }}
+                        &mdash;
+                        {{ \Carbon\Carbon::parse($toDate)->format('M d, Y') }}
+                    </p>
+                </div>
+                <div class="flex gap-8">
+                    <div>
+                        <p class="text-amber-100 text-sm font-medium">Total Income</p>
+                        <p class="text-3xl font-bold mt-1">₹{{ number_format($filteredIncome, 2) }}</p>
+                    </div>
+                    <div>
+                        <p class="text-amber-100 text-sm font-medium">Transactions</p>
+                        <p class="text-3xl font-bold mt-1">{{ number_format($filteredCount) }}</p>
+                    </div>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4 self-start md:self-center">
+                    <i class="fas fa-calendar-check text-3xl"></i>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <!-- Sales Table -->
     <div class="bg-white rounded-lg shadow-lg">
         <div class="px-6 py-4 border-b border-gray-200">
@@ -168,6 +195,7 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Account</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Pharmacist</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Journal Entry</th>
                         <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                     </tr>
                 </thead>
@@ -295,6 +323,9 @@
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                 {{ $sale->pharmacist->name }}
                             </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                @include('accounting.partials.journal-ref', ['model' => $sale])
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center">
                                 @if($sale->financial_account_id && $sale->canBeReturned())
                                     <a href="{{ route('pharmacist.sales.return', $sale->id) }}" 
@@ -312,7 +343,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="13" class="px-6 py-8 text-center text-gray-500">
+                            <td colspan="14" class="px-6 py-8 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-2"></i>
                                 <p>No sales found for selected period</p>
                             </td>
@@ -410,6 +441,16 @@
         @endif
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.category-search-combobox').forEach(function (combobox) {
+        if (window.CategorySearchCombobox) {
+            CategorySearchCombobox.init(combobox);
+        }
+    });
+});
+</script>
 @endsection
 
 

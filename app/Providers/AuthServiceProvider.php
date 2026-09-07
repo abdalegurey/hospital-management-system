@@ -30,6 +30,9 @@ class AuthServiceProvider extends ServiceProvider
     {
         // Admin gate - full access
         Gate::define('is_admin', fn($user) => $user->role === 'Admin');
+
+        // Radiology departments & tests master data (Admin, HR_Manager, Accountant)
+        Gate::define('manage_radiology_catalog', fn ($user) => in_array($user->role, ['Admin', 'HR_Manager', 'Accountant'], true));
         
         // Receptionist gate - patient registration, appointments (supports multiple variations)
         Gate::define('is_receptionist', function($user) {
@@ -39,8 +42,11 @@ class AuthServiceProvider extends ServiceProvider
                 ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
         });
         
-        // Doctor gate - appointments, prescriptions, lab tests, admissions
-        Gate::define('is_doctor', fn($user) => $user->role === 'Doctor');
+        // Doctor gate - appointments, prescriptions, lab tests, admissions (includes transplant doctors with a doctor profile)
+        Gate::define('is_doctor', function ($user) {
+            return in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)
+                && optional($user->doctor)->id;
+        });
         
         // Pharmacist gate - prescriptions, inventory
         Gate::define('is_pharmacist', fn($user) => $user->role === 'Pharmacist');
@@ -93,7 +99,8 @@ class AuthServiceProvider extends ServiceProvider
             $isReceptionist = in_array($role, ['Receptionist', 'receptionist', 'Receptionalist', 'receptionalist'], true) ||
                 ($hasSpatie && ($user->hasRole('Receptionist') || $user->hasRole('Receptionalist')));
             $isAdmin = in_array($role, ['Admin', 'admin'], true) || ($hasSpatie && $user->hasRole('Admin'));
-            $isDoctor = in_array($role, ['Doctor', 'doctor'], true) || ($hasSpatie && $user->hasRole('Doctor'));
+            $isDoctor = in_array($role, ['Doctor', 'doctor', 'transplant_hear_doctor'], true)
+                || ($hasSpatie && $user->hasRole('Doctor'));
             $isNurse = in_array($role, ['Nurse', 'nurse'], true) || ($hasSpatie && $user->hasRole('Nurse'));
             return $isReceptionist || $isAdmin || $isDoctor || $isNurse;
         });

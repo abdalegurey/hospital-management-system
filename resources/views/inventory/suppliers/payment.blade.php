@@ -82,6 +82,13 @@
                         <label class="block text-sm font-medium text-gray-700 mb-2">
                             Select inventory items <span class="text-red-500">*</span>
                         </label>
+                        <div class="mb-2">
+                            <input type="text"
+                                   id="medicine_search"
+                                   class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-purple-500 focus:border-purple-500"
+                                   placeholder="Search inventory item..."
+                                   oninput="filterMedicineRows()">
+                        </div>
                         <div class="flex flex-wrap gap-2 mb-2">
                             <button type="button" onclick="toggleAllMedicines(true)" class="text-xs px-3 py-1 bg-gray-200 rounded hover:bg-gray-300">Select all</button>
                             <button type="button" onclick="toggleAllMedicines(false)" class="text-xs px-3 py-1 bg-gray-200 rounded hover:bg-gray-300">Clear</button>
@@ -95,6 +102,7 @@
                                        class="mt-1 medicine-cb rounded border-gray-300 text-purple-600 focus:ring-purple-500"
                                        data-balance="{{ $item['balance'] }}"
                                        data-name="{{ $item['name'] }}"
+                                       data-category="{{ $item['category'] }}"
                                        {{ in_array($item['id'], old('medicine_ids', []), true) ? 'checked' : '' }}
                                        onchange="syncSelectedBalances()">
                                 <span class="text-sm flex-1">
@@ -112,6 +120,15 @@
                     </div>
                     @else
                     <input type="hidden" name="payment_type" value="total">
+                    @if($balance > 0)
+                    <p class="text-sm text-gray-600 bg-blue-50 border border-blue-100 rounded-lg p-3">
+                        <i class="fas fa-info-circle text-blue-600 mr-1"></i>
+                        Payment applies to this supplier's outstanding balance
+                        @if(($supplier->payable_invoice_balance ?? 0) > 0)
+                            (including hospital payable invoices: ${{ number_format($supplier->payable_invoice_balance, 2) }})
+                        @endif
+                    </p>
+                    @endif
                     @endif
 
                     <!-- Payment Amount -->
@@ -203,8 +220,11 @@
                             @foreach($accounts as $account)
                             <option value="{{ $account->id }}" {{ old('financial_account_id') == $account->id ? 'selected' : '' }}>
                                 {{ $account->account_name }} 
-                                @if($account->current_balance !== null)
-                                (Balance: ${{ number_format($account->current_balance, 2) }})
+                                @php
+                                    $displayBalance = $account->display_balance ?? $account->current_balance;
+                                @endphp
+                                @if($displayBalance !== null)
+                                (Balance: ${{ number_format((float) $displayBalance, 2) }})
                                 @endif
                             </option>
                             @endforeach
@@ -317,6 +337,7 @@ function updatePaymentForm() {
         document.querySelectorAll('.medicine-cb').forEach(cb => { cb.checked = false; });
         currentBalance = supplierBalance;
         paymentAmount.max = currentBalance;
+        paymentAmount.value = supplierBalance > 0 ? supplierBalance.toFixed(2) : '';
         document.getElementById('max-amount').textContent = currentBalance.toFixed(2);
         document.getElementById('item-balance-info').textContent = '';
         updatePreview();
@@ -324,8 +345,26 @@ function updatePaymentForm() {
 }
 
 function toggleAllMedicines(checked) {
-    document.querySelectorAll('.medicine-cb').forEach(cb => { cb.checked = checked; });
+    document.querySelectorAll('.medicine-row').forEach(row => {
+        if (row.classList.contains('hidden')) {
+            return;
+        }
+        const cb = row.querySelector('.medicine-cb');
+        if (cb) cb.checked = checked;
+    });
     syncSelectedBalances();
+}
+
+function filterMedicineRows() {
+    const term = (document.getElementById('medicine_search')?.value || '').toLowerCase().trim();
+    document.querySelectorAll('.medicine-row').forEach(row => {
+        const cb = row.querySelector('.medicine-cb');
+        if (!cb) return;
+        const name = (cb.dataset.name || '').toLowerCase();
+        const category = (cb.dataset.category || '').toLowerCase();
+        const show = term === '' || name.includes(term) || category.includes(term);
+        row.classList.toggle('hidden', !show);
+    });
 }
 
 function syncSelectedBalances() {
@@ -346,8 +385,10 @@ function syncSelectedBalances() {
     document.getElementById('max-amount').textContent = cap.toFixed(2);
     if (names.length === 0) {
         itemBalanceInfo.textContent = 'Select at least one item. Maximum payment will match the combined outstanding on checked rows.';
+        paymentAmount.value = '';
     } else {
         itemBalanceInfo.textContent = `Selected ${names.length} item(s); combined outstanding for selection: $${sum.toFixed(2)} (payment cap: $${cap.toFixed(2)}).`;
+        paymentAmount.value = cap > 0 ? cap.toFixed(2) : '';
     }
     updatePreview();
 }
@@ -421,12 +462,14 @@ document.getElementById('discount_value').addEventListener('input', updateDiscou
 
 (function initPaymentType() {
     const pt = getPaymentType();
-    if (pt === 'items') {
+    if (paymentType === 'items') {
         document.getElementById('item-selection').classList.remove('hidden');
         syncSelectedBalances();
     } else {
         currentBalance = supplierBalance;
-        document.getElementById('payment_amount').max = supplierBalance;
+        const paymentAmount = document.getElementById('payment_amount');
+        paymentAmount.max = supplierBalance;
+        paymentAmount.value = supplierBalance > 0 ? supplierBalance.toFixed(2) : '';
         document.getElementById('max-amount').textContent = supplierBalance.toFixed(2);
     }
 })();

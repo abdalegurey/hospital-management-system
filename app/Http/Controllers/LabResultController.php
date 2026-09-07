@@ -6,6 +6,7 @@ use App\Models\LabRequest;
 use App\Models\LabResult;
 use App\Events\LabResultUploaded;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Storage;
 
 class LabResultController extends Controller
@@ -45,6 +46,8 @@ class LabResultController extends Controller
      */
     public function store(Request $request, LabRequest $labRequest)
     {
+        $hadExistingResults = $labRequest->labResults()->exists();
+
         $validated = $request->validate([
             'results' => 'nullable|array',
             'results.*.lab_test_id' => 'required_with:results.*|exists:lab_tests_management,id',
@@ -122,8 +125,8 @@ class LabResultController extends Controller
 
         $labRequest->update($updates);
 
-        return redirect()->route('lab-requests.show', $labRequest)
-            ->with('success', 'Lab results submitted successfully!');
+        return redirect()->route('lab-requests.view-results', $labRequest)
+            ->with('success', $hadExistingResults ? 'Lab results updated successfully!' : 'Lab results submitted successfully!');
     }
 
     /**
@@ -171,49 +174,39 @@ class LabResultController extends Controller
                 $query->where('doctor_id', $doctorId);
             });
         } elseif ($isLabTechnician && !$isAdmin) {
-            // Lab Technicians can see:
-            // 1. Results where lab request exists and has payment (Paid/Partial) OR approved unpaid
-            // 2. Results where lab request doesn't exist (legacy data)
-            $resultsQuery->where(function($q) {
-                $q->whereHas('labRequest', function ($query) {
-                    $query->where(function($subQ) {
-                        // Option 1: Paid or Partial with payment amount > 0
-                        $subQ->where(function($paymentQ) {
-                            $paymentQ->whereIn('payment_status', ['Paid', 'Partial'])
-                                    ->where('paid_amount', '>', 0);
-                        })
-                        // Option 2: Approved unpaid requests
-                        ->orWhere(function($approvedQ) {
-                            $approvedQ->where('approved_unpaid', true)
-                                     ->where('approval_status', 'Approved');
-                        })
-                        // Option 3: Any request with paid_amount > 0 (catch-all for different payment status labels)
-                        ->orWhere('paid_amount', '>', 0);
-                    });
-                })
-                // Option 4: Results without lab requests (legacy data)
-                ->orWhereDoesntHave('labRequest');
-            });
+            // Lab technicians should be able to review all recorded lab results in history.
+            // Payment/approval checks belong to request workflow, not historical result visibility.
         }
 
         if (!empty($filters['search'])) {
-            $search = $filters['search'];
-            $resultsQuery->where(function ($query) use ($search) {
-                $query->whereHas('labRequest.patient', function ($patientQuery) use ($search) {
+            $search = trim((string) $filters['search']);
+            $isNumericSearch = ctype_digit($search);
+            $resultsQuery->where(function ($query) use ($search, $isNumericSearch) {
+                $query->whereHas('labRequest.patient', function ($patientQuery) use ($search, $isNumericSearch) {
                     $patientQuery->where('first_name', 'like', "%{$search}%")
                         ->orWhere('last_name', 'like', "%{$search}%")
-                        ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$search}%"])
-                        ->orWhere('id', $search);
+                        ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$search}%"]);
+                    if ($isNumericSearch) {
+                        $patientQuery->orWhere('id', (int) $search);
+                    }
                 })->orWhereHas('labTest', function ($testQuery) use ($search) {
                     $testQuery->where('test_name', 'like', "%{$search}%")
                         ->orWhere('category', 'like', "%{$search}%");
                 })->orWhere('result_value', 'like', "%{$search}%")
-                ->orWhereHas('labRequest', function ($labRequestQuery) use ($search) {
-                    $labRequestQuery->where('id', $search)
+                ->orWhereHas('labRequest', function ($labRequestQuery) use ($search, $isNumericSearch) {
+                    if ($isNumericSearch) {
+                        $labRequestQuery->where('id', (int) $search);
+                    } else {
+                        $labRequestQuery->whereRaw('1 = 0');
+                    }
+                    $labRequestQuery
                         ->orWhereHas('doctor', function ($doctorQuery) use ($search) {
                             $doctorQuery->where('first_name', 'like', "%{$search}%")
                                 ->orWhere('last_name', 'like', "%{$search}%")
                                 ->orWhereRaw("CONCAT(first_name, ' ', last_name) LIKE ?", ["%{$search}%"]);
+                        })
+                        ->orWhereHas('receptionist', function ($receptionistQuery) use ($search) {
+                            $receptionistQuery->where('name', 'like', "%{$search}%");
                         });
                 });
             });
@@ -292,18 +285,93 @@ class LabResultController extends Controller
             }
         }
 
-        $resultsQuery->orderByDesc(\DB::raw('COALESCE(completed_at, created_at)'));
+        // History should show one row per lab request (not one row per test result).
+        $perRequestLatestIds = (clone $resultsQuery)
+            ->whereNotNull('lab_request_id')
+            ->selectRaw('MAX(id) as id')
+            ->groupBy('lab_request_id');
 
-        $summaryQuery = clone $resultsQuery;
+        /** @var LengthAwarePaginator $labResults */
+        $labResults = LabResult::with([
+            'labTest',
+            'technician',
+            'labRequest.patient',
+            'labRequest.doctor',
+            'labRequest.receptionist',
+        ])
+            ->whereIn('id', $perRequestLatestIds)
+            ->orderByDesc(\DB::raw('COALESCE(completed_at, created_at)'))
+            ->paginate(20)
+            ->appends($request->query());
 
-        $labResults = $resultsQuery->paginate(20)->withQueryString();
+        $severityCaseSql = "
+            MAX(CASE
+                WHEN LOWER(TRIM(COALESCE(status, ''))) = 'critical' THEN 3
+                WHEN LOWER(TRIM(COALESCE(status, ''))) = 'abnormal' THEN 2
+                WHEN LOWER(TRIM(COALESCE(status, ''))) = 'normal' THEN 1
+                ELSE 0
+            END)
+        ";
+
+        $allRequestSeverityRows = (clone $resultsQuery)
+            ->whereNotNull('lab_request_id')
+            ->selectRaw("
+                lab_request_id,
+                {$severityCaseSql} as severity,
+                COUNT(*) as tests_count
+            ")
+            ->groupBy('lab_request_id')
+            ->get();
+
+        $statusCounts = (clone $resultsQuery)
+            ->selectRaw("LOWER(TRIM(COALESCE(status, ''))) as normalized_status, COUNT(*) as total_count")
+            ->groupBy('normalized_status')
+            ->pluck('total_count', 'normalized_status');
 
         $summary = [
-            'total' => $labResults->total(),
-            'normal' => (clone $summaryQuery)->where('status', 'Normal')->count(),
-            'abnormal' => (clone $summaryQuery)->where('status', 'Abnormal')->count(),
-            'critical' => (clone $summaryQuery)->where('status', 'Critical')->count(),
+            'total' => (int) $statusCounts->sum(),
+            'normal' => (int) ($statusCounts->get('normal', 0)),
+            'abnormal' => (int) ($statusCounts->get('abnormal', 0)),
+            'critical' => (int) ($statusCounts->get('critical', 0)),
         ];
+
+        $pageRequestIds = $labResults->getCollection()
+            ->pluck('lab_request_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $pageRequestStats = (clone $resultsQuery)
+            ->whereIn('lab_request_id', $pageRequestIds)
+            ->selectRaw("
+                lab_request_id,
+                {$severityCaseSql} as severity,
+                COUNT(*) as tests_count,
+                SUM(CASE WHEN LOWER(TRIM(COALESCE(status, ''))) = 'critical' THEN 1 ELSE 0 END) as critical_count,
+                SUM(CASE WHEN LOWER(TRIM(COALESCE(status, ''))) = 'abnormal' THEN 1 ELSE 0 END) as abnormal_count,
+                SUM(CASE WHEN LOWER(TRIM(COALESCE(status, ''))) = 'normal' THEN 1 ELSE 0 END) as normal_count
+            ")
+            ->groupBy('lab_request_id')
+            ->get()
+            ->keyBy('lab_request_id');
+
+        $labResults->setCollection(
+            $labResults->getCollection()->map(function (LabResult $result) use ($pageRequestStats) {
+                $stats = $pageRequestStats->get($result->lab_request_id);
+                $severity = (int) ($stats->severity ?? 0);
+                $result->tests_count = (int) ($stats->tests_count ?? 1);
+                $result->critical_count = (int) ($stats->critical_count ?? 0);
+                $result->abnormal_count = (int) ($stats->abnormal_count ?? 0);
+                $result->normal_count = (int) ($stats->normal_count ?? 0);
+                $result->group_status = match ($severity) {
+                    3 => 'Critical',
+                    2 => 'Abnormal',
+                    1 => 'Normal',
+                    default => ($result->status ?? 'Pending'),
+                };
+                return $result;
+            })
+        );
 
         return view('lab-results.history', [
             'labResults' => $labResults,
@@ -387,6 +455,7 @@ class LabResultController extends Controller
         if (!($isAdmin || $isLabTech || $isDoctorForRequest)) {
             abort(403, 'Not authorized to download this attachment.');
         }
-        return Storage::disk('public')->download($labRequest->result_file_path);
+        $absolutePath = Storage::path('public/' . ltrim($labRequest->result_file_path, '/'));
+        return response()->download($absolutePath);
     }
 }

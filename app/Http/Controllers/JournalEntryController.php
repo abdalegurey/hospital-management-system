@@ -6,6 +6,8 @@ use App\Models\JournalEntry;
 use App\Models\JournalEntryItem;
 use App\Models\FinancialAccount;
 use App\Models\Partner;
+use App\Services\JournalAccountingRuleService;
+use App\Services\ManualJournalEntryDeletionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +53,7 @@ class JournalEntryController extends Controller
                 }),
                 'total_debit' => $totalDebit,
                 'total_credit' => $totalCredit,
-                'is_balanced' => abs($totalDebit - $totalCredit) < 0.01,
+                'is_balanced' => abs($totalDebit - $totalCredit) < 0.001,
             ]
         ]);
     }
@@ -101,14 +103,15 @@ class JournalEntryController extends Controller
     /**
      * Show the form for creating a new resource.
      */
-    public function create()
+    public function create(JournalAccountingRuleService $ruleService)
     {
-        $accounts = FinancialAccount::where('status', 'active')
-            ->orderBy('account_name')
-            ->get();
+        $formContext = $ruleService->getFormContext();
         $partners = Partner::orderBy('name')->get();
 
-        return view('accounting.journal-entries.create', compact('accounts', 'partners'));
+        return view('accounting.journal-entries.create', array_merge($formContext, [
+            'partners' => $partners,
+            'journalEntry' => null,
+        ]));
     }
 
     /**
@@ -121,10 +124,12 @@ class JournalEntryController extends Controller
             'accounting_date' => 'required|date',
             'journal_type' => 'required|string|max:255',
             'notes' => 'nullable|string',
+            'submit_action' => 'nullable|in:draft,post',
             'items' => 'required|array|min:2',
             'items.*.financial_account_id' => 'required|exists:financial_accounts,id',
             'items.*.partner' => 'nullable|string|max:255',
             'items.*.label' => 'nullable|string|max:255',
+            'items.*.notes' => 'nullable|string|max:500',
             'items.*.debit' => 'nullable|numeric|min:0',
             'items.*.credit' => 'nullable|numeric|min:0',
         ]);
@@ -162,6 +167,7 @@ class JournalEntryController extends Controller
                     'financial_account_id' => $itemData['financial_account_id'],
                     'partner' => $itemData['partner'] ?? null,
                     'label' => $itemData['label'] ?? null,
+                    'notes' => $itemData['notes'] ?? null,
                     'debit' => $debit,
                     'credit' => $credit,
                     'sequence' => $sequence++,
@@ -172,8 +178,8 @@ class JournalEntryController extends Controller
             }
 
             // Validate balance
-            if (abs($totalDebit - $totalCredit) > 0.01) {
-                throw new \Exception('Journal entry is not balanced. Total Debit: ' . number_format($totalDebit, 2) . ', Total Credit: ' . number_format($totalCredit, 2));
+            if (abs($totalDebit - $totalCredit) > 0.001) {
+                throw new \Exception('Journal entry is not balanced. Total Debit: ' . number_format($totalDebit, 3) . ', Total Credit: ' . number_format($totalCredit, 3));
             }
 
             $entry->update([
@@ -183,8 +189,10 @@ class JournalEntryController extends Controller
 
             DB::commit();
 
-            return redirect()->route('accounting.journal-entries.show', $entry)
-                ->with('success', '✅ Journal entry created successfully!');
+            $message = '✅ Journal entry saved as draft! You can now post it from the edit page.';
+
+            return redirect()->route('accounting.journal-entries.edit', $entry)
+                ->with('success', $message);
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -204,15 +212,16 @@ class JournalEntryController extends Controller
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(JournalEntry $journalEntry)
+    public function edit(JournalEntry $journalEntry, JournalAccountingRuleService $ruleService)
     {
         $journalEntry->load('items');
-        $accounts = FinancialAccount::where('status', 'active')
-            ->orderBy('account_name')
-            ->get();
+        $formContext = $ruleService->getFormContext();
         $partners = Partner::orderBy('name')->get();
 
-        return view('accounting.journal-entries.edit', compact('journalEntry', 'accounts', 'partners'));
+        return view('accounting.journal-entries.edit', array_merge($formContext, [
+            'partners' => $partners,
+            'journalEntry' => $journalEntry,
+        ]));
     }
 
     /**
@@ -225,10 +234,12 @@ class JournalEntryController extends Controller
             'accounting_date' => 'required|date',
             'journal_type' => 'required|string|max:255',
             'notes' => 'nullable|string',
+            'submit_action' => 'nullable|in:draft,post',
             'items' => 'required|array|min:2',
             'items.*.financial_account_id' => 'required|exists:financial_accounts,id',
             'items.*.partner' => 'nullable|string|max:255',
             'items.*.label' => 'nullable|string|max:255',
+            'items.*.notes' => 'nullable|string|max:500',
             'items.*.debit' => 'nullable|numeric|min:0',
             'items.*.credit' => 'nullable|numeric|min:0',
         ]);
@@ -236,6 +247,7 @@ class JournalEntryController extends Controller
         DB::beginTransaction();
         try {
             $wasPosted = $journalEntry->status === 'posted';
+            $postAfterSave = ! $wasPosted && ($validated['submit_action'] ?? 'draft') === 'post';
             
             // If entry was posted, reverse the old transactions first
             if ($wasPosted) {
@@ -273,6 +285,7 @@ class JournalEntryController extends Controller
                     'financial_account_id' => $itemData['financial_account_id'],
                     'partner' => $itemData['partner'] ?? null,
                     'label' => $itemData['label'] ?? null,
+                    'notes' => $itemData['notes'] ?? null,
                     'debit' => $debit,
                     'credit' => $credit,
                     'sequence' => $sequence++,
@@ -283,8 +296,8 @@ class JournalEntryController extends Controller
             }
 
             // Validate balance
-            if (abs($totalDebit - $totalCredit) > 0.01) {
-                throw new \Exception('Journal entry is not balanced. Total Debit: ' . number_format($totalDebit, 2) . ', Total Credit: ' . number_format($totalCredit, 2));
+            if (abs($totalDebit - $totalCredit) > 0.001) {
+                throw new \Exception('Journal entry is not balanced. Total Debit: ' . number_format($totalDebit, 3) . ', Total Credit: ' . number_format($totalCredit, 3));
             }
 
             $journalEntry->update([
@@ -298,6 +311,8 @@ class JournalEntryController extends Controller
                 $journalEntry->update(['status' => 'draft']);
                 $journalEntry->refresh();
                 $journalEntry->post();
+            } elseif ($postAfterSave) {
+                $journalEntry->post();
             }
 
             // Ensure account balances are recalculated from posted ledger lines
@@ -309,9 +324,21 @@ class JournalEntryController extends Controller
 
             DB::commit();
 
-            $message = $wasPosted 
+            if ($journalEntry->status === 'posted') {
+                $freshEntry = $journalEntry->fresh(['items.account']);
+                try {
+                    app(\App\Services\SupplierManualPurchaseSyncService::class)->syncFromJournalEntry($freshEntry);
+                    app(\App\Services\SupplierManualPaymentSyncService::class)->syncFromJournalEntry($freshEntry);
+                } catch (\Throwable $e) {
+                    \Log::warning('Supplier sync after journal edit failed: ' . $e->getMessage());
+                }
+            }
+
+            $message = $wasPosted
                 ? '✅ Journal entry updated successfully! Balance Sheet and Income Statement have been updated.'
-                : '✅ Journal entry updated successfully!';
+                : ($postAfterSave
+                    ? '✅ Journal entry posted successfully!'
+                    : '✅ Journal entry updated successfully!');
 
             return redirect()->route('accounting.journal-entries.show', $journalEntry)
                 ->with('success', $message);
@@ -327,44 +354,7 @@ class JournalEntryController extends Controller
      */
     private function reversePostedEntry(JournalEntry $journalEntry)
     {
-        // Reverse ledger-based accounting records for this journal entry
-        $journalEntry->load('items.account');
-
-        $accountIds = $journalEntry->items
-            ->pluck('financial_account_id')
-            ->filter()
-            ->unique()
-            ->values()
-            ->all();
-
-        // Remove accounting transaction and lines
-        $accountingTransactions = \App\Models\AccountingTransaction::where('source_type', JournalEntry::class)
-            ->where('source_id', $journalEntry->id)
-            ->get();
-
-        foreach ($accountingTransactions as $transaction) {
-            $transaction->lines()->delete();
-            $transaction->delete();
-        }
-
-        // Remove ledger entries
-        \App\Models\AccountingLedger::where('reference_type', JournalEntry::class)
-            ->where('reference_id', $journalEntry->id)
-            ->delete();
-
-        // Mark related financial transactions as reversed (audit trail)
-        \App\Models\FinancialTransaction::where('source_type', JournalEntry::class)
-            ->where('source_id', $journalEntry->id)
-            ->where('status', 'completed')
-            ->update(['status' => 'reversed']);
-
-        // Recalculate balances from posted ledger lines
-        foreach ($accountIds as $accountId) {
-            $account = \App\Models\FinancialAccount::find($accountId);
-            if ($account) {
-                $account->recalculateBalance();
-            }
-        }
+        app(ManualJournalEntryDeletionService::class)->reversePostedEffects($journalEntry);
     }
 
     /**
@@ -383,15 +373,22 @@ class JournalEntryController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(JournalEntry $journalEntry)
+    public function destroy(JournalEntry $journalEntry, ManualJournalEntryDeletionService $deletionService)
     {
-        if ($journalEntry->status === 'posted') {
-            return back()->with('error', 'Cannot delete posted journal entries.');
+        try {
+            $wasPosted = $journalEntry->status === 'posted';
+            $deletionService->delete($journalEntry);
+
+            $message = $wasPosted
+                ? '✅ Manual journal entry deleted. Balance Sheet and Income Statement have been updated.'
+                : '✅ Journal entry deleted successfully!';
+
+            return redirect()->route('accounting.journal-entries.index')
+                ->with('success', $message);
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Exception $e) {
+            return back()->with('error', 'Could not delete journal entry: ' . $e->getMessage());
         }
-
-        $journalEntry->delete();
-
-        return redirect()->route('accounting.journal-entries.index')
-            ->with('success', '✅ Journal entry deleted successfully!');
     }
 }

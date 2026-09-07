@@ -6,13 +6,12 @@
         <!-- Header -->
         <div class="mb-6">
             <h2 class="text-3xl font-bold text-gray-900">📥 Restock Inventory</h2>
-            <p class="text-gray-600 mt-1">Add stock to existing medicines (Quick restock without supplier tracking)</p>
+            <p class="text-gray-600 mt-1">Add stock to existing medicines with proper accounting</p>
             <div class="mt-3 bg-green-50 border border-green-200 rounded-lg p-3">
                 <p class="text-sm text-green-800">
                     <i class="fas fa-info-circle mr-1"></i>
-                    <strong>Note:</strong> Use this for quick restocking of existing medicines. 
-                    For NEW medicine purchases with supplier/invoice tracking, use 
-                    <a href="{{ route('pharmacist.purchases.create') }}" class="text-green-600 hover:text-green-800 underline font-semibold">Medicine Purchases</a> instead.
+                    <strong>Payment:</strong> Default <strong>Cash/Bank</strong> restock updates inventory and cash only — it does <strong>not</strong> increase Accounts Payable.
+                    Choose <strong>On Account</strong> only when you owe the supplier later (that posts to Accounts Payable).
                 </p>
             </div>
         </div>
@@ -74,18 +73,21 @@
                     <!-- Medicine Selection -->
                     <div class="md:col-span-2">
                         <label class="block text-sm font-medium text-gray-700 mb-1">Select Medicine <span class="text-red-500">*</span></label>
-                        <select name="medicine_id" id="medicine-select" required 
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
-                            <option value="">-- Select Medicine --</option>
-                            @foreach($medicines as $medicine)
-                                <option value="{{ $medicine->id }}" 
-                                        data-price="{{ $medicine->unit_price }}"
-                                        @if(request('medicine_id') == $medicine->id) selected @endif>
-                                    {{ $medicine->name }} (Current: {{ $medicine->stock_quantity }})
-                                </option>
-                            @endforeach
-                        </select>
-                        <p class="text-xs text-gray-500 mt-1">Current stock levels shown in parentheses</p>
+                        @include('pharmacist.partials.medicine-search-combobox', [
+                            'fieldName' => 'medicine_id',
+                            'medicines' => $medicines,
+                            'selectedId' => old('medicine_id', request('medicine_id')),
+                            'theme' => 'green',
+                            'availLabel' => 'Current',
+                            'required' => true,
+                        ])
+                        <p class="text-xs text-gray-500 mt-1">
+                            <i class="fas fa-search mr-1"></i>
+                            Type medicine name, SKU, type, or category — current stock is shown in the list.
+                        </p>
+                        @error('medicine_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
                     </div>
 
                     <!-- Batch Number -->
@@ -125,32 +127,71 @@
                         </div>
                     </div>
 
-                    <!-- Supplier - REQUIRED -->
+                    <!-- Supplier - REQUIRED (searchable combobox) -->
                     <div class="md:col-span-2">
                         <label class="block text-sm font-medium text-gray-700 mb-1">
                             Supplier <span class="text-red-500">*</span>
                         </label>
-                        <select name="supplier_id" id="supplier_id" required
-                                class="w-full px-4 py-2 border-2 border-blue-300 rounded-md focus:ring-2 focus:ring-green-500 @error('supplier_id') border-red-500 @enderror">
-                            <option value="">-- Select Supplier --</option>
-                            @isset($suppliers)
-                                @foreach($suppliers as $supplier)
-                                    <option value="{{ $supplier->id }}" {{ old('supplier_id') == $supplier->id ? 'selected' : '' }}>
-                                        {{ $supplier->name }}{{ $supplier->company_name ? ' - ' . $supplier->company_name : '' }}
-                                    </option>
-                                @endforeach
-                            @endisset
-                        </select>
+                        <p class="text-sm text-gray-500 mb-2">Search by name, company, or phone number.</p>
+                        <div class="flex items-start gap-2">
+                            <div class="flex-1">
+                                @include('pharmacist.partials.supplier-search-combobox', [
+                                    'fieldName' => 'supplier_id',
+                                    'fieldId' => 'supplier_id',
+                                    'suppliers' => $suppliers ?? collect(),
+                                    'selectedId' => old('supplier_id'),
+                                    'required' => true,
+                                    'theme' => 'green',
+                                    'inputClass' => '@error("supplier_id") border-red-500 @enderror',
+                                ])
+                            </div>
+                            <button type="button"
+                                    onclick="openCreateSupplierModal()"
+                                    class="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-green-600 text-white hover:bg-green-700 transition mt-[2px] whitespace-nowrap">
+                                <i class="fas fa-plus"></i> Create
+                            </button>
+                        </div>
                         @error('supplier_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
                         <p class="text-xs text-gray-500 mt-1">
                             <i class="fas fa-info-circle mr-1"></i>
-                            Supplier selection is required for inventory and payment tracking
+                            Supplier selection is required for inventory and payment tracking. Start typing to quickly search by name, company, or phone.
                         </p>
-                        <a href="#" onclick="event.preventDefault(); openCreateSupplierModal();" class="text-sm text-blue-600 hover:text-blue-800 mt-1 inline-block">
-                            <i class="fas fa-plus-circle mr-1"></i>Create new supplier
-                        </a>
+                    </div>
+
+                    <!-- Payment Type -->
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Payment Type <span class="text-red-500">*</span></label>
+                        <div class="flex flex-wrap gap-4">
+                            <label class="inline-flex items-center gap-2 cursor-pointer">
+                                <input type="radio" name="payment_type" value="cash" class="text-green-600 focus:ring-green-500"
+                                       @checked(old('payment_type', 'cash') === 'cash') onchange="toggleRestockPaymentFields()">
+                                <span class="text-sm text-gray-800">Cash / Bank (paid now — does not increase Accounts Payable)</span>
+                            </label>
+                            <label class="inline-flex items-center gap-2 cursor-pointer">
+                                <input type="radio" name="payment_type" value="on_account" class="text-green-600 focus:ring-green-500"
+                                       @checked(old('payment_type') === 'on_account') onchange="toggleRestockPaymentFields()">
+                                <span class="text-sm text-gray-800">On Account (owe supplier — increases Accounts Payable)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="md:col-span-2" id="restock-cash-account-wrap">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Cash / Bank Account <span class="text-red-500">*</span></label>
+                        <select name="financial_account_id" id="restock-financial-account"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
+                            <option value="">-- Select Account --</option>
+                            @foreach($financialAccounts as $account)
+                                @php($displayBalance = $account->display_balance ?? $account->current_balance)
+                                <option value="{{ $account->id }}" @selected((string) old('financial_account_id') === (string) $account->id)>
+                                    {{ $account->account_name }} (${{ number_format($displayBalance, 2) }})
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('financial_account_id')
+                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                        @enderror
                     </div>
 
                     <!-- Notes -->
@@ -318,20 +359,62 @@
 </div>
 
 <script>
+function toggleRestockPaymentFields() {
+    const paymentType = document.querySelector('input[name="payment_type"]:checked')?.value || 'cash';
+    const cashWrap = document.getElementById('restock-cash-account-wrap');
+    const cashSelect = document.getElementById('restock-financial-account');
+    if (!cashWrap || !cashSelect) {
+        return;
+    }
+    const isCash = paymentType === 'cash';
+    cashWrap.classList.toggle('hidden', !isCash);
+    cashSelect.required = isCash;
+    if (!isCash) {
+        cashSelect.value = '';
+    }
+}
+
 // Form validation and submission
 document.addEventListener('DOMContentLoaded', function() {
+    toggleRestockPaymentFields();
+    calculateTotal();
+
     const form = document.getElementById('restock-form');
     const submitBtn = document.getElementById('restock-submit-btn');
-    
-    // Medicine selection change handler
-    document.getElementById('medicine-select').addEventListener('change', function() {
-        const option = this.options[this.selectedIndex];
-        const price = option.getAttribute('data-price');
+    const medicineCombobox = document.querySelector('.medicine-search-combobox');
+    const medicineSelect = medicineCombobox ? medicineCombobox.querySelector('.medicine-select') : null;
+    const supplierCombobox = document.querySelector('.supplier-search-combobox');
+    const supplierSelect = document.getElementById('supplier_id');
+
+    if (medicineCombobox && window.MedicineSearchCombobox) {
+        MedicineSearchCombobox.init(medicineCombobox);
+    }
+
+    if (supplierCombobox && window.SupplierSearchCombobox) {
+        SupplierSearchCombobox.init(supplierCombobox);
+        if (supplierSelect) {
+            supplierSelect.addEventListener('change', function () {
+                supplierCombobox.querySelector('.ssc-input')?.classList.remove('border-red-500');
+            });
+        }
+    }
+
+    function applyMedicineUnitPrice() {
+        if (!medicineSelect) {
+            return;
+        }
+        const option = medicineSelect.options[medicineSelect.selectedIndex];
+        const price = option?.getAttribute('data-price');
         if (price) {
             document.getElementById('unit-price').value = price;
             calculateTotal();
         }
-    });
+    }
+
+    if (medicineSelect) {
+        medicineSelect.addEventListener('change', applyMedicineUnitPrice);
+        applyMedicineUnitPrice();
+    }
 
     // Quantity and price change handlers
     document.getElementById('quantity').addEventListener('input', calculateTotal);
@@ -339,9 +422,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Form submission handler
     form.addEventListener('submit', function(e) {
-        // Validate required fields
-        const medicineId = document.getElementById('medicine-select').value;
-        const supplierId = document.getElementById('supplier_id').value;
+        const medicineId = medicineSelect ? medicineSelect.value : '';
+        const supplierId = supplierSelect ? supplierSelect.value : '';
         const quantity = document.getElementById('quantity').value;
         const unitPrice = document.getElementById('unit-price').value;
         const total = parseFloat(document.getElementById('total-amount').textContent.replace('$', '')) || 0;
@@ -349,15 +431,16 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!medicineId) {
             e.preventDefault();
             alert('⚠️ Please select a medicine');
-            document.getElementById('medicine-select').focus();
+            medicineCombobox?.querySelector('.msc-input')?.focus();
             return false;
         }
         
         if (!supplierId) {
             e.preventDefault();
             alert('⚠️ Please select a supplier. Supplier selection is required for inventory and payment tracking.');
-            document.getElementById('supplier_id').focus();
-            document.getElementById('supplier_id').classList.add('border-red-500');
+            const supplierInput = supplierCombobox?.querySelector('.ssc-input');
+            supplierInput?.classList.add('border-red-500');
+            supplierInput?.focus();
             return false;
         }
         
@@ -374,10 +457,21 @@ document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('unit-price').focus();
             return false;
         }
+
+        const paymentType = document.querySelector('input[name="payment_type"]:checked')?.value || 'cash';
+        const cashAccount = document.getElementById('restock-financial-account');
+        if (paymentType === 'cash' && (!cashAccount || !cashAccount.value)) {
+            e.preventDefault();
+            alert('⚠️ Please select the cash/bank account used for this restock payment.');
+            cashAccount?.focus();
+            return false;
+        }
         
         // Show confirmation with calculated values
-        const medicineName = document.getElementById('medicine-select').options[document.getElementById('medicine-select').selectedIndex].text;
-        const supplierName = document.getElementById('supplier_id').options[document.getElementById('supplier_id').selectedIndex].text;
+        const medicineOption = medicineSelect ? medicineSelect.options[medicineSelect.selectedIndex] : null;
+        const supplierOption = supplierSelect ? supplierSelect.options[supplierSelect.selectedIndex] : null;
+        const medicineName = medicineOption?.getAttribute('data-medicine-label') || medicineOption?.textContent?.trim() || 'Selected medicine';
+        const supplierName = supplierOption?.getAttribute('data-supplier-label') || supplierOption?.textContent?.trim() || 'Selected supplier';
         
         const confirmMessage = `Confirm Restock:\n\n` +
             `Medicine: ${medicineName}\n` +
@@ -425,12 +519,6 @@ function calculateTotal() {
     }
 }
 
-// Initialize calculation on page load
-document.addEventListener('DOMContentLoaded', function() {
-    calculateTotal();
-});
-
-// Create Supplier Modal Functions
 function openCreateSupplierModal() {
     document.getElementById('createSupplierModal').classList.remove('hidden');
     document.getElementById('createSupplierForm').reset();
@@ -481,13 +569,33 @@ function submitCreateSupplier(event) {
             successDiv.classList.remove('hidden');
             successDiv.querySelector('p').textContent = data.message || 'Supplier created successfully!';
             
-            // Add new supplier to dropdown
+            // Add new supplier to searchable dropdown
             const supplierSelect = document.getElementById('supplier_id');
+            const supplierCombobox = supplierSelect ? supplierSelect.closest('.supplier-search-combobox') : null;
+            const display = data.supplier.name + (data.supplier.company_name ? ' - ' + data.supplier.company_name : '');
             const newOption = document.createElement('option');
             newOption.value = data.supplier.id;
-            newOption.textContent = data.supplier.name + (data.supplier.company_name ? ' - ' + data.supplier.company_name : '');
-            newOption.selected = true;
+            newOption.textContent = display;
+            newOption.setAttribute('data-supplier-label', data.supplier.name);
+            newOption.setAttribute('data-display', display);
+            newOption.setAttribute('data-company', data.supplier.company_name || '');
+            newOption.setAttribute('data-phone', data.supplier.phone || '');
+            newOption.setAttribute('data-email', data.supplier.email || '');
+            newOption.setAttribute('data-code', data.supplier.phone || ('#' + data.supplier.id));
+            newOption.setAttribute('data-name', [
+                data.supplier.name,
+                data.supplier.company_name,
+                data.supplier.phone,
+                data.supplier.email,
+            ].filter(Boolean).join(' ').toLowerCase());
             supplierSelect.appendChild(newOption);
+
+            if (supplierCombobox && window.SupplierSearchCombobox) {
+                SupplierSearchCombobox.refresh(supplierCombobox);
+                SupplierSearchCombobox.selectByValue(supplierCombobox, data.supplier.id);
+            } else {
+                newOption.selected = true;
+            }
             
             // Close modal after 1.5 seconds
             setTimeout(() => {

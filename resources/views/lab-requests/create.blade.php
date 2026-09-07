@@ -46,7 +46,7 @@
                 <input type="hidden" name="returned_radiology_result_id" value="{{ $prefill['returned_radiology_result_id'] }}">
             @endif
             
-            {{-- Ensure appointment_id is always submitted if present in URL or prefill --}}
+            {{-- Appointment linking for transplant doctors uses the shared selector partial --}}
             @php
                 $urlAppointmentId = request()->get('appointment_id');
                 $prefillAppointmentId = $prefill['appointment_id'] ?? null;
@@ -56,11 +56,8 @@
                 $prefillTransplantAppointmentId = $prefill['transplant_appointment_id'] ?? null;
                 $transplantAppointmentIdValue = old('transplant_appointment_id', $prefillTransplantAppointmentId ?? $urlTransplantAppointmentId);
             @endphp
-            @if(!empty($appointmentIdValue))
+            @if($userRole !== 'Receptionist' && $userRole !== 'transplant_hear_doctor' && !empty($appointmentIdValue))
                 <input type="hidden" name="appointment_id" id="appointment_id_hidden" value="{{ $appointmentIdValue }}">
-            @endif
-            @if(!empty($transplantAppointmentIdValue))
-                <input type="hidden" name="transplant_appointment_id" id="transplant_appointment_id_hidden" value="{{ $transplantAppointmentIdValue }}">
             @endif
             
             <!-- Patient Selection -->
@@ -70,20 +67,13 @@
                     @if($userRole !== 'Receptionist')
                         <div>
                             @if($userRole === 'transplant_hear_doctor')
-                                <label class="block text-sm font-bold text-gray-700 mb-2">Select Transplant Appointment (Optional)</label>
-                                <select name="transplant_appointment_id" id="transplant_appointment_id"
-                                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                                    <option value="">-- No Appointment --</option>
-                                    @foreach($transplantAppointments ?? [] as $appointment)
-                                        <option value="{{ $appointment->id }}"
-                                                data-patient-id="{{ $appointment->patient_id }}"
-                                                @selected(old('transplant_appointment_id', $transplantAppointmentIdValue ?? $prefill['transplant_appointment_id'] ?? request()->get('transplant_appointment_id')) == $appointment->id)>
-                                            Appointment #{{ $appointment->id }} —
-                                            {{ $appointment->patient?->first_name ?? 'N/A' }} {{ $appointment->patient?->last_name ?? '' }} —
-                                            {{ optional($appointment->appointment_date)->format('M d, Y H:i') }}
-                                        </option>
-                                    @endforeach
-                                </select>
+                                @include('transplant-doctor.partials.appointment-selector', [
+                                    'appointments' => $appointments ?? collect(),
+                                    'transplantAppointments' => $transplantAppointments ?? collect(),
+                                    'selectedAppointmentId' => $appointmentIdValue,
+                                    'selectedTransplantAppointmentId' => $transplantAppointmentIdValue,
+                                    'selectorId' => 'transplant_appointment_id',
+                                ])
                             @else
                                 <label class="block text-sm font-bold text-gray-700 mb-2">Select Appointment (Optional)</label>
                                 <select name="appointment_id" id="appointment_id" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
@@ -103,7 +93,9 @@
                                     @endforeach
                                 </select>
                             @endif
+                            @if($userRole !== 'transplant_hear_doctor')
                             <p class="text-xs text-gray-500 mt-1">Selecting an appointment will auto-fill patient and link the lab request</p>
+                            @endif
                         </div>
                     @else
                     <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
@@ -307,11 +299,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const paidAmountInput = document.getElementById('paid_amount');
     const userRole = "{{ $userRole }}";
     const appointmentSelect = document.getElementById('appointment_id');
-    const transplantAppointmentSelect = document.getElementById('transplant_appointment_id');
     const patientSelect = document.getElementById('patient_id');
     
-    // Auto-fill patient when appointment is selected
-    if (appointmentSelect && patientSelect) {
+    if (userRole === 'transplant_hear_doctor') {
+        initTransplantDoctorAppointmentSelector('transplant_appointment_id', 'patient_id');
+    } else if (appointmentSelect && patientSelect) {
         appointmentSelect.addEventListener('change', function() {
             const selectedOption = this.options[this.selectedIndex];
             if (selectedOption.value && selectedOption.dataset.patientId) {
@@ -329,27 +321,6 @@ document.addEventListener('DOMContentLoaded', function() {
             const hiddenField = document.getElementById('appointment_id_hidden');
             if (hiddenField) {
                 hiddenField.value = appointmentSelect.value;
-            }
-        }
-    }
-
-    // Auto-fill patient when transplant appointment is selected
-    if (transplantAppointmentSelect && patientSelect) {
-        transplantAppointmentSelect.addEventListener('change', function() {
-            const selectedOption = this.options[this.selectedIndex];
-            if (selectedOption.value && selectedOption.dataset.patientId) {
-                patientSelect.value = selectedOption.dataset.patientId;
-            }
-            const hiddenField = document.getElementById('transplant_appointment_id_hidden');
-            if (hiddenField) {
-                hiddenField.value = selectedOption.value || '';
-            }
-        });
-
-        if (transplantAppointmentSelect.value) {
-            const hiddenField = document.getElementById('transplant_appointment_id_hidden');
-            if (hiddenField) {
-                hiddenField.value = transplantAppointmentSelect.value;
             }
         }
     }

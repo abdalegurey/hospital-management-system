@@ -149,4 +149,72 @@ class Patient extends Model
     {
         return $this->hasMany(TransplantServiceRecord::class, 'patient_id');
     }
+
+    /**
+     * Whether this patient has any linked clinical or billing service records.
+     */
+    public function hasServiceRecords(): bool
+    {
+        return in_array((int) $this->id, self::idsWithLinkedServices([$this->id]), true);
+    }
+
+    /**
+     * Patient IDs (from the given set) that have at least one linked service record.
+     * Uses a small fixed set of queries per page instead of per-row exists() checks.
+     *
+     * @param  iterable<int|string>  $patientIds
+     * @return array<int, int>
+     */
+    public static function idsWithLinkedServices(iterable $patientIds): array
+    {
+        $ids = collect($patientIds)->filter()->map(fn ($id) => (int) $id)->unique()->values();
+
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        $found = collect();
+        $tables = [
+            'appointments',
+            'transplant_appointments',
+            'prescriptions',
+            'lab_requests',
+            'lab_tests',
+            'radiology_requests',
+            'surgeries',
+            'admissions',
+            'emergency_billings',
+            'transplant_service_records',
+            'invoices',
+        ];
+
+        foreach ($tables as $table) {
+            $found = $found->merge(
+                \Illuminate\Support\Facades\DB::table($table)
+                    ->whereIn('patient_id', $ids)
+                    ->distinct()
+                    ->pluck('patient_id')
+            );
+        }
+
+        return $found->map(fn ($id) => (int) $id)->unique()->values()->all();
+    }
+
+    /**
+     * Total count of all service records linked to this patient.
+     */
+    public function serviceRecordsCount(): int
+    {
+        return $this->appointments()->count()
+            + $this->transplantAppointments()->count()
+            + $this->prescriptions()->count()
+            + $this->labRequests()->count()
+            + $this->labTests()->count()
+            + $this->radiologyRequests()->count()
+            + $this->surgeries()->count()
+            + $this->admissions()->count()
+            + $this->emergencyBillings()->count()
+            + $this->transplantServiceRecords()->count()
+            + $this->invoices()->count();
+    }
 }

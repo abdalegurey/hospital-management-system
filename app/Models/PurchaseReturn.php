@@ -2,15 +2,17 @@
 
 namespace App\Models;
 
+use App\Traits\HasJournalEntryReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class PurchaseReturn extends Model
 {
-    use HasFactory;
+    use HasFactory, HasJournalEntryReference;
 
     protected $fillable = [
+        'journal_entry_id',
         'return_number',
         'purchase_id',
         'medicine_id',

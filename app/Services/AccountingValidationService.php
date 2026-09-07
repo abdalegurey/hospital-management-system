@@ -43,7 +43,7 @@ class AccountingValidationService
         $totalCOGS = PharmacySale::where(function($query) use ($asOfDateTime) {
             $query->whereDate('sold_at', '<=', $asOfDateTime)
                   ->orWhereDate('created_at', '<=', $asOfDateTime);
-        })->get()->sum('total_cost');
+        })->get()->sum(fn (PharmacySale $sale) => $sale->resolvedCogsAmount());
         
         // Subtract returns (returns reduce COGS)
         $returnCosts = PharmacyReturn::where(function($query) use ($asOfDateTime) {

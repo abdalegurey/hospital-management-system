@@ -51,7 +51,10 @@
                             <option value="">— Select —</option>
                             @foreach($accounts as $account)
                                 <option value="{{ $account->id }}" @selected(old('financial_account_id', $root->financial_account_id) == $account->id)>
-                                    {{ $account->account_name }} (Balance: ${{ number_format($account->current_balance, 2) }})
+                                    @php
+                                        $displayBalance = $account->display_balance ?? $account->current_balance;
+                                    @endphp
+                                    {{ $account->account_name }} (Balance: ${{ number_format((float) $displayBalance, 2) }})
                                 </option>
                             @endforeach
                         </select>

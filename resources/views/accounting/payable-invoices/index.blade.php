@@ -143,6 +143,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Paid</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Balance</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -178,6 +179,9 @@
                                     {{ $invoice->payment_status }}
                                 </span>
                             </td>
+                            <td class="px-6 py-4">
+                                @include('accounting.partials.journal-ref', ['model' => $invoice])
+                            </td>
                             <td class="px-6 py-4 text-center">
                                 <div class="flex items-center justify-center gap-2">
                                     <a href="{{ route('payable-invoices.show', $invoice) }}" class="text-blue-600 hover:text-blue-800" title="View">
@@ -196,7 +200,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="11" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="12" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-4"></i>
                                 <p>No payable invoices found</p>
                             </td>

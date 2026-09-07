@@ -48,22 +48,21 @@ class PrescriptionController extends Controller
         }
 
         $filters = $request->only(['search', 'status', 'start_date', 'end_date', 'sort_by', 'sort_direction']);
-        
-        $prescriptions = Prescription::search($filters, ['diagnosis', 'notes'])
-            ->with(['patient', 'doctor'])
-            ->orderBy('created_at', 'desc')
-            ->paginate(10);
 
-        // Transplant hair doctor can only view their own prescriptions (by doctor_id)
-        if (Auth::user()->role === 'transplant_hear_doctor') {
-            app(DoctorProfileService::class)->ensureDoctorProfile(Auth::user());
+        $query = Prescription::search($filters, ['diagnosis', 'notes'])
+            ->with(['patient', 'doctor'])
+            ->orderBy('created_at', 'desc');
+
+        // Doctors only see their own prescriptions — not other doctors' cases
+        if (in_array(Auth::user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if (Auth::user()->role === 'transplant_hear_doctor') {
+                app(DoctorProfileService::class)->ensureDoctorProfile(Auth::user());
+            }
             $doctorId = optional(Auth::user()->doctor)->id;
-            $prescriptions = Prescription::search($filters, ['diagnosis', 'notes'])
-                ->where('doctor_id', $doctorId ?: 0)
-                ->with(['patient', 'doctor'])
-                ->orderBy('created_at', 'desc')
-                ->paginate(10);
+            $query->where('doctor_id', $doctorId ?: 0);
         }
+
+        $prescriptions = $query->paginate(10);
 
         $statusOptions = Prescription::getStatusOptions();
 
@@ -131,6 +130,15 @@ class PrescriptionController extends Controller
             'follow_up_instructions' => 'nullable|string|max:1000',
         ]);
 
+        // Always assign the logged-in doctor — never create prescriptions under another doctor's name
+        if (in_array(Auth::user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            $myDoctorId = optional(Auth::user()->doctor)->id;
+            if (!$myDoctorId) {
+                abort(403, 'Your doctor profile is required to create prescriptions.');
+            }
+            $validated['doctor_id'] = $myDoctorId;
+        }
+
         // If transplant appointment selected, ensure it belongs to this transplant doctor and sync patient_id
         if (!empty($validated['transplant_appointment_id'])) {
             $txAppt = \App\Models\TransplantAppointment::find($validated['transplant_appointment_id']);
@@ -192,6 +200,9 @@ class PrescriptionController extends Controller
             'status' => 'Pending',
         ]);
 
+        app(\App\Services\AppointmentStatusService::class)
+            ->markInProgressFromConsultation($prescription->appointment_id);
+
         // ✅ Automatically mark the lab result as "served" if this prescription is linked to a processed lab result
         if ($prescription->returned_lab_result_id) {
             $labResult = \App\Models\LabRequest::find($prescription->returned_lab_result_id);
@@ -235,22 +246,11 @@ class PrescriptionController extends Controller
      */
     public function show(Prescription $prescription)
     {
-        // Allow doctors, pharmacists, and admin to view prescriptions
-        if (!in_array(Auth::user()->role, ['Admin', 'Doctor', 'Pharmacist', 'transplant_hear_doctor'], true)) {
-            abort(403, 'Unauthorized access to prescription details.');
+        if (Auth::user()->role === 'transplant_hear_doctor') {
+            app(DoctorProfileService::class)->ensureDoctorProfile(Auth::user());
         }
 
-        // Ownership check for doctor roles
-        if (in_array(Auth::user()->role, ['Doctor', 'transplant_hear_doctor'], true)) {
-            // Ensure transplant doctor has Doctor profile
-            if (Auth::user()->role === 'transplant_hear_doctor') {
-                app(DoctorProfileService::class)->ensureDoctorProfile(Auth::user());
-            }
-            $myDoctorId = optional(Auth::user()->doctor)->id;
-            if ($prescription->doctor_id && $myDoctorId && (int)$prescription->doctor_id !== (int)$myDoctorId) {
-                abort(403, 'You can only view your own prescriptions.');
-            }
-        }
+        $this->authorize('view', $prescription);
 
         $prescription->load(['patient', 'doctor', 'medicines']);
         return view('prescriptions.show', compact('prescription'));

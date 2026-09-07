@@ -3,10 +3,10 @@
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
-    return redirect()->route('dashboard');
-});
+    return view('home');
+})->name('home');
 
-Route::get('/', function () {
+Route::get('/welcome', function () {
     return view('welcome');
 })->name('welcome');
 // Guard restricted access page (must allow access even with auth middleware)
@@ -25,6 +25,7 @@ Route::middleware(['auth'])->group(function () {
     Route::prefix('transplant-doctor')->name('transplant-doctor.')->group(function () {
         Route::get('/dashboard', [App\Http\Controllers\TransplantDoctorController::class, 'dashboard'])->name('dashboard');
         Route::get('/appointments', [App\Http\Controllers\TransplantDoctorController::class, 'appointments'])->name('appointments');
+        Route::get('/consultation-actions', [App\Http\Controllers\TransplantDoctorController::class, 'consultationActions'])->name('consultation-actions');
         Route::get('/patients', [App\Http\Controllers\TransplantDoctorController::class, 'patients'])->name('patients');
         Route::get('/service-records', [App\Http\Controllers\TransplantDoctorController::class, 'serviceRecords'])->name('service-records');
         Route::get('/prescriptions', [App\Http\Controllers\TransplantDoctorController::class, 'prescriptions'])->name('prescriptions');
@@ -68,6 +69,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Doctor Routes
     Route::get('doctor/appointments', [App\Http\Controllers\DoctorController::class, 'appointments'])->name('doctor.appointments');
+    Route::get('doctor/appointments/pdf', [App\Http\Controllers\DoctorController::class, 'appointmentsPdf'])->name('doctor.appointments.pdf');
     Route::get('doctor/prescriptions', [App\Http\Controllers\DoctorController::class, 'prescriptions'])->name('doctor.prescriptions');
     
     // Doctor Lab Results & Actions Routes
@@ -99,6 +101,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('api/admissions-created', [App\Http\Controllers\DoctorController::class, 'admissionsCreatedApi'])->name('api.admissions-created');
     });
 
+    Route::middleware(['deny.pharmacist'])->group(function () {
     // Lab Requests Routes
     Route::get('lab-requests', [App\Http\Controllers\LabRequestController::class, 'index'])->name('lab-requests.index');
     Route::get('lab-requests/payments/history', [App\Http\Controllers\LabRequestController::class, 'paymentsHistory'])->name('lab-test-payments.history');
@@ -176,6 +179,10 @@ Route::middleware(['auth'])->group(function () {
     Route::get('surgery-payments/{surgery}', [App\Http\Controllers\SurgeryPaymentController::class, 'show'])->name('surgery-payments.show');
     Route::post('surgery-payments/{surgery}', [App\Http\Controllers\SurgeryPaymentController::class, 'processPayment'])->name('surgery-payments.process');
 
+    Route::get('manual-journal-invoices/{journalEntry}/pay', [App\Http\Controllers\ManualJournalInvoiceController::class, 'showPayment'])->name('manual-journal-invoices.pay');
+    Route::post('manual-journal-invoices/{journalEntry}/pay', [App\Http\Controllers\ManualJournalInvoiceController::class, 'processPayment'])->name('manual-journal-invoices.process');
+    });
+
     // Equipment Management (STRICT: Admin & HR_Manager only)
     Route::middleware(['can:equipment.manage'])->group(function () {
         Route::resource('equipment', App\Http\Controllers\EquipmentController::class)->names([
@@ -216,8 +223,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('results/{radiologyResult}/edit', [App\Http\Controllers\RadiologyResultController::class, 'edit'])->name('results.edit');
         Route::put('results/{radiologyResult}', [App\Http\Controllers\RadiologyResultController::class, 'update'])->name('results.update');
         
-        // Radiology Tests Management (Admin Only)
-        Route::middleware(['can:is_admin'])->group(function () {
+        // Radiology departments & tests (Admin, HR_Manager, Accountant)
+        Route::middleware(['can:manage_radiology_catalog'])->group(function () {
             Route::resource('tests', App\Http\Controllers\RadiologyTestController::class);
             Route::resource('departments', App\Http\Controllers\RadiologyDepartmentController::class)->names([
                 'index' => 'radiology-departments.index',
@@ -232,7 +239,7 @@ Route::middleware(['auth'])->group(function () {
     });
 
     // Payment Edit Routes
-    Route::prefix('payments')->name('payments.')->group(function () {
+    Route::middleware(['deny.pharmacist'])->prefix('payments')->name('payments.')->group(function () {
         Route::get('edit-appointment/{appointment}', [App\Http\Controllers\PaymentEditController::class, 'editAppointment'])->name('edit-appointment');
         Route::post('update-appointment/{appointment}', [App\Http\Controllers\PaymentEditController::class, 'updateAppointment'])->name('update-appointment');
         Route::get('edit-lab-request/{labRequest}', [App\Http\Controllers\PaymentEditController::class, 'editLabRequest'])->name('edit-lab-request');
@@ -248,8 +255,6 @@ Route::middleware(['auth'])->group(function () {
     });
 
     // Billing Routes
-    Route::get('billing', [App\Http\Controllers\BillingController::class, 'index'])->name('billing.index');
-    Route::get('billing/create', [App\Http\Controllers\InvoiceController::class, 'create'])->name('billing.create');
     Route::post('invoices', [App\Http\Controllers\InvoiceController::class, 'store'])->name('invoices.store');
     Route::get('invoices/{invoice}', [App\Http\Controllers\InvoiceController::class, 'show'])->name('invoices.show');
     Route::post('invoices/{invoice}/payments', [App\Http\Controllers\InvoiceController::class, 'addPayment'])->name('invoices.pay');
@@ -268,6 +273,7 @@ Route::middleware(['auth'])->group(function () {
     
     // Type of Medicines Routes
     Route::resource('type-of-medicines', App\Http\Controllers\TypeOfMedicineController::class);
+    Route::resource('medicine-categories', App\Http\Controllers\MedicineCategoryController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::post('prescriptions/{prescription}/mark-dispensed', [App\Http\Controllers\PrescriptionController::class, 'markDispensed'])
         ->name('prescriptions.markDispensed');
     Route::get('prescriptions/{prescription}/pdf', [App\Http\Controllers\PrescriptionController::class, 'generatePDF'])->name('prescriptions.pdf');
@@ -279,6 +285,7 @@ Route::middleware(['auth'])->group(function () {
     Route::prefix('pharmacy')->name('pharmacist.')->group(function () {
         Route::get('dashboard', [App\Http\Controllers\PharmacistController::class, 'dashboard'])->name('dashboard');
         Route::get('prescriptions', [App\Http\Controllers\PharmacistController::class, 'prescriptions'])->name('prescriptions');
+        Route::get('prescriptions/pdf', [App\Http\Controllers\PharmacistController::class, 'exportPrescriptionsPDF'])->name('prescriptions.list-pdf');
         Route::get('prescriptions/{prescription}/complete', [App\Http\Controllers\PharmacistController::class, 'showCompletionForm'])->name('complete-prescription');
         Route::post('prescriptions/{prescription}/complete', [App\Http\Controllers\PharmacistController::class, 'completePrescription'])->name('complete-prescription-submit');
         Route::get('prescriptions/{prescription}/edit', [App\Http\Controllers\PharmacistController::class, 'editPrescriptionForm'])->name('prescriptions.edit');
@@ -362,6 +369,7 @@ Route::middleware(['auth'])->group(function () {
         
         // Invoice Sales Routes
         Route::get('invoice-sale', [App\Http\Controllers\PharmacistController::class, 'invoiceSalesList'])->name('invoice-sale');
+        Route::get('invoice-sale/pdf', [App\Http\Controllers\PharmacistController::class, 'exportInvoiceSalesPDF'])->name('invoice-sale.pdf');
         Route::get('invoice-sale/create', [App\Http\Controllers\PharmacistController::class, 'createInvoiceSale'])->name('invoice-sale.create');
         Route::post('invoice-sale', [App\Http\Controllers\PharmacistController::class, 'processInvoiceSale'])->name('invoice-sale.store');
         Route::get('invoice-sale/{invoice}/edit', [App\Http\Controllers\PharmacistController::class, 'editInvoiceSale'])->name('invoice-sale.edit');
@@ -392,18 +400,21 @@ Route::middleware(['auth'])->group(function () {
         Route::resource('customers', App\Http\Controllers\PharmacistCustomerController::class);
     });
 
-    // Ward & Admission Routes
-    Route::resource('wards', App\Http\Controllers\WardController::class);
-    Route::post('wards/delete-all', [App\Http\Controllers\WardController::class, 'deleteAll'])->name('wards.delete-all');
-    Route::get('admissions/{admission}/payment', [App\Http\Controllers\AdmissionController::class, 'payment'])->name('admissions.payment');
-    Route::post('admissions/{admission}/process-payment', [App\Http\Controllers\AdmissionController::class, 'processPayment'])->name('admissions.process-payment');
-    Route::get('admissions/{admission}/discharge', [App\Http\Controllers\AdmissionController::class, 'showDischargeForm'])->name('admissions.discharge');
-    Route::post('admissions/{admission}/discharge', [App\Http\Controllers\AdmissionController::class, 'processDischarge'])->name('admissions.process-discharge');
-    Route::get('admissions/export/pdf', [App\Http\Controllers\AdmissionController::class, 'exportPdf'])->name('admissions.export-pdf');
-    Route::get('admissions/{admission}/pdf', [App\Http\Controllers\AdmissionController::class, 'generatePdf'])->name('admissions.pdf');
-    Route::post('admissions/delete-all', [App\Http\Controllers\AdmissionController::class, 'deleteAll'])->name('admissions.delete-all');
-    Route::post('admissions/bulk-delete', [App\Http\Controllers\AdmissionController::class, 'bulkDelete'])->name('admissions.bulk-delete');
-    Route::resource('admissions', App\Http\Controllers\AdmissionController::class);
+    // Wards & admissions (Pharmacist must not access inpatient / billing workflows)
+    Route::middleware(['deny.pharmacist'])->group(function () {
+        Route::resource('wards', App\Http\Controllers\WardController::class);
+        Route::post('wards/delete-all', [App\Http\Controllers\WardController::class, 'deleteAll'])->name('wards.delete-all');
+
+        Route::get('admissions/{admission}/payment', [App\Http\Controllers\AdmissionController::class, 'payment'])->name('admissions.payment');
+        Route::post('admissions/{admission}/process-payment', [App\Http\Controllers\AdmissionController::class, 'processPayment'])->name('admissions.process-payment');
+        Route::get('admissions/{admission}/discharge', [App\Http\Controllers\AdmissionController::class, 'showDischargeForm'])->name('admissions.discharge');
+        Route::post('admissions/{admission}/discharge', [App\Http\Controllers\AdmissionController::class, 'processDischarge'])->name('admissions.process-discharge');
+        Route::get('admissions/export/pdf', [App\Http\Controllers\AdmissionController::class, 'exportPdf'])->name('admissions.export-pdf');
+        Route::get('admissions/{admission}/pdf', [App\Http\Controllers\AdmissionController::class, 'generatePdf'])->name('admissions.pdf');
+        Route::post('admissions/delete-all', [App\Http\Controllers\AdmissionController::class, 'deleteAll'])->name('admissions.delete-all');
+        Route::post('admissions/bulk-delete', [App\Http\Controllers\AdmissionController::class, 'bulkDelete'])->name('admissions.bulk-delete');
+        Route::resource('admissions', App\Http\Controllers\AdmissionController::class);
+    });
 
     // Departments Routes
     Route::get('departments/pdf', [App\Http\Controllers\DepartmentController::class, 'pdf'])->name('departments.pdf');
@@ -419,6 +430,7 @@ Route::middleware(['auth'])->group(function () {
         // Supplier Routes (MUST come before /{medicine} route to avoid route conflicts)
         Route::prefix('suppliers')->name('suppliers.')->group(function () {
             Route::get('/', [App\Http\Controllers\SupplierController::class, 'index'])->name('index');
+            Route::get('/export-pdf', [App\Http\Controllers\SupplierController::class, 'exportPdf'])->name('export-pdf');
             Route::get('/create', [App\Http\Controllers\SupplierController::class, 'create'])->name('create')->middleware('can:inventory.manage');
             Route::post('/', [App\Http\Controllers\SupplierController::class, 'store'])->name('store')->middleware('can:inventory.manage');
             Route::get('/payments/history', [App\Http\Controllers\SupplierController::class, 'paymentHistory'])->name('payment-history');
@@ -434,6 +446,25 @@ Route::middleware(['auth'])->group(function () {
             Route::put('/payments/{supplierPayment}', [App\Http\Controllers\SupplierController::class, 'updatePayment'])->name('payment.update')->middleware('can:inventory.manage');
         });
         
+        // Sales Routes (must be before /{medicine})
+        Route::prefix('sales')->name('sales.')->group(function () {
+            Route::get('/', [App\Http\Controllers\InventorySalesController::class, 'index'])->name('index');
+            Route::get('/analytics', [App\Http\Controllers\InventorySalesController::class, 'analytics'])->name('analytics')->middleware('can:inventory.view_reports');
+            Route::get('/daily-summary', [App\Http\Controllers\InventorySalesController::class, 'dailySummary'])->name('daily-summary');
+            Route::get('/export-pdf', [App\Http\Controllers\InventorySalesController::class, 'exportPDF'])->name('export-pdf')->middleware('can:inventory.view_reports');
+            Route::get('/{sale}', [App\Http\Controllers\InventorySalesController::class, 'show'])->name('show');
+        });
+
+        // Returns Routes (must be before /{medicine})
+        Route::prefix('returns')->name('returns.')->group(function () {
+            Route::get('/', [App\Http\Controllers\InventoryReturnController::class, 'index'])->name('index');
+            Route::get('/sales/{sale}/create', [App\Http\Controllers\InventoryReturnController::class, 'create'])->name('create');
+            Route::post('/sales/{sale}', [App\Http\Controllers\InventoryReturnController::class, 'store'])->name('store');
+            Route::get('/manual/{medicine}/create', [App\Http\Controllers\InventoryReturnController::class, 'createManual'])->name('create-manual')->middleware('can:inventory.manage');
+            Route::post('/manual/{medicine}', [App\Http\Controllers\InventoryReturnController::class, 'storeManual'])->name('store-manual')->middleware('can:inventory.manage');
+            Route::get('/{return}', [App\Http\Controllers\InventoryReturnController::class, 'show'])->name('show');
+        });
+
         // Inventory management (Admin/Accountant only)
         Route::middleware('can:inventory.manage')->group(function () {
             Route::post('/{medicine}/update-prices', [App\Http\Controllers\InventoryController::class, 'updatePrices'])->name('update-prices');
@@ -444,25 +475,6 @@ Route::middleware(['auth'])->group(function () {
         
         // Medicine detail route (MUST come last to avoid conflicts with other routes)
         Route::get('/{medicine}', [App\Http\Controllers\InventoryController::class, 'show'])->name('show');
-
-        // Sales Routes
-        Route::prefix('sales')->name('sales.')->group(function () {
-            Route::get('/', [App\Http\Controllers\InventorySalesController::class, 'index'])->name('index');
-            Route::get('/analytics', [App\Http\Controllers\InventorySalesController::class, 'analytics'])->name('analytics')->middleware('can:inventory.view_reports');
-            Route::get('/daily-summary', [App\Http\Controllers\InventorySalesController::class, 'dailySummary'])->name('daily-summary');
-            Route::get('/export-pdf', [App\Http\Controllers\InventorySalesController::class, 'exportPDF'])->name('export-pdf')->middleware('can:inventory.view_reports');
-            Route::get('/{sale}', [App\Http\Controllers\InventorySalesController::class, 'show'])->name('show');
-        });
-
-        // Returns Routes
-        Route::prefix('returns')->name('returns.')->group(function () {
-            Route::get('/', [App\Http\Controllers\InventoryReturnController::class, 'index'])->name('index');
-            Route::get('/sales/{sale}/create', [App\Http\Controllers\InventoryReturnController::class, 'create'])->name('create');
-            Route::post('/sales/{sale}', [App\Http\Controllers\InventoryReturnController::class, 'store'])->name('store');
-            Route::get('/manual/{medicine}/create', [App\Http\Controllers\InventoryReturnController::class, 'createManual'])->name('create-manual')->middleware('can:inventory.manage');
-            Route::post('/manual/{medicine}', [App\Http\Controllers\InventoryReturnController::class, 'storeManual'])->name('store-manual')->middleware('can:inventory.manage');
-            Route::get('/{return}', [App\Http\Controllers\InventoryReturnController::class, 'show'])->name('show');
-        });
     });
 
     // Doctors Routes (Admin)
@@ -481,7 +493,9 @@ Route::middleware(['auth'])->group(function () {
     // Finance Routes (Finance Officer, Accountant role)
     Route::prefix('finance')->name('finance.')->group(function () {
         Route::get('/', [App\Http\Controllers\FinanceController::class, 'index'])->name('index');
+        Route::get('/pdf', [App\Http\Controllers\FinanceController::class, 'dashboardPdf'])->name('dashboard.pdf');
         Route::get('/expenses', [App\Http\Controllers\FinanceController::class, 'expenses'])->name('expenses');
+        Route::get('/expenses/export/pdf', [App\Http\Controllers\FinanceController::class, 'expensesListPdf'])->name('expenses.list.pdf');
         Route::post('/expenses', [App\Http\Controllers\FinanceController::class, 'createExpense'])->name('expenses.create');
         Route::post('/create-expense', [App\Http\Controllers\FinanceController::class, 'createExpense'])->name('create-expense'); // Alias for backward compatibility
         Route::get('/expenses/{expense}', [App\Http\Controllers\FinanceController::class, 'viewExpense'])->name('expenses.view');
@@ -514,8 +528,13 @@ Route::middleware(['auth'])->group(function () {
     // Account Transfers Routes (Accountant, Admin only)
     Route::prefix('account-transfers')->name('account-transfers.')->group(function () {
         Route::get('/', [App\Http\Controllers\AccountTransferController::class, 'index'])->name('index');
+        Route::get('/export/pdf', [App\Http\Controllers\AccountTransferController::class, 'exportPdf'])->name('export-pdf');
         Route::get('/create', [App\Http\Controllers\AccountTransferController::class, 'create'])->name('create');
         Route::post('/', [App\Http\Controllers\AccountTransferController::class, 'store'])->name('store');
+        Route::get('/{transfer}/edit', [App\Http\Controllers\AccountTransferController::class, 'edit'])->name('edit');
+        Route::put('/{transfer}', [App\Http\Controllers\AccountTransferController::class, 'update'])->name('update');
+        Route::post('/{transfer}/post', [App\Http\Controllers\AccountTransferController::class, 'post'])->name('post');
+        Route::delete('/{transfer}', [App\Http\Controllers\AccountTransferController::class, 'destroy'])->name('destroy');
         Route::get('/{transfer}', [App\Http\Controllers\AccountTransferController::class, 'show'])->name('show');
     });
 
@@ -539,7 +558,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/', [App\Http\Controllers\HRController::class, 'index'])->name('index');
         Route::get('/pending-users', [App\Http\Controllers\HRController::class, 'pendingUsers'])->name('pending-users');
         Route::post('/users/{user}/assign-role', [App\Http\Controllers\HRController::class, 'assignRole'])->name('assign-role');
-        Route::post('/staff/{staff}', [App\Http\Controllers\HRController::class, 'updateStaff'])->name('staff.update');
+        Route::post('/staff/{staff}', [App\Http\Controllers\HRController::class, 'updateStaff'])->name('staff.update.post');
         Route::put('/staff/{staff}', [App\Http\Controllers\HRController::class, 'updateStaff'])->name('staff.update');
         Route::put('/doctors/{doctor}/consultation-fee', [App\Http\Controllers\HRController::class, 'updateConsultationFee'])->name('update-consultation-fee');
         Route::post('/doctors/{doctor}/consultation-fee', [App\Http\Controllers\HRController::class, 'updateConsultationFee'])->name('consultation-fee.update');
@@ -571,6 +590,8 @@ Route::middleware(['auth'])->group(function () {
         // Attendance Management Routes
         Route::get('/attendance', [App\Http\Controllers\HRController::class, 'attendance'])->name('attendance');
         Route::post('/attendance/mark', [App\Http\Controllers\HRController::class, 'markAttendance'])->name('attendance.mark');
+        Route::put('/attendance/{attendance}', [App\Http\Controllers\HRController::class, 'updateAttendance'])->name('attendance.update');
+        Route::delete('/attendance/{attendance}', [App\Http\Controllers\HRController::class, 'deleteAttendance'])->name('attendance.delete');
         
         // Salary Management Routes
         Route::prefix('salaries')->name('salaries.')->group(function () {
@@ -615,6 +636,7 @@ Route::middleware(['auth'])->group(function () {
     Route::prefix('accounting')->name('accounting.')->middleware('can:finance.view_all_reports')->group(function () {
         Route::get('/dashboard', [App\Http\Controllers\AccountingController::class, 'dashboard'])->name('dashboard');
         Route::get('/chart-of-accounts', [App\Http\Controllers\AccountingController::class, 'chartOfAccounts'])->name('chart-of-accounts');
+        Route::get('/trial-balance', [App\Http\Controllers\AccountingController::class, 'trialBalance'])->name('trial-balance');
         Route::get('/balance-sheet', [App\Http\Controllers\AccountingController::class, 'balanceSheet'])->name('balance-sheet');
         Route::get('/balance-sheet/pdf', [App\Http\Controllers\AccountingController::class, 'balanceSheetPdf'])->name('balance-sheet.pdf');
         Route::get('/balance-sheet/excel', [App\Http\Controllers\AccountingController::class, 'balanceSheetExcel'])->name('balance-sheet.excel');
@@ -623,10 +645,13 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/balance-sheet/analytic', [App\Http\Controllers\AccountingController::class, 'balanceSheetAnalytic'])->name('balance-sheet.analytic');
         Route::get('/balance-sheet/posted-entries', [App\Http\Controllers\AccountingController::class, 'balanceSheetPostedEntries'])->name('balance-sheet.posted-entries');
         Route::get('/balance-sheet/currency', [App\Http\Controllers\AccountingController::class, 'balanceSheetCurrency'])->name('balance-sheet.currency');
+        Route::get('/inventory-valuation/transactions', [App\Http\Controllers\AccountingController::class, 'inventoryValuationTransactions'])->name('inventory-valuation.transactions');
+        Route::get('/balance-sheet/details', [App\Http\Controllers\AccountingController::class, 'balanceSheetDetails'])->name('balance-sheet.details');
+        Route::get('/accounts/transactions', [App\Http\Controllers\AccountingController::class, 'accountTransactions'])->name('account-transactions');
         Route::post('/accounts-receivable-details', [App\Http\Controllers\AccountingController::class, 'getAccountsReceivableDetails'])->name('accounts-receivable-details');
         Route::post('/accounts-payable-details', [App\Http\Controllers\AccountingController::class, 'getAccountsPayableDetails'])->name('accounts-payable-details');
         Route::post('/supplier-payables-details', [App\Http\Controllers\AccountingController::class, 'getSupplierPayablesDetails'])->name('supplier-payables-details');
-        Route::post('/account-transactions', [App\Http\Controllers\AccountingController::class, 'getAccountTransactions'])->name('account-transactions');
+        Route::post('/account-transactions', [App\Http\Controllers\AccountingController::class, 'getAccountTransactions'])->name('account-transactions.api');
         Route::post('/inventory-details', [App\Http\Controllers\AccountingController::class, 'getInventoryDetails'])->name('inventory-details');
         Route::post('/equity-details', [App\Http\Controllers\AccountingController::class, 'getEquityDetails'])->name('equity-details');
         Route::get('/income-statement', [App\Http\Controllers\AccountingController::class, 'incomeStatement'])->name('income-statement');
@@ -637,7 +662,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/income-statement/posted-entries', [App\Http\Controllers\AccountingController::class, 'incomeStatementPostedEntries'])->name('income-statement.posted-entries');
         Route::get('/income-statement/budget', [App\Http\Controllers\AccountingController::class, 'incomeStatementBudget'])->name('income-statement.budget');
         Route::get('/income-statement/currency', [App\Http\Controllers\AccountingController::class, 'incomeStatementCurrency'])->name('income-statement.currency');
-        Route::post('/account-details', [App\Http\Controllers\AccountingController::class, 'getAccountDetails'])->name('account-details');
+        Route::get('/income-statement/details', [App\Http\Controllers\AccountingController::class, 'incomeStatementDetails'])->name('income-statement.details');
+        Route::post('/account-details', [App\Http\Controllers\AccountingController::class, 'getAccountDetails'])->name('account-details.api');
         Route::get('/cash-flow', [App\Http\Controllers\AccountingController::class, 'cashFlow'])->name('cash-flow');
         Route::get('/cash-flow/pdf', [App\Http\Controllers\AccountingController::class, 'cashFlowPdf'])->name('cash-flow.pdf');
         Route::get('/cash-flow/currency', [App\Http\Controllers\AccountingController::class, 'cashFlowCurrency'])->name('cash-flow.currency');

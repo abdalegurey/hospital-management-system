@@ -101,25 +101,27 @@
                         <p class="text-2xl font-bold text-gray-900">{{ $result->result_value }} {{ $result->labTest->unit }}</p>
                     </div>
 
-                    <!-- Reference Range -->
-                    @if($result->labTest->reference_range)
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                            <div class="bg-blue-50 rounded-lg p-3">
-                                <p class="text-sm text-gray-600">Reference Range</p>
-                                <p class="text-lg font-bold text-blue-900">{{ $result->labTest->reference_range }}</p>
-                            </div>
-                    <div class="rounded-lg p-3 {{ $result->is_abnormal ? 'bg-red-50' : 'bg-green-50' }}">
-                        <p class="text-sm text-gray-600">Status</p>
-                        <p class="text-lg font-bold {{ $result->is_abnormal ? 'text-red-900' : 'text-green-900' }}">
-                            @if($result->is_abnormal)
-                                <i class="fas fa-exclamation-triangle mr-1"></i>Abnormal
-                            @else
-                                <i class="fas fa-check-circle mr-1"></i>Normal
-                            @endif
-                        </p>
-                    </div>
+                    <!-- Normal Range + Status -->
+                    @php
+                        $displayRange = $result->normal_range ?? optional($result->labTest)->reference_range;
+                        $displayStatus = $result->status ?? 'Pending';
+                        $statusStyle = match ($displayStatus) {
+                            'Critical' => 'bg-red-50 text-red-900',
+                            'Abnormal' => 'bg-yellow-50 text-yellow-900',
+                            'Normal' => 'bg-green-50 text-green-900',
+                            default => 'bg-gray-50 text-gray-700',
+                        };
+                    @endphp
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                        <div class="bg-blue-50 rounded-lg p-3">
+                            <p class="text-sm text-gray-600">Normal Range</p>
+                            <p class="text-lg font-bold text-blue-900">{{ $displayRange ?: 'N/A' }}</p>
                         </div>
-                    @endif
+                        <div class="rounded-lg p-3 {{ $statusStyle }}">
+                            <p class="text-sm text-gray-600">Status</p>
+                            <p class="text-lg font-bold">{{ $displayStatus }}</p>
+                        </div>
+                    </div>
 
                     <!-- Technician Notes -->
                     @if($result->technician_notes)
@@ -131,8 +133,13 @@
 
                     <!-- Test Metadata -->
                     <div class="mt-4 pt-4 border-t border-gray-200 text-sm text-gray-600">
+                        @php
+                            $processedByName = optional($result->technician)->name
+                                ?? optional($labRequest->labTechnician)->name
+                                ?? 'N/A';
+                        @endphp
                         <div class="flex justify-between">
-                            <span>Processed by: <strong>{{ $result->technician->first_name ?? 'N/A' }}</strong></span>
+                            <span>Processed by: <strong>{{ $processedByName }}</strong></span>
                             <span>Date: <strong>{{ $result->created_at->format('M d, Y h:i A') }}</strong></span>
                         </div>
                     </div>

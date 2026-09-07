@@ -53,6 +53,8 @@
             </form>
         </div>
 
+        @include('accounting.partials.manual-journal-invoices-section', ['manualJournalInvoices' => $manualJournalInvoices ?? collect()])
+
         <!-- Emergency Billings Table -->
         <div class="bg-white rounded-lg shadow overflow-hidden">
             <div class="overflow-x-auto">
@@ -68,6 +70,7 @@
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Balance</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Account</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
@@ -125,6 +128,9 @@
                                     <span class="text-gray-400">—</span>
                                 @endif
                             </td>
+                            <td class="px-6 py-4 text-sm">
+                                @include('accounting.partials.journal-ref', ['model' => $billing])
+                            </td>
                             <td class="px-6 py-4">
                                 <div class="text-sm text-gray-900">{{ $billing->created_at->format('M d, Y') }}</div>
                                 <div class="text-xs text-gray-500">{{ $billing->created_at->format('h:i A') }}</div>
@@ -174,7 +180,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="11" class="px-6 py-4 text-center text-gray-500">
+                            <td colspan="12" class="px-6 py-4 text-center text-gray-500">
                                 No emergency billings found. <a href="{{ route('emergency-billings.create') }}" class="text-blue-600 hover:underline">Create one</a>
                             </td>
                         </tr>

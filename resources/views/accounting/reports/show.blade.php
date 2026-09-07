@@ -47,6 +47,10 @@
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Total Revenue</div>
                 <div class="text-3xl font-bold text-green-600">${{ number_format(($computedReport['total_revenue'] ?? ($accountingReport->total_revenue ?? 0)), 2) }}</div>
+                <div class="text-xs text-gray-500 mt-1">Accrual basis (matches Income Statement)</div>
+                @if(isset($computedReport['cash_collected']))
+                <div class="text-xs text-blue-600 mt-1">Cash collected: ${{ number_format($computedReport['cash_collected'], 2) }}</div>
+                @endif
             </div>
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="text-sm font-medium text-gray-500 uppercase">Total Expenses</div>
@@ -57,8 +61,9 @@
                 <div class="text-3xl font-bold text-blue-600">${{ number_format(($computedReport['net_profit'] ?? ($accountingReport->net_profit ?? 0)), 2) }}</div>
             </div>
             <div class="bg-white rounded-lg shadow p-6">
-                <div class="text-sm font-medium text-gray-500 uppercase">Outstanding Balance</div>
-                <div class="text-3xl font-bold text-yellow-600">${{ number_format(($computedReport['outstanding_balance'] ?? ($accountingReport->outstanding_balance ?? 0)), 2) }}</div>
+                <div class="text-sm font-medium text-gray-500 uppercase">Accounts Receivable</div>
+                <div class="text-3xl font-bold text-yellow-600">${{ number_format(($computedReport['accounts_receivable'] ?? $computedReport['outstanding_balance'] ?? ($accountingReport->outstanding_balance ?? 0)), 2) }}</div>
+                <div class="text-xs text-gray-500 mt-1">Unpaid patient &amp; on-account journal balances</div>
             </div>
         </div>
 
@@ -210,7 +215,7 @@
                     <tfoot class="bg-green-50 border-t-2 border-gray-400">
                         <tr>
                             <td colspan="6" class="px-4 py-3 text-sm font-bold text-right border-r border-gray-300">Total Revenue:</td>
-                            <td class="px-4 py-3 text-sm font-bold text-right text-green-600 border-r border-gray-300">${{ number_format(collect($revenueDetails)->sum('amount'), 2) }}</td>
+                            <td class="px-4 py-3 text-sm font-bold text-right text-green-600 border-r border-gray-300">${{ number_format($computedReport['total_revenue'] ?? ($accountingReport->total_revenue ?? collect($revenueDetails)->sum('amount')), 2) }}</td>
                             <td colspan="3" class="px-4 py-3"></td>
                         </tr>
                     </tfoot>
@@ -227,9 +232,9 @@
         <div class="bg-white rounded-lg shadow p-6 mb-6">
             <div class="flex items-center justify-between mb-4">
                 <div>
-                    <h2 class="text-xl font-bold text-blue-700">📋 All Invoices (Unpaid & Partially Paid Only)</h2>
+                    <h2 class="text-xl font-bold text-blue-700">📋 Accounts Receivable (Unpaid &amp; Partially Paid)</h2>
                     <p class="text-sm text-gray-600 mt-1">
-                        Showing invoices from report period: 
+                        Same balances as Patient Debts — includes appointments, services, and journal entries on account.
                         <span class="font-semibold">{{ count($invoiceDetails) }}</span> outstanding
                         | Unpaid: <span class="font-semibold text-red-600">{{ collect($invoiceDetails)->where('status', 'Unpaid')->count() }}</span>
                         | Partially Paid: <span class="font-semibold text-yellow-600">{{ collect($invoiceDetails)->where('status', 'Partially Paid')->count() }}</span>
@@ -244,10 +249,10 @@
                 <table class="min-w-full divide-y divide-gray-200 border border-gray-300">
                     <thead class="bg-blue-50">
                         <tr>
-                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Invoice #</th>
+                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Reference #</th>
                             <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Type</th>
                             <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Date</th>
-                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Customer/Supplier</th>
+                            <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Patient / Customer</th>
                             <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Total Amount</th>
                             <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Amount Paid</th>
                             <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase border-r border-gray-300">Balance</th>
@@ -349,7 +354,7 @@
             </div>
             @else
             <div class="text-center py-8 text-gray-500">
-                <p>No unpaid or partially paid invoices found for this period.</p>
+                <p>No outstanding accounts receivable found.</p>
             </div>
             @endif
         </div>

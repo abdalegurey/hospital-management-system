@@ -157,7 +157,7 @@
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <form method="GET" action="{{ route('pharmacist.invoices') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
+            <form method="GET" action="{{ route('pharmacist.invoices') }}" class="grid grid-cols-1 md:grid-cols-7 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>
                     <input type="text" name="search" value="{{ request('search') }}" placeholder="Invoice #, Customer..."
@@ -182,6 +182,16 @@
                         <option value="partially_paid" {{ request('payment_status') == 'partially_paid' ? 'selected' : '' }}>Partially Paid</option>
                         <option value="unpaid" {{ request('payment_status') == 'unpaid' ? 'selected' : '' }}>Unpaid</option>
                     </select>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Category</label>
+                    @include('pharmacist.partials.category-search-combobox', [
+                        'categories' => $categories,
+                        'selectedValue' => request('category'),
+                        'placeholder' => 'Search category...',
+                        'allLabel' => 'All Categories',
+                    ])
                 </div>
 
                 <div>
@@ -373,12 +383,6 @@
                                             <i class="fas fa-history"></i>
                                         </button>
                                     @endif
-                                    @can('manage_pharmacy')
-                                        <button onclick="confirmDelete({{ $invoice->id }})"
-                                                class="text-red-600 hover:text-red-900" title="Delete Invoice">
-                                            <i class="fas fa-trash"></i>
-                                        </button>
-                                    @endcan
                                 </div>
                             </td>
                         </tr>
@@ -513,8 +517,8 @@
                         class="flex-1 px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
                     Cancel
                 </button>
-                <button type="submit"
-                        class="flex-1 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition">
+                <button type="submit" id="invoice-payment-submit-btn"
+                        class="flex-1 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition disabled:opacity-50 disabled:cursor-not-allowed">
                     <i class="fas fa-check mr-2"></i>Confirm Payment
                 </button>
             </div>
@@ -710,6 +714,78 @@ function openPaymentModal(invoiceId, invoiceNumber, totalAmount, amountPaid = 0,
     
     document.getElementById('paymentForm').action = `/pharmacy/invoices/${invoiceId}/payment`;
     document.getElementById('paymentModal').classList.remove('hidden');
+    updateInvoicePaymentSubmitState();
+}
+
+function getInvoicePaymentValidation() {
+    const invoiceData = window.currentInvoiceData;
+    if (!invoiceData) {
+        return { valid: false, message: 'Invoice data not loaded.' };
+    }
+
+    const discountRaw = document.getElementById('discount').value;
+    const paidTrim = document.getElementById('amount_paid').value.trim();
+    let paidParsed = paidTrim === '' ? null : parseFloat(paidTrim);
+    if (paidParsed !== null && !Number.isFinite(paidParsed)) {
+        return { valid: false, message: 'Enter a valid payment amount.' };
+    }
+
+    const terms = computePharmacyPaymentTerms(
+        invoiceData,
+        discountRaw,
+        paidParsed === null ? 0 : paidParsed
+    );
+
+    if (terms.discountExceedsBalance) {
+        return {
+            valid: false,
+            message: 'Discount cannot exceed outstanding balance ($' + invoiceData.balance.toFixed(2) + ').',
+        };
+    }
+    if (terms.totalDiscountsExceedGrand) {
+        return {
+            valid: false,
+            message: 'Total discounts cannot exceed invoice total. Max additional discount: $' + terms.maxAllowedGrandDiscount.toFixed(2) + '.',
+        };
+    }
+
+    const maxAllowed = terms.maxAllowedThisPayment;
+
+    if (maxAllowed <= 0 || invoiceData.balance <= 0) {
+        if (paidParsed !== null && Number.isFinite(paidParsed) && paidParsed !== 0) {
+            return {
+                valid: false,
+                message: 'Invoice is already fully paid or no payment is due. Amount must be $0.00.',
+            };
+        }
+        return { valid: true, message: '' };
+    }
+
+    if (paidParsed === null || paidTrim === '') {
+        return { valid: false, message: 'Enter the payment amount.' };
+    }
+    if (paidParsed <= 0) {
+        return { valid: false, message: 'Amount paid must be greater than 0.' };
+    }
+    if (paidParsed > maxAllowed + 1e-9) {
+        return {
+            valid: false,
+            message: 'Amount paid cannot exceed the balance after discount ($' + maxAllowed.toFixed(2) + ').',
+        };
+    }
+
+    return { valid: true, message: '' };
+}
+
+function updateInvoicePaymentSubmitState() {
+    const btn = document.getElementById('invoice-payment-submit-btn');
+    if (!btn) {
+        return;
+    }
+
+    const validation = getInvoicePaymentValidation();
+    btn.disabled = !validation.valid;
+    btn.title = validation.valid ? '' : (validation.message || 'Fix errors before confirming payment');
 }
 
 function calculateBalance() {
@@ -790,40 +866,14 @@ function calculateBalance() {
         if (!Number.isFinite(pv) || pv > cap + 1e-9) {
             apEl.value = cap.toFixed(2);
             calculateBalance();
+            return;
         }
     }
+
+    updateInvoicePaymentSubmitState();
 }
 
 function validateAmountOnBlur() {
-    const invoiceData = window.currentInvoiceData;
-    if (!invoiceData) return;
-
-    const amountPaidEl = document.getElementById('amount_paid');
-    const discountRaw = document.getElementById('discount').value;
-    const inputValue = parseFloat(amountPaidEl.value);
-    const errorDiv = document.getElementById('amount_error');
-    const terms = computePharmacyPaymentTerms(
-        invoiceData,
-        discountRaw,
-        Number.isFinite(inputValue) ? inputValue : 0
-    );
-    const maxAllowed = terms.maxAllowedThisPayment;
-
-    if (invoiceData.balance <= 0 || maxAllowed <= 0) {
-        amountPaidEl.value = '0.00';
-        errorDiv.classList.add('hidden');
-        calculateBalance();
-        return;
-    }
-
-    if (Number.isFinite(inputValue) && inputValue > maxAllowed + 1e-9) {
-        amountPaidEl.value = maxAllowed.toFixed(2);
-        errorDiv.textContent = 'Amount paid cannot exceed the balance after discount ($' + maxAllowed.toFixed(2) + ').';
-        errorDiv.classList.remove('hidden');
-        calculateBalance();
-        return;
-    }
-
     calculateBalance();
 }
 
@@ -872,6 +922,12 @@ function updatePaymentStatus() {
 }
 
 function validatePaymentForm(event) {
+    const submitBtn = document.getElementById('invoice-payment-submit-btn');
+    if (submitBtn && submitBtn.disabled) {
+        event.preventDefault();
+        return false;
+    }
+
     const invoiceData = window.currentInvoiceData;
     if (!invoiceData) {
         event.preventDefault();
@@ -933,6 +989,11 @@ function closePaymentModal() {
     document.getElementById('amount_error').classList.add('hidden');
     const discountErr = document.getElementById('discount_error');
     if (discountErr) discountErr.classList.add('hidden');
+    const submitBtn = document.getElementById('invoice-payment-submit-btn');
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.title = '';
+    }
     window.currentInvoiceData = null;
 }
 
@@ -1101,6 +1162,14 @@ document.getElementById('editPaymentModal').addEventListener('click', function(e
     if (e.target === this) {
         closeEditPaymentModal();
     }
+});
+
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.category-search-combobox').forEach(function (combobox) {
+        if (window.CategorySearchCombobox) {
+            CategorySearchCombobox.init(combobox);
+        }
+    });
 });
 </script>
 @endsection

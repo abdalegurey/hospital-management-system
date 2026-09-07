@@ -79,21 +79,46 @@
                     <label class="block text-sm font-medium text-gray-700 mb-2">
                         Medicine <span class="text-red-500">*</span>
                     </label>
-                    <select name="medicine_id" id="medicine_id" required
-                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('medicine_id') border-red-500 @enderror">
-                        <option value="">Select Medicine</option>
+                    <input type="text"
+                           name="medicine_name"
+                           id="medicine_name"
+                           list="medicine_list"
+                           required
+                           value="{{ old('medicine_name', $purchase->medicine->name ?? '') }}"
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('medicine_name') border-red-500 @enderror"
+                           placeholder="Write medicine name...">
+                    <datalist id="medicine_list">
                         @foreach($medicines as $medicine)
-                            <option value="{{ $medicine->id }}" 
-                                    {{ old('medicine_id', $purchase->medicine_id) == $medicine->id ? 'selected' : '' }}>
-                                {{ $medicine->name }} 
+                            <option value="{{ $medicine->name }}">
+                                {{ $medicine->name }}
                                 @if($medicine->typeOfMedicine)
                                     ({{ $medicine->typeOfMedicine->type_name }})
                                 @endif
                                 - Stock: {{ $medicine->stock_quantity }}
                             </option>
                         @endforeach
+                    </datalist>
+                    @error('medicine_name')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- Type of Medicine -->
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        Type of Medicine
+                    </label>
+                    <select name="type_of_medicine_id" id="type_of_medicine_id"
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('type_of_medicine_id') border-red-500 @enderror">
+                        <option value="">Select type (optional)</option>
+                        @foreach($typeOfMedicines as $type)
+                            <option value="{{ $type->id }}"
+                                    @selected((string) old('type_of_medicine_id', $purchase->medicine->type_of_medicine_id ?? '') === (string) $type->id)>
+                                {{ $type->type_name }}
+                            </option>
+                        @endforeach
                     </select>
-                    @error('medicine_id')
+                    @error('type_of_medicine_id')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
                 </div>
@@ -118,14 +143,37 @@
                     <select name="category" id="category" required
                             class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('category') border-red-500 @enderror">
                         <option value="">Select Category</option>
-                        <option value="Pharmacy" {{ old('category', $purchase->category) == 'Pharmacy' ? 'selected' : '' }}>💊 Pharmacy</option>
-                        <option value="Supermarket" {{ old('category', $purchase->category) == 'Supermarket' ? 'selected' : '' }}>🛒 Supermarket</option>
+                        @foreach($categories as $category)
+                            <option value="{{ $category->name }}" {{ old('category', $purchase->category) == $category->name ? 'selected' : '' }}>
+                                {{ $category->name }}
+                            </option>
+                        @endforeach
+                        @if(old('category', $purchase->category) && !$categories->contains('name', old('category', $purchase->category)))
+                            <option value="{{ old('category', $purchase->category) }}" selected>
+                                {{ old('category', $purchase->category) }}
+                            </option>
+                        @endif
                     </select>
                     @error('category')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
-                    <p class="text-xs text-gray-500 mt-1">Select whether this is a Pharmacy or Supermarket item</p>
+                    <p class="text-xs text-gray-500 mt-1">Select category from medicine categories list.</p>
                 </div>
+
+                @if(($purchase->stock_type ?? 'purchased') === 'purchased')
+                <div id="purchase_payment_section" class="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    @include('pharmacist.partials.purchase-payment-fields', [
+                        'financialAccounts' => $financialAccounts ?? collect(),
+                        'defaultPaymentType' => $purchase->payment_type ?? 'on_account',
+                        'selectedFinancialAccountId' => $purchase->financial_account_id ?? $purchase->resolvedFinancialAccount()?->id,
+                        'wrapId' => 'purchase-payment-type-wrap',
+                        'cashWrapId' => 'purchase-cash-account-wrap',
+                        'cashSelectId' => 'purchase-financial-account',
+                        'toggleFunction' => 'togglePurchasePaymentFields',
+                        'wrapperClass' => 'md:col-span-2',
+                    ])
+                </div>
+                @endif
 
                 <!-- Purchase Date -->
                 <div>
@@ -162,6 +210,19 @@
                     @error('purchase_price')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
+                </div>
+
+                <!-- Selling Price (retail → medicine.unit_price) -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        Selling price (per unit) <span class="text-red-500">*</span>
+                    </label>
+                    <input type="number" name="selling_price" id="selling_price" value="{{ old('selling_price', $purchase->medicine->unit_price ?? 0) }}" required min="0" step="0.01"
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('selling_price') border-red-500 @enderror">
+                    @error('selling_price')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
+                    <p class="text-xs text-gray-500 mt-1">Used at checkout for this medicine; saved to inventory.</p>
                 </div>
 
                 <!-- Total Cost (Auto-calculated) -->
@@ -204,11 +265,19 @@
                             <span class="font-medium">Quantity:</span> {{ $purchase->quantity }} units
                         </div>
                         <div>
-                            <span class="font-medium">Unit Price:</span> ₹{{ number_format($purchase->purchase_price, 2) }}
+                            <span class="font-medium">Purchase price:</span> ₹{{ number_format($purchase->purchase_price, 2) }}
+                        </div>
+                        <div>
+                            <span class="font-medium">Selling price:</span> ₹{{ number_format($purchase->medicine->unit_price ?? 0, 2) }}
                         </div>
                         <div>
                             <span class="font-medium">Total Cost:</span> ₹{{ number_format($purchase->total_cost, 2) }}
                         </div>
+                        @if(($purchase->stock_type ?? 'purchased') === 'purchased')
+                        <div class="md:col-span-2">
+                            @include('pharmacist.partials.purchase-payment-display', ['purchase' => $purchase, 'label' => 'Payment'])
+                        </div>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -240,7 +309,26 @@
 
     document.getElementById('quantity').addEventListener('input', calculateTotal);
     document.getElementById('purchase_price').addEventListener('input', calculateTotal);
-    
+
+    function togglePurchasePaymentFields() {
+        const paymentType = document.querySelector('input[name="payment_type"]:checked')?.value || 'on_account';
+        const cashWrap = document.getElementById('purchase-cash-account-wrap');
+        const cashSelect = document.getElementById('purchase-financial-account');
+        if (!cashWrap || !cashSelect) {
+            return;
+        }
+        const isCash = paymentType === 'cash';
+        cashWrap.classList.toggle('hidden', !isCash);
+        cashSelect.required = isCash;
+        if (!isCash) {
+            cashSelect.value = '';
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        togglePurchasePaymentFields();
+    });
+
     // Calculate on page load if values exist
     calculateTotal();
 </script>

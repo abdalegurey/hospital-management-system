@@ -1,82 +1,152 @@
 @extends('layouts.app')
 
 @section('content')
+@php
+    $attendanceTotal = (int) (($stats['today_present'] ?? 0) + ($stats['today_absent'] ?? 0));
+    $attendanceRate = $attendanceTotal > 0
+        ? round((($stats['today_present'] ?? 0) / $attendanceTotal) * 100)
+        : 0;
+@endphp
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-        <div class="mb-6 flex items-center justify-between">
-            <div>
-                <h1 class="text-3xl font-bold">👥 HR Management</h1>
-                <p class="text-gray-600 mt-1">Manage staff, departments, and role assignments</p>
-            </div>
-            <div class="flex gap-3">
-                <a href="{{ route('hr.pending-users') }}" class="px-4 py-2 bg-orange-600 text-white rounded hover:bg-orange-700">
-                    <i class="fas fa-user-clock mr-2"></i>Pending Approvals ({{ $stats['pending_approvals'] }})
-                </a>
+        <div class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-600 p-6 md:p-8 text-white shadow-xl mb-6">
+            <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.25),transparent_45%)]"></div>
+            <div class="relative flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+                <div>
+                    <p class="text-xs uppercase tracking-[0.2em] text-blue-100 font-semibold">Human Resources Center</p>
+                    <h1 class="text-3xl md:text-4xl font-bold mt-2">HR Manager Dashboard</h1>
+                    <p class="text-blue-100 mt-2 max-w-2xl">Monitor staffing health, approvals, attendance, and payroll operations in one clean workspace.</p>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <span class="inline-flex items-center px-3 py-1 rounded-full bg-white/15 text-sm font-semibold">
+                            <i class="fas fa-users mr-2"></i>{{ number_format($stats['total_staff'] ?? 0) }} Staff
+                        </span>
+                        <span class="inline-flex items-center px-3 py-1 rounded-full bg-white/15 text-sm font-semibold">
+                            <i class="fas fa-check-circle mr-2"></i>{{ $attendanceRate }}% Attendance Today
+                        </span>
+                    </div>
+                </div>
+                <div class="flex gap-3">
+                    <a href="{{ route('hr.pending-users') }}" class="inline-flex items-center px-4 py-2.5 bg-amber-500 text-amber-950 font-semibold rounded-lg hover:bg-amber-400 transition">
+                        <i class="fas fa-user-clock mr-2"></i>Pending Approvals ({{ $stats['pending_approvals'] }})
+                    </a>
+                </div>
             </div>
         </div>
 
         <!-- Statistics Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-6 gap-4 mb-6">
-            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
-                <div class="text-sm font-medium text-gray-500 uppercase">Total Staff</div>
-                <div class="text-3xl font-bold text-blue-600">{{ $stats['total_staff'] }}</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
+            <div class="bg-white rounded-xl border border-blue-100 shadow-sm p-5 hover:shadow-md transition">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Staff</p>
+                        <p class="text-3xl font-extrabold text-blue-600 mt-2">{{ number_format($stats['total_staff'] ?? 0) }}</p>
+                        <p class="text-xs text-gray-500 mt-1">All registered HR profiles</p>
+                    </div>
+                    <div class="h-11 w-11 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+                        <i class="fas fa-users"></i>
+                    </div>
+                </div>
             </div>
-            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
-                <div class="text-sm font-medium text-gray-500 uppercase">Active Staff</div>
-                <div class="text-3xl font-bold text-green-600">{{ $stats['active_staff'] }}</div>
+            <div class="bg-white rounded-xl border border-emerald-100 shadow-sm p-5 hover:shadow-md transition">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Active Staff</p>
+                        <p class="text-3xl font-extrabold text-emerald-600 mt-2">{{ number_format($stats['active_staff'] ?? 0) }}</p>
+                        <p class="text-xs text-gray-500 mt-1">Currently working employees</p>
+                    </div>
+                    <div class="h-11 w-11 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                        <i class="fas fa-user-check"></i>
+                    </div>
+                </div>
             </div>
-            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
-                <div class="text-sm font-medium text-gray-500 uppercase">Pending Approvals</div>
-                <div class="text-3xl font-bold text-orange-600">{{ $stats['pending_approvals'] }}</div>
+            <div class="bg-white rounded-xl border border-amber-100 shadow-sm p-5 hover:shadow-md transition">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Pending Approvals</p>
+                        <p class="text-3xl font-extrabold text-amber-600 mt-2">{{ number_format($stats['pending_approvals'] ?? 0) }}</p>
+                        <p class="text-xs text-gray-500 mt-1">Need HR/Admin action</p>
+                    </div>
+                    <div class="h-11 w-11 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                        <i class="fas fa-hourglass-half"></i>
+                    </div>
+                </div>
             </div>
-            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
-                <div class="text-sm font-medium text-gray-500 uppercase">Departments</div>
-                <div class="text-3xl font-bold text-purple-600">{{ $stats['total_departments'] }}</div>
+            <div class="bg-white rounded-xl border border-violet-100 shadow-sm p-5 hover:shadow-md transition">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Departments</p>
+                        <p class="text-3xl font-extrabold text-violet-600 mt-2">{{ number_format($stats['total_departments'] ?? 0) }}</p>
+                        <p class="text-xs text-gray-500 mt-1">Clinical and non-clinical units</p>
+                    </div>
+                    <div class="h-11 w-11 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center">
+                        <i class="fas fa-building"></i>
+                    </div>
+                </div>
             </div>
-            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
-                <div class="text-sm font-medium text-gray-500 uppercase">Today Present</div>
-                <div class="text-3xl font-bold text-green-600">{{ $stats['today_present'] ?? 0 }}</div>
+            <div class="bg-white rounded-xl border border-cyan-100 shadow-sm p-5 hover:shadow-md transition">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Today Present</p>
+                        <p class="text-3xl font-extrabold text-cyan-600 mt-2">{{ number_format($stats['today_present'] ?? 0) }}</p>
+                        <p class="text-xs text-gray-500 mt-1">Absent: {{ number_format($stats['today_absent'] ?? 0) }}</p>
+                    </div>
+                    <div class="h-11 w-11 rounded-lg bg-cyan-100 text-cyan-700 flex items-center justify-center">
+                        <i class="fas fa-calendar-check"></i>
+                    </div>
+                </div>
             </div>
-            <div class="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
-                <div class="text-sm font-medium text-gray-500 uppercase">Pending Leaves</div>
-                <div class="text-3xl font-bold text-yellow-600">{{ $stats['total_pending_leaves'] ?? 0 }}</div>
+            <div class="bg-white rounded-xl border border-rose-100 shadow-sm p-5 hover:shadow-md transition">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Pending Leaves</p>
+                        <p class="text-3xl font-extrabold text-rose-600 mt-2">{{ number_format($stats['total_pending_leaves'] ?? 0) }}</p>
+                        <p class="text-xs text-gray-500 mt-1">Payroll Pending: {{ number_format($stats['active_payrolls'] ?? 0) }}</p>
+                    </div>
+                    <div class="h-11 w-11 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center">
+                        <i class="fas fa-plane-departure"></i>
+                    </div>
+                </div>
             </div>
         </div>
 
         <!-- Quick Access Cards -->
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            <a href="{{ route('hr.attendance') }}" class="bg-gradient-to-r from-blue-500 to-blue-600 rounded-lg shadow p-6 text-white hover:shadow-lg transition transform hover:scale-105">
+            <a href="{{ route('hr.attendance') }}" class="bg-gradient-to-r from-blue-500 to-blue-600 rounded-xl shadow-md p-6 text-white hover:shadow-lg transition">
                 <div class="flex items-center justify-between">
                     <div>
                         <div class="text-sm font-medium opacity-90 uppercase">Attendance</div>
-                        <div class="text-2xl font-bold mt-2">Manage</div>
+                        <div class="text-2xl font-bold mt-2">{{ $attendanceRate }}%</div>
+                        <div class="text-xs opacity-85 mt-1">Attendance rate today</div>
                     </div>
                     <i class="fas fa-calendar-check text-4xl opacity-75"></i>
                 </div>
             </a>
-            <a href="{{ route('hr.leaves') }}" class="bg-gradient-to-r from-green-500 to-green-600 rounded-lg shadow p-6 text-white hover:shadow-lg transition transform hover:scale-105">
+            <a href="{{ route('hr.leaves') }}" class="bg-gradient-to-r from-green-500 to-green-600 rounded-xl shadow-md p-6 text-white hover:shadow-lg transition">
                 <div class="flex items-center justify-between">
                     <div>
                         <div class="text-sm font-medium opacity-90 uppercase">Leave Management</div>
-                        <div class="text-2xl font-bold mt-2">Manage</div>
+                        <div class="text-2xl font-bold mt-2">{{ number_format($stats['pending_leaves'] ?? 0) }}</div>
+                        <div class="text-xs opacity-85 mt-1">Pending requests</div>
                     </div>
                     <i class="fas fa-calendar-times text-4xl opacity-75"></i>
                 </div>
             </a>
-            <a href="{{ route('hr.payroll') }}" class="bg-gradient-to-r from-purple-500 to-purple-600 rounded-lg shadow p-6 text-white hover:shadow-lg transition transform hover:scale-105">
+            <a href="{{ route('hr.payroll') }}" class="bg-gradient-to-r from-purple-500 to-purple-600 rounded-xl shadow-md p-6 text-white hover:shadow-lg transition">
                 <div class="flex items-center justify-between">
                     <div>
                         <div class="text-sm font-medium opacity-90 uppercase">Payroll</div>
-                        <div class="text-2xl font-bold mt-2">Manage</div>
+                        <div class="text-2xl font-bold mt-2">₹{{ number_format($stats['this_month_payroll'] ?? 0, 0) }}</div>
+                        <div class="text-xs opacity-85 mt-1">Paid this month</div>
                     </div>
                     <i class="fas fa-money-check-alt text-4xl opacity-75"></i>
                 </div>
             </a>
-            <a href="{{ route('hr.performance') }}" class="bg-gradient-to-r from-orange-500 to-orange-600 rounded-lg shadow p-6 text-white hover:shadow-lg transition transform hover:scale-105">
+            <a href="{{ route('hr.performance') }}" class="bg-gradient-to-r from-orange-500 to-orange-600 rounded-xl shadow-md p-6 text-white hover:shadow-lg transition">
                 <div class="flex items-center justify-between">
                     <div>
                         <div class="text-sm font-medium opacity-90 uppercase">Performance</div>
                         <div class="text-2xl font-bold mt-2">Reviews</div>
+                        <div class="text-xs opacity-85 mt-1">Track employee growth</div>
                     </div>
                     <i class="fas fa-chart-line text-4xl opacity-75"></i>
                 </div>
@@ -84,7 +154,11 @@
         </div>
 
         <!-- Filters -->
-        <div class="bg-white rounded-lg shadow p-6 mb-6">
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-6 mb-6">
+            <div class="flex items-center justify-between flex-wrap gap-3 mb-4">
+                <h2 class="text-lg font-bold text-gray-800">Staff Filters</h2>
+                <p class="text-xs text-gray-500">Filter by role, department, and status</p>
+            </div>
             <form method="GET" action="{{ route('hr.index') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>
@@ -95,6 +169,7 @@
                     <select name="role" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Roles</option>
                         <option value="Doctor" @selected(($filters['role'] ?? '') === 'Doctor')>Doctor</option>
+                        <option value="Radiologist" @selected(($filters['role'] ?? '') === 'Radiologist')>Radiologist</option>
                         <option value="Receptionist" @selected(($filters['role'] ?? '') === 'Receptionist')>Receptionist</option>
                         <option value="Finance_Officer" @selected(($filters['role'] ?? '') === 'Finance_Officer')>Finance Officer</option>
                         <option value="Pharmacist" @selected(($filters['role'] ?? '') === 'Pharmacist')>Pharmacist</option>
@@ -132,8 +207,9 @@
                         <option value="on_leave" @selected(($filters['status'] ?? '') === 'on_leave')>On Leave</option>
                     </select>
                 </div>
-                <div class="flex items-end">
-                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Filter</button>
+                <div class="flex items-end gap-2">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">Filter</button>
+                    <a href="{{ route('hr.index') }}" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200">Reset</a>
                 </div>
             </form>
         </div>
@@ -254,7 +330,11 @@
         @endif
 
         <!-- Staff Table -->
-        <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+                <h2 class="text-lg font-bold text-gray-800">Staff Directory</h2>
+                <span class="text-sm text-gray-500">{{ $staff->total() }} records</span>
+            </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">
                     <thead class="bg-gray-50">
@@ -286,28 +366,39 @@
                                 @php
                                     $statusMap = [
                                         'active' => 'bg-green-100 text-green-800',
+                                        'approved' => 'bg-emerald-100 text-emerald-800',
+                                        'pending' => 'bg-amber-100 text-amber-800',
                                         'inactive' => 'bg-gray-100 text-gray-800',
                                         'terminated' => 'bg-red-100 text-red-800',
                                         'on_leave' => 'bg-yellow-100 text-yellow-800'
                                     ];
+                                    $memberEmail = $member->email ?? ($member->user->email ?? '');
+                                    $memberPhone = $member->phone ?? ($member->user->phone ?? '');
                                 @endphp
                                 <span class="px-2 py-1 rounded text-xs font-bold {{ $statusMap[$member->status] ?? 'bg-gray-100' }}">
                                     {{ ucfirst($member->status) }}
                                 </span>
                             </td>
                             <td class="px-6 py-4 text-center">
-                                <button onclick="openEditModal(
-                                    '{{ $member->id }}',
-                                    '{{ addslashes($member->full_name) }}',
-                                    '{{ $member->role }}',
-                                    '{{ $member->department_id ?? '' }}',
-                                    '{{ $member->salary }}',
-                                    '{{ $member->status }}',
-                                    '{{ $member->employee_id ?? '' }}',
-                                    '{{ addslashes($member->phone ?? '') }}',
-                                    '{{ addslashes($member->email ?? '') }}',
-                                    '{{ $member->employment_type ?? 'Salary' }}'
-                                )" class="text-blue-600 hover:text-blue-800" title="Edit">
+                                @php
+                                    $editPayload = [
+                                        'id' => $member->id,
+                                        'full_name' => $member->full_name,
+                                        'role' => $member->role,
+                                        'department_id' => (string) ($member->department_id ?? ''),
+                                        'salary' => (string) $member->salary,
+                                        'status' => $member->status,
+                                        'employee_id' => $member->employee_id ?? '',
+                                        'phone' => $memberPhone,
+                                        'email' => $memberEmail,
+                                        'employment_type' => $member->employment_type ?? 'Salary',
+                                    ];
+                                @endphp
+                                <button
+                                    type="button"
+                                    class="text-blue-600 hover:text-blue-800 edit-staff-btn"
+                                    data-staff='@json($editPayload)'
+                                    title="Edit">
                                     <i class="fas fa-edit"></i>
                                 </button>
                             </td>
@@ -375,6 +466,7 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">Role *</label>
                     <select name="role" id="edit_role" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="Doctor">Doctor</option>
+                        <option value="Radiologist">Radiologist</option>
                         <option value="Receptionist">Receptionist</option>
                         <option value="Finance_Officer">Finance Officer</option>
                         <option value="Pharmacist">Pharmacist</option>
@@ -422,6 +514,8 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Status *</label>
                     <select name="status" id="edit_status" required class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                        <option value="pending">Pending</option>
+                        <option value="approved">Approved</option>
                         <option value="active">Active</option>
                         <option value="inactive">Inactive</option>
                         <option value="terminated">Terminated</option>
@@ -491,6 +585,35 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+
+    // Bind edit buttons via data attributes (more reliable than inline onclick)
+    document.querySelectorAll('.edit-staff-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const raw = this.getAttribute('data-staff');
+            if (!raw) return;
+
+            let staff;
+            try {
+                staff = JSON.parse(raw);
+            } catch (e) {
+                console.error('Failed to parse staff payload:', e);
+                return;
+            }
+
+            openEditModal(
+                staff.id,
+                staff.full_name,
+                staff.role,
+                staff.department_id,
+                staff.salary,
+                staff.status,
+                staff.employee_id,
+                staff.phone,
+                staff.email,
+                staff.employment_type
+            );
+        });
+    });
 });
 </script>
 @endsection

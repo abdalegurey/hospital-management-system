@@ -75,8 +75,8 @@
                     <button type="submit" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
                         <i class="fas fa-save mr-2"></i>Update Ward
                     </button>
-                    @if(auth()->user()->role === 'Admin')
-                        <form action="{{ route('wards.destroy', $ward) }}" method="POST" onsubmit="return confirm('⚠️ Are you sure you want to delete this ward? This will also affect all related admissions. This action cannot be undone.');" class="inline">
+                    @if(in_array(auth()->user()->role, ['Admin', 'HR_Manager', 'Accountant']))
+                        <form action="{{ route('wards.destroy', $ward) }}" method="POST" onsubmit="return confirm('⚠️ Are you sure you want to delete this ward? This action cannot be undone.');" class="inline">
                             @csrf
                             @method('DELETE')
                             <button type="submit" class="bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700">

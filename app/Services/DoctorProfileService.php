@@ -19,29 +19,41 @@ class DoctorProfileService
     {
         $doctor = $user->doctor;
         if ($doctor) {
-            // Ensure department_id is always set (some DBs enforce NOT NULL)
-            if (empty($doctor->department_id)) {
-                $doctor->department_id = $overrides['department_id'] ?? $this->resolveDepartmentId();
-                $doctor->save();
+            $updates = [];
+
+            if (! empty($overrides['department_id'])) {
+                $updates['department_id'] = (int) $overrides['department_id'];
+            } elseif (empty($doctor->department_id)) {
+                $updates['department_id'] = $this->resolveTransplantDepartmentId();
             }
 
-            // Keep consultation fee in sync if the user column is used (transplant doctors).
-            if (array_key_exists('consultation_fee', $user->getAttributes())) {
+            if (array_key_exists('consultation_fee', $overrides)) {
+                $updates['consultation_fee'] = (float) $overrides['consultation_fee'];
+            } elseif (array_key_exists('consultation_fee', $user->getAttributes())) {
                 $userFee = (float) ($user->consultation_fee ?? 0);
                 if ((float) ($doctor->consultation_fee ?? 0) !== $userFee) {
-                    $doctor->consultation_fee = $userFee;
-                    $doctor->save();
+                    $updates['consultation_fee'] = $userFee;
                 }
             }
 
-            return $doctor;
+            foreach (['first_name', 'last_name', 'email', 'phone', 'specialization'] as $field) {
+                if (array_key_exists($field, $overrides) && filled($overrides[$field])) {
+                    $updates[$field] = $overrides[$field];
+                }
+            }
+
+            if ($updates !== []) {
+                $doctor->update($updates);
+            }
+
+            return $doctor->fresh();
         }
 
         [$firstName, $lastName] = $this->splitName($user->name);
 
         return Doctor::create(array_merge([
             'user_id' => $user->id,
-            'department_id' => $overrides['department_id'] ?? $this->resolveDepartmentId(),
+            'department_id' => $overrides['department_id'] ?? $this->resolveTransplantDepartmentId(),
             'first_name' => $firstName,
             'last_name' => $lastName,
             'email' => $user->email,
@@ -51,8 +63,44 @@ class DoctorProfileService
             'license_number' => null,
             'bio' => null,
             'is_available' => true,
-            'consultation_fee' => (float) ($user->consultation_fee ?? 0),
+            'consultation_fee' => (float) ($overrides['consultation_fee'] ?? $user->consultation_fee ?? 0),
         ], $overrides));
+    }
+
+    /**
+     * Ensure every transplant hair doctor has a doctors-table profile in the transplant department.
+     */
+    public function syncTransplantDoctorProfiles(): void
+    {
+        User::query()
+            ->where('role', 'transplant_hear_doctor')
+            ->orderBy('id')
+            ->each(function (User $user) {
+                $staff = \App\Models\HRStaff::query()->where('user_id', $user->id)->first();
+                $departmentId = $staff?->department_id ?: $this->resolveTransplantDepartmentId();
+
+                $this->ensureDoctorProfile($user, [
+                    'department_id' => (int) $departmentId,
+                    'consultation_fee' => (float) ($user->consultation_fee ?? 0),
+                ]);
+            });
+    }
+
+    public function resolveTransplantDepartmentId(): int
+    {
+        $dept = Department::query()
+            ->where(function ($query) {
+                $query->whereRaw('LOWER(name) LIKE ?', ['%transplant%'])
+                    ->orWhereRaw('LOWER(name) LIKE ?', ['%transplan%']);
+            })
+            ->orderBy('id')
+            ->first();
+
+        if ($dept) {
+            return (int) $dept->id;
+        }
+
+        return $this->resolveDepartmentId();
     }
 
     /**
@@ -64,6 +112,17 @@ class DoctorProfileService
     private function resolveDepartmentId(): int
     {
         $dept = Department::where('name', 'Transplant Hair')->first();
+        if ($dept) {
+            return (int) $dept->id;
+        }
+
+        $dept = Department::query()
+            ->where(function ($query) {
+                $query->whereRaw('LOWER(name) LIKE ?', ['%transplant%'])
+                    ->orWhereRaw('LOWER(name) LIKE ?', ['%transplan%']);
+            })
+            ->orderBy('id')
+            ->first();
         if ($dept) {
             return (int) $dept->id;
         }

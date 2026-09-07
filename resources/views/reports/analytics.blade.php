@@ -178,6 +178,10 @@
                     <p class="text-orange-100 text-sm font-medium">Lab Income</p>
                     <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['lab_revenue'] ?? 0, 2) }}</p>
                     <p class="text-xs mt-2 text-orange-200">{{ $revenueStats['lab_count'] ?? 0 }} tests paid</p>
+                    @php $labMj = ($revenueStats['manual_journal_by_service']['lab'] ?? null); @endphp
+                    @if(($labMj['discount'] ?? 0) > 0)
+                        <p class="text-xs mt-1 text-orange-100">Discount ₹{{ number_format($labMj['discount'], 2) }}</p>
+                    @endif
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
                     <i class="fas fa-flask text-3xl"></i>
@@ -194,6 +198,10 @@
                     <p class="text-pink-100 text-sm font-medium">Surgery Income</p>
                     <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['surgery_revenue'] ?? 0, 2) }}</p>
                     <p class="text-xs mt-2 text-pink-200">{{ $revenueStats['surgery_count'] ?? 0 }} surgeries paid</p>
+                    @php $surgMj = ($revenueStats['manual_journal_by_service']['surgery'] ?? null); @endphp
+                    @if(($surgMj['discount'] ?? 0) > 0)
+                        <p class="text-xs mt-1 text-pink-100">Discount ₹{{ number_format($surgMj['discount'], 2) }}</p>
+                    @endif
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
                     <i class="fas fa-procedures text-3xl"></i>
@@ -257,7 +265,7 @@
                 <div>
                     <p class="text-emerald-100 text-sm font-medium">Pharmacy Income</p>
                     <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['pharmacy_revenue'] ?? 0, 2) }}</p>
-                    <p class="text-xs mt-2 text-emerald-200">{{ $revenueStats['pharmacy_count'] ?? 0 }} invoices</p>
+                    <p class="text-xs mt-2 text-emerald-200">{{ $revenueStats['pharmacy_count'] ?? 0 }} sales ({{ $revenueStats['pharmacy_walk_in_count'] ?? 0 }} walk-in, {{ $revenueStats['pharmacy_invoice_count'] ?? 0 }} invoices)</p>
                 </div>
                 <div class="bg-white bg-opacity-20 rounded-full p-4">
                     <i class="fas fa-pills text-3xl"></i>
@@ -282,13 +290,33 @@
         </div>
         @endif
 
+        <!-- Sales Discounts -->
+        @if(($revenueStats['sales_discount_total'] ?? 0) > 0)
+        <div class="bg-gradient-to-br from-rose-500 to-rose-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-rose-100 text-sm font-medium">Sales Discounts Given</p>
+                    <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['sales_discount_total'], 2) }}</p>
+                    <p class="text-xs mt-2 text-rose-200">Contra-revenue · posted to accounting</p>
+                </div>
+                <div class="bg-white bg-opacity-20 rounded-full p-4">
+                    <i class="fas fa-tags text-3xl"></i>
+                </div>
+            </div>
+        </div>
+        @endif
+
         <!-- Total Revenue -->
         <div class="bg-gradient-to-br from-red-500 to-red-600 text-white rounded-lg shadow-lg p-6 transform hover:scale-105 transition">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-red-100 text-sm font-medium">Total Revenue</p>
                     <p class="text-3xl font-bold mt-2">₹{{ number_format($revenueStats['total_revenue'] ?? 0, 2) }}</p>
-                    @if($growthStats['revenue'] != 0)
+                    @if(($revenueStats['manual_journal_discount'] ?? 0) > 0)
+                        <p class="text-xs mt-2 text-red-100">
+                            Discounts ₹{{ number_format($revenueStats['manual_journal_discount'], 2) }} not included above
+                        </p>
+                    @elseif($growthStats['revenue'] != 0)
                         <p class="text-xs mt-2 {{ $growthStats['revenue'] > 0 ? 'text-green-200' : 'text-red-200' }}">
                             <i class="fas fa-{{ $growthStats['revenue'] > 0 ? 'arrow-up' : 'arrow-down' }}"></i>
                             {{ abs($growthStats['revenue']) }}% vs previous period
@@ -439,7 +467,10 @@
                     </div>
                     @if(($revenueStats['pharmacy_count'] ?? 0) > 0)
                     <div class="text-sm text-gray-600 mt-2">
-                        <i class="fas fa-calculator mr-1"></i>Average per invoice: ₹{{ number_format(($revenueStats['pharmacy_revenue'] ?? 0) / ($revenueStats['pharmacy_count'] ?? 1), 2) }}
+                        <i class="fas fa-calculator mr-1"></i>Average per sale: ₹{{ number_format(($revenueStats['pharmacy_revenue'] ?? 0) / max(1, $revenueStats['pharmacy_count'] ?? 1), 2) }}
+                        @if(($revenueStats['pharmacy_cash_collected'] ?? 0) > 0 && abs(($revenueStats['pharmacy_cash_collected'] ?? 0) - ($revenueStats['pharmacy_revenue'] ?? 0)) > 0.01)
+                        <span class="block text-xs text-gray-500 mt-1">Cash collected: ₹{{ number_format($revenueStats['pharmacy_cash_collected'] ?? 0, 2) }}</span>
+                        @endif
                     </div>
                     @endif
                 </div>

@@ -53,6 +53,10 @@
                 <div>
                     <div class="text-sm font-medium text-gray-500">Total Revenue</div>
                     <div class="text-2xl font-bold text-green-600">${{ number_format($report['total_revenue'] ?? 0, 2) }}</div>
+                    <div class="text-xs text-gray-500 mt-1">Accrual basis (matches Income Statement)</div>
+                    @if(isset($report['cash_collected']))
+                    <div class="text-xs text-blue-600 mt-1">Cash collected: ${{ number_format($report['cash_collected'], 2) }}</div>
+                    @endif
                 </div>
                 <div>
                     <div class="text-sm font-medium text-gray-500">Total Expenses</div>

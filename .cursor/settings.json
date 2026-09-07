@@ -1,0 +1,21 @@
+{
+  "php.validate.enable": false,
+  "php.suggest.basic": false,
+  "intelephense.diagnostics.enable": false,
+  "intelephense.files.maxSize": 8000000,
+  "intelephense.environment.includePaths": [
+    "vendor/laravel/framework/src"
+  ],
+  "intelephense.files.exclude": [
+    "**/.git/**",
+    "**/node_modules/**",
+    "**/vendor/**/tests/**",
+    "**/_ide_helper.php"
+  ],
+  "php.problems.exclude": {
+    "**": [406, 416, 417, 418, 601, 613, 6513, 7101],
+    "vendor/**": true,
+    "app/Http/Controllers/AccountingController.php": true,
+    "app/Http/Controllers/PharmacistController.php": true
+  }
+}

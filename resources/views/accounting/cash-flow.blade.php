@@ -5,6 +5,7 @@
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         @include('accounting.cash-flow-tabs')
 
+        <div class="cash-flow-report-20">
         <!-- Alert Message -->
         <div class="bg-blue-50 border-l-4 border-blue-400 p-4 mb-4">
             <div class="flex">
@@ -139,7 +140,12 @@
                     <div class="font-semibold text-gray-800 mb-2">Cash flows from investing & extraordinary activities</div>
                     <div class="ml-4 space-y-1">
                         <div class="flex justify-between text-sm text-gray-700 py-1 hover:bg-gray-50 rounded px-2">
-                            <a href="{{ route('accounting.income-statement.journals', array_merge(request()->all(), ['transaction_type' => 'income', 'source_type' => 'App\\Models\\Asset'])) }}" 
+                            <a href="{{ route('accounting.income-statement.journals', [
+                                'period' => $cashFlow['period'],
+                                'start_date' => $cashFlow['start_date'],
+                                'end_date' => $cashFlow['end_date'],
+                                'cash_flow_investing' => 'cash_in',
+                            ]) }}"
                                class="flex items-center text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
                                 Cash in
                                 <i class="fas fa-external-link-alt ml-2 text-xs"></i>
@@ -147,7 +153,12 @@
                             <span class="font-mono">{{ number_format($cashFlow['investing_activities']['cash_in'], 2) }}</span>
                         </div>
                         <div class="flex justify-between text-sm text-gray-700 py-1 hover:bg-gray-50 rounded px-2">
-                            <a href="{{ route('accounting.income-statement.journals', array_merge(request()->all(), ['transaction_type' => 'expense', 'source_type' => 'App\\Models\\Asset'])) }}" 
+                            <a href="{{ route('accounting.income-statement.journals', [
+                                'period' => $cashFlow['period'],
+                                'start_date' => $cashFlow['start_date'],
+                                'end_date' => $cashFlow['end_date'],
+                                'cash_flow_investing' => 'cash_out',
+                            ]) }}"
                                class="flex items-center text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
                                 Cash out
                                 <i class="fas fa-external-link-alt ml-2 text-xs"></i>
@@ -221,6 +232,7 @@
                 </div>
             </div>
         </div>
+        </div><!-- /.cash-flow-report-20 -->
     </div>
 </div>
 

@@ -9,9 +9,10 @@ use Illuminate\Support\Str;
 
 class PharmacyInvoice extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Traits\HasServiceAccountingLinks;
 
     protected $fillable = [
+        'journal_entry_id',
         'invoice_number',
         'sale_type',
         'prescription_id',
@@ -233,10 +234,11 @@ class PharmacyInvoice extends Model
     }
 
     // Helper methods for partial payments
-    public function addPayment($amount, $paymentMethod, $notes = null, $receivedBy = null, $discount = 0, $paymentStatus = null)
+    public function addPayment($amount, $paymentMethod, $notes = null, $receivedBy = null, $discount = 0, $paymentStatus = null, $paymentDate = null)
     {
         $receivedBy = $receivedBy ?? auth()->id();
         $discount = $discount ?? 0;
+        $paymentAt = $paymentDate ? \Carbon\Carbon::parse($paymentDate) : now();
         
         // Get total of all previous discounts from all payments
         $totalPreviousDiscounts = $this->payments()->sum('discount');
@@ -260,19 +262,19 @@ class PharmacyInvoice extends Model
             'payment_method' => $paymentMethod,
             'notes' => $notes,
             'received_by' => $receivedBy,
-            'payment_date' => now(),
+            'payment_date' => $paymentAt,
         ]);
 
         // Update invoice: add payment amount
-        $this->amount_paid = $newAmountPaid;
-        $this->balance = $newBalance;
+        $this->setAttribute('amount_paid', round($newAmountPaid, 2));
+        $this->setAttribute('balance', round($newBalance, 2));
         
         // Update payment status
         // If user explicitly set status to "paid" and balance is effectively 0, mark as paid
         // Also mark as paid if balance is 0 or very close to 0 (within 0.01 for floating point precision)
         if ($paymentStatus === 'paid' || $newBalance <= 0.01) {
             $this->payment_status = 'paid';
-            $this->balance = 0; // Ensure balance is exactly 0 when paid
+            $this->setAttribute('balance', 0.0); // Ensure balance is exactly 0 when paid
         } elseif ($newAmountPaid > 0 && $newBalance > 0.01) {
             $this->payment_status = 'partially_paid';
         } else {
@@ -309,13 +311,13 @@ class PharmacyInvoice extends Model
         $newBalance = max(0, $totalDueAfterDiscounts - $amountPaid);
         
         // Update balance
-        $this->balance = $newBalance;
+        $this->setAttribute('balance', round($newBalance, 2));
         
         // Update payment status based on balance
         if ($newBalance <= 0.01) {
             // Balance is effectively zero, mark as paid
             $this->payment_status = 'paid';
-            $this->balance = 0; // Ensure balance is exactly 0
+            $this->setAttribute('balance', 0.0); // Ensure balance is exactly 0
         } elseif ($amountPaid > 0 && $newBalance > 0.01) {
             // Some payment made but balance remains
             $this->payment_status = 'partially_paid';

@@ -35,7 +35,7 @@
         .pdf-header img {
             width: 100% !important;
             max-width: 100% !important;
-            height: 65px !important;
+            height: 72px !important;
             display: block;
             margin: 0 !important;
             padding: 0 !important;

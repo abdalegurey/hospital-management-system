@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\LoadsManualJournalInvoices;
 use App\Models\FinancialAccount;
 use App\Models\Patient;
+use App\Models\Appointment;
 use App\Models\TransplantAppointment;
 use App\Models\TransplantService;
 use App\Models\TransplantServiceRecord;
@@ -12,9 +14,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use App\Services\SalesDiscountAccountingService;
+use App\Services\DoctorProfileService;
 
 class TransplantServiceRecordController extends Controller
 {
+    use LoadsManualJournalInvoices;
+
     protected SalesDiscountAccountingService $salesDiscountService;
 
     public function __construct()
@@ -118,7 +123,7 @@ class TransplantServiceRecordController extends Controller
                 'updated_at' => now(),
             ]);
 
-        $query = TransplantServiceRecord::query()->with(['patient', 'transplantDoctor', 'services', 'financialAccount']);
+        $query = TransplantServiceRecord::query()->with(['patient', 'transplantDoctor', 'services', 'financialAccount', 'journalEntry', 'serviceAccountingLinks.journalEntry']);
 
         if ($role === 'transplant_hear_doctor') {
             $query->where('transplant_doctor_id', $user->id);
@@ -193,7 +198,9 @@ class TransplantServiceRecordController extends Controller
 
         $serviceRecords = $query->paginate(15)->appends($request->query());
 
-        return view('transplant-service-records.index', compact('serviceRecords', 'filters', 'summary'));
+        $manualJournalInvoices = $this->manualJournalInvoices($request, 'Services for Transplant Hair');
+
+        return view('transplant-service-records.index', compact('serviceRecords', 'filters', 'summary', 'manualJournalInvoices'));
     }
 
     /**
@@ -209,6 +216,7 @@ class TransplantServiceRecordController extends Controller
 
         $patients = Patient::orderBy('first_name')->orderBy('last_name')->get();
         $services = TransplantService::active()->orderBy('service_name')->get();
+        $appointments = collect();
         $transplantAppointmentsQuery = TransplantAppointment::with(['patient', 'transplantDoctor'])
             ->orderByDesc('appointment_date');
         if ($role === 'transplant_hear_doctor') {
@@ -221,15 +229,85 @@ class TransplantServiceRecordController extends Controller
 
         $prefillPatientId = $request->query('patient_id');
         $prefillAppointmentId = $request->query('transplant_appointment_id');
+        $prefillGeneralAppointmentId = $request->query('appointment_id');
+        $doctorProfileId = null;
 
-        $appointment = null;
+        if ($role === 'transplant_hear_doctor') {
+            $doctorProfileId = (int) app(DoctorProfileService::class)->ensureDoctorProfile($user)->id;
+            $appointments = Appointment::with(['patient', 'doctor'])
+                ->where('doctor_id', $doctorProfileId)
+                ->when($prefillPatientId, fn ($q) => $q->where('patient_id', (int) $prefillPatientId))
+                ->orderByDesc('appointment_date')
+                ->get();
+        }
+
         if ($prefillAppointmentId) {
             $appointment = TransplantAppointment::with('patient')->findOrFail($prefillAppointmentId);
-            if ($role === 'transplant_hear_doctor' && (int)$appointment->transplant_doctor_id !== (int)$user->id) {
+            if ($role === 'transplant_hear_doctor' && (int) $appointment->transplant_doctor_id !== (int) $user->id) {
                 abort(403, 'You can only create service records for your own appointments.');
             }
             $prefillPatientId = $appointment->patient_id;
+            if (! $transplantAppointments->contains('id', $appointment->id)) {
+                $transplantAppointments->prepend($appointment);
+            }
+        } elseif ($prefillGeneralAppointmentId && $role === 'transplant_hear_doctor') {
+            $generalAppointment = Appointment::with('patient')->find($prefillGeneralAppointmentId);
+            if ($generalAppointment) {
+                if ((int) $generalAppointment->doctor_id !== $doctorProfileId) {
+                    abort(403, 'You can only use your own appointments.');
+                }
+                $prefillPatientId = $prefillPatientId ?: $generalAppointment->patient_id;
+                if (! $appointments->contains('id', $generalAppointment->id)) {
+                    $appointments->prepend($generalAppointment);
+                }
+
+                $matchingTransplantAppointment = TransplantAppointment::query()
+                    ->where('transplant_doctor_id', $user->id)
+                    ->where('patient_id', $generalAppointment->patient_id)
+                    ->orderByDesc('appointment_date')
+                    ->first();
+
+                if ($matchingTransplantAppointment) {
+                    $prefillAppointmentId = $matchingTransplantAppointment->id;
+                    if (! $transplantAppointments->contains('id', $matchingTransplantAppointment->id)) {
+                        $transplantAppointments->prepend($matchingTransplantAppointment);
+                    }
+                }
+            }
+        } elseif ($prefillPatientId && ! $prefillAppointmentId && ! $prefillGeneralAppointmentId) {
+            $autoAppointmentQuery = TransplantAppointment::query()
+                ->where('patient_id', (int) $prefillPatientId)
+                ->orderByDesc('appointment_date');
+
+            if ($role === 'transplant_hear_doctor') {
+                $autoAppointmentQuery->where('transplant_doctor_id', $user->id);
+            }
+
+            $autoAppointment = $autoAppointmentQuery->first();
+            if ($autoAppointment) {
+                $prefillAppointmentId = $autoAppointment->id;
+                if (! $transplantAppointments->contains('id', $autoAppointment->id)) {
+                    $transplantAppointments->prepend($autoAppointment);
+                }
+            } elseif ($role === 'transplant_hear_doctor') {
+                $autoGeneralAppointment = Appointment::query()
+                    ->where('doctor_id', $doctorProfileId)
+                    ->where('patient_id', (int) $prefillPatientId)
+                    ->orderByDesc('appointment_date')
+                    ->first();
+
+                if ($autoGeneralAppointment) {
+                    $prefillGeneralAppointmentId = $autoGeneralAppointment->id;
+                    if (! $appointments->contains('id', $autoGeneralAppointment->id)) {
+                        $appointments->prepend($autoGeneralAppointment);
+                    }
+                }
+            }
         }
+
+        $appointment = $prefillAppointmentId
+            ? TransplantAppointment::with('patient')->find($prefillAppointmentId)
+            : null;
 
         $requiresAppointment = false; // Make appointment optional for all roles
         $backUrl = $role === 'transplant_hear_doctor'
@@ -245,9 +323,11 @@ class TransplantServiceRecordController extends Controller
         return view('transplant-service-records.create', compact(
             'patients',
             'services',
+            'appointments',
             'transplantAppointments',
             'prefillPatientId',
             'prefillAppointmentId',
+            'prefillGeneralAppointmentId',
             'appointment',
             'requiresAppointment',
             'backUrl',
@@ -344,6 +424,14 @@ class TransplantServiceRecordController extends Controller
 
             return $record;
         });
+
+        try {
+            app(\App\Services\SalesDiscountAccountingService::class)->recognizeModelOnCreation($record);
+        } catch (\Throwable $e) {
+            \Log::error('Transplant service record revenue recognition failed: '.$e->getMessage(), [
+                'transplant_service_record_id' => $record->id,
+            ]);
+        }
 
         return redirect()->route('transplant-service-records.show', $record)
             ->with('success', '✅ Transplant service record created successfully!');
@@ -814,18 +902,6 @@ class TransplantServiceRecordController extends Controller
             return;
         }
 
-        $receiptPosted = (float) AccountingTransaction::where('source_type', TransplantServiceRecord::class)
-            ->where('source_id', $record->id)
-            ->where('reference', 'like', 'RCPT-%')
-            ->where('status', 'posted')
-            ->sum('total_amount');
-        $refundPosted = (float) AccountingTransaction::where('source_type', TransplantServiceRecord::class)
-            ->where('source_id', $record->id)
-            ->where('reference', 'like', 'RFND-%')
-            ->where('status', 'posted')
-            ->sum('total_amount');
-        $netPostedReceipts = $receiptPosted - $refundPosted;
-
         $accountId = (int) ($record->financial_account_id ?? 0);
         if ($accountId <= 0) {
             $accountId = $fallbackAccountId;
@@ -835,57 +911,17 @@ class TransplantServiceRecordController extends Controller
         }
 
         $account = FinancialAccount::find($accountId);
-        if (!$account) {
+        if (! $account) {
             return;
         }
 
-        $delta = $desiredPaid - $netPostedReceipts;
-        if ($delta > 0.01) {
-            $this->salesDiscountService->recordPaymentReceipt(
-                cashAccount: $account,
-                sourceType: TransplantServiceRecord::class,
-                sourceId: $record->id,
-                amount: $delta,
-                transactionDate: now(),
-                description: "Transplant Service Record #{$record->id} Payment"
-            );
-        } elseif ($delta < -0.01) {
-            $this->salesDiscountService->recordPaymentRefundAdjustment(
-                cashAccount: $account,
-                sourceType: TransplantServiceRecord::class,
-                sourceId: $record->id,
-                amount: abs($delta),
-                transactionDate: now(),
-                description: "Transplant Service Record #{$record->id} Refund Adjustment"
-            );
-        }
-
-        // Normalize posted receipt/refund cash lines to currently selected account.
-        // This keeps a single cash account for this source and prevents duplicate balances.
-        $cashLineQuery = \App\Models\AccountingTransactionLine::query()
-            ->whereHas('transaction', function ($query) use ($record) {
-                $query->where('source_type', TransplantServiceRecord::class)
-                    ->where('source_id', $record->id)
-                    ->where('status', 'posted')
-                    ->where(function ($sub) {
-                        $sub->where('reference', 'like', 'RCPT-%')
-                            ->orWhere('reference', 'like', 'RFND-%');
-                    });
-            })
-            ->whereHas('account', function ($query) {
-                $query->where('account_type', 'Bank and Cash');
-            });
-
-        $oldCashAccountIds = $cashLineQuery->pluck('account_id')->unique()->filter();
-
-        $cashLineQuery->update(['account_id' => $accountId]);
-
-        $affectedAccountIds = $oldCashAccountIds->push($accountId)->unique()->values();
-        foreach ($affectedAccountIds as $affectedId) {
-            $affected = FinancialAccount::find((int) $affectedId);
-            if ($affected) {
-                $affected->recalculateBalance();
-            }
-        }
+        $this->salesDiscountService->syncPaymentReceiptToPaidAmount(
+            cashAccount: $account,
+            sourceType: TransplantServiceRecord::class,
+            sourceId: $record->id,
+            desiredPaid: $desiredPaid,
+            transactionDate: now(),
+            description: "Transplant Service Record #{$record->id} Payment"
+        );
     }
 }

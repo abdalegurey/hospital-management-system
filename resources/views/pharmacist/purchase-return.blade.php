@@ -30,6 +30,7 @@
                 <p class="text-sm text-gray-500">Unit Price</p>
                 <p class="text-lg font-semibold text-indigo-600">₹{{ number_format($purchase->purchase_price, 2) }}</p>
             </div>
+            @include('pharmacist.partials.purchase-payment-display', ['purchase' => $purchase, 'label' => 'Payment Type'])
         </div>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
             <div>
@@ -59,7 +60,11 @@
                     <ul class="list-disc list-inside space-y-1">
                         <li>Inventory stock will be <strong>reduced</strong> by the returned quantity</li>
                         <li>Purchase record will be <strong>updated</strong> to reflect the return</li>
-                        <li>Supplier payable amount will be <strong>reduced</strong> automatically</li>
+                        @if($purchase->isCashPurchase() && $purchase->paymentAccountLabel())
+                            <li>Cash/Bank account <strong>{{ $purchase->paymentAccountLabel() }}</strong> will be <strong>credited</strong> with the return amount</li>
+                        @else
+                            <li>Supplier payable amount will be <strong>reduced</strong> automatically</li>
+                        @endif
                         <li>This action cannot be undone</li>
                     </ul>
                 </div>
@@ -95,6 +100,9 @@
 
         <form action="{{ route('pharmacist.purchases.return.process', $purchase) }}" method="POST" id="returnForm">
             @csrf
+            @php
+                $canFullReturn = in_array(auth()->user()->role ?? null, ['Admin', 'Pharmacist', 'Accountant']);
+            @endphp
 
             <div class="space-y-6">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -122,13 +130,8 @@
                                        class="text-blue-600 border-gray-300"
                                        {{ old('return_type') === 'full' ? 'checked' : '' }}
                                        onchange="updateReturnType()"
-                                       {{ auth()->user()->role !== 'Admin' ? 'disabled' : '' }}>
-                                <span class="text-sm text-gray-800">
-                                    Full Return
-                                    @if(auth()->user()->role !== 'Admin')
-                                        <span class="text-xs text-red-500">(Admin only)</span>
-                                    @endif
-                                </span>
+                                       {{ !$canFullReturn ? 'disabled' : '' }}>
+                                <span class="text-sm text-gray-800">Full Return</span>
                             </label>
                         </div>
                     </div>
@@ -168,11 +171,12 @@
                 <!-- Reason for Return -->
                 <div>
                     <label for="reason" class="block text-sm font-medium text-gray-700 mb-2">
-                        Reason for Return
+                        Reason for Return <span class="text-red-500">*</span>
                     </label>
                     <select id="reason" 
                             name="reason" 
-                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                            required
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 @error('reason') border-red-500 @enderror">
                         <option value="">Select a reason...</option>
                         <option value="Defective Items" {{ old('reason') == 'Defective Items' ? 'selected' : '' }}>Defective Items</option>
                         <option value="Wrong Item Received" {{ old('reason') == 'Wrong Item Received' ? 'selected' : '' }}>Wrong Item Received</option>
@@ -183,6 +187,9 @@
                         <option value="Order Error" {{ old('reason') == 'Order Error' ? 'selected' : '' }}>Order Error</option>
                         <option value="Other" {{ old('reason') == 'Other' ? 'selected' : '' }}>Other</option>
                     </select>
+                    @error('reason')
+                        <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
+                    @enderror
                 </div>
 
                 <!-- Additional Notes (Optional) -->

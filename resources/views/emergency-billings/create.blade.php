@@ -300,6 +300,17 @@ function calculateTotals() {
     document.getElementById('discount-amount').textContent = discount.toFixed(2);
     document.getElementById('total-amount').textContent = totalAmount.toFixed(2);
     
+    const status = document.getElementById('payment_status')?.value;
+    const amountPaidInput = document.getElementById('amount_paid');
+    if (amountPaidInput && status === 'Paid') {
+        amountPaidInput.value = totalAmount.toFixed(2);
+    } else if (amountPaidInput) {
+        const currentPaid = parseFloat(amountPaidInput.value || 0);
+        if (currentPaid > totalAmount) {
+            amountPaidInput.value = totalAmount.toFixed(2);
+        }
+    }
+    
     // Show/hide continue button based on selected services
     const continueButton = document.getElementById('continue-button-container');
     if (checkedBoxes.length > 0) {
@@ -327,7 +338,12 @@ function scrollToPayment() {
 // Update remaining balance
 function updateBalance() {
     const totalAmount = parseFloat(document.getElementById('total-amount').textContent || 0);
-    const amountPaid = parseFloat(document.getElementById('amount_paid').value || 0);
+    const amountPaidInput = document.getElementById('amount_paid');
+    let amountPaid = parseFloat(amountPaidInput?.value || 0);
+    if (amountPaid > totalAmount) {
+        amountPaid = totalAmount;
+        amountPaidInput.value = totalAmount.toFixed(2);
+    }
     const remaining = Math.max(0, totalAmount - amountPaid);
     
     document.getElementById('remaining-balance').value = '$' + remaining.toFixed(2);

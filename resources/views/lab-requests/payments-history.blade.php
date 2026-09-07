@@ -174,6 +174,7 @@
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Payment Method</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Payment Date</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Financial Account</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-white uppercase">Journal Entry</th>
                             <th class="px-6 py-4 text-center text-xs font-bold text-white uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -182,12 +183,24 @@
                         <tr class="hover:bg-blue-50 transition">
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-bold">#{{ $request->id }}</td>
                             <td class="px-6 py-4 text-sm">
-                                <div class="font-semibold text-gray-900">{{ $request->patient->first_name }} {{ $request->patient->last_name }}</div>
-                                <div class="text-xs text-gray-500">ID: #{{ $request->patient->id }}</div>
-                                @if($request->patient->phone)
-                                    <div class="text-xs text-blue-600 mt-1">
-                                        <i class="fas fa-phone mr-1"></i>{{ $request->patient->phone }}
+                                @if($request->patient)
+                                    <div class="font-semibold text-gray-900">
+                                        {{ $request->patient->first_name }} {{ $request->patient->last_name }}
+                                        @if($request->patient->trashed())
+                                            <span class="text-xs font-normal text-amber-600">(removed)</span>
+                                        @endif
                                     </div>
+                                    <div class="text-xs text-gray-500">ID: #{{ $request->patient->id }}</div>
+                                    @if($request->patient->phone)
+                                        <div class="text-xs text-blue-600 mt-1">
+                                            <i class="fas fa-phone mr-1"></i>{{ $request->patient->phone }}
+                                        </div>
+                                    @endif
+                                @elseif($request->patient_id)
+                                    <div class="font-semibold text-gray-500">Patient #{{ $request->patient_id }}</div>
+                                    <div class="text-xs text-amber-600">Record unavailable</div>
+                                @else
+                                    <span class="text-gray-500">—</span>
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-sm">
@@ -289,6 +302,9 @@
                                     <span class="text-gray-400">—</span>
                                 @endif
                             </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                @include('accounting.partials.journal-ref', ['model' => $request])
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center text-sm">
                                 <div class="flex justify-center gap-2">
                                     <a href="{{ route('lab-requests.show', $request) }}" 
@@ -305,7 +321,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="14" class="px-6 py-12 text-center text-gray-500">
+                            <td colspan="15" class="px-6 py-12 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-4 block"></i>
                                 <p class="text-lg">No payment history found</p>
                             </td>

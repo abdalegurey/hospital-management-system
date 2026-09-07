@@ -14,9 +14,11 @@ use App\Models\EmergencyBilling;
 use App\Models\TransplantAppointment;
 use App\Models\TransplantServiceRecord;
 use App\Models\PharmacyInvoice;
+use App\Models\InvoicePayment;
 use App\Models\PharmacySale;
 use App\Models\Doctor;
 use App\Models\Department;
+use App\Services\ManualJournalAnalyticsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -156,13 +158,16 @@ class ReportsController extends Controller
         $additionalPatientCount = 0;
         
         if ($statusFilter === 'all' || $statusFilter === 'patient') {
-            // Consultation fees collected via appointments
+            // Actual cash collected for appointments (excludes Free / Unpaid)
             $patientRevenue = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
-                ->sum('consultation_fee');
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('payment_status', '!=', 'Free')
+                ->where('amount_paid', '>', 0)
+                ->sum('amount_paid');
 
             $patientPaymentCount = Appointment::whereBetween('appointment_date', [$dateRange['start'], $dateRange['end']])
-                ->whereNotNull('consultation_fee')
-                ->where('consultation_fee', '>', 0)
+                ->whereIn('payment_status', ['Paid', 'Partial'])
+                ->where('amount_paid', '>', 0)
                 ->count();
 
             // Additional patient payments (legacy or other fees) from payments table (if any)
@@ -249,25 +254,9 @@ class ReportsController extends Controller
         $emergencyPaymentCount = 0;
         
         if ($statusFilter === 'all' || $statusFilter === 'emergency') {
-            $emergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)
-                ->where(function($query) use ($dateRange) {
-                    $query->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
-                          ->orWhere(function($q) use ($dateRange) {
-                              $q->whereNull('payment_date')
-                                ->whereBetween('created_at', [$dateRange['start'], $dateRange['end']]);
-                          });
-                })
-                ->sum('amount_paid');
-
-            $emergencyPaymentCount = EmergencyBilling::where('amount_paid', '>', 0)
-                ->where(function($query) use ($dateRange) {
-                    $query->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])
-                          ->orWhere(function($q) use ($dateRange) {
-                              $q->whereNull('payment_date')
-                                ->whereBetween('created_at', [$dateRange['start'], $dateRange['end']]);
-                          });
-                })
-                ->count();
+            $emergencyRevenueQuery = EmergencyBilling::query()->paidInDateRange($dateRange['start'], $dateRange['end']);
+            $emergencyRevenue = EmergencyBilling::sumRecognizedRevenue($emergencyRevenueQuery);
+            $emergencyPaymentCount = (clone $emergencyRevenueQuery)->count();
         }
 
         // Transplant Appointment income (using actual amount_paid for Paid/Partial records)
@@ -302,17 +291,69 @@ class ReportsController extends Controller
                 ->count();
         }
 
-        // Pharmacy: billed totals (grand_total incl. unpaid credit) + walk-in cash sales
+        // Pharmacy: all sale lines in period (walk-in + invoice), net of returns — matches Income Statement
         $pharmacyRevenue = 0;
         $pharmacyPaymentCount = 0;
+        $pharmacyWalkInCount = 0;
+        $pharmacyInvoiceCount = 0;
         $pharmacyProfit = 0;
+        $pharmacyCashCollected = 0;
 
         if ($statusFilter === 'all' || $statusFilter === 'pharmacy') {
             $pharmacyAgg = $this->calculatePharmacyRevenueForMonth($dateRange['start'], $dateRange['end']);
             $pharmacyRevenue = $pharmacyAgg['revenue'];
             $pharmacyPaymentCount = $pharmacyAgg['count'];
+            $pharmacyWalkInCount = $pharmacyAgg['walk_in_count'];
+            $pharmacyInvoiceCount = $pharmacyAgg['invoice_count'];
             $pharmacyProfit = $pharmacyAgg['profit'];
+            $pharmacyCashCollected = $pharmacyAgg['cash_collected'];
         }
+
+        // Manual journal entry invoice payments (cash collected via JE receipts)
+        $manualJournal = app(ManualJournalAnalyticsService::class)
+            ->cashCollectedByAnalyticsKey($dateRange['start'], $dateRange['end']);
+
+        if ($statusFilter === 'all' || $statusFilter === 'lab') {
+            $labRevenue += (float) ($manualJournal['lab']['cash'] ?? 0);
+            $labPaymentCount += (int) ($manualJournal['lab']['count'] ?? 0);
+        }
+        if ($statusFilter === 'all' || $statusFilter === 'surgery') {
+            $surgeryRevenue += (float) ($manualJournal['surgery']['cash'] ?? 0);
+            $surgeryPaymentCount += (int) ($manualJournal['surgery']['count'] ?? 0);
+        }
+        if ($statusFilter === 'all' || $statusFilter === 'radiology') {
+            $radiologyRevenue += (float) ($manualJournal['radiology']['cash'] ?? 0);
+            $radiologyPaymentCount += (int) ($manualJournal['radiology']['count'] ?? 0);
+        }
+        if ($statusFilter === 'all' || $statusFilter === 'admission') {
+            $admissionRevenue += (float) ($manualJournal['admission']['cash'] ?? 0);
+            $admissionPaymentCount += (int) ($manualJournal['admission']['count'] ?? 0);
+        }
+        if ($statusFilter === 'all' || $statusFilter === 'emergency') {
+            $emergencyRevenue += (float) ($manualJournal['emergency']['cash'] ?? 0);
+            $emergencyPaymentCount += (int) ($manualJournal['emergency']['count'] ?? 0);
+        }
+        if ($statusFilter === 'all' || $statusFilter === 'patient') {
+            $totalPatientRevenue += (float) ($manualJournal['patient']['cash'] ?? 0);
+            $totalPatientCount += (int) ($manualJournal['patient']['count'] ?? 0);
+        }
+        if ($statusFilter === 'all' || $statusFilter === 'transplant_appointment') {
+            $transplantAppointmentRevenue += (float) ($manualJournal['transplant_appointment']['cash'] ?? 0);
+            $transplantAppointmentCount += (int) ($manualJournal['transplant_appointment']['count'] ?? 0);
+        }
+        if ($statusFilter === 'all' || $statusFilter === 'transplant_services') {
+            $transplantServiceRevenue += (float) ($manualJournal['transplant_services']['cash'] ?? 0);
+            $transplantServiceCount += (int) ($manualJournal['transplant_services']['count'] ?? 0);
+        }
+        if ($statusFilter === 'all' || $statusFilter === 'pharmacy') {
+            $pharmacyRevenue += (float) ($manualJournal['pharmacy']['cash'] ?? 0);
+            $pharmacyPaymentCount += (int) ($manualJournal['pharmacy']['count'] ?? 0);
+        }
+
+        $manualJournalCash = array_sum(array_column($manualJournal, 'cash'));
+        $manualJournalDiscount = array_sum(array_column($manualJournal, 'discount'));
+        $salesDiscountTotal = app(ManualJournalAnalyticsService::class)
+            ->totalSalesDiscount($dateRange['start'], $dateRange['end']);
 
         // Combined totals (Patient + TX Appointment + TX Services + Lab + Surgery + Radiology + Admission + Emergency + Pharmacy)
         $totalRevenue = $totalPatientRevenue + $transplantAppointmentRevenue + $transplantServiceRevenue + $labRevenue + $surgeryRevenue + $radiologyRevenue + $admissionRevenue + $emergencyRevenue + $pharmacyRevenue;
@@ -338,9 +379,16 @@ class ReportsController extends Controller
             'emergency_count' => $emergencyPaymentCount,
             'pharmacy_revenue' => $pharmacyRevenue,
             'pharmacy_count' => $pharmacyPaymentCount,
+            'pharmacy_walk_in_count' => $pharmacyWalkInCount,
+            'pharmacy_invoice_count' => $pharmacyInvoiceCount,
+            'pharmacy_cash_collected' => $pharmacyCashCollected,
             'pharmacy_profit' => $pharmacyProfit,
             'total_revenue' => $totalRevenue,
             'total_transactions' => $totalPatientCount + $transplantAppointmentCount + $transplantServiceCount + $labPaymentCount + $surgeryPaymentCount + $radiologyPaymentCount + $admissionPaymentCount + $emergencyPaymentCount + $pharmacyPaymentCount,
+            'sales_discount_total' => $salesDiscountTotal,
+            'manual_journal_cash' => $manualJournalCash,
+            'manual_journal_discount' => $manualJournalDiscount,
+            'manual_journal_by_service' => $manualJournal,
         ];
     }
 
@@ -568,6 +616,16 @@ class ReportsController extends Controller
                 $txServiceRevenue[$month - 1] = $total;
             }
 
+            $this->mergeManualJournalIntoChartSeries(
+                $dateRange,
+                $filterType,
+                $patientRevenue,
+                $txAppointmentRevenue,
+                $txServiceRevenue,
+                $labRevenue,
+                $surgeryRevenue
+            );
+
             return [
                 'labels' => $labels,
                 'patient_revenue' => $patientRevenue,
@@ -658,6 +716,16 @@ class ReportsController extends Controller
             foreach ($txServiceData as $day => $total) {
                 $txServiceRevenue[$day - 1] = $total;
             }
+
+            $this->mergeManualJournalIntoChartSeries(
+                $dateRange,
+                $filterType,
+                $patientRevenue,
+                $txAppointmentRevenue,
+                $txServiceRevenue,
+                $labRevenue,
+                $surgeryRevenue
+            );
 
             return [
                 'labels' => $labels,
@@ -779,8 +847,8 @@ class ReportsController extends Controller
             + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
             + RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
             + Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
-            + EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid')
-            + PharmacyInvoice::where('amount_paid', '>', 0)->whereBetween('invoice_date', [$dateRange['start'], $dateRange['end']])->sum('amount_paid');
+            + EmergencyBilling::sumRecognizedRevenue(EmergencyBilling::query()->paidInDateRange($dateRange['start'], $dateRange['end']))
+            + $this->calculatePharmacyRevenueForMonth($dateRange['start'], $dateRange['end'])['revenue'];
 
         // Previous period stats
         $prevAppointments = Appointment::whereBetween('appointment_date', [$prevStart, $prevEnd])->count();
@@ -799,8 +867,8 @@ class ReportsController extends Controller
             + Surgery::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
             + RadiologyRequest::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
             + Admission::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
-            + EmergencyBilling::where('amount_paid', '>', 0)->whereBetween('payment_date', [$prevStart, $prevEnd])->sum('amount_paid')
-            + PharmacyInvoice::where('amount_paid', '>', 0)->whereBetween('invoice_date', [$prevStart, $prevEnd])->sum('amount_paid');
+            + EmergencyBilling::sumRecognizedRevenue(EmergencyBilling::query()->paidInDateRange($prevStart, $prevEnd))
+            + $this->calculatePharmacyRevenueForMonth($prevStart, $prevEnd)['revenue'];
 
         return [
             'appointments' => $prevAppointments > 0 ? round((($currentAppointments - $prevAppointments) / $prevAppointments) * 100, 1) : 0,
@@ -959,31 +1027,35 @@ class ReportsController extends Controller
                 ->count();
 
             // Emergency billing revenue
-            $emergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)
-                ->where(function($query) use ($startDate, $endDate) {
-                    $query->whereBetween('payment_date', [$startDate, $endDate])
-                          ->orWhere(function($q) use ($startDate, $endDate) {
-                              $q->whereNull('payment_date')
-                                ->whereBetween('created_at', [$startDate, $endDate]);
-                          });
-                })
-                ->sum('amount_paid');
-
-            $emergencyCount = EmergencyBilling::where('amount_paid', '>', 0)
-                ->where(function($query) use ($startDate, $endDate) {
-                    $query->whereBetween('payment_date', [$startDate, $endDate])
-                          ->orWhere(function($q) use ($startDate, $endDate) {
-                              $q->whereNull('payment_date')
-                                ->whereBetween('created_at', [$startDate, $endDate]);
-                          });
-                })
-                ->count();
+            $emergencyRevenueQuery = EmergencyBilling::query()->paidInDateRange($startDate, $endDate);
+            $emergencyRevenue = EmergencyBilling::sumRecognizedRevenue($emergencyRevenueQuery);
+            $emergencyCount = (clone $emergencyRevenueQuery)->count();
 
             // Pharmacy revenue
             $pharmacyData = $this->calculatePharmacyRevenueForMonth($startDate, $endDate);
             $pharmacyRevenue = $pharmacyData['revenue'];
             $pharmacyCount = $pharmacyData['count'];
             $pharmacyProfit = $pharmacyData['profit'];
+
+            $manualMonth = $this->getManualJournalBreakdownAdds($startDate, $endDate);
+            $patientRevenue += $manualMonth['patient_revenue'];
+            $patientCount += $manualMonth['patient_count'];
+            $txAppointmentRevenue += $manualMonth['transplant_appointment_revenue'];
+            $txAppointmentCount += $manualMonth['transplant_appointment_count'];
+            $txServiceRevenue += $manualMonth['transplant_service_revenue'];
+            $txServiceCount += $manualMonth['transplant_service_count'];
+            $labRevenue += $manualMonth['lab_revenue'];
+            $labCount += $manualMonth['lab_count'];
+            $surgeryRevenue += $manualMonth['surgery_revenue'];
+            $surgeryCount += $manualMonth['surgery_count'];
+            $radiologyRevenue += $manualMonth['radiology_revenue'];
+            $radiologyCount += $manualMonth['radiology_count'];
+            $admissionRevenue += $manualMonth['admission_revenue'];
+            $admissionCount += $manualMonth['admission_count'];
+            $emergencyRevenue += $manualMonth['emergency_revenue'];
+            $emergencyCount += $manualMonth['emergency_count'];
+            $pharmacyRevenue += $manualMonth['pharmacy_revenue'];
+            $pharmacyCount += $manualMonth['pharmacy_count'];
 
             $monthlyData[] = [
                 'month' => $m,
@@ -1153,25 +1225,11 @@ class ReportsController extends Controller
                     ->count();
 
                 // Emergency billing revenue
-                $emergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)
-                    ->where(function($query) use ($date) {
-                        $query->whereDate('payment_date', $date)
-                              ->orWhere(function($q) use ($date) {
-                                  $q->whereNull('payment_date')
-                                    ->whereDate('created_at', $date);
-                              });
-                    })
-                    ->sum('amount_paid');
-
-                $emergencyCount = EmergencyBilling::where('amount_paid', '>', 0)
-                    ->where(function($query) use ($date) {
-                        $query->whereDate('payment_date', $date)
-                              ->orWhere(function($q) use ($date) {
-                                  $q->whereNull('payment_date')
-                                    ->whereDate('created_at', $date);
-                              });
-                    })
-                    ->count();
+                $dayStart = $date->copy()->startOfDay();
+                $dayEnd = $date->copy()->endOfDay();
+                $emergencyRevenueQuery = EmergencyBilling::query()->paidInDateRange($dayStart, $dayEnd);
+                $emergencyRevenue = EmergencyBilling::sumRecognizedRevenue($emergencyRevenueQuery);
+                $emergencyCount = (clone $emergencyRevenueQuery)->count();
 
                 $dayStart = $date->copy()->startOfDay();
                 $dayEnd = $date->copy()->endOfDay();
@@ -1179,6 +1237,26 @@ class ReportsController extends Controller
                 $pharmacyRevenue = $pharmacyDayAgg['revenue'];
                 $pharmacyCount = $pharmacyDayAgg['count'];
                 $pharmacyProfit = $pharmacyDayAgg['profit'];
+
+                $mjDay = $this->getManualJournalBreakdownAdds($dayStart, $dayEnd);
+                $patientRevenue += $mjDay['patient_revenue'];
+                $patientCount += $mjDay['patient_count'];
+                $txAppointmentRevenue += $mjDay['transplant_appointment_revenue'];
+                $txAppointmentCount += $mjDay['transplant_appointment_count'];
+                $txServiceRevenue += $mjDay['transplant_service_revenue'];
+                $txServiceCount += $mjDay['transplant_service_count'];
+                $labRevenue += $mjDay['lab_revenue'];
+                $labCount += $mjDay['lab_count'];
+                $surgeryRevenue += $mjDay['surgery_revenue'];
+                $surgeryCount += $mjDay['surgery_count'];
+                $radiologyRevenue += $mjDay['radiology_revenue'];
+                $radiologyCount += $mjDay['radiology_count'];
+                $admissionRevenue += $mjDay['admission_revenue'];
+                $admissionCount += $mjDay['admission_count'];
+                $emergencyRevenue += $mjDay['emergency_revenue'];
+                $emergencyCount += $mjDay['emergency_count'];
+                $pharmacyRevenue += $mjDay['pharmacy_revenue'];
+                $pharmacyCount += $mjDay['pharmacy_count'];
 
                 $dailyData[] = [
                     'date' => $date->format('Y-m-d'),
@@ -1207,71 +1285,129 @@ class ReportsController extends Controller
     }
 
     /**
-     * Pharmacy billed revenue for the window: invoiced prescription + invoice sales + walk‑in cash lines.
-     * Uses invoice grand_total (already reduced when returns post) plus walk‑in net revenue after returns.
+     * Manual journal invoice cash/count adds for monthly/daily breakdown rows.
+     */
+    private function getManualJournalBreakdownAdds(Carbon $startDate, Carbon $endDate): array
+    {
+        $manual = app(ManualJournalAnalyticsService::class)->cashCollectedByAnalyticsKey($startDate, $endDate);
+
+        return [
+            'patient_revenue' => (float) ($manual['patient']['cash'] ?? 0),
+            'patient_count' => (int) ($manual['patient']['count'] ?? 0),
+            'transplant_appointment_revenue' => (float) ($manual['transplant_appointment']['cash'] ?? 0),
+            'transplant_appointment_count' => (int) ($manual['transplant_appointment']['count'] ?? 0),
+            'transplant_service_revenue' => (float) ($manual['transplant_services']['cash'] ?? 0),
+            'transplant_service_count' => (int) ($manual['transplant_services']['count'] ?? 0),
+            'lab_revenue' => (float) ($manual['lab']['cash'] ?? 0),
+            'lab_count' => (int) ($manual['lab']['count'] ?? 0),
+            'surgery_revenue' => (float) ($manual['surgery']['cash'] ?? 0),
+            'surgery_count' => (int) ($manual['surgery']['count'] ?? 0),
+            'radiology_revenue' => (float) ($manual['radiology']['cash'] ?? 0),
+            'radiology_count' => (int) ($manual['radiology']['count'] ?? 0),
+            'admission_revenue' => (float) ($manual['admission']['cash'] ?? 0),
+            'admission_count' => (int) ($manual['admission']['count'] ?? 0),
+            'emergency_revenue' => (float) ($manual['emergency']['cash'] ?? 0),
+            'emergency_count' => (int) ($manual['emergency']['count'] ?? 0),
+            'pharmacy_revenue' => (float) ($manual['pharmacy']['cash'] ?? 0),
+            'pharmacy_count' => (int) ($manual['pharmacy']['count'] ?? 0),
+        ];
+    }
+
+    /**
+     * Add manual journal invoice payment cash into revenue chart series.
+     */
+    private function mergeManualJournalIntoChartSeries(
+        array $dateRange,
+        string $filterType,
+        array &$patientRevenue,
+        array &$txAppointmentRevenue,
+        array &$txServiceRevenue,
+        array &$labRevenue,
+        array &$surgeryRevenue
+    ): void {
+        if (! in_array($filterType, ['year', 'month'], true)) {
+            return;
+        }
+
+        $manual = app(ManualJournalAnalyticsService::class)->chartBuckets(
+            $dateRange['start'],
+            $dateRange['end'],
+            $filterType
+        );
+
+        foreach ($manual['patient'] ?? [] as $i => $amount) {
+            if (isset($patientRevenue[$i])) {
+                $patientRevenue[$i] += $amount;
+            }
+        }
+        foreach ($manual['transplant_appointment'] ?? [] as $i => $amount) {
+            if (isset($txAppointmentRevenue[$i])) {
+                $txAppointmentRevenue[$i] += $amount;
+            }
+        }
+        foreach ($manual['transplant_services'] ?? [] as $i => $amount) {
+            if (isset($txServiceRevenue[$i])) {
+                $txServiceRevenue[$i] += $amount;
+            }
+        }
+        foreach ($manual['lab'] ?? [] as $i => $amount) {
+            if (isset($labRevenue[$i])) {
+                $labRevenue[$i] += $amount;
+            }
+        }
+        foreach ($manual['surgery'] ?? [] as $i => $amount) {
+            if (isset($surgeryRevenue[$i])) {
+                $surgeryRevenue[$i] += $amount;
+            }
+        }
+    }
+
+    /**
+     * Pharmacy revenue for analytics (matches Income Statement pharmacy sales).
+     * Uses all pharmacy sale lines in the window (walk-in + invoice/prescription), net of returns.
+     * Also tracks cash collected (invoice payments + walk-in) for reference.
      */
     private function calculatePharmacyRevenueForMonth($startDate, $endDate)
     {
-        $invoiceRevenue = (float) PharmacyInvoice::whereIn('sale_type', ['invoice', 'prescription'])
-            ->where(function ($query) use ($startDate, $endDate) {
-                $query->whereBetween('invoice_date', [$startDate, $endDate])
-                    ->orWhere(function ($sub) use ($startDate, $endDate) {
-                        $sub->whereNull('invoice_date')
-                            ->whereBetween('created_at', [$startDate, $endDate]);
-                    });
-            })
-            ->sum('grand_total');
-
-        $invoiceCount = PharmacyInvoice::whereIn('sale_type', ['invoice', 'prescription'])
-            ->where(function ($query) use ($startDate, $endDate) {
-                $query->whereBetween('invoice_date', [$startDate, $endDate])
-                    ->orWhere(function ($sub) use ($startDate, $endDate) {
-                        $sub->whereNull('invoice_date')
-                            ->whereBetween('created_at', [$startDate, $endDate]);
-                    });
-            })
-            ->count();
-
-        $walkSales = PharmacySale::query()
-            ->where('sale_type', 'walk-in')
-            ->whereNull('invoice_id')
-            ->whereNotNull('financial_account_id')
+        $sales = PharmacySale::query()
             ->whereBetween('sold_at', [$startDate, $endDate])
             ->with('returns')
             ->get();
 
-        $walkInRevenue = (float) $walkSales->sum(function (PharmacySale $sale) {
-            return max(0.0, (float) $sale->total_amount - (float) $sale->returns->sum('total_amount'));
-        });
+        $revenue = 0.0;
+        $profit = 0.0;
 
-        $walkInCount = $walkSales->count();
+        foreach ($sales as $sale) {
+            $returnedAmount = (float) $sale->returns->sum('total_amount');
+            $returnedProfit = (float) $sale->returns->sum('profit');
+            $revenue += max(0.0, (float) $sale->total_amount - $returnedAmount);
+            $profit += max(0.0, (float) ($sale->profit ?? 0) - $returnedProfit);
+        }
 
-        $invoiceLineSales = PharmacySale::query()
-            ->whereHas('invoice', function ($q) use ($startDate, $endDate) {
-                $q->whereIn('sale_type', ['invoice', 'prescription'])
-                    ->where(function ($dq) use ($startDate, $endDate) {
-                        $dq->whereBetween('invoice_date', [$startDate, $endDate])
-                            ->orWhere(function ($sub) use ($startDate, $endDate) {
-                                $sub->whereNull('invoice_date')
-                                    ->whereBetween('created_at', [$startDate, $endDate]);
-                            });
-                    });
+        $walkInCount = $sales->where('sale_type', 'walk-in')->count();
+        $invoiceCount = $sales->whereNotNull('invoice_id')->pluck('invoice_id')->unique()->count();
+
+        $cashFromPayments = (float) InvoicePayment::query()
+            ->whereBetween('payment_date', [$startDate, $endDate])
+            ->whereHas('invoice', function ($q) {
+                $q->whereIn('sale_type', ['invoice', 'prescription']);
             })
-            ->with('returns')
-            ->get();
+            ->sum('amount_paid');
 
-        $invoiceProfit = (float) $invoiceLineSales->sum(function (PharmacySale $sale) {
-            return max(0.0, (float) ($sale->profit ?? 0) - (float) $sale->returns->sum('profit'));
-        });
-
-        $walkProfit = (float) $walkSales->sum(function (PharmacySale $sale) {
-            return max(0.0, (float) ($sale->profit ?? 0) - (float) $sale->returns->sum('profit'));
-        });
+        $cashFromWalkIn = (float) $sales
+            ->where('sale_type', 'walk-in')
+            ->whereNotNull('financial_account_id')
+            ->sum(function (PharmacySale $sale) {
+                return max(0.0, (float) $sale->total_amount - (float) $sale->returns->sum('total_amount'));
+            });
 
         return [
-            'revenue' => $invoiceRevenue + $walkInRevenue,
-            'count' => $invoiceCount + $walkInCount,
-            'profit' => $invoiceProfit + $walkProfit,
+            'revenue' => $revenue,
+            'count' => $sales->count(),
+            'walk_in_count' => $walkInCount,
+            'invoice_count' => $invoiceCount,
+            'profit' => $profit,
+            'cash_collected' => $cashFromPayments + $cashFromWalkIn,
         ];
     }
 
@@ -1422,25 +1558,9 @@ class ReportsController extends Controller
                 ->count();
 
             // Emergency billing revenue
-            $emergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)
-                ->where(function($query) use ($startDate, $endDate) {
-                    $query->whereBetween('payment_date', [$startDate, $endDate])
-                          ->orWhere(function($q) use ($startDate, $endDate) {
-                              $q->whereNull('payment_date')
-                                ->whereBetween('created_at', [$startDate, $endDate]);
-                          });
-                })
-                ->sum('amount_paid');
-
-            $emergencyCount = EmergencyBilling::where('amount_paid', '>', 0)
-                ->where(function($query) use ($startDate, $endDate) {
-                    $query->whereBetween('payment_date', [$startDate, $endDate])
-                          ->orWhere(function($q) use ($startDate, $endDate) {
-                              $q->whereNull('payment_date')
-                                ->whereBetween('created_at', [$startDate, $endDate]);
-                          });
-                })
-                ->count();
+            $emergencyRevenueQuery = EmergencyBilling::query()->paidInDateRange($startDate, $endDate);
+            $emergencyRevenue = EmergencyBilling::sumRecognizedRevenue($emergencyRevenueQuery);
+            $emergencyCount = (clone $emergencyRevenueQuery)->count();
 
             // Pharmacy revenue + profit
             $pharmacyData = $this->calculatePharmacyRevenueForMonth($startDate, $endDate);
@@ -1477,6 +1597,26 @@ class ReportsController extends Controller
                 ->whereNotIn('payment_status', ['Cancelled'])
                 ->where('amount_paid', '>', 0)
                 ->count();
+
+            $manualMonth = $this->getManualJournalBreakdownAdds($startDate, $endDate);
+            $patientRevenue += $manualMonth['patient_revenue'];
+            $patientCount += $manualMonth['patient_count'];
+            $txAppointmentRevenue += $manualMonth['transplant_appointment_revenue'];
+            $txAppointmentCount += $manualMonth['transplant_appointment_count'];
+            $txServiceRevenue += $manualMonth['transplant_service_revenue'];
+            $txServiceCount += $manualMonth['transplant_service_count'];
+            $labRevenue += $manualMonth['lab_revenue'];
+            $labCount += $manualMonth['lab_count'];
+            $surgeryRevenue += $manualMonth['surgery_revenue'];
+            $surgeryCount += $manualMonth['surgery_count'];
+            $radiologyRevenue += $manualMonth['radiology_revenue'];
+            $radiologyCount += $manualMonth['radiology_count'];
+            $admissionRevenue += $manualMonth['admission_revenue'];
+            $admissionCount += $manualMonth['admission_count'];
+            $emergencyRevenue += $manualMonth['emergency_revenue'];
+            $emergencyCount += $manualMonth['emergency_count'];
+            $pharmacyRevenue += $manualMonth['pharmacy_revenue'];
+            $pharmacyCount += $manualMonth['pharmacy_count'];
 
             $monthlyData[] = [
                 'month' => $m,
@@ -1527,6 +1667,36 @@ class ReportsController extends Controller
                         $query->whereIn('payment_status', ['Paid', 'Partial'])
                               ->orWhere('amount_paid', '>', 0);
                     })
+                    ->count();
+
+                // Transplant appointment revenue
+                $txAppointmentRevenue = TransplantAppointment::whereDate('appointment_date', $date)
+                    ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
+                    ->whereNotIn('payment_status', ['Cancelled', 'Free'])
+                    ->where(function($query) {
+                        $query->whereIn('payment_status', ['Paid', 'Partial'])
+                              ->orWhere('amount_paid', '>', 0);
+                    })
+                    ->sum(\DB::raw('COALESCE(amount_paid, consultation_fee, 0)'));
+
+                $txAppointmentCount = TransplantAppointment::whereDate('appointment_date', $date)
+                    ->where('status', '!=', TransplantAppointment::STATUS_CANCELLED)
+                    ->whereNotIn('payment_status', ['Cancelled', 'Free'])
+                    ->where(function($query) {
+                        $query->whereIn('payment_status', ['Paid', 'Partial'])
+                              ->orWhere('amount_paid', '>', 0);
+                    })
+                    ->count();
+
+                // Transplant service record revenue
+                $txServiceRevenue = TransplantServiceRecord::whereDate('created_at', $date)
+                    ->whereNotIn('payment_status', ['Cancelled'])
+                    ->where('amount_paid', '>', 0)
+                    ->sum('amount_paid');
+
+                $txServiceCount = TransplantServiceRecord::whereDate('created_at', $date)
+                    ->whereNotIn('payment_status', ['Cancelled'])
+                    ->where('amount_paid', '>', 0)
                     ->count();
 
                 // Lab revenue
@@ -1616,25 +1786,11 @@ class ReportsController extends Controller
                     ->count();
 
                 // Emergency billing revenue
-                $emergencyRevenue = EmergencyBilling::where('amount_paid', '>', 0)
-                    ->where(function($query) use ($date) {
-                        $query->whereDate('payment_date', $date)
-                              ->orWhere(function($q) use ($date) {
-                                  $q->whereNull('payment_date')
-                                    ->whereDate('created_at', $date);
-                              });
-                    })
-                    ->sum('amount_paid');
-
-                $emergencyCount = EmergencyBilling::where('amount_paid', '>', 0)
-                    ->where(function($query) use ($date) {
-                        $query->whereDate('payment_date', $date)
-                              ->orWhere(function($q) use ($date) {
-                                  $q->whereNull('payment_date')
-                                    ->whereDate('created_at', $date);
-                              });
-                    })
-                    ->count();
+                $dayStart = $date->copy()->startOfDay();
+                $dayEnd = $date->copy()->endOfDay();
+                $emergencyRevenueQuery = EmergencyBilling::query()->paidInDateRange($dayStart, $dayEnd);
+                $emergencyRevenue = EmergencyBilling::sumRecognizedRevenue($emergencyRevenueQuery);
+                $emergencyCount = (clone $emergencyRevenueQuery)->count();
 
                 $dayStart = $date->copy()->startOfDay();
                 $dayEnd = $date->copy()->endOfDay();
@@ -1642,6 +1798,26 @@ class ReportsController extends Controller
                 $pharmacyRevenue = $pharmacyDayAgg['revenue'];
                 $pharmacyCount = $pharmacyDayAgg['count'];
                 $pharmacyProfit = $pharmacyDayAgg['profit'];
+
+                $mjDay = $this->getManualJournalBreakdownAdds($dayStart, $dayEnd);
+                $patientRevenue += $mjDay['patient_revenue'];
+                $patientCount += $mjDay['patient_count'];
+                $txAppointmentRevenue += $mjDay['transplant_appointment_revenue'];
+                $txAppointmentCount += $mjDay['transplant_appointment_count'];
+                $txServiceRevenue += $mjDay['transplant_service_revenue'];
+                $txServiceCount += $mjDay['transplant_service_count'];
+                $labRevenue += $mjDay['lab_revenue'];
+                $labCount += $mjDay['lab_count'];
+                $surgeryRevenue += $mjDay['surgery_revenue'];
+                $surgeryCount += $mjDay['surgery_count'];
+                $radiologyRevenue += $mjDay['radiology_revenue'];
+                $radiologyCount += $mjDay['radiology_count'];
+                $admissionRevenue += $mjDay['admission_revenue'];
+                $admissionCount += $mjDay['admission_count'];
+                $emergencyRevenue += $mjDay['emergency_revenue'];
+                $emergencyCount += $mjDay['emergency_count'];
+                $pharmacyRevenue += $mjDay['pharmacy_revenue'];
+                $pharmacyCount += $mjDay['pharmacy_count'];
 
                 $dailyData[] = [
                     'date' => $date->format('Y-m-d'),

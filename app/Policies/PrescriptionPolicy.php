@@ -27,9 +27,13 @@ class PrescriptionPolicy
             return true;
         }
 
-        // Doctor can view all prescriptions (including others for reference)
-        if ($user->role === 'Doctor') {
-            return true;
+        // Doctors can only view their own prescriptions
+        if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
+            if (!$user->doctor) {
+                return false;
+            }
+
+            return (int) $prescription->doctor_id === (int) $user->doctor->id;
         }
 
         return false;

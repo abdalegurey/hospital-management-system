@@ -39,6 +39,8 @@
             </div>
         </div>
 
+        @include('accounting.partials.manual-journal-invoices-section', ['manualJournalInvoices' => $manualJournalInvoices ?? collect()])
+
         <div class="bg-white shadow rounded-lg overflow-hidden">
             <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
@@ -60,6 +62,7 @@
                         @if(auth()->user()->role === 'Receptionist')
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Collect Payment</th>
                         @endif
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Journal Entry</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                     </tr>
                 </thead>
@@ -192,6 +195,9 @@
                             </td>
                         @endif
                         <td class="px-6 py-4 whitespace-nowrap text-sm">
+                            @include('accounting.partials.journal-ref', ['model' => $admission])
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm">
                             <div class="flex items-center gap-2">
                                 <a href="{{ route('admissions.show', $admission) }}" class="text-blue-600 hover:text-blue-900">
                                     <i class="fas fa-eye"></i> View
@@ -213,7 +219,7 @@
                     @empty
                     @php
                         // Calculate colspan based on user role
-                        $colspan = 9; // Base columns: Patient, Doctor, Ward, Equipment, Bed #, Admission Date, Discharge Date, Status, Actions
+                        $colspan = 10; // Base columns include Journal Entry
                         if (in_array(auth()->user()->role, ['Receptionist', 'Admin'])) {
                             $colspan += 3; // Add Discount, Payment, and Financial Account columns
                         }

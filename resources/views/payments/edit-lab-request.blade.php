@@ -91,7 +91,7 @@
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                            required>
                     <p class="text-xs text-gray-500 mt-1">
-                        Maximum: ${{ number_format($totalAmount, 2) }} (Total Amount)
+                        Maximum after discount: <span id="paid-max-hint">${{ number_format($totalAmount, 2) }}</span>
                     </p>
                     @error('paid_amount')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
@@ -110,9 +110,25 @@
                            name="discount"
                            value="{{ old('discount', $currentDiscount ?? 0) }}"
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    <p class="text-xs text-gray-500 mt-1">Maximum discount: ${{ number_format($totalAmount, 2) }}</p>
                     @error('discount')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
+                </div>
+
+                <div>
+                    <label for="amount_remaining_display" class="block text-sm font-medium text-gray-700 mb-2">
+                        Amount Remaining
+                    </label>
+                    <input type="text"
+                           id="amount_remaining_display"
+                           readonly
+                           tabindex="-1"
+                           class="w-full px-4 py-2 border border-gray-200 rounded-lg bg-gray-50 text-lg font-bold text-red-600 focus:ring-0 focus:border-gray-200 cursor-default"
+                           value="$0.00">
+                    <p class="text-xs text-gray-500 mt-1">
+                        Total ${{ number_format($totalAmount, 2) }} − discount − amount paid
+                    </p>
                 </div>
 
                 <div>
@@ -176,6 +192,10 @@
                             <span id="preview-discount" class="font-bold text-lg text-orange-600 ml-2">$0.00</span>
                         </div>
                         <div>
+                            <span class="text-blue-700">Net After Discount:</span>
+                            <span id="preview-net" class="font-bold text-lg text-blue-800 ml-2">$0.00</span>
+                        </div>
+                        <div>
                             <span class="text-blue-700">New Status:</span>
                             <span id="preview-status" class="font-medium text-blue-800 ml-2">Unpaid</span>
                         </div>
@@ -204,20 +224,51 @@ document.addEventListener('DOMContentLoaded', function() {
     const previewAmount = document.getElementById('preview-amount');
     const previewBalance = document.getElementById('preview-balance');
     const previewDiscount = document.getElementById('preview-discount');
+    const previewNet = document.getElementById('preview-net');
     const previewStatus = document.getElementById('preview-status');
-    const totalAmount = {{ $totalAmount }};
+    const amountRemainingDisplay = document.getElementById('amount_remaining_display');
+    const paidMaxHint = document.getElementById('paid-max-hint');
+    const totalAmount = {{ (float) $totalAmount }};
+
+    function formatMoney(value) {
+        return '$' + (Math.max(0, value)).toFixed(2);
+    }
 
     function updatePreview() {
-        const amountPaid = parseFloat(amountInput.value) || 0;
-        const discount = parseFloat(discountInput.value) || 0;
+        let discount = parseFloat(discountInput.value);
+        if (Number.isNaN(discount) || discount < 0) {
+            discount = 0;
+        }
+        discount = Math.min(discount, totalAmount);
+
         const netAmount = Math.max(0, totalAmount - discount);
+        amountInput.max = netAmount;
+        if (paidMaxHint) {
+            paidMaxHint.textContent = formatMoney(netAmount);
+        }
+
+        let amountPaid = parseFloat(amountInput.value);
+        if (Number.isNaN(amountPaid) || amountPaid < 0) {
+            amountPaid = 0;
+        }
+        if (amountPaid > netAmount) {
+            amountPaid = netAmount;
+            amountInput.value = amountPaid.toFixed(2);
+        }
+
         const balance = Math.max(0, netAmount - amountPaid);
-        
-        previewAmount.textContent = '$' + amountPaid.toFixed(2);
-        previewBalance.textContent = '$' + balance.toFixed(2);
-        previewDiscount.textContent = '$' + discount.toFixed(2);
-        
-        if (netAmount <= 0 || amountPaid >= netAmount) {
+
+        previewAmount.textContent = formatMoney(amountPaid);
+        previewBalance.textContent = formatMoney(balance);
+        previewDiscount.textContent = formatMoney(discount);
+        if (previewNet) {
+            previewNet.textContent = formatMoney(netAmount);
+        }
+        if (amountRemainingDisplay) {
+            amountRemainingDisplay.value = formatMoney(balance);
+        }
+
+        if (netAmount <= 0.009 || amountPaid >= netAmount - 0.009) {
             previewStatus.textContent = 'Paid';
             previewStatus.className = 'font-medium text-green-600 ml-2';
         } else if (amountPaid > 0) {
@@ -229,8 +280,11 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    amountInput.addEventListener('input', updatePreview);
-    discountInput.addEventListener('input', updatePreview);
+    ['input', 'change', 'keyup'].forEach(function(eventName) {
+        amountInput.addEventListener(eventName, updatePreview);
+        discountInput.addEventListener(eventName, updatePreview);
+    });
+
     updatePreview();
 });
 </script>

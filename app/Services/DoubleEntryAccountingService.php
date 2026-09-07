@@ -28,7 +28,8 @@ class DoubleEntryAccountingService
         ?string $reference = null,
         ?string $sourceType = null,
         int|string|null $sourceId = null,
-        $transactionDate = null
+        $transactionDate = null,
+        ?int $replaceJournalEntryId = null
     ): AccountingTransaction {
         // Validate entries
         if (count($entries) < 2) {
@@ -86,7 +87,9 @@ class DoubleEntryAccountingService
                 'total_amount' => $totalDebit, // Total amount (debits = credits)
                 'source_type' => $sourceType,
                 'source_id' => $sourceId,
-                'created_by' => auth()->id(),
+                'created_by' => auth()->id()
+                    ?? \App\Models\User::query()->orderBy('id')->value('id')
+                    ?? 1,
                 'status' => 'posted',
             ]);
 
@@ -121,9 +124,31 @@ class DoubleEntryAccountingService
                 throw new \Exception('Transaction created but is not balanced. This should not happen.');
             }
 
+            $linkType = ($sourceType && $sourceId)
+                ? app(ServiceAccountingLinkService::class)->inferLinkTypePublic($reference ?? '')
+                : null;
+
+            app(ServiceJournalEntryService::class)->createFromDoubleEntry(
+                $entries,
+                $description,
+                $reference,
+                $transactionDate,
+                $transaction,
+                $linkType,
+                $replaceJournalEntryId
+            );
+
+            if ($sourceType && $sourceId) {
+                app(ServiceAccountingLinkService::class)->recordLink(
+                    $sourceType,
+                    $sourceId,
+                    $transaction->fresh()
+                );
+            }
+
             DB::commit();
-            
-            return $transaction->fresh(['lines.account']);
+
+            return $transaction->fresh(['lines.account', 'journalEntry']);
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Double-entry accounting error: ' . $e->getMessage(), [
@@ -154,6 +179,24 @@ class DoubleEntryAccountingService
 
         // Update balance
         $account->increment('current_balance', $balanceChange);
+    }
+
+    /**
+     * Undo balance effects of a posted transaction (swap debit/credit on each line).
+     */
+    public function reverseTransactionBalances(AccountingTransaction $transaction): void
+    {
+        $transaction->loadMissing('lines.account');
+
+        foreach ($transaction->lines as $line) {
+            if ($line->account) {
+                $this->updateAccountBalance(
+                    $line->account,
+                    (float) ($line->credit ?? 0),
+                    (float) ($line->debit ?? 0)
+                );
+            }
+        }
     }
 
     /**
@@ -201,7 +244,9 @@ class DoubleEntryAccountingService
         float $amount,
         string $description,
         string $reference,
-        $transactionDate = null
+        $transactionDate = null,
+        int|string|null $sourceId = null,
+        ?int $replaceJournalEntryId = null
     ): AccountingTransaction {
         // Validate account categories (with backward compatibility)
         $destinationCategory = $destinationAccount->account_category;
@@ -257,8 +302,9 @@ class DoubleEntryAccountingService
             $description,
             $reference,
             \App\Models\PayableInvoice::class,
-            null, // Will be set after invoice creation
-            $transactionDate
+            $sourceId,
+            $transactionDate,
+            $replaceJournalEntryId
         );
     }
 }

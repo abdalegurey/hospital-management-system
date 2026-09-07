@@ -1,8 +1,6 @@
 <?php
 
 use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 use App\Models\FinancialAccount;
 use App\Models\User;
 
@@ -13,12 +11,12 @@ return new class extends Migration
      */
     public function up(): void
     {
-        // Get first Admin or Accountant user for created_by
-        $admin = User::whereIn('role', ['Admin', 'Accountant'])->first();
-        
-        if (!$admin) {
-            // If no admin exists, use user ID 1 or create a default
-            $admin = User::first() ?? (object)['id' => 1];
+        // created_by references users.id (NOT NULL FK) — never invent an id such as 1
+        $createdBy = User::whereIn('role', ['Admin', 'Accountant'])->value('id')
+            ?? User::query()->value('id');
+
+        if ($createdBy === null) {
+            return;
         }
 
         // Create "Appointment Transplant Hair Income" account if it doesn't exist
@@ -36,7 +34,7 @@ return new class extends Migration
                 'currency' => 'USD',
                 'status' => 'active',
                 'description' => 'Income from Transplant Hair Doctor appointments',
-                'created_by' => $admin->id ?? 1,
+                'created_by' => $createdBy,
             ]);
         }
 
@@ -55,7 +53,7 @@ return new class extends Migration
                 'currency' => 'USD',
                 'status' => 'active',
                 'description' => 'Income from Transplant Hair services',
-                'created_by' => $admin->id ?? 1,
+                'created_by' => $createdBy,
             ]);
         }
     }

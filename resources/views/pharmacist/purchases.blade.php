@@ -14,6 +14,21 @@
         </div>
     @endif
 
+    @if (session('import_errors') && count(session('import_errors')) > 0)
+        <div class="mb-4 bg-amber-50 border-l-4 border-amber-500 p-4 rounded relative" role="alert">
+            <h3 class="text-sm font-semibold text-amber-900 mb-2">
+                <i class="fas fa-exclamation-triangle mr-1"></i>
+                Import completed with {{ count(session('import_errors')) }} error(s):
+            </h3>
+            <ul class="list-disc list-inside text-sm text-amber-800 space-y-1">
+                @foreach (session('import_errors') as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+            <p class="text-xs text-amber-700 mt-2">Fix the row(s) in your Excel file and import again, or add the item manually via Restock / New Purchase.</p>
+        </div>
+    @endif
+
     <!-- Header -->
     <div class="mb-6 flex items-center justify-between">
         <div>
@@ -75,12 +90,12 @@
     </div>
 
     <!-- Statistics Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
+    <div class="grid grid-cols-1 md:grid-cols-6 gap-4 mb-6">
         <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-4">
             <div class="flex items-center justify-between">
                 <div>
-                    <p class="text-blue-100 text-xs font-medium">Cost</p>
-                    <p class="text-2xl font-bold mt-1">₹{{ number_format($dailyCost, 2) }}</p>
+                    <p class="text-blue-100 text-xs font-medium">Today's Cost</p>
+                    <p class="text-2xl font-bold mt-1">₹{{ \App\Support\MoneyFormat::cost($dailyCost) }}</p>
                 </div>
                 <i class="fas fa-calendar-day text-2xl opacity-50"></i>
             </div>
@@ -90,7 +105,7 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-green-100 text-xs font-medium">Monthly Cost</p>
-                    <p class="text-2xl font-bold mt-1">₹{{ number_format($monthlyCost, 2) }}</p>
+                    <p class="text-2xl font-bold mt-1">₹{{ \App\Support\MoneyFormat::cost($monthlyCost) }}</p>
                 </div>
                 <i class="fas fa-calendar-alt text-2xl opacity-50"></i>
             </div>
@@ -100,7 +115,7 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-purple-100 text-xs font-medium">Yearly Cost</p>
-                    <p class="text-2xl font-bold mt-1">₹{{ number_format($yearlyCost, 2) }}</p>
+                    <p class="text-2xl font-bold mt-1">₹{{ \App\Support\MoneyFormat::cost($yearlyCost) }}</p>
                 </div>
                 <i class="fas fa-chart-line text-2xl opacity-50"></i>
             </div>
@@ -110,7 +125,7 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-red-100 text-xs font-medium">Filtered Total Cost</p>
-                    <p class="text-2xl font-bold mt-1">₹{{ number_format($totalCost, 2) }}</p>
+                    <p class="text-2xl font-bold mt-1">₹{{ \App\Support\MoneyFormat::cost($totalCost) }}</p>
                 </div>
                 <i class="fas fa-money-bill-wave text-2xl opacity-50"></i>
             </div>
@@ -125,11 +140,24 @@
                 <i class="fas fa-shopping-cart text-2xl opacity-50"></i>
             </div>
         </div>
+
+        <div class="bg-gradient-to-br from-teal-500 to-cyan-600 text-white rounded-lg shadow-lg p-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-cyan-100 text-xs font-medium">Filtered Category Count</p>
+                    <p class="text-2xl font-bold mt-1">{{ $selectedCategory ? $totalPurchases : 0 }}</p>
+                    <p class="text-xs mt-1 text-cyan-100">
+                        {{ $selectedCategory ? $selectedCategory->name : 'Select category filter' }}
+                    </p>
+                </div>
+                <i class="fas fa-tags text-2xl opacity-50"></i>
+            </div>
+        </div>
     </div>
 
     <!-- Search and Filters -->
     <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-        <form method="GET" action="{{ route('pharmacist.purchases') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <form method="GET" action="{{ route('pharmacist.purchases') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">Search</label>
                 <input type="text" name="search" value="{{ request('search') }}" 
@@ -173,6 +201,18 @@
                 </select>
             </div>
 
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Category</label>
+                <select name="category_id" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                    <option value="">All Categories</option>
+                    @foreach($categories as $category)
+                        <option value="{{ $category->id }}" {{ request('category_id') == $category->id ? 'selected' : '' }}>
+                            {{ $category->name }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
             <div class="md:col-span-6 flex items-end gap-2">
                 <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg transition flex-1">
                     <i class="fas fa-search mr-2"></i>Filter
@@ -185,11 +225,15 @@
     </div>
 
     <!-- Purchases Table -->
+    @php
+        /** @var \Illuminate\Pagination\LengthAwarePaginator<int, \App\Models\MedicinePurchase> $purchasePaginator */
+        $purchasePaginator = $purchases;
+    @endphp
     <div class="bg-white rounded-lg shadow-lg overflow-hidden">
         <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
             <h2 class="text-xl font-bold text-gray-900">
                 <i class="fas fa-list text-indigo-600 mr-2"></i>
-                Purchase History ({{ $purchases->total() }})
+                Purchase History ({{ $purchasePaginator->total() }})
             </h2>
             <a href="{{ route('pharmacist.purchases.returns') }}" 
                class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg shadow transition flex items-center">
@@ -198,7 +242,27 @@
             </a>
         </div>
 
-        @if($purchases->count() > 0)
+        @if($purchasePaginator->count() > 0)
+            @php
+                $belowCostOnPage = collect($purchasePaginator->items())->filter(function (\App\Models\MedicinePurchase $purchaseRow) {
+                    $sell = (float) ($purchaseRow->medicine->unit_price ?? 0);
+                    $buy = (float) ($purchaseRow->purchase_price ?? 0);
+
+                    return $buy > $sell + 0.0001;
+                })->count();
+            @endphp
+            @if($belowCostOnPage > 0)
+                <div class="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-6 py-3 text-sm text-amber-900">
+                    <i class="fas fa-exclamation-triangle mt-0.5 text-amber-600"></i>
+                    <div>
+                        <strong class="font-semibold">Check these lines carefully.</strong>
+                        <span class="text-amber-800">
+                            Selling price (retail) is lower than purchase cost for {{ $belowCostOnPage }} {{ Str::plural('row', $belowCostOnPage) }} on this page
+                            (highlighted with a left border). Update retail price or purchase cost if this was not intentional—otherwise each sale loses money.
+                        </span>
+                    </div>
+                </div>
+            @endif
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">
                     <thead class="bg-gray-50">
@@ -209,6 +273,7 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Category</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payment</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Batch</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Expiry Date</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
@@ -222,8 +287,13 @@
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
-                        @foreach($purchases as $purchase)
-                            <tr class="hover:bg-gray-50">
+                        @foreach($purchasePaginator as $purchase)
+                            @php
+                                $rowSellUnit = (float) ($purchase->medicine->unit_price ?? 0);
+                                $rowBuyUnit = (float) ($purchase->purchase_price ?? 0);
+                                $rowBelowCost = $rowBuyUnit > $rowSellUnit + 0.0001;
+                            @endphp
+                            <tr class="{{ $rowBelowCost ? 'border-l-4 border-amber-500 bg-amber-50 hover:bg-amber-100/80' : 'hover:bg-gray-50' }}">
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <span class="text-sm font-bold text-indigo-600">{{ $purchase->invoice_number }}</span>
                                 </td>
@@ -296,6 +366,9 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                                    @include('pharmacist.partials.purchase-payment-display', ['purchase' => $purchase, 'layout' => 'inline'])
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                                     @if($purchase->batch_number)
                                         <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded text-xs font-semibold">
                                             {{ $purchase->batch_number }}
@@ -324,21 +397,33 @@
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                    ₹{{ number_format((float) ($purchase->medicine->unit_price ?? 0), 2) }}
+                                    <span class="font-medium">₹{{ number_format((float) ($purchase->medicine->unit_price ?? 0), 2) }}</span>
+                                    @if($rowBelowCost)
+                                        <span class="mt-1 flex items-center gap-1 text-xs font-semibold text-amber-900" title="Retail is below what you paid per unit">
+                                            <i class="fas fa-exclamation-triangle text-amber-600"></i>
+                                            Below cost
+                                        </span>
+                                    @endif
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                    ₹{{ number_format($purchase->purchase_price, 2) }}
+                                    <span class="{{ $rowBelowCost ? 'font-semibold text-amber-900' : '' }}">₹{{ \App\Support\MoneyFormat::cost($purchase->purchase_price) }}</span>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">
                                     @php
                                         $rowQuantity = (float) ($purchase->quantity ?? 0);
                                         $rowPrice = (float) ($purchase->purchase_price ?? 0);
-                                        $rowTotal = $rowQuantity * $rowPrice;
+                                        $rowLineGross = $rowQuantity * $rowPrice;
+                                        $rowTotal = $purchase->computedLineNetCost();
                                     @endphp
                                     <div>
-                                        <span>₹{{ number_format($rowTotal, 2) }}</span>
+                                        <span>₹{{ \App\Support\MoneyFormat::cost($rowTotal) }}</span>
                                         <span class="text-xs text-gray-500 block">
-                                            ₹{{ number_format($rowPrice, 2) }} × {{ rtrim(rtrim(number_format($rowQuantity, 2, '.', ''), '0'), '.') }} = ₹{{ number_format($rowTotal, 2) }}
+                                            ₹{{ \App\Support\MoneyFormat::cost($rowPrice) }} × {{ rtrim(rtrim(number_format($rowQuantity, 2, '.', ''), '0'), '.') }}
+                                            @if(abs($rowTotal - $rowLineGross) > 0.0001)
+                                                <span title="After purchase discount">→ ₹{{ \App\Support\MoneyFormat::cost($rowTotal) }} net</span>
+                                            @else
+                                                = ₹{{ \App\Support\MoneyFormat::cost($rowTotal) }}
+                                            @endif
                                         </span>
                                         @if(($purchase->returned_amount ?? 0) > 0)
                                             <span class="text-xs text-red-600 block">
@@ -397,11 +482,11 @@
                     </tbody>
                     <tfoot class="bg-gray-50">
                         <tr>
-                            <td colspan="6" class="px-6 py-4 text-right font-bold text-gray-900">Total:</td>
+                            <td colspan="11" class="px-6 py-4 text-right font-bold text-gray-900">Page total:</td>
                             <td class="px-6 py-4 font-bold text-indigo-600">
-                                ₹{{ number_format($purchases->sum('total_cost'), 2) }}
+                                ₹{{ \App\Support\MoneyFormat::cost(collect($purchasePaginator->items())->sum(fn (\App\Models\MedicinePurchase $purchaseRow) => $purchaseRow->computedLineNetCost())) }}
                             </td>
-                            <td colspan="2"></td>
+                            <td colspan="4"></td>
                         </tr>
                     </tfoot>
                 </table>
@@ -409,7 +494,7 @@
 
             <!-- Pagination -->
             <div class="px-6 py-4 border-t border-gray-200">
-                {{ $purchases->links() }}
+                {{ $purchasePaginator->links() }}
             </div>
         @else
             <div class="p-12 text-center">

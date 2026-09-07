@@ -1,3 +1,45 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Dashboard readability: Tailwind text-sm is 14px — lift to 16px for sidebar, reports, forms */
+@layer base {
+  html {
+    font-size: 16px;
+  }
+}
+
+body.app-dashboard-text .text-sm {
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+
+/* Sidebar section labels were text-xs (~12px); keep slightly under full nav size for hierarchy */
+body.app-dashboard-text aside .text-xs {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+/* Report pages: sublabels (e.g. Cash Flow “Balance”) match body copy at 16px */
+body.app-dashboard-text main#dashboard-main .text-xs {
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+
+/* Cash Flow page only: statement + filters + notice at 20px (overrides dashboard text-sm rules) */
+body.app-dashboard-text .cash-flow-report-20,
+body.app-dashboard-text .cash-flow-report-20 .text-sm,
+body.app-dashboard-text .cash-flow-report-20 .text-xs,
+body.app-dashboard-text .cash-flow-report-20 .text-xl,
+body.app-dashboard-text .cash-flow-report-20 h2,
+body.app-dashboard-text .cash-flow-report-20 label,
+body.app-dashboard-text .cash-flow-report-20 select,
+body.app-dashboard-text .cash-flow-report-20 input:not([type="hidden"]),
+body.app-dashboard-text .cash-flow-report-20 button,
+body.app-dashboard-text .cash-flow-report-20 a,
+body.app-dashboard-text .cash-flow-report-20 .font-semibold,
+body.app-dashboard-text .cash-flow-report-20 .font-bold,
+body.app-dashboard-text .cash-flow-report-20 .font-mono {
+  font-size: 20px !important;
+  line-height: 1.5 !important;
+}

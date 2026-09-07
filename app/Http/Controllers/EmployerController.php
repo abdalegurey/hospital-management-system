@@ -23,36 +23,60 @@ class EmployerController extends Controller
     /**
      * Display all active employers (users)
      */
-    public function index()
+    public function index(Request $request)
     {
-        // Get all active users (status = active) with roles
-        // Also include users who have active HRStaff records (even if user status is different)
-        // Exclude Patient role, include all other roles including Pharmacist
-        // Load HRStaff relationship to get phone number if available
-        $users = User::where(function($query) {
-                // Users with active status and roles
-                $query->where('status', 'active')
-                    ->whereNotNull('role')
-                    ->where('role', '!=', 'Patient');
-            })
-            ->orWhereHas('hrStaff', function($q) {
-                // Users who have active HRStaff records (regardless of user status)
-                $q->where('status', 'active');
-            })
-            ->with('hrStaff')
-            ->get()
-            ->filter(function($user) {
-                // Exclude Patient role
+        $search = trim((string) $request->input('search', ''));
+        $role = $request->input('role');
+
+        $query = User::with('hrStaff')
+            ->where(function ($query) {
+                $query->where(function ($q) {
+                    $q->where('status', 'active')
+                        ->whereNotNull('role')
+                        ->where('role', '!=', 'Patient');
+                })->orWhereHas('hrStaff', function ($q) {
+                    $q->where('status', 'active');
+                });
+            });
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'LIKE', "%{$search}%")
+                    ->orWhere('email', 'LIKE', "%{$search}%")
+                    ->orWhere('phone', 'LIKE', "%{$search}%")
+                    ->orWhereHas('hrStaff', function ($hr) use ($search) {
+                        $hr->where('phone', 'LIKE', "%{$search}%")
+                            ->orWhere('full_name', 'LIKE', "%{$search}%");
+                    });
+
+                if (ctype_digit($search)) {
+                    $q->orWhere('id', (int) $search);
+                }
+            });
+        }
+
+        if ($role) {
+            $query->where('role', $role);
+        }
+
+        $users = $query->get()
+            ->filter(function ($user) {
                 if ($user->role === 'Patient') {
                     return false;
                 }
-                // Include if user is active OR has active HRStaff record
-                return $user->status === 'active' || ($user->hrStaff && $user->hrStaff->status === 'active');
+
+                return $user->status === 'active'
+                    || ($user->hrStaff && $user->hrStaff->status === 'active');
             })
             ->sortByDesc('created_at')
             ->values();
 
-        return view('employers.index', compact('users'));
+        $filters = [
+            'search' => $search,
+            'role' => $role,
+        ];
+
+        return view('employers.index', compact('users', 'filters'));
     }
 
     /**

@@ -113,6 +113,7 @@ class FinancialAccountController extends Controller
                     'id' => $account->id,
                     'account_name' => $account->account_name,
                     'account_number' => $account->account_number,
+                    'account_code' => $account->account_number,
                     'account_type' => $account->account_type,
                     'account_category' => $account->account_category,
                 ]

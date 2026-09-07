@@ -119,7 +119,6 @@
         <div class="bg-white rounded-lg shadow">
             <div class="border-b border-gray-200 p-6 flex justify-between items-center">
                 <h2 class="text-xl font-bold">Recent Invoices</h2>
-                <a href="{{ route('billing.index') }}" class="text-blue-600 hover:text-blue-900 text-sm">View All</a>
             </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">

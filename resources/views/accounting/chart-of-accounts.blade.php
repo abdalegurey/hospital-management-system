@@ -113,11 +113,11 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 text-center">
-                                <button onclick="showAccountDetails({{ $account->id }}, '{{ $account->account_name }}', {{ $account->account_category === 'Income' ? 'true' : 'false' }})" 
-                                        class="text-blue-600 hover:text-blue-800" 
-                                        title="View Transactions">
+                                <a href="{{ route('accounting.account-transactions', ['account_id' => $account->id, 'as_of_date' => $asOfDate, 'return_to' => 'chart-of-accounts']) }}"
+                                   class="text-blue-600 hover:text-blue-800 inline-block"
+                                   title="View Transactions">
                                     <i class="fas fa-eye"></i>
-                                </button>
+                                </a>
                             </td>
                         </tr>
                         @endforeach
@@ -171,12 +171,20 @@
 </div>
 
 <script>
+function formatLedgerAmount(value) {
+    const n = parseFloat(value || 0);
+    if (!Number.isFinite(n)) {
+        return '0.000';
+    }
+    return n.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+}
+
 function showAccountDetails(accountId, accountName, isIncome = false) {
     document.getElementById('modalAccountName').textContent = accountName + ' - Transactions';
     document.getElementById('accountModal').classList.remove('hidden');
     
     // Load account details via AJAX
-    fetch('{{ route("accounting.account-transactions") }}', {
+    fetch('{{ route("accounting.account-transactions.api") }}', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -192,7 +200,7 @@ function showAccountDetails(accountId, accountName, isIncome = false) {
         if (data.success) {
             let html = '<div class="mb-4">';
             const balance = data.current_balance || data.balance || 0;
-            html += '<p class="text-sm text-gray-600">Current Balance: <span class="font-bold text-lg ' + (balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + Math.abs(balance).toFixed(2) + '</span></p>';
+            html += '<p class="text-sm text-gray-600">Current Balance: <span class="font-bold text-lg ' + (balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + formatLedgerAmount(Math.abs(balance)) + '</span></p>';
             
             // Show paid/unpaid/partial breakdown for income accounts
             if (isIncome && data.breakdown) {
@@ -253,9 +261,9 @@ function showAccountDetails(accountId, accountName, isIncome = false) {
                         html += '<td class="px-4 py-3 text-sm text-gray-700">' + (name || '—') + '</td>';
                         html += '<td class="px-4 py-3 text-sm text-gray-600">' + (phone || '—') + '</td>';
                     }
-                    html += '<td class="px-4 py-3 text-sm text-right ' + (debit > 0 ? 'text-blue-600 font-semibold' : 'text-gray-400') + '">' + (debit > 0 ? '$' + debit.toFixed(2) : '$0.00') + '</td>';
-                    html += '<td class="px-4 py-3 text-sm text-right ' + (credit > 0 ? 'text-red-600 font-semibold' : 'text-gray-400') + '">' + (credit > 0 ? '$' + credit.toFixed(2) : '$0.00') + '</td>';
-                    html += '<td class="px-4 py-3 text-sm text-right font-semibold ' + (balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + Math.abs(balance).toFixed(2) + '</td>';
+                    html += '<td class="px-4 py-3 text-sm text-right ' + (debit > 0 ? 'text-blue-600 font-semibold' : 'text-gray-400') + '">' + (debit > 0 ? '$' + formatLedgerAmount(debit) : '$0.000') + '</td>';
+                    html += '<td class="px-4 py-3 text-sm text-right ' + (credit > 0 ? 'text-red-600 font-semibold' : 'text-gray-400') + '">' + (credit > 0 ? '$' + formatLedgerAmount(credit) : '$0.000') + '</td>';
+                    html += '<td class="px-4 py-3 text-sm text-right font-semibold ' + (balance >= 0 ? 'text-green-600' : 'text-red-600') + '">$' + formatLedgerAmount(Math.abs(balance)) + '</td>';
                     html += '</tr>';
                 });
                 

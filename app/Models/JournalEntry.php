@@ -6,7 +6,11 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection;
 
+/**
+ * @property-read Collection<int, JournalEntryItem> $items
+ */
 class JournalEntry extends Model
 {
     use HasFactory, SoftDeletes;
@@ -27,8 +31,8 @@ class JournalEntry extends Model
 
     protected $casts = [
         'accounting_date' => 'date',
-        'total_debit' => 'decimal:2',
-        'total_credit' => 'decimal:2',
+        'total_debit' => 'decimal:3',
+        'total_credit' => 'decimal:3',
         'posted_at' => 'datetime',
     ];
 
@@ -62,7 +66,7 @@ class JournalEntry extends Model
     // Methods
     public function isBalanced()
     {
-        return abs($this->total_debit - $this->total_credit) < 0.01;
+        return abs($this->total_debit - $this->total_credit) < 0.001;
     }
 
     public function post()
@@ -75,7 +79,12 @@ class JournalEntry extends Model
             throw new \Exception('Journal entry is already posted.');
         }
 
-        \DB::transaction(function () {
+        $actorId = auth()->id() ?? $this->created_by;
+        if (!$actorId) {
+            throw new \Exception('Cannot post journal entry without an authenticated user.');
+        }
+
+        \DB::transaction(function () use ($actorId) {
             // Always reload items to avoid using stale relations during edits
             $this->load('items.account');
 
@@ -126,7 +135,7 @@ class JournalEntry extends Model
                 'total_amount' => (float) $this->total_debit,
                 'source_type' => self::class,
                 'source_id' => $this->id,
-                'created_by' => auth()->id(),
+                'created_by' => $actorId,
                 'status' => 'posted',
             ]);
 
@@ -182,7 +191,7 @@ class JournalEntry extends Model
                     'description' => $item->label . ($item->partner ? ' - ' . $item->partner : '') . ' (Journal: ' . $this->entry_number . ')',
                     'source_type' => self::class,
                     'source_id' => $this->id,
-                    'created_by' => auth()->id(),
+                    'created_by' => $actorId,
                     'status' => 'completed',
                 ]);
 
@@ -197,7 +206,7 @@ class JournalEntry extends Model
                     'reference_id' => $this->id,
                     'description' => $item->label . ($item->partner ? ' - ' . $item->partner : '') . ' (Journal: ' . $this->entry_number . ')',
                     'balance' => $newBalance,
-                    'created_by' => auth()->id(),
+                    'created_by' => $actorId,
                 ]);
             }
 
@@ -223,9 +232,21 @@ class JournalEntry extends Model
 
             $this->update([
                 'status' => 'posted',
-                'posted_by' => auth()->id(),
+                'posted_by' => $actorId,
                 'posted_at' => now(),
             ]);
+
+            try {
+                app(\App\Services\SupplierManualPaymentSyncService::class)->syncFromJournalEntry($this->fresh(['items.account']));
+            } catch (\Throwable $e) {
+                \Log::warning('Supplier manual payment sync after JE post failed: ' . $e->getMessage());
+            }
+
+            try {
+                app(\App\Services\SupplierManualPurchaseSyncService::class)->syncFromJournalEntry($this->fresh(['items.account']));
+            } catch (\Throwable $e) {
+                \Log::warning('Supplier manual purchase sync after JE post failed: ' . $e->getMessage());
+            }
         });
     }
 
@@ -233,9 +254,11 @@ class JournalEntry extends Model
     {
         $year = date('Y');
         $month = date('m');
-        $lastEntry = self::whereYear('created_at', $year)
-            ->whereMonth('created_at', $month)
-            ->orderBy('id', 'desc')
+        $prefix = sprintf('JE/%s/%s/', $year, $month);
+
+        $lastEntry = self::withTrashed()
+            ->where('entry_number', 'like', $prefix . '%')
+            ->orderByRaw('CAST(SUBSTRING_INDEX(entry_number, "/", -1) AS UNSIGNED) DESC')
             ->first();
 
         if ($lastEntry && preg_match('/JE\/(\d{4})\/(\d{2})\/(\d+)/', $lastEntry->entry_number, $matches)) {

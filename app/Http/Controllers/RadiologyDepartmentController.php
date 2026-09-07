@@ -4,9 +4,20 @@ namespace App\Http\Controllers;
 
 use App\Models\RadiologyDepartment;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class RadiologyDepartmentController extends Controller
 {
+    public function __construct()
+    {
+        $this->middleware(function ($request, $next) {
+            if (! Gate::allows('manage_radiology_catalog')) {
+                abort(403, 'You are not authorized to manage radiology departments.');
+            }
+
+            return $next($request);
+        });
+    }
     /**
      * Display a listing of the resource.
      */
@@ -48,27 +59,27 @@ class RadiologyDepartmentController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(RadiologyDepartment $radiologyDepartment)
+    public function show(RadiologyDepartment $department)
     {
-        return view('radiology-departments.show', compact('radiologyDepartment'));
+        return view('radiology-departments.show', ['radiologyDepartment' => $department]);
     }
 
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(RadiologyDepartment $radiologyDepartment)
+    public function edit(RadiologyDepartment $department)
     {
-        return view('radiology-departments.edit', compact('radiologyDepartment'));
+        return view('radiology-departments.edit', ['radiologyDepartment' => $department]);
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, RadiologyDepartment $radiologyDepartment)
+    public function update(Request $request, RadiologyDepartment $department)
     {
         $validated = $request->validate([
-            'name' => 'required|string|max:255|unique:radiology_departments,name,' . $radiologyDepartment->id,
-            'code' => 'required|string|max:50|unique:radiology_departments,code,' . $radiologyDepartment->id,
+            'name' => 'required|string|max:255|unique:radiology_departments,name,' . $department->id,
+            'code' => 'required|string|max:50|unique:radiology_departments,code,' . $department->id,
             'description' => 'nullable|string',
             'is_active' => 'boolean',
             'sort_order' => 'nullable|integer',
@@ -76,7 +87,7 @@ class RadiologyDepartmentController extends Controller
 
         $validated['is_active'] = $request->boolean('is_active');
 
-        $radiologyDepartment->update($validated);
+        $department->update($validated);
 
         return redirect()->route('radiology.radiology-departments.index')
             ->with('success', 'Radiology department updated successfully!');
@@ -85,9 +96,9 @@ class RadiologyDepartmentController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(RadiologyDepartment $radiologyDepartment)
+    public function destroy(RadiologyDepartment $department)
     {
-        $radiologyDepartment->delete();
+        $department->delete();
 
         return redirect()->route('radiology.radiology-departments.index')
             ->with('success', 'Radiology department deleted successfully!');

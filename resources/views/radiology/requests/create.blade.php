@@ -84,16 +84,17 @@
                     @if(!$isReceptionist)
                     <div>
                         @if($isDoctor && ($user->role ?? '') === 'transplant_hear_doctor')
-                            <label for="transplant_appointment_id" class="block text-sm font-medium text-gray-700 mb-1">Appointment (Optional)</label>
-                            <select name="transplant_appointment_id" id="transplant_appointment_id" class="w-full px-3 py-2 border border-gray-300 rounded-md">
-                                <option value="">No Appointment</option>
-                                @foreach($transplantAppointments as $appointment)
-                                    <option value="{{ $appointment->id }}" @selected(old('transplant_appointment_id', $selectedTransplantAppointmentId ?? null) == $appointment->id)>
-                                        Appointment #{{ $appointment->id }} - {{ optional($appointment->appointment_date)->format('M d, Y h:i A') }}
-                                    </option>
-                                @endforeach
-                            </select>
+                            @include('transplant-doctor.partials.appointment-selector', [
+                                'appointments' => $appointments ?? collect(),
+                                'transplantAppointments' => $transplantAppointments ?? collect(),
+                                'selectedAppointmentId' => old('appointment_id', $selectedAppointmentId ?? null),
+                                'selectedTransplantAppointmentId' => old('transplant_appointment_id', $selectedTransplantAppointmentId ?? null),
+                                'selectorId' => 'transplant_appointment_id',
+                                'inputClass' => 'w-full px-3 py-2 border border-gray-300 rounded-md',
+                                'labelClass' => 'block text-sm font-medium text-gray-700 mb-1',
+                            ])
                             @error('transplant_appointment_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                            @error('appointment_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                         @else
                             <label for="appointment_id" class="block text-sm font-medium text-gray-700 mb-1">Appointment (Optional)</label>
                             <select name="appointment_id" id="appointment_id" class="w-full px-3 py-2 border border-gray-300 rounded-md">
@@ -291,6 +292,12 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    @if(($user->role ?? '') === 'transplant_hear_doctor')
+    if (typeof initTransplantDoctorAppointmentSelector === 'function') {
+        initTransplantDoctorAppointmentSelector('transplant_appointment_id', 'patient_id');
+    }
+    @endif
+
     const searchInput = document.getElementById('test-search');
     const checkboxes = document.querySelectorAll('.test-checkbox');
     const selectedSummary = document.getElementById('selected-tests-summary');

@@ -52,28 +52,27 @@
         </div>
 
         <!-- Filters -->
-        <div class="bg-white rounded-lg shadow p-4 mb-6">
-            <form method="GET" action="{{ route('hr.salaries.index') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div>
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-6 mb-6">
+            <div class="mb-4">
+                <h2 class="text-lg font-bold text-gray-800">
+                    <i class="fas fa-search text-blue-600 mr-2"></i>Search & Filter Salaries
+                </h2>
+                <p class="text-sm text-gray-500 mt-1">Search employee by name or role · filter by month, year, and payment status</p>
+            </div>
+
+            <form method="GET" action="{{ route('hr.salaries.index') }}" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                <div class="lg:col-span-2">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Employee</label>
-                    <select name="employee_id" class="w-full border-gray-300 rounded-md">
-                        <option value="">All Employees</option>
-                        @foreach($employees as $emp)
-                            @php
-                                $empId = $emp['id'] ?? $emp['user_id'] ?? '';
-                                $empName = $emp['full_name'] ?? 'N/A';
-                                $empRole = $emp['role'] ?? '';
-                                $displayName = $empRole ? $empName . ' (' . $empRole . ')' : $empName;
-                            @endphp
-                            <option value="{{ $empId }}" {{ ($filters['employee_id'] ?? '') == $empId ? 'selected' : '' }}>
-                                {{ $displayName }}
-                            </option>
-                        @endforeach
-                    </select>
+                    @include('hr.partials.employee-search-combobox', [
+                        'fieldName' => 'employee_id',
+                        'fieldId' => 'filter_employee_id',
+                        'employees' => $employees,
+                        'selectedId' => $filters['employee_id'] ?? null,
+                    ])
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Month</label>
-                    <select name="month" class="w-full border-gray-300 rounded-md">
+                    <select name="month" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                         <option value="">All Months</option>
                         @for($i = 1; $i <= 12; $i++)
                             <option value="{{ $i }}" {{ ($filters['month'] ?? '') == $i ? 'selected' : '' }}>
@@ -84,21 +83,21 @@
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Year</label>
-                    <input type="number" name="year" value="{{ $filters['year'] ?? date('Y') }}" min="2020" max="2100" class="w-full border-gray-300 rounded-md">
+                    <input type="number" name="year" value="{{ $filters['year'] ?? date('Y') }}" min="2020" max="2100" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Payment Status</label>
-                    <select name="payment_status" class="w-full border-gray-300 rounded-md">
+                    <select name="payment_status" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                         <option value="">All</option>
                         <option value="unpaid" {{ ($filters['payment_status'] ?? '') == 'unpaid' ? 'selected' : '' }}>Unpaid</option>
                         <option value="paid" {{ ($filters['payment_status'] ?? '') == 'paid' ? 'selected' : '' }}>Paid</option>
                     </select>
                 </div>
-                <div class="md:col-span-4">
-                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                <div class="md:col-span-2 lg:col-span-5 flex gap-2">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-medium">
                         <i class="fas fa-filter mr-2"></i>Filter
                     </button>
-                    <a href="{{ route('hr.salaries.index') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 ml-2">
+                    <a href="{{ route('hr.salaries.index') }}" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200">
                         <i class="fas fa-redo mr-2"></i>Reset
                     </a>
                 </div>
@@ -371,6 +370,12 @@
 </div>
 
 <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        if (window.EmployeeSearchCombobox) {
+            EmployeeSearchCombobox.initIn();
+        }
+    });
+
     function showPDFModal() {
         document.getElementById('pdfModal').classList.remove('hidden');
     }

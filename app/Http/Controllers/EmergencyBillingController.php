@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\LoadsManualJournalInvoices;
 use App\Models\EmergencyBilling;
 use App\Models\EmergencyService;
 use App\Models\Patient;
@@ -17,6 +18,8 @@ use Barryvdh\DomPDF\Facade\Pdf;
 
 class EmergencyBillingController extends Controller
 {
+    use LoadsManualJournalInvoices;
+
     protected $billingService;
     protected $transactionService;
     protected $paymentEditService;
@@ -41,7 +44,7 @@ class EmergencyBillingController extends Controller
 
         $filters = $request->only(['search', 'payment_status', 'start_date', 'end_date']);
         
-        $query = EmergencyBilling::with(['patient', 'collectedBy', 'financialAccount', 'services'])
+        $query = EmergencyBilling::with(['patient', 'collectedBy', 'financialAccount', 'services', 'serviceAccountingLinks.journalEntry'])
             ->when($filters['search'] ?? null, function ($q) use ($filters) {
                 $q->whereHas('patient', function ($query) use ($filters) {
                     $query->where('first_name', 'like', "%{$filters['search']}%")
@@ -66,7 +69,9 @@ class EmergencyBillingController extends Controller
 
         $billings = $query->paginate(15);
 
-        return view('emergency-billings.index', compact('billings', 'filters'));
+        $manualJournalInvoices = $this->manualJournalInvoices($request, 'Emergency');
+
+        return view('emergency-billings.index', compact('billings', 'filters', 'manualJournalInvoices'));
     }
 
     /**
@@ -118,8 +123,11 @@ class EmergencyBillingController extends Controller
             $subtotal = $services->sum('price');
             $discount = (float)($validated['discount'] ?? 0);
             $totalAmount = max(0, $subtotal - $discount);
-            $amountPaid = (float)($validated['amount_paid'] ?? 0);
-            $remainingBalance = max(0, $totalAmount - $amountPaid);
+            [$amountPaid, $remainingBalance] = $this->normalizeEmergencyPayment(
+                $totalAmount,
+                (float) ($validated['amount_paid'] ?? 0),
+                $validated['payment_status']
+            );
 
             // Create emergency billing
             $billing = EmergencyBilling::create([
@@ -266,12 +274,14 @@ class EmergencyBillingController extends Controller
             return back()->withErrors(['amount_paid' => 'Amount cannot exceed remaining balance of $' . number_format($remainingBalance, 2)])->withInput();
         }
         
-        $newTotalPaid = $currentAmountPaid + $amountToCollect;
+        $newTotalPaid = min($newTotalAmount, $currentAmountPaid + $amountToCollect);
         $newRemainingBalance = max(0, $newTotalAmount - $newTotalPaid);
 
         // Determine payment status
         if ($newRemainingBalance <= 0.01) {
             $paymentStatus = 'Paid';
+            $newTotalPaid = $newTotalAmount;
+            $newRemainingBalance = 0;
         } elseif ($newTotalPaid > 0) {
             $paymentStatus = 'Partial';
         } else {
@@ -393,8 +403,11 @@ class EmergencyBillingController extends Controller
             $subtotal = $services->sum('price');
             $discount = (float)($validated['discount'] ?? 0);
             $totalAmount = max(0, $subtotal - $discount);
-            $newAmountPaid = (float)($validated['amount_paid'] ?? 0);
-            $remainingBalance = max(0, $totalAmount - $newAmountPaid);
+            [$newAmountPaid, $remainingBalance] = $this->normalizeEmergencyPayment(
+                $totalAmount,
+                (float) ($validated['amount_paid'] ?? 0),
+                $validated['payment_status']
+            );
 
             // Check if there's an existing transaction (FinancialTransaction or AccountingTransaction)
             $existingFinancialTransaction = FinancialTransaction::where('source_type', EmergencyBilling::class)
@@ -593,5 +606,21 @@ class EmergencyBillingController extends Controller
         $billing = $this->billingService->calculateBill($emergencyBilling);
 
         return view('emergency-billings.print', compact('emergencyBilling', 'billing'));
+    }
+
+    /**
+     * @return array{0: float, 1: float} [amountPaid, remainingBalance]
+     */
+    private function normalizeEmergencyPayment(float $totalAmount, float $amountPaid, string $paymentStatus): array
+    {
+        $amountPaid = max(0, $amountPaid);
+
+        if ($paymentStatus === 'Paid') {
+            $amountPaid = $totalAmount;
+        } else {
+            $amountPaid = min($amountPaid, $totalAmount);
+        }
+
+        return [$amountPaid, max(0, $totalAmount - $amountPaid)];
     }
 }

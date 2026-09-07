@@ -5,7 +5,6 @@ namespace Database\Seeders;
 use App\Models\FinancialAccount;
 use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
 
 class FinancialAccountSeeder extends Seeder
 {
@@ -14,12 +13,23 @@ class FinancialAccountSeeder extends Seeder
      */
     public function run(): void
     {
-        // Get first Admin or Accountant user for created_by
-        $admin = User::whereIn('role', ['Admin', 'Accountant'])->first();
-        
+        // created_by FK must reference an existing user — never invent id 1
+        $admin = User::whereIn('role', ['Admin', 'Accountant'])->first()
+            ?? User::query()->first();
+
         if (!$admin) {
-            // If no admin exists, create a default admin or use user ID 1
-            $admin = User::first() ?? (object)['id' => 1];
+            $admin = User::query()->firstOrCreate(
+                ['email' => 'financial-accounts.seed@localhost'],
+                [
+                    'name' => 'Financial accounts seed user',
+                    'password' => 'password',
+                    'role' => 'Admin',
+                    'status' => 'active',
+                ]
+            );
+            $this->command->warn(
+                'No user found — created `' . $admin->email . '` (password: password). Change credentials after seeding.'
+            );
         }
 
         $this->command->info('🌱 Seeding comprehensive Chart of Accounts...');
@@ -81,6 +91,7 @@ class FinancialAccountSeeder extends Seeder
             ['account_code' => '400005', 'account_name' => 'Admission Income', 'account_type' => 'Income', 'account_category' => 'Income', 'opening_balance' => 0],
             ['account_code' => '400006', 'account_name' => 'Appointment Income', 'account_type' => 'Income', 'account_category' => 'Income', 'opening_balance' => 0],
             ['account_code' => '400007', 'account_name' => 'Emergency Income', 'account_type' => 'Income', 'account_category' => 'Income', 'opening_balance' => 0],
+            ['account_code' => '400012', 'account_name' => 'Surgery Income', 'account_type' => 'Income', 'account_category' => 'Income', 'opening_balance' => 0],
             ['account_code' => '400008', 'account_name' => 'Discount Received', 'account_type' => 'Other Income', 'account_category' => 'Income', 'opening_balance' => 0],
             ['account_code' => '400009', 'account_name' => 'Foreign Exchange Gain', 'account_type' => 'Other Income', 'account_category' => 'Income', 'opening_balance' => 0],
             ['account_code' => '400010', 'account_name' => 'Cash Difference Gain', 'account_type' => 'Other Income', 'account_category' => 'Income', 'opening_balance' => 0],
@@ -118,6 +129,7 @@ class FinancialAccountSeeder extends Seeder
             ['account_code' => '700002', 'account_name' => 'depreciation expense TABLE', 'account_type' => 'Depreciation', 'account_category' => 'Expense', 'opening_balance' => 0],
             ['account_code' => '700003', 'account_name' => 'Vehicles depreciation exp', 'account_type' => 'Depreciation', 'account_category' => 'Expense', 'opening_balance' => 0],
             ['account_code' => '700004', 'account_name' => 'laptop dep exp', 'account_type' => 'Depreciation', 'account_category' => 'Expense', 'opening_balance' => 0],
+            ['account_code' => '251100', 'account_name' => 'Accumulated Depreciation', 'account_type' => 'Accumulated Depreciation', 'account_category' => 'Asset', 'opening_balance' => 0],
             
             // ===== OTHER =====
             ['account_code' => '800001', 'account_name' => 'Inventory Clearing Acc', 'account_type' => 'Current Assets', 'account_category' => 'Asset', 'opening_balance' => 0],

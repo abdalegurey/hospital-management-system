@@ -1,8 +1,8 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="py-6">
-    <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+<div class="inventory-page w-full min-w-0 max-w-full overflow-x-hidden">
+    <div class="inventory-container mx-auto w-full max-w-7xl 2xl:max-w-[1400px] px-2 sm:px-4 lg:px-6">
         <!-- Success/Error Messages -->
         @if(session('success'))
             <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative" role="alert">
@@ -16,16 +16,16 @@
         @endif
 
         <!-- Header -->
-        <div class="mb-6 flex items-center justify-between">
-            <div>
-                <h2 class="text-3xl font-bold text-gray-900">📦 Inventory Management</h2>
-                <p class="text-gray-600 mt-1">Current stock levels and inventory overview</p>
+        <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between lg:items-center">
+            <div class="min-w-0">
+                <h2 class="text-2xl sm:text-3xl font-bold text-gray-900 truncate">📦 Inventory Management</h2>
+                <p class="text-gray-600 mt-1 text-sm sm:text-base">Current stock levels and inventory overview</p>
             </div>
-            <div class="flex gap-3">
-                <a href="{{ route('pharmacist.transactions') }}" class="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 transition">
+            <div class="flex flex-col sm:flex-row flex-wrap gap-2 sm:gap-3 shrink-0 w-full sm:w-auto">
+                <a href="{{ route('pharmacist.transactions') }}" class="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 transition text-center text-sm sm:text-base">
                     <i class="fas fa-exchange-alt mr-2"></i>Transaction History
                 </a>
-                <a href="{{ route('pharmacist.restock') }}" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition shadow-lg">
+                <a href="{{ route('pharmacist.restock') }}" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition shadow-lg text-center text-sm sm:text-base">
                     <i class="fas fa-plus-circle mr-2"></i>Restock Medicine
                 </a>
             </div>
@@ -54,13 +54,13 @@
         </div>
 
         <!-- Low Stock Alert -->
-        @if($lowStockMedicines->count() > 0)
+        @if(($inventoryStats->low_stock ?? 0) > 0)
             <div class="bg-yellow-50 border-l-4 border-yellow-500 p-4 mb-6 rounded-lg shadow">
                 <div class="flex items-start">
                     <i class="fas fa-exclamation-triangle text-yellow-600 text-2xl mr-3"></i>
                     <div class="flex-1">
                         <h3 class="text-lg font-semibold text-yellow-800 mb-2">
-                            Low Stock Alert ({{ $lowStockMedicines->count() }})
+                            Low Stock Alert ({{ $inventoryStats->low_stock }})
                         </h3>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                             @foreach($lowStockMedicines->take(6) as $medicine)
@@ -78,12 +78,12 @@
         @endif
 
         <!-- Expiry Date Alerts -->
-        @if(($expiredMedicines->count() ?? 0) > 0 || ($expiringSoonMedicines->count() ?? 0) > 0)
+        @if(($inventoryStats->expired ?? 0) > 0 || ($inventoryStats->expiring_soon ?? 0) > 0)
             <div class="mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-                @if(($expiredMedicines->count() ?? 0) > 0)
+                @if(($inventoryStats->expired ?? 0) > 0)
                     <div class="bg-red-50 border-l-4 border-red-500 p-4 rounded-lg shadow">
                         <h3 class="text-lg font-semibold text-red-800 mb-2">
-                            <i class="fas fa-calendar-times mr-2"></i>Expired Medicines ({{ $expiredMedicines->count() }})
+                            <i class="fas fa-calendar-times mr-2"></i>Expired Medicines ({{ $inventoryStats->expired }})
                         </h3>
                         <div class="space-y-2">
                             @foreach($expiredMedicines->take(6) as $medicine)
@@ -98,10 +98,10 @@
                     </div>
                 @endif
 
-                @if(($expiringSoonMedicines->count() ?? 0) > 0)
+                @if(($inventoryStats->expiring_soon ?? 0) > 0)
                     <div class="bg-orange-50 border-l-4 border-orange-500 p-4 rounded-lg shadow">
                         <h3 class="text-lg font-semibold text-orange-800 mb-2">
-                            <i class="fas fa-calendar-alt mr-2"></i>Expiring Soon (30 days) ({{ $expiringSoonMedicines->count() }})
+                            <i class="fas fa-calendar-alt mr-2"></i>Expiring Soon (30 days) ({{ $inventoryStats->expiring_soon }})
                         </h3>
                         <div class="space-y-2">
                             @foreach($expiringSoonMedicines->take(6) as $medicine)
@@ -119,12 +119,12 @@
         @endif
 
         <!-- Inventory Statistics -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
-            <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-6">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-6 mb-6">
+            <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg shadow-lg p-4 sm:p-6">
                 <div class="flex items-center justify-between">
                     <div>
                         <p class="text-blue-100 text-sm font-medium">Total Medicines</p>
-                        <p class="text-3xl font-bold mt-2">{{ $medicines->count() }}</p>
+                        <p class="text-3xl font-bold mt-2">{{ $inventoryStats->total ?? 0 }}</p>
                     </div>
                     <div class="bg-white bg-opacity-20 rounded-full p-4">
                         <i class="fas fa-pills text-3xl"></i>
@@ -132,11 +132,11 @@
                 </div>
             </div>
 
-            <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow-lg p-6">
+            <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow-lg p-4 sm:p-6">
                 <div class="flex items-center justify-between">
                     <div>
                         <p class="text-green-100 text-sm font-medium">In Stock</p>
-                        <p class="text-3xl font-bold mt-2">{{ $medicines->where('stock_quantity', '>', 0)->count() }}</p>
+                        <p class="text-3xl font-bold mt-2">{{ $inventoryStats->in_stock ?? 0 }}</p>
                     </div>
                     <div class="bg-white bg-opacity-20 rounded-full p-4">
                         <i class="fas fa-check-circle text-3xl"></i>
@@ -144,11 +144,11 @@
                 </div>
             </div>
 
-            <div class="bg-gradient-to-br from-yellow-500 to-yellow-600 text-white rounded-lg shadow-lg p-6">
+            <div class="bg-gradient-to-br from-yellow-500 to-yellow-600 text-white rounded-lg shadow-lg p-4 sm:p-6">
                 <div class="flex items-center justify-between">
                     <div>
                         <p class="text-yellow-100 text-sm font-medium">Low Stock</p>
-                        <p class="text-3xl font-bold mt-2">{{ $lowStockMedicines->count() }}</p>
+                        <p class="text-3xl font-bold mt-2">{{ $inventoryStats->low_stock ?? 0 }}</p>
                     </div>
                     <div class="bg-white bg-opacity-20 rounded-full p-4">
                         <i class="fas fa-exclamation-circle text-3xl"></i>
@@ -156,11 +156,11 @@
                 </div>
             </div>
 
-            <div class="bg-gradient-to-br from-red-500 to-red-600 text-white rounded-lg shadow-lg p-6">
+            <div class="bg-gradient-to-br from-red-500 to-red-600 text-white rounded-lg shadow-lg p-4 sm:p-6">
                 <div class="flex items-center justify-between">
                     <div>
                         <p class="text-red-100 text-sm font-medium">Out of Stock</p>
-                        <p class="text-3xl font-bold mt-2">{{ $medicines->where('stock_quantity', '<=', 0)->count() }}</p>
+                        <p class="text-3xl font-bold mt-2">{{ $inventoryStats->out_of_stock ?? 0 }}</p>
                     </div>
                     <div class="bg-white bg-opacity-20 rounded-full p-4">
                         <i class="fas fa-times-circle text-3xl"></i>
@@ -169,57 +169,196 @@
             </div>
         </div>
 
-        <!-- Inventory Table -->
-        <div class="bg-white rounded-lg shadow overflow-hidden">
-            <div class="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-purple-50">
-                <div class="flex justify-between items-center">
-                    <h3 class="text-xl leading-6 font-bold text-gray-900">Current Stock</h3>
-                    <div class="flex gap-2">
-                        <input type="text" id="search-medicine" placeholder="Search medicines..." 
-                               class="px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
-                    </div>
+        <!-- Search & Filters -->
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6 mb-6 w-full min-w-0">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
+                <div>
+                    <h3 class="text-lg font-bold text-gray-900">
+                        <i class="fas fa-search text-blue-600 mr-2"></i>Search & Filter Stock
+                    </h3>
+                        <p class="text-sm text-gray-500 mt-1">Search by name, SKU, or generic name · Press <kbd class="px-1.5 py-0.5 text-xs bg-gray-100 border border-gray-300 rounded">Ctrl+K</kbd> to focus</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" data-quick-filter="low_stock"
+                            class="inventory-quick-filter px-3 py-1.5 text-sm font-medium rounded-full border border-yellow-300 bg-yellow-50 text-yellow-800 hover:bg-yellow-100 transition">
+                        <i class="fas fa-exclamation-circle mr-1"></i>Low Stock
+                    </button>
+                    <button type="button" data-quick-filter="out_of_stock"
+                            class="inventory-quick-filter px-3 py-1.5 text-sm font-medium rounded-full border border-red-300 bg-red-50 text-red-800 hover:bg-red-100 transition">
+                        <i class="fas fa-times-circle mr-1"></i>Out of Stock
+                    </button>
+                    <button type="button" data-quick-filter="expiring_soon"
+                            class="inventory-quick-filter px-3 py-1.5 text-sm font-medium rounded-full border border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100 transition">
+                        <i class="fas fa-calendar-alt mr-1"></i>Expiring Soon
+                    </button>
                 </div>
             </div>
 
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200">
-                    <thead class="bg-gray-50">
-                        <tr>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Medicine</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">SKU</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Type</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Category</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Current Stock</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Expiry Date</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Min Level</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Cost</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Cost</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Selling Price</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Value</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Created At</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Updated At</th>
-                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody class="bg-white divide-y divide-gray-200" id="medicines-tbody">
-                        @foreach($medicines as $medicine)
-                        <tr class="medicine-row hover:bg-gray-50">
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                <div class="font-semibold text-gray-900">{{ $medicine->name }}</div>
-                                @if($medicine->generic_name)
-                                    <div class="text-xs text-gray-500">{{ $medicine->generic_name }}</div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                <div class="lg:col-span-2">
+                    <label for="inventory-search" class="block text-sm font-medium text-gray-700 mb-1">Search</label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400 pointer-events-none">
+                            <i class="fas fa-search"></i>
+                        </span>
+                        <input type="search" id="inventory-search" autocomplete="off"
+                               placeholder="Medicine name, SKU, generic name..."
+                               class="w-full pl-10 pr-10 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        <button type="button" id="inventory-search-clear"
+                                class="hidden absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600"
+                                title="Clear search">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="inventory-filter-category" class="block text-sm font-medium text-gray-700 mb-1">Category</label>
+                    <select id="inventory-filter-category"
+                            class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        <option value="">All Categories</option>
+                        @foreach($categories as $category)
+                            <option value="{{ $category->id }}">{{ $category->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div>
+                    <label for="inventory-filter-type" class="block text-sm font-medium text-gray-700 mb-1">Type</label>
+                    <select id="inventory-filter-type"
+                            class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        <option value="">All Types</option>
+                        @foreach($typeOfMedicines as $type)
+                            <option value="{{ $type->id }}">{{ $type->type_name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div>
+                    <label for="inventory-filter-stock" class="block text-sm font-medium text-gray-700 mb-1">Stock Status</label>
+                    <select id="inventory-filter-stock"
+                            class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        <option value="">All Status</option>
+                        <option value="in_stock">In Stock</option>
+                        <option value="low_stock">Low Stock</option>
+                        <option value="out_of_stock">Out of Stock</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mt-4">
+                <div>
+                    <label for="inventory-filter-expiry" class="block text-sm font-medium text-gray-700 mb-1">Expiry</label>
+                    <select id="inventory-filter-expiry"
+                            class="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        <option value="">All Expiry</option>
+                        <option value="expired">Expired</option>
+                        <option value="expiring_soon">Expiring Soon (30 days)</option>
+                        <option value="ok">Valid</option>
+                        <option value="none">No Expiry Date</option>
+                    </select>
+                </div>
+
+                <div class="md:col-span-2 lg:col-span-4 flex items-end justify-between gap-3">
+                    <p id="inventory-filter-count" class="text-sm text-gray-600">
+                        Showing <span class="font-semibold text-gray-900" id="inventory-visible-count">{{ $medicines->count() }}</span>
+                        of <span class="font-semibold text-gray-900">{{ $medicines->count() }}</span> medicines
+                    </p>
+                    <button type="button" id="inventory-clear-filters"
+                            class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition whitespace-nowrap">
+                        <i class="fas fa-redo mr-1"></i>Clear All
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Current Stock Cards -->
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden w-full min-w-0">
+            <div class="px-4 sm:px-6 py-4 sm:py-5 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-purple-50">
+                <h3 class="text-lg sm:text-xl leading-6 font-bold text-gray-900">
+                    <i class="fas fa-boxes text-blue-600 mr-2"></i>Current Stock
+                </h3>
+            </div>
+
+            <div class="p-4 sm:p-6">
+                <div id="medicines-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-4 lg:gap-5 w-full min-w-0">
+                    @foreach($medicines as $medicine)
+                    @php
+                        $stockStatus = $medicine->stock_quantity <= 0
+                            ? 'out_of_stock'
+                            : ($medicine->isLowStock() ? 'low_stock' : 'in_stock');
+                        $expiryStatus = 'none';
+                        if ($medicine->expiry_date) {
+                            $expiryDate = \Carbon\Carbon::parse($medicine->expiry_date);
+                            $expiryStatus = $expiryDate->isPast()
+                                ? 'expired'
+                                : ($expiryDate->lte(now()->addDays(30)) ? 'expiring_soon' : 'ok');
+                        }
+                        $typeKey = (string) ($medicine->type_of_medicine_id ?: ($medicine->medicine_type ?? ''));
+                        $typeLabel = $medicine->typeOfMedicine?->type_name ?? $medicine->medicine_type ?? '';
+                        $searchText = strtolower(trim(implode(' ', array_filter([
+                            $medicine->name,
+                            $medicine->generic_name,
+                            $medicine->sku,
+                            $medicine->manufacturer,
+                            $typeLabel,
+                            $medicine->category?->name,
+                        ]))));
+                        $unitCost = (float) ($medicine->inventory_unit_cost ?? 0);
+                        $totalCost = (float) ($medicine->inventory_total_cost ?? 0);
+                        $totalValue = $medicine->stock_quantity * $medicine->unit_price;
+                        $borderClass = match($stockStatus) {
+                            'out_of_stock' => 'border-red-300 ring-1 ring-red-100',
+                            'low_stock' => 'border-yellow-300 ring-1 ring-yellow-100',
+                            default => 'border-gray-200 hover:border-blue-300',
+                        };
+                        $stockColor = $medicine->stock_quantity <= 0
+                            ? 'text-red-600 bg-red-50'
+                            : ($medicine->isLowStock() ? 'text-yellow-700 bg-yellow-50' : 'text-green-700 bg-green-50');
+                    @endphp
+                    <div class="medicine-row flex flex-col rounded-xl border-2 {{ $borderClass }} bg-white shadow-sm hover:shadow-md transition-shadow overflow-hidden min-w-0 max-w-full w-full"
+                         data-search="{{ $searchText }}"
+                         data-category="{{ $medicine->category_id ?? '' }}"
+                         data-type="{{ $typeKey }}"
+                         data-stock="{{ $stockStatus }}"
+                         data-expiry="{{ $expiryStatus }}">
+
+                        {{-- Card header --}}
+                        <div class="px-4 pt-4 pb-3 border-b border-gray-100 bg-gradient-to-br from-gray-50 to-white">
+                            <div class="flex items-start justify-between gap-2 mb-2">
+                                <h4 class="font-bold text-gray-900 text-sm leading-snug line-clamp-2" title="{{ $medicine->name }}">
+                                    {{ $medicine->name }}
+                                </h4>
+                                @if($medicine->stock_quantity <= 0)
+                                    <span class="shrink-0 px-2 py-0.5 bg-red-100 text-red-800 rounded text-[10px] font-bold uppercase">Out</span>
+                                @elseif($medicine->isLowStock())
+                                    <span class="shrink-0 px-2 py-0.5 bg-yellow-100 text-yellow-800 rounded text-[10px] font-bold uppercase">Low</span>
+                                @else
+                                    <span class="shrink-0 px-2 py-0.5 bg-green-100 text-green-800 rounded text-[10px] font-bold uppercase">OK</span>
                                 @endif
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{{ $medicine->sku ?? 'N/A' }}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                            </div>
+                            @if($medicine->generic_name)
+                                <p class="text-xs text-gray-500 truncate mb-2">{{ $medicine->generic_name }}</p>
+                            @endif
+                            <p class="text-xs text-gray-400 font-mono">{{ $medicine->sku ?? 'N/A' }}</p>
+                        </div>
+
+                        {{-- Stock highlight --}}
+                        <div class="px-4 py-3 flex items-center justify-between {{ $stockColor }}">
+                            <span class="text-xs font-semibold uppercase tracking-wide opacity-80">Current Stock</span>
+                            <span class="text-2xl font-extrabold">{{ $medicine->stock_quantity }}</span>
+                        </div>
+
+                        {{-- Details --}}
+                        <div class="px-4 py-3 flex-1 space-y-2.5 text-sm">
+                            <div class="flex flex-wrap gap-1.5">
                                 @if($medicine->typeOfMedicine)
-                                    <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-semibold">
+                                    <span class="px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full text-xs font-semibold">
                                         {{ $medicine->typeOfMedicine->type_name }}
                                     </span>
                                 @elseif($medicine->medicine_type)
                                     @php
-                                        $typeLabel = match($medicine->medicine_type) {
+                                        $legacyTypeLabel = match($medicine->medicine_type) {
                                             'syrup' => 'Syrup / Sharoobo',
                                             'tablet' => 'Tablet / Pills / Kaniiniyaal',
                                             'injection' => 'Injection / Irbado',
@@ -227,124 +366,93 @@
                                             default => '—',
                                         };
                                     @endphp
-                                    <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-xs font-semibold">
-                                        {{ $typeLabel }}
+                                    <span class="px-2 py-0.5 bg-gray-100 text-gray-800 rounded-full text-xs font-semibold">
+                                        {{ $legacyTypeLabel }}
                                     </span>
-                                @else
-                                    <span class="text-gray-400">—</span>
                                 @endif
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm">
                                 @if($medicine->category)
-                                    <span class="px-2 py-1 bg-purple-100 text-purple-800 rounded-full text-xs font-semibold">
+                                    <span class="px-2 py-0.5 bg-purple-100 text-purple-800 rounded-full text-xs font-semibold">
                                         {{ $medicine->category->name }}
                                     </span>
                                 @else
-                                    <span class="px-2 py-1 bg-gray-100 text-gray-600 rounded-full text-xs font-semibold">
+                                    <span class="px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full text-xs font-semibold">
                                         Uncategorized
                                     </span>
                                 @endif
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm">
-                                <span class="font-bold {{ $medicine->stock_quantity <= 0 ? 'text-red-600' : ($medicine->isLowStock() ? 'text-yellow-600' : 'text-green-600') }}">
-                                    {{ $medicine->stock_quantity }}
-                                </span>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm">
-                                @if($medicine->expiry_date)
-                                    @php
-                                        $expiryDate = \Carbon\Carbon::parse($medicine->expiry_date);
-                                    @endphp
-                                    @if($expiryDate->isPast())
-                                        <span class="px-2 py-1 bg-red-100 text-red-800 rounded-full text-xs font-bold">
-                                            {{ $expiryDate->format('M d, Y') }} (Expired)
-                                        </span>
-                                    @elseif($expiryDate->lte(now()->addDays(30)))
-                                        <span class="px-2 py-1 bg-orange-100 text-orange-800 rounded-full text-xs font-bold">
-                                            {{ $expiryDate->format('M d, Y') }} (Soon)
-                                        </span>
-                                    @else
-                                        <span class="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-xs font-semibold">
-                                            {{ $expiryDate->format('M d, Y') }}
-                                        </span>
-                                    @endif
-                                @else
-                                    <span class="text-gray-400">—</span>
-                                @endif
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{{ $medicine->min_stock_level ?? 0 }}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-semibold">
-                                ${{ number_format($medicine->average_purchase_price ?? $medicine->cost ?? 0, 2) }}
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-semibold">
-                                ${{ number_format($medicine->stock_quantity * ($medicine->average_purchase_price ?? $medicine->cost ?? 0), 2) }}
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${{ number_format($medicine->unit_price, 2) }}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold">
-                                ${{ number_format($medicine->stock_quantity * $medicine->unit_price, 2) }}
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                @if($medicine->stock_quantity <= 0)
-                                    <span class="px-3 py-1 bg-red-100 text-red-800 rounded-full text-xs font-bold">
-                                        OUT OF STOCK
-                                    </span>
-                                @elseif($medicine->isLowStock())
-                                    <span class="px-3 py-1 bg-yellow-100 text-yellow-800 rounded-full text-xs font-bold">
-                                        LOW STOCK
-                                    </span>
-                                @else
-                                    <span class="px-3 py-1 bg-green-100 text-green-800 rounded-full text-xs font-bold">
-                                        IN STOCK
-                                    </span>
-                                @endif
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <div class="text-xs">
-                                    <div>{{ $medicine->created_at->format('M d, Y') }}</div>
-                                    <div class="text-gray-400">{{ $medicine->created_at->format('H:i') }}</div>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                                <div>
+                                    <span class="text-gray-500">Min Level</span>
+                                    <p class="font-semibold text-gray-800">{{ $medicine->min_stock_level ?? 0 }}</p>
                                 </div>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <div class="text-xs">
-                                    <div>{{ $medicine->updated_at->format('M d, Y') }}</div>
-                                    <div class="text-gray-400">{{ $medicine->updated_at->format('H:i') }}</div>
+                                <div>
+                                    <span class="text-gray-500">Expiry</span>
+                                    <p class="font-semibold text-gray-800">
+                                        @if($medicine->expiry_date)
+                                            @if($expiryDate->isPast())
+                                                <span class="text-red-600">{{ $expiryDate->format('M d, Y') }}</span>
+                                            @elseif($expiryDate->lte(now()->addDays(30)))
+                                                <span class="text-orange-600">{{ $expiryDate->format('M d, Y') }}</span>
+                                            @else
+                                                {{ $expiryDate->format('M d, Y') }}
+                                            @endif
+                                        @else
+                                            <span class="text-gray-400">—</span>
+                                        @endif
+                                    </p>
                                 </div>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm">
-                                <div class="flex items-center gap-3">
-                                    <!-- View Button -->
-                                    <button onclick="viewMedicine({{ $medicine->id }})" 
-                                            class="text-blue-600 hover:text-blue-900 font-medium" 
-                                            title="View Details">
-                                        <i class="fas fa-eye"></i>
-                                    </button>
-                                    
-                                    <!-- Edit Button -->
-                                    <button onclick="editMedicine({{ $medicine->id }})" 
-                                            class="text-yellow-600 hover:text-yellow-900 font-medium" 
-                                            title="Edit Medicine">
-                                        <i class="fas fa-edit"></i>
-                                    </button>
-                                    
-                                    <!-- Restock Button -->
-                                    <a href="{{ route('pharmacist.restock', ['medicine_id' => $medicine->id]) }}" 
-                                       class="px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200 font-medium text-xs"
-                                       title="Restock Medicine">
-                                        <i class="fas fa-plus-circle mr-1"></i>Restock
-                                    </a>
-                                    
-                                    <!-- Delete Button -->
-                                    <button onclick="deleteMedicine({{ $medicine->id }}, '{{ $medicine->name }}')" 
-                                            class="text-red-600 hover:text-red-900 font-medium" 
-                                            title="Delete Medicine">
-                                        <i class="fas fa-trash"></i>
-                                    </button>
+                                <div>
+                                    <span class="text-gray-500">Cost</span>
+                                    <p class="font-semibold text-gray-800">${{ \App\Support\MoneyFormat::cost($unitCost) }}</p>
                                 </div>
-                            </td>
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
+                                <div>
+                                    <span class="text-gray-500">Sell Price</span>
+                                    <p class="font-semibold text-gray-800">${{ number_format($medicine->unit_price, 2) }}</p>
+                                </div>
+                                <div>
+                                    <span class="text-gray-500">Total Cost</span>
+                                    <p class="font-semibold text-gray-800">${{ \App\Support\MoneyFormat::amount($totalCost) }}</p>
+                                </div>
+                                <div>
+                                    <span class="text-gray-500">Total Value</span>
+                                    <p class="font-semibold text-green-700">${{ number_format($totalValue, 2) }}</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Actions --}}
+                        <div class="px-4 py-3 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <button onclick="viewMedicine({{ $medicine->id }})"
+                                        class="p-2 text-blue-600 hover:bg-blue-100 rounded-lg transition" title="View">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                                <button onclick="editMedicine({{ $medicine->id }})"
+                                        class="p-2 text-yellow-600 hover:bg-yellow-100 rounded-lg transition" title="Edit">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <button onclick="deleteMedicine({{ $medicine->id }}, @json($medicine->name))"
+                                        class="p-2 text-red-600 hover:bg-red-100 rounded-lg transition" title="Delete">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </div>
+                            <a href="{{ route('pharmacist.restock', ['medicine_id' => $medicine->id]) }}"
+                               class="px-3 py-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 text-xs font-semibold transition whitespace-nowrap">
+                                <i class="fas fa-plus-circle mr-1"></i>Restock
+                            </a>
+                        </div>
+                    </div>
+                    @endforeach
+                </div>
+
+                <div id="inventory-no-results" class="hidden py-16 text-center">
+                    <div class="text-gray-400">
+                        <i class="fas fa-search text-4xl mb-3"></i>
+                        <p class="text-lg font-medium text-gray-600">No medicines match your search</p>
+                        <p class="text-sm text-gray-500 mt-1">Try different keywords or clear your filters</p>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -408,15 +516,116 @@
 </div>
 
 <script>
-document.getElementById('search-medicine').addEventListener('input', function(e) {
-    const searchTerm = e.target.value.toLowerCase();
-    const rows = document.querySelectorAll('.medicine-row');
-    
-    rows.forEach(row => {
-        const text = row.textContent.toLowerCase();
-        row.style.display = text.includes(searchTerm) ? '' : 'none';
+(function () {
+    const searchInput = document.getElementById('inventory-search');
+    const searchClearBtn = document.getElementById('inventory-search-clear');
+    const categoryFilter = document.getElementById('inventory-filter-category');
+    const typeFilter = document.getElementById('inventory-filter-type');
+    const stockFilter = document.getElementById('inventory-filter-stock');
+    const expiryFilter = document.getElementById('inventory-filter-expiry');
+    const visibleCountEl = document.getElementById('inventory-visible-count');
+    const clearFiltersBtn = document.getElementById('inventory-clear-filters');
+    const noResultsRow = document.getElementById('inventory-no-results');
+    const medicinesGrid = document.getElementById('medicines-grid');
+    const rows = Array.from(document.querySelectorAll('.medicine-row'));
+    const quickFilterBtns = document.querySelectorAll('.inventory-quick-filter');
+
+    function tokenizeSearch(term) {
+        return term.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    }
+
+    function rowMatchesSearch(row, tokens) {
+        if (!tokens.length) return true;
+        const haystack = row.dataset.search || '';
+        return tokens.every(token => haystack.includes(token));
+    }
+
+    function setQuickFilterActive(stock, expiry) {
+        quickFilterBtns.forEach(btn => {
+            const qf = btn.dataset.quickFilter;
+            const active = (qf === stock) || (qf === expiry && !stock);
+            btn.classList.toggle('ring-2', active);
+            btn.classList.toggle('ring-offset-1', active);
+            btn.classList.toggle('ring-blue-500', active);
+        });
+    }
+
+    function applyInventoryFilters() {
+        const tokens = tokenizeSearch(searchInput.value);
+        const category = categoryFilter.value;
+        const type = typeFilter.value;
+        const stock = stockFilter.value;
+        const expiry = expiryFilter.value;
+
+        searchClearBtn.classList.toggle('hidden', !searchInput.value);
+
+        let visible = 0;
+        rows.forEach(row => {
+            const matches =
+                rowMatchesSearch(row, tokens) &&
+                (!category || row.dataset.category === category) &&
+                (!type || row.dataset.type === type) &&
+                (!stock || row.dataset.stock === stock) &&
+                (!expiry || row.dataset.expiry === expiry);
+
+            row.style.display = matches ? '' : 'none';
+            if (matches) visible++;
+        });
+
+        visibleCountEl.textContent = visible;
+        noResultsRow.classList.toggle('hidden', visible > 0);
+        if (medicinesGrid) {
+            medicinesGrid.classList.toggle('hidden', visible === 0);
+        }
+
+        setQuickFilterActive(stock, expiry);
+    }
+
+    function clearAllFilters() {
+        searchInput.value = '';
+        categoryFilter.value = '';
+        typeFilter.value = '';
+        stockFilter.value = '';
+        expiryFilter.value = '';
+        applyInventoryFilters();
+        searchInput.focus();
+    }
+
+    [searchInput, categoryFilter, typeFilter, stockFilter, expiryFilter].forEach(el => {
+        el.addEventListener('input', applyInventoryFilters);
+        el.addEventListener('change', applyInventoryFilters);
     });
-});
+
+    searchClearBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        applyInventoryFilters();
+        searchInput.focus();
+    });
+
+    clearFiltersBtn.addEventListener('click', clearAllFilters);
+
+    quickFilterBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const qf = btn.dataset.quickFilter;
+            stockFilter.value = ['low_stock', 'out_of_stock'].includes(qf) ? qf : '';
+            expiryFilter.value = ['expiring_soon', 'expired'].includes(qf) ? qf : '';
+            applyInventoryFilters();
+        });
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+            e.preventDefault();
+            searchInput.focus();
+            searchInput.select();
+        }
+        if (e.key === 'Escape' && document.activeElement === searchInput) {
+            clearAllFilters();
+        }
+    });
+
+    applyInventoryFilters();
+})();
 
 // Global variable to store medicine ID for deletion
 let medicineToDelete = null;
@@ -459,6 +668,14 @@ function viewMedicine(id) {
                     <div>
                         <p class="text-sm text-gray-600">Selling Price (Unit)</p>
                         <p class="font-semibold">$${parseFloat(data.unit_price).toFixed(2)}</p>
+                    </div>
+                    <div>
+                        <p class="text-sm text-gray-600">Unit Cost (on hand)</p>
+                        <p class="font-semibold">$${parseFloat(data.inventory_unit_cost || 0).toFixed(4).replace(/\.?0+$/, '')}</p>
+                    </div>
+                    <div>
+                        <p class="text-sm text-gray-600">Total Cost (on hand)</p>
+                        <p class="font-semibold">$${parseFloat(data.inventory_total_cost || 0).toFixed(3)}</p>
                     </div>
                     <div>
                         <p class="text-sm text-gray-600">Total Value</p>
@@ -736,6 +953,27 @@ function confirmDelete() {
     });
 }
 </script>
+
+<style>
+    .inventory-page {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+    .inventory-container {
+        width: 100%;
+        max-width: min(1400px, 100%);
+        margin-left: auto;
+        margin-right: auto;
+        box-sizing: border-box;
+    }
+    @media (max-width: 639px) {
+        .inventory-container .grid > .medicine-row {
+            max-width: 100%;
+        }
+    }
+</style>
 @endsection
 
 

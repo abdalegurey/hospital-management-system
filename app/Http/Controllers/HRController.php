@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Doctor;
+use App\Services\DoctorProfileService;
 use App\Models\User;
 use App\Models\HRStaff;
 use App\Models\Department;
@@ -159,8 +160,8 @@ class HRController extends Controller
     public function assignRole(Request $request, User $user)
     {
         $validated = $request->validate([
-            'role' => 'required|in:Doctor,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant,Guard,Security,Watchman,transplant_hear_doctor,User,Videographer,Marketer,Anesthesia_Technician,Admin',
-            'department_id' => 'required_if:role,Doctor|nullable|exists:departments,id',
+            'role' => 'required|in:Doctor,Radiologist,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant,Guard,Security,Watchman,transplant_hear_doctor,User,Videographer,Marketer,Anesthesia_Technician,Admin',
+            'department_id' => 'required_if:role,Doctor,Radiologist,transplant_hear_doctor|nullable|exists:departments,id',
             'salary' => 'nullable|numeric|min:0',
             'full_name' => 'required|string|max:255',
             'employment_type' => 'nullable|in:Salary,Volunteer',
@@ -168,9 +169,9 @@ class HRController extends Controller
 
         DB::beginTransaction();
         try {
-            // Validate department requirement for Doctors
-            if ($validated['role'] === 'Doctor' && empty($validated['department_id'])) {
-                return back()->with('error', 'Department is required for Doctor role.')
+            // Validate department requirement for Doctors and Radiologists (linked to doctors table)
+            if (in_array($validated['role'], ['Doctor', 'Radiologist', 'transplant_hear_doctor'], true) && empty($validated['department_id'])) {
+                return back()->with('error', 'Department is required for Doctor, Radiologist, and Transplant Doctor roles.')
                     ->withInput();
             }
 
@@ -226,11 +227,11 @@ class HRController extends Controller
                 ]);
             }
 
-            // If role is Doctor, also create/update Doctor record
-            if ($validated['role'] === 'Doctor' && $validated['department_id']) {
-                $doctor = \App\Models\Doctor::where('user_id', $user->id)->first();
+            // If role is Doctor or Radiologist, also create/update Doctor record (radiology module keys off doctor id)
+            if (in_array($validated['role'], ['Doctor', 'Radiologist'], true) && $validated['department_id']) {
+                $doctor = Doctor::where('user_id', $user->id)->first();
                 if (!$doctor) {
-                    \App\Models\Doctor::create([
+                    Doctor::create([
                         'user_id' => $user->id,
                         'department_id' => $validated['department_id'],
                         'first_name' => explode(' ', $validated['full_name'])[0] ?? '',
@@ -240,6 +241,12 @@ class HRController extends Controller
                 } else {
                     $doctor->update(['department_id' => $validated['department_id']]);
                 }
+            } elseif ($validated['role'] === 'transplant_hear_doctor') {
+                $user->refresh();
+                app(DoctorProfileService::class)->ensureDoctorProfile($user, [
+                    'department_id' => (int) ($validated['department_id'] ?? app(DoctorProfileService::class)->resolveTransplantDepartmentId()),
+                    'consultation_fee' => (float) ($user->consultation_fee ?? 0),
+                ]);
             }
 
             DB::commit();
@@ -281,10 +288,10 @@ class HRController extends Controller
     {
         $validated = $request->validate([
             'full_name' => 'required|string|max:255',
-            'role' => 'required|in:Doctor,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant',
-            'department_id' => 'required_if:role,Doctor|nullable|exists:departments,id',
+            'role' => 'required|in:Doctor,Radiologist,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant,Guard,Security,Watchman,transplant_hear_doctor,User,Videographer,Marketer,Anesthesia_Technician,Admin',
+            'department_id' => 'required_if:role,Doctor,Radiologist,transplant_hear_doctor|nullable|exists:departments,id',
             'salary' => 'nullable|numeric|min:0',
-            'status' => 'required|in:active,inactive,terminated,on_leave',
+            'status' => 'required|in:pending,approved,active,inactive,terminated,on_leave',
             'employment_type' => 'required|in:Salary,Volunteer',
             'phone' => 'nullable|string|max:20',
             'email' => 'nullable|email|max:255',
@@ -292,6 +299,11 @@ class HRController extends Controller
 
         DB::beginTransaction();
         try {
+            if (in_array($validated['role'], ['Doctor', 'Radiologist', 'transplant_hear_doctor'], true) && empty($validated['department_id'])) {
+                return back()->with('error', 'Department is required for Doctor, Radiologist, and Transplant Doctor roles.')
+                    ->withInput();
+            }
+
             // Ensure employment_type has a default value if not provided
             if (empty($validated['employment_type'])) {
                 $validated['employment_type'] = 'Salary';
@@ -313,8 +325,33 @@ class HRController extends Controller
                 if (!empty($validated['email'])) {
                     $userUpdate['email'] = $validated['email'];
                 }
+                if (!empty($validated['role'])) {
+                    $userUpdate['role'] = $validated['role'];
+                }
                 if (!empty($userUpdate)) {
                     $staff->user->update($userUpdate);
+                }
+
+                if (isset($validated['role']) && in_array($validated['role'], ['Doctor', 'Radiologist'], true) && ! empty($validated['department_id'])) {
+                    $doctor = Doctor::where('user_id', $staff->user_id)->first();
+                    $full = $validated['full_name'] ?? $staff->full_name;
+                    if (! $doctor) {
+                        Doctor::create([
+                            'user_id' => $staff->user_id,
+                            'department_id' => $validated['department_id'],
+                            'first_name' => explode(' ', $full)[0] ?? '',
+                            'last_name' => implode(' ', array_slice(explode(' ', $full), 1)) ?: '',
+                            'email' => $staff->user->email,
+                        ]);
+                    } else {
+                        $doctor->update(['department_id' => $validated['department_id']]);
+                    }
+                } elseif (isset($validated['role']) && $validated['role'] === 'transplant_hear_doctor') {
+                    $staff->user->refresh();
+                    app(DoctorProfileService::class)->ensureDoctorProfile($staff->user, [
+                        'department_id' => (int) ($validated['department_id'] ?? $staff->department_id ?? app(DoctorProfileService::class)->resolveTransplantDepartmentId()),
+                        'consultation_fee' => (float) ($staff->user->consultation_fee ?? 0),
+                    ]);
                 }
             }
 
@@ -366,6 +403,10 @@ class HRController extends Controller
 
         $user->update([
             'consultation_fee' => $validated['consultation_fee'],
+        ]);
+
+        app(DoctorProfileService::class)->ensureDoctorProfile($user->fresh(), [
+            'consultation_fee' => (float) $validated['consultation_fee'],
         ]);
 
         return redirect()->route('hr.index')
@@ -431,7 +472,7 @@ class HRController extends Controller
      */
     public function attendance(Request $request)
     {
-        $filters = $request->only(['user_id', 'date', 'status', 'start_date', 'end_date']);
+        $filters = $request->only(['user_id', 'date', 'status', 'start_date', 'end_date', 'search']);
         
         $query = EmployeeAttendance::with(['user', 'hrStaff.department', 'markedBy']);
         
@@ -439,10 +480,27 @@ class HRController extends Controller
         if (!empty($filters['user_id'])) {
             $query->where('user_id', $filters['user_id']);
         }
+
+        if (!empty($filters['search'])) {
+            $search = trim((string) $filters['search']);
+            $query->where(function ($q) use ($search) {
+                $q->where('notes', 'LIKE', "%{$search}%")
+                    ->orWhereHas('user', function ($userQuery) use ($search) {
+                        $userQuery->where('name', 'LIKE', "%{$search}%")
+                            ->orWhere('email', 'LIKE', "%{$search}%")
+                            ->orWhere('role', 'LIKE', "%{$search}%")
+                            ->orWhere('phone', 'LIKE', "%{$search}%");
+                    })
+                    ->orWhereHas('hrStaff', function ($hrQuery) use ($search) {
+                        $hrQuery->where('full_name', 'LIKE', "%{$search}%")
+                            ->orWhere('phone', 'LIKE', "%{$search}%");
+                    });
+            });
+        }
         
         // Date filtering logic - prioritize specific date, then date range, then individual dates
-        // Only apply date filters if at least one is provided
         $hasDateFilter = !empty($filters['date']) || !empty($filters['start_date']) || !empty($filters['end_date']);
+        $hasEmployeeFilter = !empty($filters['search']) || !empty($filters['user_id']);
         
         if ($hasDateFilter) {
             if (!empty($filters['date'])) {
@@ -458,8 +516,8 @@ class HRController extends Controller
                 // Only end date - show up to end date
                 $query->whereDate('attendance_date', '<=', $filters['end_date']);
             }
-        } else {
-            // No date filter provided - default to showing today's records
+        } elseif (!$hasEmployeeFilter) {
+            // No filters provided - default to showing today's records
             $query->whereDate('attendance_date', Carbon::today());
         }
         
@@ -468,7 +526,7 @@ class HRController extends Controller
             $query->where('status', $filters['status']);
         }
         
-        $attendance = $query->orderByDesc('attendance_date')->orderByDesc('check_in')->paginate(20);
+        $attendance = $query->orderByDesc('attendance_date')->orderByDesc('check_in')->paginate(20)->withQueryString();
         
         // Get ALL active employees - include ALL active users regardless of HRStaff status
         // This ensures Guards, Security, Watchman, Doctors, Pharmacists, and all other active users are displayed
@@ -541,6 +599,10 @@ class HRController extends Controller
             'check_out_location' => 'nullable|string|max:255',
         ]);
 
+        if ($validated['status'] === 'Half Day' && (empty($validated['check_in']) || empty($validated['check_out']))) {
+            return back()->with('error', 'Half Day requires both check-in and check-out times.')->withInput();
+        }
+
         $hrStaff = HRStaff::where('user_id', $validated['user_id'])->first();
         
         if (!$hrStaff) {
@@ -565,15 +627,23 @@ class HRController extends Controller
                     'status' => $validated['status'],
                     'notes' => $validated['notes'] ?? null,
                 ];
-                
-                if ($validated['check_in'] ?? null) {
-                    $data['check_in'] = $validated['check_in'];
-                    $data['check_in_location'] = $validated['check_in_location'] ?? null;
-                }
-                
-                if ($validated['check_out'] ?? null) {
-                    $data['check_out'] = $validated['check_out'];
-                    $data['check_out_location'] = $validated['check_out_location'] ?? null;
+
+                // Leave/Holiday should not carry time punches.
+                if (in_array($validated['status'], ['Leave', 'Holiday'], true)) {
+                    $data['check_in'] = null;
+                    $data['check_out'] = null;
+                    $data['check_in_location'] = null;
+                    $data['check_out_location'] = null;
+                } else {
+                    if ($validated['check_in'] ?? null) {
+                        $data['check_in'] = $validated['check_in'];
+                        $data['check_in_location'] = $validated['check_in_location'] ?? null;
+                    }
+
+                    if ($validated['check_out'] ?? null) {
+                        $data['check_out'] = $validated['check_out'];
+                        $data['check_out_location'] = $validated['check_out_location'] ?? null;
+                    }
                 }
                 
                 $existing->update($data);
@@ -584,12 +654,12 @@ class HRController extends Controller
                     'user_id' => $validated['user_id'],
                     'hr_staff_id' => $hrStaff->id,
                     'attendance_date' => $validated['attendance_date'],
-                    'check_in' => $validated['check_in'] ?? null,
-                    'check_out' => $validated['check_out'] ?? null,
+                    'check_in' => in_array($validated['status'], ['Leave', 'Holiday'], true) ? null : ($validated['check_in'] ?? null),
+                    'check_out' => in_array($validated['status'], ['Leave', 'Holiday'], true) ? null : ($validated['check_out'] ?? null),
                     'status' => $validated['status'],
                     'notes' => $validated['notes'] ?? null,
-                    'check_in_location' => $validated['check_in_location'] ?? null,
-                    'check_out_location' => $validated['check_out_location'] ?? null,
+                    'check_in_location' => in_array($validated['status'], ['Leave', 'Holiday'], true) ? null : ($validated['check_in_location'] ?? null),
+                    'check_out_location' => in_array($validated['status'], ['Leave', 'Holiday'], true) ? null : ($validated['check_out_location'] ?? null),
                     'marked_by' => Auth::id(),
                 ]);
             }
@@ -607,6 +677,59 @@ class HRController extends Controller
             DB::rollBack();
             return back()->with('error', 'Error marking attendance: ' . $e->getMessage())->withInput();
         }
+    }
+
+    /**
+     * Update an attendance record
+     */
+    public function updateAttendance(Request $request, EmployeeAttendance $attendance)
+    {
+        $validated = $request->validate([
+            'check_in' => 'nullable|date_format:H:i',
+            'check_out' => 'nullable|date_format:H:i|after:check_in',
+            'status' => 'required|in:Present,Absent,Late,Half Day,Leave,Holiday',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        if ($validated['status'] === 'Half Day' && (empty($validated['check_in']) || empty($validated['check_out']))) {
+            return back()->with('error', 'Half Day requires both check-in and check-out times.')->withInput();
+        }
+
+        $updateData = [
+            'status' => $validated['status'],
+            'notes' => $validated['notes'] ?? null,
+        ];
+
+        if (in_array($validated['status'], ['Leave', 'Holiday'], true)) {
+            $updateData['check_in'] = null;
+            $updateData['check_out'] = null;
+            $updateData['check_in_location'] = null;
+            $updateData['check_out_location'] = null;
+            $updateData['hours_worked'] = 0;
+        } else {
+            $updateData['check_in'] = $validated['check_in'] ?? null;
+            $updateData['check_out'] = $validated['check_out'] ?? null;
+        }
+
+        $attendance->update($updateData);
+
+        if (!in_array($validated['status'], ['Leave', 'Holiday'], true) && $attendance->check_in && $attendance->check_out) {
+            $attendance->calculateHoursWorked();
+        } elseif (!in_array($validated['status'], ['Leave', 'Holiday'], true) && (!$attendance->check_in || !$attendance->check_out)) {
+            $attendance->update(['hours_worked' => 0]);
+        }
+
+        return redirect()->route('hr.attendance')->with('success', 'Attendance record updated successfully.');
+    }
+
+    /**
+     * Delete an attendance record
+     */
+    public function deleteAttendance(EmployeeAttendance $attendance)
+    {
+        $attendance->delete();
+
+        return redirect()->route('hr.attendance')->with('success', 'Attendance record deleted successfully.');
     }
 
     // ==================== LEAVE MANAGEMENT ====================
@@ -1035,9 +1158,7 @@ class HRController extends Controller
             abort(403, 'This action is unauthorized.');
         }
 
-        $departments = Department::orderBy('name')->get();
-
-        return view('hr.employees.edit', compact('employee', 'departments'));
+        return view('hr.employees.edit', compact('employee'));
     }
 
     /**
@@ -1052,8 +1173,8 @@ class HRController extends Controller
 
         $validated = $request->validate([
             'full_name' => 'required|string|max:255',
-            'role' => 'required|in:Doctor,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant',
-            'department_id' => 'required_if:role,Doctor|nullable|exists:departments,id',
+            'role' => 'required|in:Doctor,Radiologist,Receptionist,Finance_Officer,Pharmacist,HR_Manager,Lab_Technician,Nurse,Accountant,Guard,Security,Watchman,transplant_hear_doctor,User,Videographer,Marketer,Anesthesia_Technician,Admin',
+            'department_id' => 'nullable|exists:departments,id',
             'salary' => 'nullable|numeric|min:0',
             'volunteer_amount' => 'nullable|numeric|min:0',
             'status' => 'required|in:pending,approved,active,inactive,terminated,on_leave',
@@ -1062,15 +1183,15 @@ class HRController extends Controller
             'email' => 'nullable|email|max:255',
         ]);
 
-        // Validate department requirement for Doctors
-        if ($validated['role'] === 'Doctor' && empty($validated['department_id'])) {
-            return back()->with('error', 'Department is required for Doctor role.')
-                ->withInput();
-        }
-
         DB::beginTransaction();
         try {
-            $employee->update($validated);
+            // Omit department_id when not submitted so hr_staff keeps its current department linkage
+            $employeeFields = collect($validated)->except('department_id')->all();
+            if ($request->filled('department_id')) {
+                $employeeFields['department_id'] = $validated['department_id'];
+            }
+
+            $employee->update($employeeFields);
 
             // Also update user record if needed
             if ($employee->user) {
@@ -1102,6 +1223,49 @@ class HRController extends Controller
                 }
                 if (!empty($userUpdate)) {
                     $employee->user->update($userUpdate);
+                }
+
+                // Prefer submitted department when present; empty/null means keep HR row's linkage
+                $doctorDeptRaw = ! empty($validated['department_id'])
+                    ? (int) $validated['department_id']
+                    : $employee->department_id;
+
+                if (in_array($validated['role'], ['Doctor', 'Radiologist'], true)) {
+                    $doctorDeptId = $this->resolveDoctorDepartmentForProfile($doctorDeptRaw);
+                    // doctors.department_id is NOT NULL — backfill HR when there was none
+                    if ($employee->department_id === null) {
+                        $employee->department_id = $doctorDeptId;
+                        $employee->save();
+                    }
+
+                    $full = $validated['full_name'] ?? $employee->full_name;
+                    $doctor = Doctor::where('user_id', $employee->user_id)->first();
+                    if (! $doctor) {
+                        Doctor::create([
+                            'user_id' => $employee->user_id,
+                            'department_id' => $doctorDeptId,
+                            'first_name' => explode(' ', $full)[0] ?? '',
+                            'last_name' => implode(' ', array_slice(explode(' ', $full), 1)) ?: '',
+                            'email' => $employee->user->email,
+                        ]);
+                    } else {
+                        $doctor->update(['department_id' => $doctorDeptId]);
+                    }
+                } elseif ($validated['role'] === 'transplant_hear_doctor') {
+                    $employee->user->refresh();
+                    $transplantDeptId = $doctorDeptRaw
+                        ? (int) $doctorDeptRaw
+                        : app(DoctorProfileService::class)->resolveTransplantDepartmentId();
+
+                    if ($employee->department_id === null) {
+                        $employee->department_id = $transplantDeptId;
+                        $employee->save();
+                    }
+
+                    app(DoctorProfileService::class)->ensureDoctorProfile($employee->user, [
+                        'department_id' => $transplantDeptId,
+                        'consultation_fee' => (float) ($employee->user->consultation_fee ?? 0),
+                    ]);
                 }
             }
 
@@ -1188,9 +1352,7 @@ class HRController extends Controller
             $hrStaff = $this->createHRStaffFromUser($user);
         }
 
-        $departments = Department::orderBy('name')->get();
-
-        return view('hr.employees.edit', ['employee' => $hrStaff, 'departments' => $departments]);
+        return view('hr.employees.edit', ['employee' => $hrStaff]);
     }
 
     /**
@@ -1288,4 +1450,20 @@ class HRController extends Controller
             throw $e;
         }
     }
+
+    /**
+     * doctors.department_id is required (NOT NULL). Use a default department when HR has none.
+     */
+    private function resolveDoctorDepartmentForProfile(?int $preferred): int
+    {
+        if ($preferred !== null && $preferred > 0) {
+            return $preferred;
+        }
+
+        return Department::firstOrCreate(
+            ['name' => 'General'],
+            ['description' => 'Default department for clinical staff without an assigned department.']
+        )->id;
+    }
 }
+

@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\DB;
 
 class WardController extends Controller
 {
+    private const WARD_DELETE_ROLES = ['Admin', 'HR_Manager', 'Accountant'];
+
     public function __construct()
     {
         // Only Admin can delete all wards
@@ -18,6 +20,11 @@ class WardController extends Controller
             }
             return $next($request);
         });
+    }
+
+    private function canDeleteWards(): bool
+    {
+        return in_array(Auth::user()->role, self::WARD_DELETE_ROLES, true);
     }
     /**
      * Display a listing of the resource.
@@ -117,14 +124,18 @@ class WardController extends Controller
      */
     public function destroy(Ward $ward)
     {
-        // Only Admin can delete individual wards
-        if (Auth::user()->role !== 'Admin') {
-            abort(403, 'Only Admin can delete wards.');
+        if (! $this->canDeleteWards()) {
+            abort(403, 'You are not authorized to delete wards.');
         }
 
         if ((int) $ward->occupied_beds > 0) {
             return redirect()->route('wards.index')
                 ->with('error', 'Cannot delete a ward with occupied beds');
+        }
+
+        if ($ward->admissions()->exists()) {
+            return redirect()->route('wards.index')
+                ->with('error', 'Cannot delete a ward that has admission records. Discharge or remove admissions first.');
         }
 
         $ward->delete();

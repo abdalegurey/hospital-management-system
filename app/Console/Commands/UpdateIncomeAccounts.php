@@ -151,7 +151,7 @@ class UpdateIncomeAccounts extends Command
             'App\\Models\\Appointment' => 'Appointment Income',
             'App\\Models\\Admission' => 'Admission Income',
             'App\\Models\\EmergencyBilling' => 'Emergency Income',
-            'App\\Models\\Surgery' => 'Other Service Income',
+            'App\\Models\\Surgery' => 'Surgery Income',
             'App\\Models\\Invoice' => 'Other Service Income',
         ];
 

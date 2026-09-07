@@ -246,27 +246,11 @@
                         <h3 class="text-lg font-semibold text-gray-900 mb-4">Consultation Actions</h3>
                         <p class="text-sm text-gray-500 mb-4">Create services exactly like the normal doctor consultation flow.</p>
 
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <a href="{{ route('prescriptions.create', ['patient_id' => $transplantAppointment->patient_id, 'doctor_id' => optional(auth()->user()->doctor)->id]) }}"
-                               class="px-4 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 font-semibold text-gray-800">
-                                <i class="fas fa-prescription mr-2 text-blue-600"></i>Create Prescription
-                            </a>
-
-                            <a href="{{ route('lab-requests.create', ['patient_id' => $transplantAppointment->patient_id, 'doctor_id' => optional(auth()->user()->doctor)->id, 'transplant_appointment_id' => $transplantAppointment->id]) }}"
-                               class="px-4 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 font-semibold text-gray-800">
-                                <i class="fas fa-flask mr-2 text-purple-600"></i>Create Lab Request
-                            </a>
-
-                            <a href="{{ route('radiology.requests.create', ['patient_id' => $transplantAppointment->patient_id, 'doctor_id' => optional(auth()->user()->doctor)->id, 'transplant_appointment_id' => $transplantAppointment->id]) }}"
-                               class="px-4 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 font-semibold text-gray-800">
-                                <i class="fas fa-x-ray mr-2 text-indigo-600"></i>Create Radiology Request
-                            </a>
-
-                            <a href="{{ route('transplant-service-records.create', ['patient_id' => $transplantAppointment->patient_id, 'transplant_appointment_id' => $transplantAppointment->id]) }}"
-                               class="px-4 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 font-semibold text-gray-800">
-                                <i class="fas fa-procedures mr-2 text-green-700"></i>Add Transplant Hair Services
-                            </a>
-                        </div>
+                        @include('transplant-doctor.partials.consultation-action-links', [
+                            'patientId' => $transplantAppointment->patient_id,
+                            'doctorId' => optional(auth()->user()->doctor)->id,
+                            'transplantAppointmentId' => $transplantAppointment->id,
+                        ])
                     </div>
 
                     @php

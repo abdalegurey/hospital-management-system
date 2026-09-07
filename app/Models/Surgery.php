@@ -7,9 +7,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class Surgery extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Traits\HasServiceAccountingLinks;
 
     protected $fillable = [
+        'journal_entry_id',
         'uuid',
         'appointment_id',
         'global_appointment_code',

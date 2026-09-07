@@ -289,7 +289,7 @@ class ServiceCancellationAccountingService
             AccountingLedger::create([
                 'entry_date' => now(),
                 'account_type' => 'Revenue',
-                'account_name' => 'Surgery Revenue',
+                'account_name' => 'Surgery Income',
                 'entry_type' => 'Debit', // Debit revenue to reverse it
                 'amount' => $transaction->amount,
                 'reference_type' => Surgery::class,

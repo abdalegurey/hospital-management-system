@@ -142,6 +142,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Source</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Balance</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Created By</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Description</th>
                         </tr>
@@ -187,7 +188,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="7" class="px-6 py-4 text-center text-gray-500">No transactions found</td>
+                            <td colspan="8" class="px-6 py-4 text-center text-gray-500">No transactions found</td>
                         </tr>
                         @endforelse
                     </tbody>

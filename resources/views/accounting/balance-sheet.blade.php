@@ -30,6 +30,18 @@
             </div>
         </div>
         @endif
+
+        @if(isset($balanceSheet['balance_check']) && abs($balanceSheet['balance_check']) > 0.01)
+        <div class="bg-amber-50 border-l-4 border-amber-500 p-4 mb-4 rounded">
+            <p class="text-sm text-amber-900">
+                <strong>Balance sheet is out of balance by ${{ number_format(abs($balanceSheet['balance_check']), 2) }}.</strong>
+                Retained earnings show real P&amp;L only (current year: ${{ number_format($balanceSheet['equity']['current_year_retained'] ?? 0, 2) }}).
+                @if(abs($balanceSheet['equity']['equity_reconciliation_gap'] ?? 0) > 0.01)
+                    The adjustment line (${{ number_format($balanceSheet['equity']['equity_reconciliation_gap'], 2) }}) is not prior-year profit — it reflects cash, receivables, and opening capital journals not fully captured in retained earnings.
+                @endif
+            </p>
+        </div>
+        @endif
         
         <!-- Header -->
         <div class="mb-6 flex items-center justify-between">
@@ -89,7 +101,8 @@
                             <!-- Bank and Cash Accounts -->
                             <div class="mb-2">
                                 <div class="flex justify-between text-gray-700 mb-1">
-                                    <span>Bank and Cash Accounts</span>
+                                    <a href="{{ route('accounting.balance-sheet.details', ['type' => 'cash-accounts', 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="hover:text-blue-600">Bank and Cash Accounts</a>
                                     <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['cash']['total'], 2) }}</span>
                                 </div>
                                 <!-- Individual Accounts with Types -->
@@ -97,17 +110,14 @@
                                 <div class="ml-6 space-y-1">
                                     @foreach($balanceSheet['assets']['current_assets']['cash']['accounts'] as $account)
                                     @if(abs($account->current_balance) > 0.01)
-                                    <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded" 
-                                         data-action="showAccountTransactions"
-                                         data-account-id="{{ $account->id }}"
-                                         data-account-name="{{ $account->account_name }}"
-                                         data-date="{{ $balanceSheet['as_of_date'] }}">
+                                    <a href="{{ route('accounting.account-transactions', ['account_id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="flex justify-between text-sm text-gray-600 hover:bg-gray-50 px-2 py-1 rounded">
                                         <span>
                                             {{ $account->account_name }}
                                             <span class="text-xs text-gray-400">({{ $account->account_type }})</span>
                                         </span>
                                         <span class="font-mono">${{ number_format($account->current_balance, 2) }}</span>
-                                    </div>
+                                    </a>
                                     @endif
                                     @endforeach
                                 </div>
@@ -118,9 +128,10 @@
                             <!-- ACCOUNTING RULE: Receivables should always be displayed, even if $0.00 -->
                             <div class="mb-2">
                                 <div class="flex justify-between text-gray-700">
-                                    <span class="cursor-pointer hover:text-blue-600" data-action="showAccountsReceivable" data-date="{{ $balanceSheet['as_of_date'] }}">
+                                    <a href="{{ route('accounting.balance-sheet.details', ['type' => 'accounts-receivable', 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="hover:text-blue-600">
                                         Receivables
-                                    </span>
+                                    </a>
                                     <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['accounts_receivable'], 2) }}</span>
                                 </div>
                             </div>
@@ -138,24 +149,22 @@
                                 <!-- Inventory Valuation -->
                                 @if(($balanceSheet['assets']['current_assets']['show_inventory'] ?? (abs($balanceSheet['assets']['current_assets']['inventory']) > 0.01)))
                                 @php
-                                    // Find Inventory Asset account by name (account_code column not available in this schema)
-                                    $inventoryAccount = \App\Models\FinancialAccount::where(function($query) {
-                                        $query->where('account_name', 'like', '%Inventory Asset%')
-                                              ->orWhere('account_name', 'like', '%Inventory Valuation%')
-                                              ->orWhere('account_name', 'like', '%Inventory%');
-                                    })
-                                    ->where('account_category', 'Asset')
-                                    ->first();
+                                    $inventoryAccount = \App\Models\FinancialAccount::where('account_category', 'Asset')
+                                        ->where('status', 'active')
+                                        ->where(function ($query) {
+                                            $query->where('account_name', 'Inventory Valuation')
+                                                ->orWhere('account_name', 'like', '%Inventory Valuation%');
+                                        })
+                                        ->orderByRaw("CASE WHEN account_name = 'Inventory Valuation' THEN 0 ELSE 1 END")
+                                        ->orderBy('id')
+                                        ->first();
                                 @endphp
                                 <div class="flex justify-between text-sm text-gray-600">
                                     @if($inventoryAccount)
-                                        <span class="cursor-pointer hover:text-blue-600" 
-                                              data-action="showAccountTransactions"
-                                              data-account-id="{{ $inventoryAccount->id }}"
-                                              data-account-name="{{ $inventoryAccount->account_name }}"
-                                              data-date="{{ $balanceSheet['as_of_date'] }}">
+                                        <a href="{{ route('accounting.account-transactions', ['account_id' => $inventoryAccount->id, 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                           class="hover:text-blue-600">
                                             110100 Inventory Valuation
-                                        </span>
+                                        </a>
                                     @else
                                         <span class="cursor-pointer hover:text-blue-600" data-action="showInventoryDetails" data-date="{{ $balanceSheet['as_of_date'] }}">
                                             110100 Inventory Valuation
@@ -172,17 +181,15 @@
                             @if(isset($balanceSheet['assets']['current_assets']['prepayment_accounts']) && $balanceSheet['assets']['current_assets']['prepayment_accounts']->count() > 0)
                             <div class="mb-2">
                                 <div class="flex justify-between text-gray-700 mb-1">
-                                    <span>Prepayments</span>
+                                    <a href="{{ route('accounting.balance-sheet.details', ['type' => 'prepayments', 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="hover:text-blue-600">Prepayments</a>
                                     <span class="font-mono">${{ number_format($balanceSheet['assets']['current_assets']['prepayments'] ?? 0, 2) }}</span>
                                 </div>
                                 <!-- Individual Prepayment Accounts -->
                                 <div class="ml-6 space-y-1">
                                     @foreach($balanceSheet['assets']['current_assets']['prepayment_accounts'] as $account)
-                                    <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded"
-                                         data-action="showAccountTransactions"
-                                         data-account-id="{{ $account->id }}"
-                                         data-account-name="{{ $account->account_name }}"
-                                         data-date="{{ $balanceSheet['as_of_date'] }}">
+                                    <a href="{{ route('accounting.account-transactions', ['account_id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="flex justify-between text-sm text-gray-600 hover:bg-gray-50 px-2 py-1 rounded">
                                         <span>
                                             {{ $account->account_name }}
                                             @if($account->account_code)
@@ -190,7 +197,7 @@
                                             @endif
                                         </span>
                                         <span class="font-mono">${{ number_format($account->current_balance, 2) }}</span>
-                                    </div>
+                                    </a>
                                     @endforeach
                                 </div>
                             </div>
@@ -233,11 +240,8 @@
                                     $assetValue = abs($account->current_balance);
                                 @endphp
                                 @if($assetValue > 0.01)
-                                <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded"
-                                     data-action="showAccountTransactions"
-                                     data-account-id="{{ $account->id }}"
-                                     data-account-name="{{ $account->account_name }}"
-                                     data-date="{{ $balanceSheet['as_of_date'] }}">
+                                <a href="{{ route('accounting.account-transactions', ['account_id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                   class="flex justify-between text-sm text-gray-600 hover:bg-gray-50 px-2 py-1 rounded">
                                     <span>
                                         {{ $account->account_name }}
                                         @if($account->account_code)
@@ -245,7 +249,7 @@
                                         @endif
                                     </span>
                                     <span class="font-mono">${{ number_format($assetValue, 2) }}</span>
-                                </div>
+                                </a>
                                 @endif
                                 @endforeach
                             </div>
@@ -280,9 +284,10 @@
                             @if(abs($balanceSheet['liabilities']['current_liabilities']['accounts_payable'] ?? 0) > 0.01)
                             <div class="mb-2 ml-4">
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span class="cursor-pointer hover:text-red-600" data-action="showAccountsPayable" data-date="{{ $balanceSheet['as_of_date'] }}">
+                                    <a href="{{ route('accounting.balance-sheet.details', ['type' => 'accounts-payable', 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="hover:text-red-600">
                                         Accounts Payable
-                                    </span>
+                                    </a>
                                     <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['accounts_payable'], 2) }}</span>
                                 </div>
                             </div>
@@ -292,9 +297,10 @@
                             @if(abs($balanceSheet['liabilities']['current_liabilities']['supplier_payables'] ?? 0) > 0.01)
                             <div class="mb-2 ml-4">
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span class="cursor-pointer hover:text-red-600" data-action="showSupplierPayables" data-date="{{ $balanceSheet['as_of_date'] }}">
+                                    <a href="{{ route('accounting.balance-sheet.details', ['type' => 'supplier-payables', 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="hover:text-red-600">
                                         Supplier Payables
-                                    </span>
+                                    </a>
                                     <span class="font-mono">${{ number_format($balanceSheet['liabilities']['current_liabilities']['supplier_payables'], 2) }}</span>
                                 </div>
                             </div>
@@ -327,20 +333,25 @@
                         <!-- Unallocated Earnings -->
                         <div class="mb-4">
                             <h4 class="text-md font-semibold text-gray-700 mb-2">Unallocated Earnings</h4>
+                            <p class="ml-6 text-xs text-gray-500 mb-2">Profit split by fiscal year of the as-of date ({{ \Carbon\Carbon::parse($balanceSheet['as_of_date'])->year }}).</p>
                             
                             <div class="ml-6 space-y-1 mb-2">
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('unallocated', 'current', '{{ $balanceSheet['as_of_date'] }}')">
+                                    <a href="{{ route('accounting.balance-sheet.details', ['type' => 'equity', 'equity_type' => 'unallocated', 'period' => 'current', 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="hover:text-blue-600">
                                         Current Year Unallocated Earnings
-                                    </span>
+                                    </a>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_unallocated'] ?? 0, 2) }}</span>
                                 </div>
+                                @if(abs($balanceSheet['equity']['previous_years_unallocated'] ?? 0) > 0.01)
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('unallocated', 'previous', '{{ $balanceSheet['as_of_date'] }}')">
+                                    <a href="{{ route('accounting.balance-sheet.details', ['type' => 'equity', 'equity_type' => 'unallocated', 'period' => 'previous', 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="hover:text-blue-600">
                                         Previous Years Unallocated Earnings
-                                    </span>
+                                    </a>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['previous_years_unallocated'] ?? 0, 2) }}</span>
                                 </div>
+                                @endif
                             </div>
                             
                             <div class="ml-6 flex justify-between text-sm font-semibold text-gray-700 border-t pt-1 mb-2">
@@ -356,8 +367,8 @@
                             
                             <div class="ml-6 space-y-1 mb-2">
                                 @foreach($balanceSheet['equity']['equity_accounts']['accounts'] as $account)
-                                <div class="flex justify-between text-sm text-gray-600 cursor-pointer hover:bg-gray-50 px-2 py-1 rounded" 
-                                     onclick="showAccountTransactions({{ $account->id }}, '{{ $account->account_name }}', '{{ $balanceSheet['as_of_date'] }}')">
+                                <a href="{{ route('accounting.account-transactions', ['account_id' => $account->id, 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                   class="flex justify-between text-sm text-gray-600 hover:bg-gray-50 px-2 py-1 rounded">
                                     <span>
                                         {{ $account->account_name }}
                                         <span class="text-xs text-gray-400">({{ $account->account_type }})</span>
@@ -365,7 +376,7 @@
                                     <span class="font-mono {{ $account->current_balance < 0 ? 'text-red-600' : 'text-gray-900' }}">
                                         ${{ number_format($account->current_balance, 2) }}
                                     </span>
-                                </div>
+                                </a>
                                 @endforeach
                             </div>
                             
@@ -384,21 +395,45 @@
                             
                             <div class="ml-6 space-y-1 mb-2">
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('retained', 'current', '{{ $balanceSheet['as_of_date'] }}')">
+                                    <a href="{{ route('accounting.balance-sheet.details', ['type' => 'equity', 'equity_type' => 'retained', 'period' => 'current', 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="hover:text-blue-600">
                                         Current Year Retained Earnings
-                                    </span>
+                                    </a>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['current_year_retained'] ?? $balanceSheet['equity']['retained_earnings'], 2) }}</span>
                                 </div>
+                                @php
+                                    $retainedGross = (float) ($balanceSheet['equity']['current_year_retained_gross'] ?? 0);
+                                    $retainedAllocated = (float) ($balanceSheet['equity']['current_year_allocated'] ?? 0);
+                                @endphp
+                                @if($retainedAllocated > 0.01)
+                                <div class="flex justify-between text-xs text-gray-500 ml-2">
+                                    <span>Current year earnings (P&amp;L)</span>
+                                    <span class="font-mono">${{ number_format($retainedGross, 2) }}</span>
+                                </div>
+                                <div class="flex justify-between text-xs text-gray-500 ml-2">
+                                    <span>Allocated to partner capital</span>
+                                    <span class="font-mono text-red-600">-${{ number_format($retainedAllocated, 2) }}</span>
+                                </div>
+                                @endif
+                                @if(abs($balanceSheet['equity']['previous_years_retained'] ?? 0) > 0.01)
                                 <div class="flex justify-between text-sm text-gray-600">
-                                    <span class="cursor-pointer hover:text-blue-600" onclick="showEquityDetails('retained', 'previous', '{{ $balanceSheet['as_of_date'] }}')">
+                                    <a href="{{ route('accounting.balance-sheet.details', ['type' => 'equity', 'equity_type' => 'retained', 'period' => 'previous', 'as_of_date' => $balanceSheet['as_of_date']]) }}"
+                                       class="hover:text-blue-600">
                                         Previous Years Retained Earnings
-                                    </span>
+                                    </a>
                                     <span class="font-mono">${{ number_format($balanceSheet['equity']['previous_years_retained'] ?? 0, 2) }}</span>
                                 </div>
+                                @endif
+                                @if(abs($balanceSheet['equity']['equity_reconciliation_gap'] ?? 0) > 0.01)
+                                <div class="flex justify-between text-sm text-amber-800 bg-amber-50 rounded px-2 py-1" title="Difference between total assets and (capital + retained). Not prior-year profit — review cash, receivables, and opening journals.">
+                                    <span>Equity reconciliation adjustment</span>
+                                    <span class="font-mono">${{ number_format($balanceSheet['equity']['equity_reconciliation_gap'] ?? 0, 2) }}</span>
+                                </div>
+                                @endif
                             </div>
                             
                             <div class="ml-6 flex justify-between text-sm font-semibold text-gray-700 border-t pt-1 mb-2">
-                                <span>Total Retained Earnings</span>
+                                <span>Total Retained Earnings (reported)</span>
                                 <span class="font-mono">${{ number_format($balanceSheet['equity']['retained_earnings'] ?? (($balanceSheet['equity']['current_year_retained'] ?? 0) + ($balanceSheet['equity']['previous_years_retained'] ?? 0)), 2) }}</span>
                             </div>
                         </div>
@@ -410,10 +445,20 @@
                         </div>
                         
                         <!-- LIABILITIES + EQUITY -->
+                        @php
+                            $liabEquityTotal = ($balanceSheet['liabilities']['total'] ?? 0)
+                                + ($balanceSheet['equity']['total'] ?? 0)
+                                + ($balanceSheet['equity']['equity_reconciliation_gap'] ?? 0);
+                        @endphp
                         <div class="flex justify-between font-bold text-lg text-gray-900 border-t-2 pt-3 mt-4">
                             <span>LIABILITIES + EQUITY</span>
-                            <span class="font-mono">${{ number_format($balanceSheet['liabilities']['total'] + $balanceSheet['equity']['total'], 2) }}</span>
+                            <span class="font-mono">${{ number_format($liabEquityTotal, 2) }}</span>
                         </div>
+                        @if(abs($balanceSheet['equity']['equity_reconciliation_gap'] ?? 0) > 0.01)
+                        <p class="text-xs text-amber-700 text-right mt-1">
+                            Includes equity reconciliation adjustment (${{ number_format($balanceSheet['equity']['equity_reconciliation_gap'], 2) }}) — review opening capital and unjournaled entries.
+                        </p>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -424,109 +469,40 @@
 <!-- Include modals and JavaScript (keep existing modals) -->
 @include('accounting.balance-sheet-modals')
 
+@php
+    $cashAccountsForJs = collect($balanceSheet['assets']['current_assets']['cash']['accounts'] ?? [])
+        ->map(fn ($a) => [
+            'id' => $a->id,
+            'account_name' => $a->account_name,
+            'current_balance' => (float) ($a->current_balance ?? 0),
+        ])->values();
+    $prepaymentAccountsForJs = collect($balanceSheet['assets']['current_assets']['prepayment_accounts'] ?? [])
+        ->map(fn ($a) => [
+            'id' => $a->id,
+            'account_name' => $a->account_name,
+            'current_balance' => (float) ($a->current_balance ?? 0),
+        ])->values();
+    $inventoryAccountForJs = \App\Models\FinancialAccount::where('account_category', 'Asset')
+        ->where('status', 'active')
+        ->where(function ($query) {
+            $query->where('account_name', 'Inventory Valuation')
+                ->orWhere('account_name', 'like', '%Inventory Valuation%');
+        })
+        ->orderByRaw("CASE WHEN account_name = 'Inventory Valuation' THEN 0 ELSE 1 END")
+        ->orderBy('id')
+        ->value('id');
+@endphp
 <script>
+window.balanceSheetCashAccounts = @json($cashAccountsForJs);
+window.balanceSheetPrepaymentAccounts = @json($prepaymentAccountsForJs);
+window.balanceSheetInventoryAccountId = @json($inventoryAccountForJs);
+
 // Keep all existing JavaScript functions from the original file
 function showAccountsReceivable(asOfDate) {
-    const modal = document.getElementById('accountsReceivableModal');
-    const tbody = document.getElementById('accountsReceivableTableBody');
-    const arTotalAmount = document.getElementById('arTotalAmount');
-    const arTotalDiscount = document.getElementById('arTotalDiscount');
-    const arTotalPaid = document.getElementById('arTotalPaid');
-    const arTotalBalance = document.getElementById('arTotalBalance');
-    const arTotalDebit = document.getElementById('arTotalDebit');
-    const arTotalCredit = document.getElementById('arTotalCredit');
-    
-    console.log('showAccountsReceivable called with date:', asOfDate);
-    
-    tbody.innerHTML = '<tr><td colspan="11" class="text-center py-4">Loading...</td></tr>';
-    modal.classList.remove('hidden');
-    
-    fetch('{{ route("accounting.accounts-receivable-details") }}', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-        },
-        body: JSON.stringify({
-            as_of_date: asOfDate
-        })
-    })
-    .then(response => response.json())
-    .then(data => {
-        console.log('Receivables data received:', data);
-        if (data.success) {
-            tbody.innerHTML = '';
-            
-            if (!data.receivables || data.receivables.length === 0) {
-                console.log('No receivables found. Total balance:', data.total_balance);
-                tbody.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-gray-500">No outstanding receivables found</td></tr>';
-            } else {
-                console.log('Found receivables:', data.receivables.length);
-                data.receivables.forEach(item => {
-                    // Create clickable links for debit/credit if journal_entry_id exists
-                    let debitLink = '$' + parseFloat(item.debit || 0).toFixed(2);
-                    let creditLink = '$' + parseFloat(item.credit || 0).toFixed(2);
-                    
-                    if (item.journal_entry_id && item.debit > 0) {
-                        debitLink = createJournalEntryLink(item.debit, item.journal_entry_id, 'text-blue-600 hover:text-blue-800', '#2563eb');
-                    }
-                    if (item.journal_entry_id && item.credit > 0) {
-                        creditLink = createJournalEntryLink(item.credit, item.journal_entry_id, 'text-purple-600 hover:text-purple-800', '#9333ea');
-                    }
-                    
-                    const row = document.createElement('tr');
-                    row.className = 'hover:bg-gray-50';
-                    const displayName = item.patient_name || item.customer_name || item.partner_name || 'N/A';
-                    const displayPhone = item.patient_phone || item.customer_phone || item.phone || 'N/A';
-                    const refText = String(item.reference || '');
-                    let entryLabel = item.type || 'Ledger';
-                    if (refText.startsWith('REV-')) {
-                        entryLabel = 'Invoice';
-                    } else if (refText.startsWith('RCPT-')) {
-                        entryLabel = 'Payment';
-                    } else if (refText.startsWith('DISC-')) {
-                        entryLabel = 'Discount';
-                    }
-
-                    row.innerHTML = `
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${entryLabel}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900">${displayName}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${displayPhone}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.total_amount || 0).toFixed(2)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-purple-600">$${parseFloat(item.discount || 0).toFixed(2)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-green-600">$${parseFloat(item.paid || 0).toFixed(2)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
-                    `;
-                    tbody.appendChild(row);
-                });
-            }
-            
-            // Use backend-calculated totals to ensure consistency with Balance Sheet
-            const totalAmount = parseFloat(data.total_amount || 0);
-            const totalDiscount = parseFloat(data.total_discount || 0);
-            const totalPaid = parseFloat(data.total_paid || 0);
-            const totalBalance = parseFloat(data.total_balance || 0);
-            const totalDebit = parseFloat(data.total_debit || 0);
-            const totalCredit = parseFloat(data.total_credit || 0);
-            
-            arTotalAmount.textContent = '$' + totalAmount.toFixed(2);
-            arTotalDiscount.textContent = '$' + totalDiscount.toFixed(2);
-            arTotalPaid.textContent = '$' + totalPaid.toFixed(2);
-            arTotalBalance.textContent = '$' + totalBalance.toFixed(2);
-            arTotalDebit.textContent = '$' + totalDebit.toFixed(2);
-            arTotalCredit.textContent = '$' + totalCredit.toFixed(2);
-        } else {
-            tbody.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-red-500">Error loading data</td></tr>';
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-red-500">Error loading data</td></tr>';
-    });
+    window.location.href = '{{ route("accounting.balance-sheet.details") }}?' + new URLSearchParams({
+        type: 'accounts-receivable',
+        as_of_date: asOfDate || '',
+    }).toString();
 }
 
 function closeAccountsReceivableModal() {
@@ -534,422 +510,383 @@ function closeAccountsReceivableModal() {
 }
 
 function showAccountsPayable(asOfDate) {
-    const modal = document.getElementById('accountsPayableModal');
-    const tbody = document.getElementById('accountsPayableTableBody');
-    const apTotalBalance = document.getElementById('apTotalBalance');
-    const apTotalDebit = document.getElementById('apTotalDebit');
-    const apTotalCredit = document.getElementById('apTotalCredit');
-    
-    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4">Loading...</td></tr>';
-    modal.classList.remove('hidden');
-    
-    fetch('{{ route("accounting.accounts-payable-details") }}', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-        },
-        body: JSON.stringify({
-            as_of_date: asOfDate
-        })
-
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            tbody.innerHTML = '';
-            
-            if (data.payables.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-gray-500">No outstanding payables found</td></tr>';
-            } else {
-                data.payables.forEach(item => {
-                    // Create clickable links for debit/credit if journal_entry_id exists
-                    let debitLink = '$' + parseFloat(item.debit || 0).toFixed(2);
-                    let creditLink = '$' + parseFloat(item.credit || 0).toFixed(2);
-                    
-                    if (item.journal_entry_id) {
-                        if (item.debit > 0) {
-                            debitLink = createJournalEntryLink(item.debit, item.journal_entry_id, 'text-blue-600 hover:text-blue-800', '#2563eb');
-                        }
-                        if (item.credit > 0) {
-                            creditLink = createJournalEntryLink(item.credit, item.journal_entry_id, 'text-purple-600 hover:text-purple-800', '#9333ea');
-                        }
-                    }
-                    
-                    const row = document.createElement('tr');
-                    row.className = 'hover:bg-gray-50';
-                    row.innerHTML = `
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.type || 'N/A'}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900">${item.supplier_name || item.vendor_name || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.phone || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
-                    `;
-                    tbody.appendChild(row);
-                });
-            }
-            
-            // Use backend-calculated totals to ensure consistency
-            const totalBalance = parseFloat(data.total_balance || 0);
-            const totalDebit = parseFloat(data.total_debit || 0);
-            const totalCredit = parseFloat(data.total_credit || 0);
-            
-            apTotalBalance.textContent = '$' + totalBalance.toFixed(2);
-            apTotalDebit.textContent = '$' + totalDebit.toFixed(2);
-            apTotalCredit.textContent = '$' + totalCredit.toFixed(2);
-        } else {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-red-500">Error loading data</td></tr>';
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4 text-red-500">Error loading data</td></tr>';
-    });
+    window.location.href = '{{ route("accounting.balance-sheet.details") }}?' + new URLSearchParams({
+        type: 'accounts-payable',
+        as_of_date: asOfDate || '',
+    }).toString();
 }
 
 function closeAccountsPayableModal() {
-    document.getElementById('accountsPayableModal').classList.add('hidden');
+    document.getElementById('accountsPayableModal')?.classList.add('hidden');
 }
 
 function showSupplierPayables(asOfDate) {
-    const modal = document.getElementById('accountsPayableModal');
-    const tbody = document.getElementById('accountsPayableTableBody');
-    const apTotalBalance = document.getElementById('apTotalBalance');
-    const apTotalDebit = document.getElementById('apTotalDebit');
-    const apTotalCredit = document.getElementById('apTotalCredit');
-    
-    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4">Loading...</td></tr>';
-    modal.classList.remove('hidden');
-    
-    fetch('{{ route("accounting.supplier-payables-details") }}', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-        },
-        body: JSON.stringify({
-            as_of_date: asOfDate
-        })
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            tbody.innerHTML = '';
-            
-            if (data.payables.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-gray-500">No outstanding supplier payables found</td></tr>';
-            } else {
-                data.payables.forEach(item => {
-                    // Create clickable links for debit/credit if journal_entry_id exists
-                    let debitLink = '$' + parseFloat(item.debit || 0).toFixed(2);
-                    let creditLink = '$' + parseFloat(item.credit || 0).toFixed(2);
-                    
-                    if (item.journal_entry_id) {
-                        if (item.debit > 0) {
-                            debitLink = createJournalEntryLink(item.debit, item.journal_entry_id, 'text-blue-600 hover:text-blue-800', '#2563eb');
-                        }
-                        if (item.credit > 0) {
-                            creditLink = createJournalEntryLink(item.credit, item.journal_entry_id, 'text-purple-600 hover:text-purple-800', '#9333ea');
-                        }
-                    }
-                    
-                    const row = document.createElement('tr');
-                    row.className = 'hover:bg-gray-50';
-                    row.innerHTML = `
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.type || 'N/A'}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900">${item.supplier_name || item.vendor_name || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.phone || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-red-600">$${parseFloat(item.balance || 0).toFixed(2)}</td>
-                    `;
-                    tbody.appendChild(row);
-                });
-            }
-            
-            // Use backend-calculated totals to ensure consistency
-            const totalBalance = parseFloat(data.total_balance || 0);
-            const totalDebit = parseFloat(data.total_debit || 0);
-            const totalCredit = parseFloat(data.total_credit || 0);
-            
-            apTotalBalance.textContent = '$' + totalBalance.toFixed(2);
-            apTotalDebit.textContent = '$' + totalDebit.toFixed(2);
-            apTotalCredit.textContent = '$' + totalCredit.toFixed(2);
-        } else {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-red-500">Error loading data</td></tr>';
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-red-500">Error loading data</td></tr>';
-    });
+    window.location.href = '{{ route("accounting.balance-sheet.details") }}?' + new URLSearchParams({
+        type: 'supplier-payables',
+        as_of_date: asOfDate || '',
+    }).toString();
 }
 
 function showInventoryDetails(asOfDate) {
-    const modal = document.getElementById('inventoryModal');
-    const tbody = document.getElementById('inventoryTableBody');
-    const totalValue = document.getElementById('invTotalValue');
-    const totalDebit = document.getElementById('invTotalDebit');
-    const totalCredit = document.getElementById('invTotalCredit');
-    
-    if (!modal || !tbody) {
-        console.error('Inventory modal elements not found');
+    const accountId = window.balanceSheetInventoryAccountId;
+    if (accountId) {
+        window.location.href = '{{ route("accounting.account-transactions") }}?' + new URLSearchParams({
+            account_id: String(accountId),
+            as_of_date: asOfDate || '',
+        }).toString();
         return;
     }
-    
-    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4">Loading...</td></tr>';
-    modal.classList.remove('hidden');
-    
-    fetch('{{ route("accounting.inventory-details") }}', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-        },
-        body: JSON.stringify({
-            as_of_date: asOfDate
-        })
-    })
-    .then(response => {
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        return response.json();
-    })
-    .then(data => {
-        if (data.success) {
-            tbody.innerHTML = '';
-            
-            if (data.inventory.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-gray-500">No inventory items found</td></tr>';
-            } else {
-                data.inventory.forEach(item => {
-                    const row = document.createElement('tr');
-                    row.className = 'hover:bg-gray-50';
-                    row.innerHTML = `
-                        <td class="px-6 py-4 text-sm text-gray-900">${item.name}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.category}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-600">${item.quantity}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-blue-600">$${parseFloat(item.purchase_price || 0).toFixed(4)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono font-semibold text-indigo-600">$${parseFloat(item.total_value || 0).toFixed(2)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${item.journal_entry_id && item.debit > 0 ? createJournalEntryLink(item.debit, item.journal_entry_id, 'text-blue-600 hover:text-blue-800', '#2563eb') : '$' + parseFloat(item.debit || 0).toFixed(2)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${item.journal_entry_id && item.credit > 0 ? createJournalEntryLink(item.credit, item.journal_entry_id, 'text-purple-600 hover:text-purple-800', '#9333ea') : '$' + parseFloat(item.credit || 0).toFixed(2)}</td>
-                    `;
-                    tbody.appendChild(row);
-                });
-            }
-            
-            if (totalValue) totalValue.textContent = '$' + parseFloat(data.total_value || 0).toFixed(2);
-            if (totalDebit) totalDebit.textContent = '$' + parseFloat(data.total_debit || 0).toFixed(2);
-            if (totalCredit) totalCredit.textContent = '$' + parseFloat(data.total_credit || 0).toFixed(2);
-        } else {
-            const errorMsg = data.message || 'Error loading inventory';
-            console.error('Server error:', errorMsg);
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">' + errorMsg + '</td></tr>';
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading inventory: ' + error.message + '</td></tr>';
-    });
+    window.location.href = '{{ route("accounting.inventory-valuation.transactions") }}?' + new URLSearchParams({
+        as_of_date: asOfDate || '',
+    }).toString();
 }
 
 function closeInventoryModal() {
     document.getElementById('inventoryModal').classList.add('hidden');
 }
 
-function showAccountTransactions(accountId, accountName, asOfDate) {
-    const modal = document.getElementById('accountTransactionsModal');
-    const modalTitle = document.getElementById('accountTransactionsTitle');
+let atModalState = { accountId: null, accountName: '', asOfDate: '' };
+
+function renderInventoryJournalEntries(journalEntries) {
+    const section = document.getElementById('atJournalEntriesSection');
+    const activityHeading = document.getElementById('atActivityHeading');
+    if (!section) return;
+
+    section.innerHTML = '';
+    if (!journalEntries || journalEntries.length === 0) {
+        section.classList.add('hidden');
+        activityHeading?.classList.add('hidden');
+        return;
+    }
+
+    section.classList.remove('hidden');
+    activityHeading?.classList.remove('hidden');
+
+    journalEntries.forEach(entry => {
+        const card = document.createElement('div');
+        card.className = 'bg-white border border-purple-200 rounded-lg shadow-sm overflow-hidden border-l-4 border-l-purple-500';
+
+        const header = document.createElement('div');
+        header.className = 'bg-purple-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2';
+        header.innerHTML = `
+            <div>
+                <a href="/accounting/journal-entries/${entry.id}" target="_blank"
+                   class="text-lg font-bold text-purple-900 hover:underline">${entry.entry_number}</a>
+                <span class="ml-2 text-xs text-gray-600">${entry.accounting_date} · ${entry.journal_type || 'Journal'}</span>
+            </div>
+            <span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">Posted</span>
+        `;
+        card.appendChild(header);
+
+        const tableWrap = document.createElement('div');
+        tableWrap.className = 'overflow-x-auto';
+        let rowsHtml = '';
+        (entry.items || []).forEach(item => {
+            const rowClass = item.is_inventory_line ? 'bg-amber-50' : '';
+            const debitCell = item.debit > 0
+                ? `<span class="text-blue-700 font-semibold">$${parseFloat(item.debit).toFixed(2)}</span>`
+                : '<span class="text-gray-400">$0.00</span>';
+            const creditCell = item.credit > 0
+                ? `<span class="text-red-700 font-semibold">$${parseFloat(item.credit).toFixed(2)}</span>`
+                : '<span class="text-gray-400">$0.00</span>';
+            rowsHtml += `
+                <tr class="${rowClass} hover:bg-gray-50">
+                    <td class="px-4 py-3 text-sm font-semibold text-gray-900">${item.account_name}</td>
+                    <td class="px-4 py-3 text-sm text-gray-600">${item.partner || '—'}</td>
+                    <td class="px-4 py-3 text-sm text-gray-800">${item.label || '—'}</td>
+                    <td class="px-4 py-3 text-sm text-right font-mono">${debitCell}</td>
+                    <td class="px-4 py-3 text-sm text-right font-mono">${creditCell}</td>
+                </tr>`;
+        });
+
+        tableWrap.innerHTML = `
+            <p class="px-4 pt-3 text-xs font-bold text-gray-600 uppercase tracking-wide">Journal Items</p>
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-4 py-2 text-left text-xs font-bold text-gray-600 uppercase">Account</th>
+                        <th class="px-4 py-2 text-left text-xs font-bold text-gray-600 uppercase">Partner</th>
+                        <th class="px-4 py-2 text-left text-xs font-bold text-gray-600 uppercase">Label</th>
+                        <th class="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase">Debit</th>
+                        <th class="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase">Credit</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">${rowsHtml}</tbody>
+                <tfoot class="bg-gray-100">
+                    <tr>
+                        <td colspan="3" class="px-4 py-2 text-right font-bold text-gray-800">Total:</td>
+                        <td class="px-4 py-2 text-right font-bold text-blue-800 font-mono">$${parseFloat(entry.total_debit || 0).toFixed(2)}</td>
+                        <td class="px-4 py-2 text-right font-bold text-red-800 font-mono">$${parseFloat(entry.total_credit || 0).toFixed(2)}</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <p class="px-4 py-2 text-xs text-green-700"><i class="fas fa-check-circle mr-1"></i>Entry is balanced</p>
+        `;
+        card.appendChild(tableWrap);
+        section.appendChild(card);
+    });
+}
+
+function renderAccountTransactionsTable(data) {
     const tbody = document.getElementById('accountTransactionsTableBody');
     const totalDebit = document.getElementById('atTotalDebit');
     const totalCredit = document.getElementById('atTotalCredit');
     const currentBalance = document.getElementById('atCurrentBalance');
     const balanceFormula = document.getElementById('atBalanceFormula');
-    
-    modalTitle.textContent = accountName + ' - Transactions';
-    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4">Loading...</td></tr>';
-    modal.classList.remove('hidden');
-    
-    fetch('{{ route("accounting.account-transactions") }}', {
+    const filterHint = document.getElementById('atFilterHint');
+    const inventoryFilters = document.getElementById('atInventoryFilters');
+
+    if (!data.success) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">' + (data.message || 'Error loading transactions') + '</td></tr>';
+        if (balanceFormula) balanceFormula.textContent = '';
+        if (filterHint) filterHint.classList.add('hidden');
+        return;
+    }
+
+    tbody.innerHTML = '';
+    let totalDebitAmount = 0;
+    let totalCreditAmount = 0;
+    const showBalanceCol = !!data.is_inventory_valuation;
+    const balanceHeader = document.getElementById('atBalanceColHeader');
+    const endingBalance = document.getElementById('atEndingBalance');
+
+    const unjournaledWarning = document.getElementById('atUnjournaledOpeningWarning');
+    if (showBalanceCol) {
+        inventoryFilters?.classList.remove('hidden');
+        balanceHeader?.classList.remove('hidden');
+        endingBalance?.classList.remove('hidden');
+        renderInventoryJournalEntries(data.journal_entries || []);
+        if (data.inventory_summary?.has_unjournaled_opening_stock) {
+            unjournaledWarning?.classList.remove('hidden');
+        } else {
+            unjournaledWarning?.classList.add('hidden');
+        }
+        const modalBox = document.querySelector('#accountTransactionsModal > div');
+        if (modalBox) modalBox.classList.add('lg:w-11/12', 'xl:w-5/6');
+    } else {
+        inventoryFilters?.classList.add('hidden');
+        balanceHeader?.classList.add('hidden');
+        endingBalance?.classList.add('hidden');
+        document.getElementById('atJournalEntriesSection')?.classList.add('hidden');
+        document.getElementById('atActivityHeading')?.classList.add('hidden');
+        unjournaledWarning?.classList.add('hidden');
+    }
+
+    if (!data.transactions || data.transactions.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-gray-500">No transactions found for the selected filters</td></tr>';
+    } else {
+        data.transactions.forEach(transaction => {
+            if (!transaction.is_brought_forward) {
+                totalDebitAmount += parseFloat(transaction.debit || 0);
+                totalCreditAmount += parseFloat(transaction.credit || 0);
+            }
+
+            let debitLink = '-';
+            let creditLink = '-';
+
+            if (transaction.journal_entry_id) {
+                if (transaction.debit > 0) {
+                    debitLink = createJournalEntryLink(transaction.debit, transaction.journal_entry_id, 'text-red-600 hover:text-red-800', '#dc2626');
+                }
+                if (transaction.credit > 0) {
+                    creditLink = createJournalEntryLink(transaction.credit, transaction.journal_entry_id, 'text-green-600 hover:text-green-800', '#16a34a');
+                }
+            } else {
+                if (transaction.debit > 0) {
+                    debitLink = '<span class="text-red-600">$' + formatLedgerAmount(transaction.debit) + '</span>';
+                }
+                if (transaction.credit > 0) {
+                    creditLink = '<span class="text-green-600">$' + formatLedgerAmount(transaction.credit) + '</span>';
+                }
+            }
+
+            const isJournalEntry = !!transaction.journal_entry_id;
+            const rowClass = transaction.is_brought_forward
+                ? 'bg-indigo-50 italic'
+                : (isJournalEntry ? 'bg-amber-50 hover:bg-amber-100' : 'hover:bg-gray-50');
+            const balanceCell = showBalanceCol
+                ? `<td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono font-semibold text-indigo-700">$${formatLedgerAmount(transaction.balance || 0)}</td>`
+                : '';
+
+            const typeLabel = isJournalEntry
+                ? `<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-900">Journal Entry</span>`
+                : (transaction.type || '—');
+
+            let referenceCell = createJournalEntryReferenceLink(transaction.reference, transaction.journal_entry_id);
+            const descriptionCell = transaction.journal_entry_id
+                ? createJournalEntryReferenceLink(transaction.description || '—', transaction.journal_entry_id)
+                : (transaction.description || '—');
+
+            const row = document.createElement('tr');
+            row.className = rowClass;
+            row.innerHTML = `
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.date}</td>
+                <td class="px-6 py-4 text-sm text-gray-600">${typeLabel}</td>
+                <td class="px-6 py-4 text-sm text-gray-900">${descriptionCell}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${referenceCell}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
+                ${balanceCell}
+            `;
+            tbody.appendChild(row);
+        });
+    }
+
+    const finalTotalDebit = data.total_debit !== undefined ? parseFloat(data.total_debit) : totalDebitAmount;
+    const finalTotalCredit = data.total_credit !== undefined ? parseFloat(data.total_credit) : totalCreditAmount;
+    const actualBalance = parseFloat(data.current_balance || 0);
+
+    totalDebit.textContent = '$' + formatLedgerAmount(finalTotalDebit);
+    totalCredit.textContent = '$' + formatLedgerAmount(finalTotalCredit);
+    currentBalance.textContent = '$' + formatLedgerAmount(actualBalance);
+    if (endingBalance) {
+        endingBalance.textContent = '$' + formatLedgerAmount(actualBalance);
+    }
+
+    if (filterHint && data.filter && data.filter.is_filtered) {
+        const parts = [];
+        if (data.filter.start_date) parts.push('from ' + data.filter.start_date);
+        if (data.filter.end_date) parts.push('to ' + data.filter.end_date);
+        if (data.filter.search) parts.push('matching "' + data.filter.search + '"');
+        filterHint.textContent = 'Showing filtered activity ' + parts.join(' ') + '. Balance as of ' + (data.filter.as_of_date || '') + ' remains $' + formatLedgerAmount(actualBalance) + '.';
+        filterHint.classList.remove('hidden');
+    } else if (filterHint) {
+        filterHint.classList.add('hidden');
+    }
+
+    if (balanceFormula) {
+        if (data.is_inventory_valuation && data.inventory_summary) {
+            const s = data.inventory_summary;
+            const opening = parseFloat(s.opening_balance ?? 0);
+            const purchases = parseFloat(s.stock_purchases ?? 0);
+            const sales = parseFloat(s.sales_cogs ?? 0);
+            const returns = parseFloat(s.returns_cogs ?? 0);
+            const balance = parseFloat(s.on_hand_balance ?? 0);
+            const periodLabel = s.is_period_filtered ? 'Period activity: ' : 'Stock on hand = ';
+            let formula = periodLabel;
+            const openingJournal = parseFloat(s.opening_journal_debit ?? 0);
+            if (opening > 0.009 || openingJournal > 0.009) {
+                const openingAmt = openingJournal > 0.009 ? openingJournal : opening;
+                formula += s.is_period_filtered
+                    ? `Beginning $${openingAmt.toFixed(2)}`
+                    : (s.uses_opening_journal
+                        ? `Opening balance (journal) $${openingAmt.toFixed(2)}`
+                        : `Opening stock at cost $${openingAmt.toFixed(2)}`);
+            }
+            if (purchases > 0.009) {
+                formula += (opening > 0.009 ? ' + ' : '') + `Purchases $${purchases.toFixed(2)}`;
+            }
+            if (sales > 0.009) {
+                formula += ` − Sales COGS $${sales.toFixed(2)}`;
+            }
+            if (returns > 0.009) {
+                formula += ` + Returns COGS $${returns.toFixed(2)}`;
+            }
+            if (s.is_period_filtered) {
+                formula += ` | On hand (as of report date) $${balance.toFixed(2)}`;
+            } else {
+                formula += ` = $${balance.toFixed(2)}`;
+            }
+            balanceFormula.textContent = formula;
+        } else {
+            const category = (data.account_category || '').toLowerCase();
+            const isDebitNormal = category === 'asset' || category === 'expense';
+            const left = isDebitNormal ? finalTotalDebit : finalTotalCredit;
+            const right = isDebitNormal ? finalTotalCredit : finalTotalDebit;
+            const labelLeft = isDebitNormal ? 'Total Debit' : 'Total Credit';
+            const labelRight = isDebitNormal ? 'Total Credit' : 'Total Debit';
+            const impliedBalance = isDebitNormal
+                ? (finalTotalDebit - finalTotalCredit)
+                : (finalTotalCredit - finalTotalDebit);
+            balanceFormula.textContent =
+                `Current balance = ${labelLeft} $${formatLedgerAmount(left)} − ${labelRight} $${formatLedgerAmount(right)} = $${formatLedgerAmount(impliedBalance)}`;
+        }
+    }
+}
+
+function loadAccountTransactions() {
+    const { accountId, asOfDate } = atModalState;
+    if (!accountId) return;
+
+    const tbody = document.getElementById('accountTransactionsTableBody');
+    const balanceFormula = document.getElementById('atBalanceFormula');
+    const startInput = document.getElementById('atFilterStart');
+    const endInput = document.getElementById('atFilterEnd');
+    const searchInput = document.getElementById('atSearchQuery');
+
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4">Loading...</td></tr>';
+    if (balanceFormula) balanceFormula.textContent = '';
+
+    const payload = {
+        account_id: accountId,
+        as_of_date: asOfDate,
+    };
+    if (startInput?.value) payload.start_date = startInput.value;
+    if (endInput?.value) payload.end_date = endInput.value;
+    if (searchInput?.value?.trim()) payload.search = searchInput.value.trim();
+
+    fetch('{{ route("accounting.account-transactions.api") }}', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'X-CSRF-TOKEN': '{{ csrf_token() }}'
         },
-        body: JSON.stringify({
-            account_id: accountId,
-            as_of_date: asOfDate
-        })
+        body: JSON.stringify(payload)
     })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            tbody.innerHTML = '';
-            let totalDebitAmount = 0;
-            let totalCreditAmount = 0;
-            
-            if (data.transactions.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
-            } else {
-                data.transactions.forEach(transaction => {
-                    totalDebitAmount += parseFloat(transaction.debit || 0);
-                    totalCreditAmount += parseFloat(transaction.credit || 0);
-                    
-                    // Create clickable links for debit/credit if journal_entry_id exists
-                    let debitLink = '-';
-                    let creditLink = '-';
-                    
-                    if (transaction.journal_entry_id) {
-                        if (transaction.debit > 0) {
-                            debitLink = createJournalEntryLink(transaction.debit, transaction.journal_entry_id, 'text-red-600 hover:text-red-800', '#dc2626');
-                        }
-                        if (transaction.credit > 0) {
-                            creditLink = createJournalEntryLink(transaction.credit, transaction.journal_entry_id, 'text-green-600 hover:text-green-800', '#16a34a');
-                        }
-                    } else {
-                        // Non-journal entry transactions - just show the amount
-                        if (transaction.debit > 0) {
-                            debitLink = '<span class="text-red-600">$' + parseFloat(transaction.debit).toFixed(2) + '</span>';
-                        }
-                        if (transaction.credit > 0) {
-                            creditLink = '<span class="text-green-600">$' + parseFloat(transaction.credit).toFixed(2) + '</span>';
-                        }
-                    }
-                    
-                    const row = document.createElement('tr');
-                    row.className = 'hover:bg-gray-50';
-                    row.innerHTML = `
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${transaction.date}</td>
-                        <td class="px-6 py-4 text-sm text-gray-600">${transaction.type}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900">${transaction.description}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${transaction.reference}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
-                    `;
-                    tbody.appendChild(row);
-                });
-            }
-            
-            // Use server-provided totals if available (more accurate), otherwise use calculated totals
-            const finalTotalDebit = data.total_debit !== undefined ? parseFloat(data.total_debit) : totalDebitAmount;
-            const finalTotalCredit = data.total_credit !== undefined ? parseFloat(data.total_credit) : totalCreditAmount;
-            const actualBalance = parseFloat(data.current_balance || 0);
-            
-            totalDebit.textContent = '$' + finalTotalDebit.toFixed(2);
-            totalCredit.textContent = '$' + finalTotalCredit.toFixed(2);
-            currentBalance.textContent = '$' + actualBalance.toFixed(2);
-
-            if (balanceFormula) {
-                const category = (data.account_category || '').toLowerCase();
-                const isDebitNormal = category === 'asset' || category === 'expense';
-                const left = isDebitNormal ? finalTotalDebit : finalTotalCredit;
-                const right = isDebitNormal ? finalTotalCredit : finalTotalDebit;
-                const labelLeft = isDebitNormal ? 'Total Debit' : 'Total Credit';
-                const labelRight = isDebitNormal ? 'Total Credit' : 'Total Debit';
-                balanceFormula.textContent =
-                    `So the current balance = ${labelLeft} $${left.toFixed(2)} − ${labelRight} $${right.toFixed(2)} = $${actualBalance.toFixed(2)}`;
-            }
-        } else {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
-            if (balanceFormula) balanceFormula.textContent = '';
+    .then(response => response.json().then(data => ({ ok: response.ok, data })))
+    .then(({ ok, data }) => {
+        if (!ok && data.message) {
+            renderAccountTransactionsTable({ success: false, message: data.message });
+            return;
         }
+        renderAccountTransactionsTable(data);
     })
     .catch(error => {
         console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading transactions</td></tr>';
         if (balanceFormula) balanceFormula.textContent = '';
     });
 }
 
+function showAccountTransactions(accountId, accountName, asOfDate) {
+    const params = new URLSearchParams({
+        account_id: String(accountId),
+        as_of_date: asOfDate || '',
+    });
+    window.location.href = '{{ route("accounting.account-transactions") }}?' + params.toString();
+}
+
+document.getElementById('atApplyFilter')?.addEventListener('click', loadAccountTransactions);
+document.getElementById('atResetFilter')?.addEventListener('click', function () {
+    const startInput = document.getElementById('atFilterStart');
+    const endInput = document.getElementById('atFilterEnd');
+    const searchInput = document.getElementById('atSearchQuery');
+    if (startInput) startInput.value = '';
+    if (endInput) endInput.value = atModalState.asOfDate || '';
+    if (searchInput) searchInput.value = '';
+    loadAccountTransactions();
+});
+document.getElementById('atSearchQuery')?.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        loadAccountTransactions();
+    }
+});
+
 function closeAccountTransactionsModal() {
     document.getElementById('accountTransactionsModal').classList.add('hidden');
+    document.getElementById('atJournalEntriesSection')?.classList.add('hidden');
+    document.getElementById('atActivityHeading')?.classList.add('hidden');
+    document.getElementById('atUnjournaledOpeningWarning')?.classList.add('hidden');
 }
 
 function showEquityDetails(equityType, period, asOfDate) {
-    const modal = document.getElementById('equityDetailsModal');
-    const title = document.getElementById('equityDetailsTitle');
-    const tbody = document.getElementById('equityDetailsTableBody');
-    const totalAmount = document.getElementById('equityTotalAmount');
-    const totalAmountFooter = document.getElementById('equityTotalAmountFooter');
-    const totalDebit = document.getElementById('equityTotalDebit');
-    const totalCredit = document.getElementById('equityTotalCredit');
-    
-    // Set title based on type and period
-    const titleText = equityType === 'retained' 
-        ? (period === 'current' ? 'Current Year Retained Earnings - Details' : 'Previous Years Retained Earnings - Details')
-        : (period === 'current' ? 'Current Year Unallocated Earnings - Details' : 'Previous Years Unallocated Earnings - Details');
-    title.textContent = titleText;
-    
-    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4">Loading...</td></tr>';
-    modal.classList.remove('hidden');
-    
-    fetch('{{ route("accounting.equity-details") }}', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-        },
-        body: JSON.stringify({
-            equity_type: equityType,
-            period: period,
-            as_of_date: asOfDate
-        })
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            tbody.innerHTML = '';
-            
-            if (!data.transactions || data.transactions.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-gray-500">No transactions found</td></tr>';
-            } else {
-                data.transactions.forEach(item => {
-                    // Create clickable links for debit/credit if journal_entry_id exists
-                    let debitLink = '$' + parseFloat(item.debit || 0).toFixed(2);
-                    let creditLink = '$' + parseFloat(item.credit || 0).toFixed(2);
-                    
-                    if (item.journal_entry_id) {
-                        if (item.debit > 0) {
-                            debitLink = createJournalEntryLink(item.debit, item.journal_entry_id, 'text-blue-600 hover:text-blue-800', '#2563eb');
-                        }
-                        if (item.credit > 0) {
-                            creditLink = createJournalEntryLink(item.credit, item.journal_entry_id, 'text-purple-600 hover:text-purple-800', '#9333ea');
-                        }
-                    }
-                    
-                    const row = document.createElement('tr');
-                    row.className = 'hover:bg-gray-50';
-                    row.innerHTML = `
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.date}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">${item.type}</td>
-                        <td class="px-6 py-4 text-sm text-gray-900">${item.description || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.reference || 'N/A'}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">$${parseFloat(item.amount || 0).toFixed(2)}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${debitLink}</td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono">${creditLink}</td>
-                    `;
-                    tbody.appendChild(row);
-                });
-            }
-            
-            totalAmount.textContent = '$' + parseFloat(data.total_amount || 0).toFixed(2);
-            totalAmountFooter.textContent = '$' + parseFloat(data.total_amount || 0).toFixed(2);
-            totalDebit.textContent = '$' + parseFloat(data.total_debit || 0).toFixed(2);
-            totalCredit.textContent = '$' + parseFloat(data.total_credit || 0).toFixed(2);
-        } else {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-red-500">Error loading data</td></tr>';
-    });
+    window.location.href = '{{ route("accounting.balance-sheet.details") }}?' + new URLSearchParams({
+        type: 'equity',
+        equity_type: equityType || 'retained',
+        period: period || 'current',
+        as_of_date: asOfDate || '',
+    }).toString();
 }
 
 function closeEquityDetailsModal() {
@@ -1137,31 +1074,101 @@ function closeJournalEntryDetailsModal() {
     }
 }
 
+// Format ledger amounts with 3-decimal precision (e.g. 1270.585)
+function formatLedgerAmount(value) {
+    const n = parseFloat(value || 0);
+    if (!Number.isFinite(n)) {
+        return '0.000';
+    }
+    return n.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+}
+
 // Helper function to create clickable journal entry links
 function createJournalEntryLink(amount, journalEntryId, colorClass, colorStyle) {
     const numericAmount = parseFloat(amount || 0);
     if (!journalEntryId || numericAmount <= 0) {
-        return numericAmount > 0 ? '$' + numericAmount.toFixed(2) : '-';
+        return numericAmount > 0 ? '$' + formatLedgerAmount(numericAmount) : '-';
     }
 
     return `<a href="/accounting/journal-entries/${journalEntryId}" 
                 data-journal-entry-id="${journalEntryId}" 
                 target="_blank" 
                 class="${colorClass} hover:underline cursor-pointer" 
-                style="color: ${colorStyle}; text-decoration: underline;">$${numericAmount.toFixed(2)}</a>`;
+                style="color: ${colorStyle}; text-decoration: underline;">$${formatLedgerAmount(numericAmount)}</a>`;
 }
 
-// Stub functions for missing handlers (can be implemented later if needed)
+function createJournalEntryReferenceLink(reference, journalEntryId) {
+    const label = reference || '—';
+    if (!journalEntryId) {
+        return label;
+    }
+
+    return `<a href="/accounting/journal-entries/${journalEntryId}"
+                data-journal-entry-id="${journalEntryId}"
+                target="_blank"
+                class="text-blue-600 hover:underline font-mono text-xs cursor-pointer">${label}</a>`;
+}
+
+function showAccountListSummary(title, accounts, asOfDate) {
+    const modal = document.getElementById('accountListSummaryModal');
+    const titleEl = document.getElementById('accountListSummaryTitle');
+    const tbody = document.getElementById('accountListSummaryTableBody');
+    const totalEl = document.getElementById('accountListSummaryTotal');
+
+    if (!modal || !tbody) {
+        console.error('Account list summary modal not found');
+        return;
+    }
+
+    titleEl.textContent = title;
+    tbody.innerHTML = '';
+
+    const list = Array.isArray(accounts) ? accounts : [];
+    let total = 0;
+
+    if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="2" class="text-center py-4 text-gray-500">No accounts found</td></tr>';
+    } else {
+        list.forEach(account => {
+            const balance = parseFloat(account.current_balance || 0);
+            total += balance;
+            const row = document.createElement('tr');
+            row.className = 'hover:bg-blue-50 cursor-pointer';
+            row.setAttribute('data-action', 'showAccountTransactions');
+            row.setAttribute('data-account-id', account.id);
+            row.setAttribute('data-account-name', account.account_name);
+            row.setAttribute('data-date', asOfDate || '');
+            row.innerHTML = `
+                <td class="px-6 py-3 text-sm text-gray-900">${account.account_name}</td>
+                <td class="px-6 py-3 text-sm text-right font-mono text-gray-900">$${balance.toFixed(2)}</td>
+            `;
+            tbody.appendChild(row);
+        });
+    }
+
+    totalEl.textContent = '$' + total.toFixed(2);
+    modal.classList.remove('hidden');
+}
+
+function closeAccountListSummaryModal() {
+    const modal = document.getElementById('accountListSummaryModal');
+    if (modal) {
+        modal.classList.add('hidden');
+    }
+}
+
 function showAllCashAccounts(asOfDate) {
-    console.log('showAllCashAccounts called with date:', asOfDate);
-    // This could show a modal with all cash accounts - for now just log
-    alert('All Cash Accounts view - Coming soon');
+    window.location.href = '{{ route("accounting.balance-sheet.details") }}?' + new URLSearchParams({
+        type: 'cash-accounts',
+        as_of_date: asOfDate || '',
+    }).toString();
 }
 
 function showPrepaymentsDetails(asOfDate) {
-    console.log('showPrepaymentsDetails called with date:', asOfDate);
-    // Prepayments are already shown as individual accounts with showAccountTransactions
-    // This function can be implemented if a summary view is needed
+    window.location.href = '{{ route("accounting.balance-sheet.details") }}?' + new URLSearchParams({
+        type: 'prepayments',
+        as_of_date: asOfDate || '',
+    }).toString();
 }
 
 function showCurrentLiabilitiesDetails(asOfDate) {
@@ -1408,6 +1415,8 @@ window.showInventoryDetails = showInventoryDetails;
 window.showJournalEntryDetails = showJournalEntryDetails;
 window.closeJournalEntryDetailsModal = closeJournalEntryDetailsModal;
 window.createJournalEntryLink = createJournalEntryLink;
+window.createJournalEntryReferenceLink = createJournalEntryReferenceLink;
+window.closeAccountListSummaryModal = closeAccountListSummaryModal;
 window.closeAccountsReceivableModal = closeAccountsReceivableModal;
 window.closeAccountsPayableModal = closeAccountsPayableModal;
 window.closeAccountTransactionsModal = closeAccountTransactionsModal;

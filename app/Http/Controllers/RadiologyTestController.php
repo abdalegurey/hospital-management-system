@@ -13,6 +13,13 @@ class RadiologyTestController extends Controller
     public function __construct()
     {
         $this->middleware('auth');
+        $this->middleware(function ($request, $next) {
+            if (! Gate::allows('manage_radiology_catalog')) {
+                abort(403, 'You are not authorized to manage radiology tests.');
+            }
+
+            return $next($request);
+        });
     }
 
     /**
@@ -20,11 +27,6 @@ class RadiologyTestController extends Controller
      */
     public function index(Request $request)
     {
-        // Only Admin can manage radiology tests
-        if (!Gate::allows('is_admin')) {
-            abort(403, 'Only Admin can manage radiology tests.');
-        }
-
         $query = RadiologyTest::with('department');
 
         // Search
@@ -58,10 +60,6 @@ class RadiologyTestController extends Controller
      */
     public function create()
     {
-        if (!Gate::allows('is_admin')) {
-            abort(403, 'Only Admin can create radiology tests.');
-        }
-
         $departments = RadiologyDepartment::orderBy('name')->get();
         return view('radiology.tests.create', compact('departments'));
     }
@@ -71,10 +69,6 @@ class RadiologyTestController extends Controller
      */
     public function store(Request $request)
     {
-        if (!Gate::allows('is_admin')) {
-            abort(403, 'Only Admin can create radiology tests.');
-        }
-
         $validated = $request->validate([
             'radiology_department_id' => 'required|exists:radiology_departments,id',
             'test_name' => 'required|string|max:255',
@@ -104,10 +98,6 @@ class RadiologyTestController extends Controller
      */
     public function show(RadiologyTest $test)
     {
-        if (!Gate::allows('is_admin')) {
-            abort(403, 'Only Admin can view radiology tests.');
-        }
-
         $test->load('department');
         return view('radiology.tests.show', compact('test'));
     }
@@ -117,10 +107,6 @@ class RadiologyTestController extends Controller
      */
     public function edit(RadiologyTest $test)
     {
-        if (!Gate::allows('is_admin')) {
-            abort(403, 'Only Admin can edit radiology tests.');
-        }
-
         $departments = RadiologyDepartment::orderBy('name')->get();
         return view('radiology.tests.edit', compact('test', 'departments'));
     }
@@ -130,10 +116,6 @@ class RadiologyTestController extends Controller
      */
     public function update(Request $request, RadiologyTest $test)
     {
-        if (!Gate::allows('is_admin')) {
-            abort(403, 'Only Admin can update radiology tests.');
-        }
-
         $validated = $request->validate([
             'radiology_department_id' => 'required|exists:radiology_departments,id',
             'test_name' => 'required|string|max:255',
@@ -163,10 +145,6 @@ class RadiologyTestController extends Controller
      */
     public function destroy(RadiologyTest $test)
     {
-        if (!Gate::allows('is_admin')) {
-            abort(403, 'Only Admin can delete radiology tests.');
-        }
-
         // Check if test has any requests
         if ($test->requests()->exists()) {
             return redirect()->route('radiology.tests.index')

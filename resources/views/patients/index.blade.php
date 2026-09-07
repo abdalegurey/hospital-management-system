@@ -130,12 +130,31 @@
                                     {{ optional($patient->created_at)->format('M d, Y') }}
                                 </td>
                                 <td class="px-6 py-4">
-                                    <div class="flex justify-end gap-2">
+                                    <div class="flex justify-end items-center gap-2">
                                         <a href="{{ route('patients.show', $patient) }}"
                                            class="inline-flex items-center px-3 py-2 text-sm font-medium text-blue-600 hover:text-blue-800 transition">
                                             Manage
                                             <i class="fas fa-arrow-right ml-2"></i>
                                         </a>
+                                        @can('patients.manage')
+                                            @if(in_array($patient->id, $patientsWithServiceRecords ?? [], true))
+                                                <span class="inline-flex items-center px-3 py-2 text-sm text-gray-400 cursor-not-allowed"
+                                                      title="Cannot delete — patient has linked service records.">
+                                                    <i class="fas fa-trash"></i>
+                                                </span>
+                                            @else
+                                                <form action="{{ route('patients.destroy', $patient) }}" method="POST"
+                                                      onsubmit="return confirm('Delete this patient record? This action cannot be undone.');">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit"
+                                                            class="inline-flex items-center px-3 py-2 text-sm font-medium text-red-600 hover:text-red-800 transition"
+                                                            title="Delete patient">
+                                                        <i class="fas fa-trash"></i>
+                                                    </button>
+                                                </form>
+                                            @endif
+                                        @endcan
                                     </div>
                                 </td>
                             </tr>

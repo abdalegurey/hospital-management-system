@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\LoadsManualJournalInvoices;
 use App\Models\LabRequest;
 use App\Models\LabTestManagement;
 use App\Models\Patient;
@@ -12,6 +13,7 @@ use App\Events\LabRequestCreated;
 use App\Events\LabRequestPaid;
 use App\Events\LabResultUploaded;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -21,6 +23,8 @@ use App\Services\DoctorProfileService;
 
 class LabRequestController extends Controller
 {
+    use LoadsManualJournalInvoices;
+
     public function __construct()
     {
         $this->middleware('can:lab_request.update_status')->only('updateStatus');
@@ -47,18 +51,26 @@ class LabRequestController extends Controller
             abort(403, 'Access denied. HR Managers do not have permission to access lab requests.');
         }
         
-        $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'labResults', 'cancelledBy', 'statusChangeLogs.receptionist']);
+        $query = LabRequest::query();
+
+        $normalizedPaymentStatusExpr = "LOWER(TRIM(payment_status))";
 
         // Role-based filtering
         if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
-            if ($user->role === 'transplant_hear_doctor') {
-                app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            $user->loadMissing('doctor');
+            $doctorId = $user->doctor?->id;
+            if (! $doctorId && $user->role === 'transplant_hear_doctor') {
+                $doctorId = app(DoctorProfileService::class)->ensureDoctorProfile($user)->id;
             }
-            $query->where('doctor_id', optional($user->doctor)->id);
+            if ($doctorId) {
+                $query->where('doctor_id', $doctorId);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
         } elseif (in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)) {
             // Lab Technicians can see Paid, Partial, and Unpaid Allowed requests
             // BUT only those where lab results have NOT been submitted yet
-            $query->whereIn('payment_status', ['Paid', 'Partial', 'Unpaid Allowed'])
+            $query->whereIn(DB::raw($normalizedPaymentStatusExpr), ['paid', 'partial', 'unpaid allowed'])
                   ->where(function($q) {
                       // Exclude requests where results have been processed
                       $q->where(function($subQ) {
@@ -71,7 +83,7 @@ class LabRequestController extends Controller
             // Receptionist and Admin: Show Unpaid, Partial, Unpaid Allowed, Pending Payment
             // AND also show Approved requests (approval_status = 'Approved')
             $query->where(function($q) {
-                $q->whereIn('payment_status', ['Unpaid', 'Partial', 'Unpaid Allowed', 'Pending Payment'])
+                $q->whereIn(DB::raw("LOWER(TRIM(payment_status))"), ['unpaid', 'partial', 'unpaid allowed', 'pending payment'])
                   ->orWhere('approval_status', 'Approved');
             });
         }
@@ -118,9 +130,16 @@ class LabRequestController extends Controller
         if ($request->filled('payment_status') && $request->payment_status !== '') {
             $paymentStatus = $request->payment_status;
             if (is_array($paymentStatus)) {
-                $query->whereIn('payment_status', $paymentStatus);
+                $normalizedStatuses = collect($paymentStatus)
+                    ->map(fn ($s) => strtolower(trim((string) $s)))
+                    ->filter()
+                    ->values()
+                    ->all();
+                if (!empty($normalizedStatuses)) {
+                    $query->whereIn(DB::raw($normalizedPaymentStatusExpr), $normalizedStatuses);
+                }
             } else {
-                $query->where('payment_status', $paymentStatus);
+                $query->where(DB::raw($normalizedPaymentStatusExpr), strtolower(trim((string) $paymentStatus)));
             }
         }
 
@@ -146,15 +165,15 @@ class LabRequestController extends Controller
         // Receptionist-created requests have receptionist_id NOT NULL and doctor_id IS NULL
         if ($request->filled('created_by')) {
             if ($request->created_by === 'doctor') {
-                // Show only doctor-created requests (doctor_id NOT NULL, receptionist_id IS NULL)
-                $query->whereNotNull('doctor_id')->whereNull('receptionist_id');
+                // Show doctor-created requests (be tolerant of legacy rows where receptionist_id may also exist)
+                $query->whereNotNull('doctor_id');
                 // If specific doctor_id is provided, filter by it
                 if ($request->filled('doctor_id')) {
                     $query->where('doctor_id', $request->doctor_id);
                 }
             } elseif ($request->created_by === 'receptionist') {
-                // Show only receptionist-created requests (receptionist_id NOT NULL, doctor_id IS NULL)
-                $query->whereNotNull('receptionist_id')->whereNull('doctor_id');
+                // Show receptionist-created requests (be tolerant of legacy rows where doctor_id may also exist)
+                $query->whereNotNull('receptionist_id');
                 // If specific receptionist_id is provided, filter by it
                 if ($request->filled('receptionist_id')) {
                     $query->where('receptionist_id', $request->receptionist_id);
@@ -162,7 +181,19 @@ class LabRequestController extends Controller
             }
         }
 
-        $requests = $query->orderBy('requested_at', 'desc')->paginate(15);
+        $query->with([
+            'patient:id,first_name,last_name,phone,email',
+            'doctor:id,first_name,last_name,specialization',
+            'receptionist:id,name',
+            'cancelledBy:id,name',
+            'journalEntry:id,entry_number',
+            'serviceAccountingLinks' => fn ($q) => $q->select('id', 'source_type', 'source_id', 'link_type', 'journal_entry_id', 'accounting_transaction_id')
+                ->with(['journalEntry:id,entry_number']),
+        ]);
+
+        $requests = $query->orderByDesc('requested_at')->paginate(15)->appends($request->query());
+        $this->preloadLabRequestTests($requests);
+
         $filters = $request->only(['search', 'status', 'payment_status', 'from_date', 'to_date', 'source', 'created_by', 'doctor_id', 'receptionist_id']);
         // Standardized status options
         $statusOptions = [
@@ -173,17 +204,74 @@ class LabRequestController extends Controller
             LabRequest::STATUS_CANCELLED => 'Cancelled',
         ];
 
-        // Eager load cancelledBy for cancellation details
-        $query->with('cancelledBy');
+        $doctors = Cache::remember('lab_requests.filter_doctors', 300, fn () => \App\Models\Doctor::query()
+            ->select('id', 'first_name', 'last_name')
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get());
 
-        // Get all doctors and receptionists for filter dropdowns
-        $doctors = \App\Models\Doctor::orderBy('first_name')->orderBy('last_name')->get();
-        $receptionists = \App\Models\User::where('role', 'Receptionist')
-            ->orWhere('role', 'receptionist')
+        $receptionists = Cache::remember('lab_requests.filter_receptionists', 300, fn () => \App\Models\User::query()
+            ->select('id', 'name')
+            ->whereIn('role', ['Receptionist', 'receptionist'])
             ->orderBy('name')
-            ->get();
+            ->get());
 
-        return view('lab-requests.index', compact('requests', 'filters', 'statusOptions', 'doctors', 'receptionists'));
+        $manualJournalInvoices = collect();
+        if (in_array($user->role, ['Receptionist', 'Admin', 'Accountant'], true)) {
+            $invoiceFilters = app(\App\Services\ManualJournalInvoiceService::class)->filtersFromRequest($request);
+            $cacheKey = 'lab_requests.manual_journal_invoices.' . md5(json_encode($invoiceFilters));
+            $manualJournalInvoices = Cache::remember($cacheKey, 120, fn () => $this->manualJournalInvoices($request, 'Lab'));
+        }
+
+        return view('lab-requests.index', compact('requests', 'filters', 'statusOptions', 'doctors', 'receptionists', 'manualJournalInvoices'));
+    }
+
+    /**
+     * Batch-load lab test names for paginated requests (avoids N+1 via tests accessor).
+     */
+    protected function preloadLabRequestTests($requests): void
+    {
+        $items = $requests instanceof \Illuminate\Pagination\AbstractPaginator
+            ? $requests->items()
+            : (is_iterable($requests) ? iterator_to_array($requests) : []);
+
+        if ($items === []) {
+            return;
+        }
+
+        $testIds = collect($items)
+            ->flatMap(fn (LabRequest $request) => is_array($request->selected_tests) ? $request->selected_tests : [])
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values();
+
+        $testsById = $testIds->isEmpty()
+            ? collect()
+            : LabTestManagement::query()
+                ->select('id', 'test_name', 'price')
+                ->whereIn('id', $testIds)
+                ->get()
+                ->keyBy('id');
+
+        foreach ($items as $request) {
+            $ids = is_array($request->selected_tests) ? $request->selected_tests : [];
+            $tests = collect($ids)
+                ->map(fn ($id) => $testsById->get((int) $id))
+                ->filter()
+                ->values();
+
+            if ($tests->isEmpty() && $request->custom_test_name) {
+                $tests = collect([
+                    (object) [
+                        'test_name' => $request->custom_test_name,
+                        'price' => $request->total_amount,
+                    ],
+                ]);
+            }
+
+            $request->setPreloadedTests($tests);
+        }
     }
 
     /**
@@ -225,26 +313,51 @@ class LabRequestController extends Controller
         $transplantAppointmentIdFromUrl = $request->get('transplant_appointment_id');
 
         if (($user->role ?? '') === 'transplant_hear_doctor') {
-            // Transplant doctors: show only their transplant appointments
+            $doctorProfile = app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            $doctorProfileId = (int) $doctorProfile->id;
+
+            // Transplant doctors: reception bookings + transplant appointments
             $transplantAppointments = TransplantAppointment::with(['patient'])
                 ->where('transplant_doctor_id', $user->id)
+                ->orderBy('appointment_date', 'desc')
+                ->get();
+
+            $appointments = \App\Models\Appointment::with(['patient', 'doctor'])
+                ->where('doctor_id', $doctorProfileId)
                 ->orderBy('appointment_date', 'desc')
                 ->get();
 
             if ($transplantAppointmentIdFromUrl) {
                 $selectedTransplantAppointment = TransplantAppointment::with(['patient'])->find($transplantAppointmentIdFromUrl);
                 if ($selectedTransplantAppointment) {
-                    if ((int)$selectedTransplantAppointment->transplant_doctor_id !== (int)$user->id) {
+                    if ((int) $selectedTransplantAppointment->transplant_doctor_id !== (int) $user->id) {
                         abort(403, 'You can only use your own transplant appointments.');
                     }
 
                     // Auto-fill patient_id from transplant appointment if not already set
-                    if (!$request->get('patient_id')) {
+                    if (! $request->get('patient_id')) {
                         $request->merge(['patient_id' => $selectedTransplantAppointment->patient_id]);
                     }
 
-                    if (!$transplantAppointments->contains('id', $selectedTransplantAppointment->id)) {
+                    if (! $transplantAppointments->contains('id', $selectedTransplantAppointment->id)) {
                         $transplantAppointments->prepend($selectedTransplantAppointment);
+                    }
+                }
+            }
+
+            if ($appointmentIdFromUrl) {
+                $selectedAppointment = \App\Models\Appointment::with(['patient', 'doctor'])->find($appointmentIdFromUrl);
+                if ($selectedAppointment) {
+                    if ((int) $selectedAppointment->doctor_id !== $doctorProfileId) {
+                        abort(403, 'You can only use your own appointments.');
+                    }
+
+                    if (! $request->get('patient_id')) {
+                        $request->merge(['patient_id' => $selectedAppointment->patient_id]);
+                    }
+
+                    if (! $appointments->contains('id', $selectedAppointment->id)) {
+                        $appointments->prepend($selectedAppointment);
                     }
                 }
             }
@@ -616,6 +729,23 @@ class LabRequestController extends Controller
             return $labRequest;
         });
 
+        try {
+            app(\App\Services\SalesDiscountAccountingService::class)->recognizeModelOnCreation($labRequest);
+        } catch (\Throwable $e) {
+            \Log::error('Lab request revenue recognition failed: '.$e->getMessage(), [
+                'lab_request_id' => $labRequest->id,
+            ]);
+        }
+
+        app(\App\Services\AppointmentStatusService::class)
+            ->markInProgressFromConsultation($labRequest->appointment_id);
+
+        if (in_array($labRequest->payment_status, ['Paid', 'Partial', 'Unpaid Allowed'], true)
+            || $labRequest->approval_status === LabRequest::APPROVAL_APPROVED) {
+            app(\App\Services\AppointmentStatusService::class)
+                ->tryMarkCompletedFromConsultation($labRequest->appointment_id);
+        }
+
         // ✅ Automatically mark the parent lab result as "served" if this is an additional lab request
         if ($labRequest->returned_lab_result_id) {
             $parentLabResult = LabRequest::find($labRequest->returned_lab_result_id);
@@ -750,24 +880,25 @@ class LabRequestController extends Controller
         }
 
         $discount = $validated['discount'] ?? 0;
-        $paidAmount = $validated['paid_amount'];
-        $amountAfterDiscount = $labRequest->total_amount - $discount;
-        $existingPaidAmount = $labRequest->paid_amount ?? 0;
-        $newPaidAmount = $existingPaidAmount + $paidAmount;
-        $remainingBalance = $amountAfterDiscount - $newPaidAmount;
 
-        // Validate paid amount is not negative or greater than amount due
-        if ($paidAmount < 0) {
-            return back()->withErrors(['paid_amount' => 'Paid amount cannot be negative.'])->withInput();
-        }
+        return DB::transaction(function () use ($request, $labRequest, $validated, $allowServiceWithoutPayment, $discount) {
+            $labRequest = LabRequest::lockForUpdate()->findOrFail($labRequest->id);
 
-        // CRITICAL: Paid amount cannot exceed the amount after discount
-        // This ensures users cannot enter more than the discounted amount
-        if ($paidAmount > $amountAfterDiscount + 0.01) { // Small tolerance for rounding
-            return back()->withErrors([
-                'paid_amount' => 'Paid amount ($' . number_format($paidAmount, 2) . ') cannot exceed the amount after discount ($' . number_format($amountAfterDiscount, 2) . '). Please enter a maximum of $' . number_format($amountAfterDiscount, 2) . '.'
-            ])->withInput();
-        }
+            $paidAmount = $validated['paid_amount'];
+            $amountAfterDiscount = $labRequest->total_amount - $discount;
+            $existingPaidAmount = $labRequest->paid_amount ?? 0;
+            $newPaidAmount = $existingPaidAmount + $paidAmount;
+            $remainingBalance = $amountAfterDiscount - $newPaidAmount;
+
+            if ($paidAmount < 0) {
+                return back()->withErrors(['paid_amount' => 'Paid amount cannot be negative.'])->withInput();
+            }
+
+            if ($paidAmount > $amountAfterDiscount + 0.01) {
+                return back()->withErrors([
+                    'paid_amount' => 'Paid amount ($' . number_format($paidAmount, 2) . ') cannot exceed the amount after discount ($' . number_format($amountAfterDiscount, 2) . '). Please enter a maximum of $' . number_format($amountAfterDiscount, 2) . '.',
+                ])->withInput();
+            }
 
         // Determine payment status
         $paymentStatus = 'Unpaid';
@@ -907,6 +1038,10 @@ class LabRequestController extends Controller
             ]);
         }
 
+        $labRequest->refresh();
+        app(\App\Services\AppointmentStatusService::class)
+            ->tryMarkCompletedFromConsultation($labRequest->appointment_id);
+
         // Generate appropriate success message
         $approveAfterPayment = $request->boolean('approve_after_payment') && in_array(auth()->user()->role, ['Admin', 'Accountant']);
         
@@ -932,6 +1067,7 @@ class LabRequestController extends Controller
 
         return redirect()->route('lab-tests.payments.index')
             ->with('success', '✅ ' . $message);
+        });
     }
 
     /**
@@ -1069,6 +1205,9 @@ class LabRequestController extends Controller
         }
 
         $labRequest->update($updateData);
+
+        app(\App\Services\AppointmentStatusService::class)
+            ->tryMarkCompletedFromConsultation($labRequest->appointment_id);
 
         $statusMessage = match($newApprovalStatus) {
             LabRequest::APPROVAL_APPROVED => 'Lab request has been approved and assigned to doctor.',
@@ -1212,7 +1351,7 @@ class LabRequestController extends Controller
             return back()->with('error', 'Results are not complete yet.');
         }
 
-        $labRequest->load(['patient', 'doctor', 'labResults.labTest', 'labResults.technician']);
+        $labRequest->load(['patient', 'doctor', 'receptionist', 'creator', 'labResults.labTest', 'labResults.technician']);
         
         $pdf = PDF::loadView('lab-results.pdf', compact('labRequest'))
             ->setPaper('a5', 'portrait');
@@ -1480,10 +1619,19 @@ class LabRequestController extends Controller
      */
     public function viewResults(LabRequest $labRequest)
     {
-        // Check authorization using policy
-        $this->authorize('viewResults', $labRequest);
+        $user = auth()->user();
+        $hasSpatieRoles = method_exists($user, 'hasRole');
+        $isLabTech = in_array($user->role, ['Lab Technician', 'Lab_Technician'], true)
+            || ($hasSpatieRoles && ($user->hasRole('Lab Technician') || $user->hasRole('Lab_Technician')));
+        $isAdmin = in_array($user->role, ['Admin', 'admin'], true)
+            || ($hasSpatieRoles && $user->hasRole('Admin'));
 
-        $labRequest->load(['patient', 'doctor', 'labResults.labTest', 'labResults.technician']);
+        // Allow Lab Technicians/Admins directly; others still go through policy checks.
+        if (!($isLabTech || $isAdmin)) {
+            $this->authorize('viewResults', $labRequest);
+        }
+
+        $labRequest->load(['patient', 'doctor', 'labTechnician', 'labResults.labTest', 'labResults.technician']);
         
         return view('lab-requests.view-results', compact('labRequest'));
     }
@@ -1573,7 +1721,14 @@ class LabRequestController extends Controller
             abort(403, 'Access denied.');
         }
 
-        $query = LabRequest::with(['patient', 'doctor', 'receptionist', 'paymentReceiver', 'financialAccount']);
+        $query = LabRequest::with([
+            'patient' => fn ($q) => $q->withTrashed(),
+            'doctor',
+            'receptionist',
+            'paymentReceiver',
+            'financialAccount',
+            'serviceAccountingLinks.accountingTransaction',
+        ]);
 
         // Role-based filtering
         if ($user->role === 'Doctor') {
@@ -1582,9 +1737,12 @@ class LabRequestController extends Controller
 
         // Filters
         if ($request->filled('search')) {
-            $query->whereHas('patient', function($q) use ($request) {
-                $q->where('first_name', 'like', "%{$request->search}%")
-                  ->orWhere('last_name', 'like', "%{$request->search}%");
+            $query->whereHas('patient', function ($q) use ($request) {
+                $q->withTrashed()
+                    ->where(function ($nameQ) use ($request) {
+                        $nameQ->where('first_name', 'like', "%{$request->search}%")
+                            ->orWhere('last_name', 'like', "%{$request->search}%");
+                    });
             });
         }
 
@@ -1652,9 +1810,12 @@ class LabRequestController extends Controller
         }
         
         if ($request->filled('search')) {
-            $totalPaidFilteredQuery->whereHas('patient', function($q) use ($request) {
-                $q->where('first_name', 'like', "%{$request->search}%")
-                  ->orWhere('last_name', 'like', "%{$request->search}%");
+            $totalPaidFilteredQuery->whereHas('patient', function ($q) use ($request) {
+                $q->withTrashed()
+                    ->where(function ($nameQ) use ($request) {
+                        $nameQ->where('first_name', 'like', "%{$request->search}%")
+                            ->orWhere('last_name', 'like', "%{$request->search}%");
+                    });
             });
         }
         

@@ -20,10 +20,10 @@
                     {{ $radiologyDepartment->name }}
                 </h2>
                 <div class="flex space-x-3">
-                    <a href="{{ route('radiology.radiology-departments.edit', $radiologyDepartment) }}" class="px-4 py-2 bg-white text-indigo-600 rounded-lg hover:bg-gray-100 transition font-semibold">
+                    <a href="{{ route('radiology.radiology-departments.edit', ['department' => $radiologyDepartment]) }}" class="px-4 py-2 bg-white text-indigo-600 rounded-lg hover:bg-gray-100 transition font-semibold">
                         <i class="fas fa-edit mr-1"></i>Edit
                     </a>
-                    <form action="{{ route('radiology.radiology-departments.destroy', $radiologyDepartment) }}" method="POST" class="inline-block" onsubmit="return confirm('Are you sure you want to delete this department?');">
+                    <form action="{{ route('radiology.radiology-departments.destroy', ['department' => $radiologyDepartment]) }}" method="POST" class="inline-block" onsubmit="return confirm('Are you sure you want to delete this department?');">
                         @csrf
                         @method('DELETE')
                         <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition font-semibold">

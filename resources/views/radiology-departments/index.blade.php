@@ -85,13 +85,13 @@
                             @endif
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-3">
-                            <a href="{{ route('radiology.radiology-departments.show', $department) }}" class="text-blue-600 hover:text-blue-900">
+                            <a href="{{ route('radiology.radiology-departments.show', ['department' => $department]) }}" class="text-blue-600 hover:text-blue-900">
                                 <i class="fas fa-eye mr-1"></i>View
                             </a>
-                            <a href="{{ route('radiology.radiology-departments.edit', $department) }}" class="text-green-600 hover:text-green-900">
+                            <a href="{{ route('radiology.radiology-departments.edit', ['department' => $department]) }}" class="text-green-600 hover:text-green-900">
                                 <i class="fas fa-edit mr-1"></i>Edit
                             </a>
-                            <form action="{{ route('radiology.radiology-departments.destroy', $department) }}" method="POST" class="inline-block" onsubmit="return confirm('Are you sure you want to delete this department?');">
+                            <form action="{{ route('radiology.radiology-departments.destroy', ['department' => $department]) }}" method="POST" class="inline-block" onsubmit="return confirm('Are you sure you want to delete this department?');">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit" class="text-red-600 hover:text-red-900">

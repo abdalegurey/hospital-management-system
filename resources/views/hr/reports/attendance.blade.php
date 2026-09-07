@@ -16,58 +16,37 @@
         </div>
 
         <!-- Filters -->
-        <div class="bg-white rounded-lg shadow p-4 mb-6">
-            <form method="GET" action="{{ route('hr.reports.attendance') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-6 mb-6">
+            <div class="mb-4">
+                <h2 class="text-lg font-bold text-gray-800">
+                    <i class="fas fa-search text-blue-600 mr-2"></i>Search & Generate Report
+                </h2>
+                <p class="text-sm text-gray-500 mt-1">Search employee by name or role · select date range</p>
+            </div>
+            <form method="GET" action="{{ route('hr.reports.attendance') }}" class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Employee</label>
-                    <select name="employee_id" class="w-full border-gray-300 rounded-md">
-                        <option value="">All Employees</option>
-                        @php
-                            // Get HRStaff employees (excluding inactive and pending)
-                            $hrStaffEmployees = \App\Models\HRStaff::whereNotIn('status', ['inactive', 'pending'])
-                                ->with(['user', 'department'])
-                                ->get();
-                            
-                            // Also get active users who might not have HRStaff records
-                            $usersWithoutHRStaff = \App\Models\User::whereNotNull('role')
-                                ->where('role', '!=', 'Patient')
-                                ->where('status', 'active')
-                                ->whereDoesntHave('hrStaff')
-                                ->get();
-                            
-                            // Combine and sort
-                            $allEmployees = $hrStaffEmployees->concat(
-                                $usersWithoutHRStaff->map(function($user) {
-                                    return (object) [
-                                        'id' => null,
-                                        'user_id' => $user->id,
-                                        'full_name' => $user->name ?? ($user->first_name . ' ' . $user->last_name),
-                                        'role' => $user->role,
-                                    ];
-                                })
-                            )->sortBy('full_name');
-                        @endphp
-                        @foreach($allEmployees as $emp)
-                            <option value="{{ $emp->id ?? $emp->user_id ?? '' }}" {{ (request('employee_id') ?? '') == ($emp->id ?? $emp->user_id ?? '') ? 'selected' : '' }}>
-                                {{ $emp->full_name }}
-                            </option>
-                        @endforeach
-                    </select>
+                    @include('hr.partials.employee-search-combobox', [
+                        'fieldName' => 'employee_id',
+                        'fieldId' => 'report_employee_id',
+                        'employees' => $employees,
+                        'selectedId' => request('employee_id'),
+                    ])
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Start Date *</label>
-                    <input type="date" name="start_date" value="{{ request('start_date', date('Y-m-01')) }}" required class="w-full border-gray-300 rounded-md">
+                    <input type="date" name="start_date" value="{{ request('start_date', date('Y-m-01')) }}" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">End Date *</label>
-                    <input type="date" name="end_date" value="{{ request('end_date', date('Y-m-t')) }}" required class="w-full border-gray-300 rounded-md">
+                    <input type="date" name="end_date" value="{{ request('end_date', date('Y-m-t')) }}" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500">
                 </div>
-                <div class="md:col-span-4 flex items-end gap-3">
-                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                <div class="md:col-span-3 flex items-end gap-3">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-medium">
                         <i class="fas fa-filter mr-2"></i>Generate Report
                     </button>
                     @if(request()->has('start_date'))
-                        <a href="{{ route('hr.reports.attendance', array_merge(request()->all(), ['export' => 'pdf'])) }}" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
+                        <a href="{{ route('hr.reports.attendance', array_merge(request()->all(), ['export' => 'pdf'])) }}" class="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 font-medium">
                             <i class="fas fa-file-pdf mr-2"></i>Export PDF
                         </a>
                     @endif
@@ -169,10 +148,12 @@
         @endif
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (window.EmployeeSearchCombobox) {
+        EmployeeSearchCombobox.initIn();
+    }
+});
+</script>
 @endsection
-
-
-
-
-
-

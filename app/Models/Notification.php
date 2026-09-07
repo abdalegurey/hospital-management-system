@@ -155,6 +155,7 @@ class Notification extends Model
     const TYPE_LAB_RESULT_READY = 'lab_result_ready';
     const TYPE_APPOINTMENT = 'appointment';
     const TYPE_APPOINTMENT_SCHEDULED = 'appointment_scheduled';
+    const TYPE_APPOINTMENT_DOCTOR_CHANGED = 'appointment_doctor_changed';
     const TYPE_PRESCRIPTION = 'prescription';
     const TYPE_PRESCRIPTION_CREATED = 'prescription_created';
     const TYPE_PRESCRIPTION_UPDATED = 'prescription_updated';

@@ -15,22 +15,15 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Employee *</label>
-                        <select name="employee_id" required class="w-full border-gray-300 rounded-md @error('employee_id') border-red-500 @enderror">
-                            <option value="">Select Employee</option>
-                            @foreach($employees as $emp)
-                                @php
-                                    $empId = data_get($emp, 'id');
-                                    $empName = data_get($emp, 'full_name', 'N/A');
-                                    $empRole = data_get($emp, 'role', 'N/A');
-                                    $employmentType = data_get($emp, 'employment_type', 'Salary');
-                                @endphp
-                                <option value="{{ $empId }}"
-                                        data-employment-type="{{ $employmentType }}"
-                                        {{ ($employeeId ?? '') == $empId ? 'selected' : '' }}>
-                                    {{ $empName }} ({{ $empRole }})
-                                </option>
-                            @endforeach
-                        </select>
+                        @include('hr.partials.employee-search-combobox', [
+                            'fieldName' => 'employee_id',
+                            'fieldId' => 'create_employee_id',
+                            'employees' => $employees,
+                            'selectedId' => $employeeId ?? null,
+                            'required' => true,
+                            'allLabel' => 'Select Employee',
+                            'placeholder' => 'Search employee by name or role...',
+                        ])
                         @error('employee_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
@@ -93,14 +86,20 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', function() {
+        if (window.EmployeeSearchCombobox) {
+            EmployeeSearchCombobox.initIn();
+        }
+
         const employeeSelect = document.querySelector('select[name="employee_id"]');
         const salaryField = document.getElementById('salary-amount-field');
         const volunteerField = document.getElementById('volunteer-amount-field');
 
-        employeeSelect.addEventListener('change', function() {
-            const selectedOption = this.options[this.selectedIndex];
-            const employmentType = selectedOption.getAttribute('data-employment-type') || '';
-            const text = selectedOption.text || '';
+        if (!employeeSelect) return;
+
+        function toggleEmploymentFields() {
+            const selectedOption = employeeSelect.options[employeeSelect.selectedIndex];
+            const employmentType = selectedOption ? selectedOption.getAttribute('data-employment-type') || '' : '';
+            const text = selectedOption ? selectedOption.text || '' : '';
             
             if (employmentType === 'Salary' || text.includes('Salary')) {
                 salaryField.style.display = 'block';
@@ -113,7 +112,10 @@
                 salaryField.querySelector('input').required = false;
                 volunteerField.querySelector('input').required = true;
             }
-        });
+        }
+
+        employeeSelect.addEventListener('change', toggleEmploymentFields);
+        toggleEmploymentFields();
     });
 </script>
 @endsection

@@ -7,6 +7,10 @@
             <div>
                 <h1 class="text-3xl font-bold">Transfer Money</h1>
                 <p class="text-gray-600 mt-1">Transfer money between financial accounts</p>
+                <p class="text-sm text-amber-700 mt-2">
+                    <i class="fas fa-info-circle mr-1"></i>
+                    New transfers are saved as <strong>Pending</strong>. Account balances update when you mark the transfer as Completed.
+                </p>
             </div>
             <a href="{{ route('account-transfers.index') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
                 <i class="fas fa-arrow-left mr-2"></i>Back

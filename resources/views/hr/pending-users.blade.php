@@ -68,6 +68,7 @@
                 <select name="role" id="role" required class="w-full px-4 py-2 border border-gray-300 rounded-md" onchange="toggleDepartment()">
                     <option value="">-- Select Role --</option>
                     <option value="Doctor">Doctor</option>
+                    <option value="Radiologist">Radiologist</option>
                     <option value="Receptionist">Receptionist</option>
                     <option value="Finance_Officer">Finance Officer</option>
                     <option value="Pharmacist">Pharmacist</option>
@@ -142,7 +143,7 @@ function toggleDepartment() {
     const departmentField = document.getElementById('departmentField');
     const departmentId = document.getElementById('department_id');
     
-    if (role === 'Doctor') {
+    if (role === 'Doctor' || role === 'Radiologist') {
         departmentField.classList.remove('hidden');
         departmentId.required = true;
     } else {

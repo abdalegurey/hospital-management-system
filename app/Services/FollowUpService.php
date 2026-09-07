@@ -123,40 +123,86 @@ class FollowUpService
         $latestFollowUp = $this->getLatestFollowUp($patientId);
 
         if (!$latestFollowUp) {
-            return [
-                'has_follow_up' => false,
-                'status' => 'none',
-                'follow_up' => null,
-                'action_type' => null,
-                'action_date' => null,
-                'follow_up_date' => null,
-                'days_remaining' => null,
-                'is_valid' => false,
-                'is_expired' => false,
-                'instructions' => null,
-                'doctor_name' => null,
-            ];
+            return $this->emptyFollowUpStatus();
         }
 
-        // Update status if needed
-        $latestFollowUp->updateStatus();
-        $latestFollowUp->refresh();
+        return $this->buildFollowUpStatusArray($latestFollowUp);
+    }
 
-        $isValid = $latestFollowUp->isValid();
-        $daysRemaining = $latestFollowUp->getDaysRemaining();
+    /**
+     * Follow-up status scoped to a specific appointment row.
+     * New appointments must not inherit unrelated expired follow-ups from prior services.
+     */
+    public function getFollowUpStatusForAppointment(Appointment $appointment): array
+    {
+        $usedFollowUp = FollowUp::where('follow_up_appointment_id', $appointment->id)->first();
+        if ($usedFollowUp) {
+            return $this->buildFollowUpStatusArray($usedFollowUp, completed: true);
+        }
+
+        if (!$appointment->isFollowUpAppointment()) {
+            $validFollowUp = $this->getLatestValidFollowUp($appointment->patient_id, $appointment->doctor_id);
+            if ($validFollowUp) {
+                return $this->buildFollowUpStatusArray($validFollowUp);
+            }
+
+            return $this->emptyFollowUpStatus();
+        }
+
+        $validFollowUp = $this->getLatestValidFollowUp($appointment->patient_id, $appointment->doctor_id);
+        if ($validFollowUp) {
+            return $this->buildFollowUpStatusArray($validFollowUp);
+        }
+
+        return $this->emptyFollowUpStatus();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function emptyFollowUpStatus(): array
+    {
+        return [
+            'has_follow_up' => false,
+            'status' => 'none',
+            'follow_up' => null,
+            'action_type' => null,
+            'action_date' => null,
+            'follow_up_date' => null,
+            'days_remaining' => null,
+            'is_valid' => false,
+            'is_expired' => false,
+            'is_completed' => false,
+            'instructions' => null,
+            'doctor_name' => null,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildFollowUpStatusArray(FollowUp $followUp, bool $completed = false): array
+    {
+        if (!$completed) {
+            $followUp->updateStatus();
+            $followUp->refresh();
+        }
+
+        $isValid = !$completed && $followUp->isValid();
 
         return [
             'has_follow_up' => true,
-            'status' => $isValid ? 'valid' : 'expired',
-            'follow_up' => $latestFollowUp,
-            'action_type' => $latestFollowUp->action_type,
-            'action_date' => $latestFollowUp->action_date,
-            'follow_up_date' => $latestFollowUp->follow_up_date,
-            'days_remaining' => $daysRemaining,
+            'status' => $completed ? 'completed' : ($isValid ? 'valid' : 'expired'),
+            'follow_up' => $followUp,
+            'action_type' => $followUp->action_type,
+            'action_date' => $followUp->action_date,
+            'follow_up_date' => $followUp->follow_up_date,
+            'days_remaining' => $followUp->getDaysRemaining(),
             'is_valid' => $isValid,
-            'is_expired' => !$isValid,
-            'instructions' => $latestFollowUp->follow_up_instructions,
-            'doctor_name' => $latestFollowUp->doctor ? "Dr. {$latestFollowUp->doctor->first_name} {$latestFollowUp->doctor->last_name}" : 'Unknown',
+            'is_expired' => !$completed && !$isValid,
+            'is_completed' => $completed,
+            'instructions' => $followUp->follow_up_instructions,
+            'doctor_name' => $followUp->doctor ? "Dr. {$followUp->doctor->first_name} {$followUp->doctor->last_name}" : 'Unknown',
         ];
     }
 

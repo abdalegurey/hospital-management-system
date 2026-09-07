@@ -38,6 +38,25 @@
             <form id="expense-edit-form" method="POST" action="{{ route('finance.expenses.update', $expense) }}">
                 @csrf
                 @method('PUT')
+
+                @php
+                    $accountPickerItems = $accounts->map(fn ($account) => [
+                        'id' => $account->id,
+                        'label' => $account->account_name,
+                        'meta' => 'Balance: $' . number_format($account->current_balance, 2),
+                    ])->values();
+                    $expenseTypePickerItems = collect($expenseTypes ?? [])->flatMap(function ($types, $category) {
+                        return collect($types)->map(fn ($type) => [
+                            'id' => $type->id,
+                            'label' => $type->expense_name,
+                            'meta' => ucfirst(str_replace('_', ' ', $category)),
+                            'category' => $type->category ?? 'operational',
+                        ]);
+                    })->values();
+                    $selectedAccountId = old('financial_account_id', $expense->financial_account_id);
+                    $selectedExpenseTypeId = old('expense_type_id', $expense->expense_type_id);
+                @endphp
+                @include('finance.partials.searchable-combobox')
                 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <!-- Financial Account Selection -->
@@ -45,16 +64,20 @@
                         <label class="block text-sm font-medium text-gray-700 mb-2">
                             Select Account <span class="text-red-500">*</span>
                         </label>
-                        <select name="financial_account_id" required 
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 @error('financial_account_id') border-red-500 @enderror">
-                            <option value="">-- Select Account --</option>
-                            @foreach(\App\Models\FinancialAccount::where('status', 'active')->get() as $account)
-                                <option value="{{ $account->id }}" 
-                                        {{ old('financial_account_id', $expense->financial_account_id) == $account->id ? 'selected' : '' }}>
-                                    {{ $account->account_name }} (Balance: ${{ number_format($account->current_balance, 2) }})
-                                </option>
-                            @endforeach
-                        </select>
+                        <div class="finance-searchable-picker">
+                            <input type="hidden" name="financial_account_id" id="expense-account-value" value="{{ $selectedAccountId }}" required>
+                            <div class="relative">
+                                <input type="text" id="expense-account-search"
+                                       class="finance-searchable-picker-input w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 @error('financial_account_id') border-red-500 @enderror"
+                                       placeholder="Search cash or bank account..."
+                                       autocomplete="off" role="combobox" aria-expanded="false" aria-controls="expense-account-list">
+                                <button type="button" id="expense-account-toggle" class="finance-searchable-picker-toggle" tabindex="-1" aria-label="Show accounts">
+                                    <i class="fas fa-chevron-down text-xs"></i>
+                                </button>
+                            </div>
+                            <ul id="expense-account-list" class="finance-searchable-picker-list hidden" role="listbox"></ul>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">Cash and bank accounts only</p>
                         @error('financial_account_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
@@ -63,30 +86,19 @@
                     <!-- Expense Type -->
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Expense Type <span class="text-red-500">*</span></label>
-                        <select name="expense_type_id" id="expense_type_id" required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md @error('expense_type_id') border-red-500 @enderror">
-                            <option value="">-- Select Expense Type --</option>
-                            @if(isset($expenseTypes))
-                                @foreach($expenseTypes as $category => $types)
-                                    <optgroup label="{{ ucfirst(str_replace('_', ' ', $category)) }}">
-                                        @foreach($types as $type)
-                                            <option value="{{ $type->id }}" 
-                                                    data-category="{{ $type->category ?? 'operational' }}"
-                                                    {{ old('expense_type_id', $expense->expense_type_id) == $type->id ? 'selected' : '' }}>
-                                                {{ $type->expense_name }}
-                                            </option>
-                                        @endforeach
-                                    </optgroup>
-                                @endforeach
-                            @else
-                                @foreach(\App\Models\ExpenseType::active()->orderBy('expense_name')->get() as $type)
-                                    <option value="{{ $type->id }}" 
-                                            {{ old('expense_type_id', $expense->expense_type_id) == $type->id ? 'selected' : '' }}>
-                                        {{ $type->expense_name }}
-                                    </option>
-                                @endforeach
-                            @endif
-                        </select>
+                        <div class="finance-searchable-picker">
+                            <input type="hidden" name="expense_type_id" id="expense-type-value" value="{{ $selectedExpenseTypeId }}" required>
+                            <div class="relative">
+                                <input type="text" id="expense-type-search"
+                                       class="finance-searchable-picker-input w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 @error('expense_type_id') border-red-500 @enderror"
+                                       placeholder="Search expense type..."
+                                       autocomplete="off" role="combobox" aria-expanded="false" aria-controls="expense-type-list">
+                                <button type="button" id="expense-type-toggle" class="finance-searchable-picker-toggle" tabindex="-1" aria-label="Show expense types">
+                                    <i class="fas fa-chevron-down text-xs"></i>
+                                </button>
+                            </div>
+                            <ul id="expense-type-list" class="finance-searchable-picker-list hidden" role="listbox"></ul>
+                        </div>
                         @error('expense_type_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
@@ -282,8 +294,6 @@ document.addEventListener('DOMContentLoaded', function() {
             return true;
         });
         
-        // Handle expense type change to show/hide salary fields
-        const expenseTypeSelect = document.getElementById('expense_type_id');
         const salaryFields = document.getElementById('salary_fields');
         const salaryFieldsRow2 = document.getElementById('salary_fields_row2');
         const employeeSelect = document.getElementById('employee_id');
@@ -292,25 +302,59 @@ document.addEventListener('DOMContentLoaded', function() {
         const salaryIncreaseInput = document.getElementById('salary_increase');
         const calculatedAmountInput = document.getElementById('calculated_amount');
         const amountInput = document.querySelector('input[name="amount"]');
-        
-        // Function to calculate final amount
+
         function calculateFinalAmount() {
             if (!salaryAmountInput || !salaryDecreaseInput || !salaryIncreaseInput || !calculatedAmountInput) {
                 return;
             }
-            
             const salary = parseFloat(salaryAmountInput.value || 0);
             const decrease = parseFloat(salaryDecreaseInput.value || 0);
             const increase = parseFloat(salaryIncreaseInput.value || 0);
             const finalAmount = Math.max(0, salary - decrease + increase);
-            
             calculatedAmountInput.value = finalAmount.toFixed(2);
-            
-            // Auto-update the main amount field
-            if (amountInput) {
-                amountInput.value = finalAmount.toFixed(2);
+            if (amountInput) amountInput.value = finalAmount.toFixed(2);
+        }
+
+        // Searchable account & expense type pickers
+        function toggleEditSalaryFields(category) {
+            if (!salaryFields) return;
+            if (category === 'salary') {
+                salaryFields.style.display = 'grid';
+                if (salaryFieldsRow2) salaryFieldsRow2.style.display = 'grid';
+                if (employeeSelect) employeeSelect.required = true;
+            } else {
+                salaryFields.style.display = 'none';
+                if (salaryFieldsRow2) salaryFieldsRow2.style.display = 'none';
+                if (employeeSelect) {
+                    employeeSelect.required = false;
+                    if (category !== 'salary') employeeSelect.value = '';
+                }
             }
         }
+
+        initFinanceSearchablePicker({
+            key: 'expense-account',
+            hiddenInput: document.getElementById('expense-account-value'),
+            searchInput: document.getElementById('expense-account-search'),
+            listEl: document.getElementById('expense-account-list'),
+            toggleBtn: document.getElementById('expense-account-toggle'),
+            items: @json($accountPickerItems),
+            selectedId: @json($selectedAccountId),
+        });
+
+        initFinanceSearchablePicker({
+            key: 'expense-type',
+            hiddenInput: document.getElementById('expense-type-value'),
+            searchInput: document.getElementById('expense-type-search'),
+            listEl: document.getElementById('expense-type-list'),
+            toggleBtn: document.getElementById('expense-type-toggle'),
+            items: @json($expenseTypePickerItems),
+            selectedId: @json($selectedExpenseTypeId),
+            onSelect: (item) => toggleEditSalaryFields(item?.category || null),
+        });
+
+        const editTypePicker = window.financeSearchablePickers['expense-type'];
+        toggleEditSalaryFields(editTypePicker?.selectedItem?.category || null);
         
         // Auto-fill salary when employee is selected
         if (employeeSelect && salaryAmountInput) {
@@ -329,32 +373,6 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (salaryIncreaseInput) {
             salaryIncreaseInput.addEventListener('input', calculateFinalAmount);
-        }
-        
-        if (expenseTypeSelect && salaryFields) {
-            expenseTypeSelect.addEventListener('change', function() {
-                const selectedOption = this.options[this.selectedIndex];
-                const category = selectedOption ? selectedOption.getAttribute('data-category') : null;
-                
-                if (category === 'salary') {
-                    salaryFields.style.display = 'grid';
-                    if (salaryFieldsRow2) {
-                        salaryFieldsRow2.style.display = 'grid';
-                    }
-                    if (employeeSelect) {
-                        employeeSelect.required = true;
-                    }
-                } else {
-                    salaryFields.style.display = 'none';
-                    if (salaryFieldsRow2) {
-                        salaryFieldsRow2.style.display = 'none';
-                    }
-                    if (employeeSelect) {
-                        employeeSelect.required = false;
-                        employeeSelect.value = '';
-                    }
-                }
-            });
         }
         
         // Initialize calculation if employee is already selected

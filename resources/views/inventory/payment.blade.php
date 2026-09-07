@@ -156,8 +156,11 @@
                             @foreach($accounts as $account)
                             <option value="{{ $account->id }}" {{ old('financial_account_id') == $account->id ? 'selected' : '' }}>
                                 {{ $account->account_name }} 
-                                @if($account->balance !== null)
-                                (Balance: ${{ number_format($account->balance, 2) }})
+                                @php
+                                    $displayBalance = $account->display_balance ?? $account->current_balance;
+                                @endphp
+                                @if($displayBalance !== null)
+                                (Balance: ${{ number_format((float) $displayBalance, 2) }})
                                 @endif
                             </option>
                             @endforeach

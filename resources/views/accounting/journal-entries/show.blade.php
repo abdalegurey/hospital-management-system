@@ -126,39 +126,43 @@
                             <td class="px-6 py-4 whitespace-nowrap text-right">
                                 @if($item->debit > 0)
                                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-blue-100 text-blue-800">
-                                        <i class="fas fa-arrow-up mr-1"></i>${{ number_format($item->debit, 2) }}
+                                        <i class="fas fa-arrow-up mr-1"></i>${{ number_format($item->debit, 3) }}
                                     </span>
                                 @else
-                                    <span class="text-gray-400">$0.00</span>
+                                    <span class="text-gray-400">$0.000</span>
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
                                 @if($item->credit > 0)
                                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold bg-red-100 text-red-800">
-                                        <i class="fas fa-arrow-down mr-1"></i>${{ number_format($item->credit, 2) }}
+                                        <i class="fas fa-arrow-down mr-1"></i>${{ number_format($item->credit, 3) }}
                                     </span>
                                 @else
-                                    <span class="text-gray-400">$0.00</span>
+                                    <span class="text-gray-400">$0.000</span>
                                 @endif
                             </td>
                         </tr>
                         @endforeach
                     </tbody>
                     <tfoot class="bg-gradient-to-r from-gray-100 to-gray-200 border-t-2 border-gray-300">
+                        @php
+                            $lineDebitTotal = (float) $journalEntry->items->sum('debit');
+                            $lineCreditTotal = (float) $journalEntry->items->sum('credit');
+                        @endphp
                         <tr>
                             <td colspan="3" class="px-6 py-4 text-right font-bold text-gray-800">Total:</td>
                             <td class="px-6 py-4 text-right">
                                 <span class="inline-flex items-center px-3 py-1 rounded-lg text-base font-bold bg-blue-200 text-blue-900">
-                                    ${{ number_format($journalEntry->total_debit, 2) }}
+                                    ${{ number_format($lineDebitTotal, 3) }}
                                 </span>
                             </td>
                             <td class="px-6 py-4 text-right">
                                 <span class="inline-flex items-center px-3 py-1 rounded-lg text-base font-bold bg-red-200 text-red-900">
-                                    ${{ number_format($journalEntry->total_credit, 2) }}
+                                    ${{ number_format($lineCreditTotal, 3) }}
                                 </span>
                             </td>
                         </tr>
-                        @if(abs($journalEntry->total_debit - $journalEntry->total_credit) > 0.01)
+                        @if(abs($lineDebitTotal - $lineCreditTotal) > 0.0005)
                         <tr>
                             <td colspan="5" class="px-6 py-2 text-center">
                                 <span class="text-xs text-red-600 font-semibold">

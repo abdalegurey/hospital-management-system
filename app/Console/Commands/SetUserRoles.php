@@ -16,7 +16,7 @@ class SetUserRoles extends Command
         $role = $this->option('role');
         $id = $this->option('id');
 
-        $validRoles = ['Admin', 'Receptionist', 'Doctor', 'Pharmacist', 'Lab_Technician', 'HR_Manager', 'Finance_Officer', 'Accountant', 'Nurse'];
+        $validRoles = ['Admin', 'Receptionist', 'Doctor', 'Radiologist', 'Pharmacist', 'Lab_Technician', 'HR_Manager', 'Finance_Officer', 'Accountant', 'Nurse'];
         
         if (!$role || !in_array($role, $validRoles)) {
             $this->error('Invalid role. Valid roles: ' . implode(', ', $validRoles));

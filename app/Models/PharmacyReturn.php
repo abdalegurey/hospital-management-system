@@ -2,15 +2,24 @@
 
 namespace App\Models;
 
+use App\Traits\HasJournalEntryReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
+/**
+ * @property-read PharmacySale|null $sale
+ * @property float|string|null $total_cost
+ * @property float|string|null $purchase_price
+ * @property int|null $quantity
+ * @property int|null $medicine_id
+ */
 class PharmacyReturn extends Model
 {
-    use HasFactory;
+    use HasFactory, HasJournalEntryReference;
 
     protected $fillable = [
+        'journal_entry_id',
         'return_number',
         'pharmacy_sale_id',
         'pharmacy_invoice_id',
@@ -55,12 +64,12 @@ class PharmacyReturn extends Model
             if (!$return->return_number) {
                 $return->return_number = self::generateReturnNumber();
             }
+            $return->normalizeCogsFromSale();
         });
         
         static::created(function ($return) {
-            // Create automatic journal entries to reverse COGS and inventory (double-entry bookkeeping)
-            // This ensures proper accounting: Reverse Revenue, Reverse Cost of Sales, Restore Inventory Asset
-            if ($return->total_cost !== null && $return->total_cost > 0) {
+            // Create ledger reversals whenever there is refund and/or COGS (revenue reversal must exist even if COGS is zero)
+            if (((float) ($return->total_amount ?? 0)) > 0 || ((float) ($return->total_cost ?? 0)) > 0) {
                 \App\Services\PharmacyReturnAccountingService::createJournalEntries($return);
             }
         });
@@ -73,8 +82,8 @@ class PharmacyReturn extends Model
         });
         
         static::deleting(function ($return) {
-            // Delete journal entries when return is deleted
             \App\Services\PharmacyReturnAccountingService::deleteJournalEntries($return);
+            \App\Services\PharmacyReturnAccountingService::deleteDoubleEntryJournalPublic($return);
         });
     }
 
@@ -94,11 +103,68 @@ class PharmacyReturn extends Model
     }
 
     /**
+     * Set total_cost / cogs_breakdown from the linked sale's FIFO layers (LIFO return).
+     */
+    public function normalizeCogsFromSale(): void
+    {
+        if (!$this->pharmacy_sale_id || (int) ($this->quantity ?? 0) <= 0) {
+            return;
+        }
+
+        $sale = $this->relationLoaded('sale') ? $this->sale : PharmacySale::find($this->pharmacy_sale_id);
+        if (!$sale || empty($sale->cogs_breakdown)) {
+            return;
+        }
+
+        $result = (new \App\Services\InventoryValuationService())->calculateReturnCostWithBreakdown(
+            (int) ($this->medicine_id ?? $sale->medicine_id),
+            (int) $this->quantity,
+            $sale->cogs_breakdown,
+            $this->returned_at ?? now()
+        );
+
+        if ((float) ($result['total_cost'] ?? 0) <= 0) {
+            return;
+        }
+
+        $this->total_cost = $result['total_cost'];
+        $this->cogs_breakdown = $result['breakdown'] ?? null;
+        if ($this->total_amount !== null) {
+            $this->profit = round((float) $this->total_amount - (float) $this->total_cost, 2);
+        }
+    }
+
+    /**
      * Get the sale this return is for
      */
     public function sale()
     {
         return $this->belongsTo(PharmacySale::class, 'pharmacy_sale_id');
+    }
+
+    /**
+     * Returned COGS amount: prefer stored breakdown over total_cost (decimal:2).
+     */
+    public function resolvedCogsAmount(): float
+    {
+        $fromBreakdown = PharmacySale::amountFromCogsBreakdown($this->cogs_breakdown);
+        if ($fromBreakdown > 0.00001) {
+            return $fromBreakdown;
+        }
+        if ($this->total_cost !== null && (float) $this->total_cost > 0) {
+            return (float) $this->total_cost;
+        }
+        if ($this->purchase_price !== null && (float) $this->purchase_price > 0 && (float) $this->quantity > 0) {
+            return (float) $this->purchase_price * (float) $this->quantity;
+        }
+        if ($this->sale && $this->sale->total_cost && $this->sale->total_cost > 0 && $this->sale->quantity > 0) {
+            return ((float) $this->sale->total_cost / (float) $this->sale->quantity) * (float) $this->quantity;
+        }
+        if ($this->sale && $this->sale->purchase_price && (float) $this->sale->purchase_price > 0) {
+            return (float) $this->sale->purchase_price * (float) $this->quantity;
+        }
+
+        return 0.0;
     }
 
     /**

@@ -148,7 +148,7 @@ class SurgeryController extends Controller
     public function store(Request $request)
     {
         $user = Auth::user();
-        $isDoctor = $user->role === 'Doctor';
+        $isDoctor = in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true);
         
         $validated = $request->validate([
             'appointment_id' => ($isDoctor ? 'required' : 'nullable') . '|exists:appointments,id',
@@ -216,6 +216,21 @@ class SurgeryController extends Controller
         }
 
         $surgery = Surgery::create($validated);
+
+        app(\App\Services\AppointmentStatusService::class)
+            ->markInProgressFromConsultation($surgery->appointment_id);
+
+        try {
+            app(\App\Services\SalesDiscountAccountingService::class)->recognizeModelOnCreation(
+                $surgery,
+                (float) $surgery->surgery_cost,
+                (float) ($surgery->discount ?? 0)
+            );
+        } catch (\Throwable $e) {
+            \Log::error('Surgery revenue recognition failed: '.$e->getMessage(), [
+                'surgery_id' => $surgery->id,
+            ]);
+        }
 
         // ✅ Automatically mark the lab result as "served" if this surgery is linked to a processed lab result
         if ($surgery->returned_lab_result_id) {
@@ -367,6 +382,8 @@ class SurgeryController extends Controller
         }
 
         $surgery->update(['status' => 'completed']);
+        app(\App\Services\AppointmentStatusService::class)
+            ->tryMarkCompletedFromConsultation($surgery->appointment_id);
         // notify doctor
         \App\Services\NotificationService::notifyDoctorSurgeryPaid($surgery);
         // optionally create invoice item

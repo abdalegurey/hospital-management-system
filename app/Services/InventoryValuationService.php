@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\FinancialAccount;
+use App\Models\JournalEntry;
 use App\Models\Medicine;
 use App\Models\MedicinePurchase;
+use App\Models\PharmacyReturn;
 use App\Models\PharmacySale;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -84,24 +87,377 @@ class InventoryValuationService
      */
     public function calculateInventoryValue(?Carbon $asOfDate = null): float
     {
-        $method = self::getValuationMethod();
         $asOfDate = $asOfDate ?? now();
 
-        // STEP 1: Calculate Opening Stock value at original purchase cost (NO FIFO/LIFO)
-        $openingStockValue = $this->calculateOpeningStockValue($asOfDate);
+        // Opening: posted journals only. Then add purchased stock and subtract sale COGS (same as activity modal).
+        $openingFromJournal = $this->getPostedOpeningInventoryJournalDebit($asOfDate);
+        $movements = $this->getInventoryMovementTotals($asOfDate);
 
-        // STEP 2: Calculate Purchased Stock value using selected method (FIFO/LIFO/Weighted Average)
-        // Exclude opening stock from these calculations
-        $purchasedStockValue = match($method) {
-            self::METHOD_FIFO => $this->calculateFIFO($asOfDate, true), // true = exclude opening stock
-            self::METHOD_LIFO => $this->calculateLIFO($asOfDate, true), // true = exclude opening stock
-            self::METHOD_WEIGHTED_AVERAGE => $this->calculateWeightedAverage($asOfDate, true), // true = exclude opening stock
-            self::METHOD_SPECIFIC_IDENTIFICATION => $this->calculateSpecificIdentification($asOfDate, true), // true = exclude opening stock
-            default => $this->calculateWeightedAverage($asOfDate, true), // true = exclude opening stock
-        };
+        return max(0, round(
+            $openingFromJournal
+            + $movements['purchased_cost']
+            - $movements['sales_cogs']
+            + $movements['returns_cogs'],
+            2
+        ));
+    }
 
-        // STEP 3: Total = Opening Stock (at cost) + Purchased Stock (using valuation method)
-        return $openingStockValue + $purchasedStockValue;
+    /**
+     * Real on-hand inventory cost for one medicine (purchase layers net of sales/returns).
+     *
+     * @return array{total_cost: float, unit_cost: float}
+     */
+    public function resolveMedicineStockCost(Medicine $medicine, ?Carbon $asOfDate = null): array
+    {
+        $stockQty = (int) $medicine->stock_quantity;
+
+        if ($stockQty <= 0) {
+            return ['total_cost' => 0.0, 'unit_cost' => 0.0];
+        }
+
+        $movementCost = $this->getMedicineMovementCost($medicine, $asOfDate);
+        $layerValue = $this->calculateMedicineRemainingStockValue($medicine, $asOfDate, false);
+        $storedTotal = round((float) ($medicine->total_cost ?? 0), 4);
+
+        if ($movementCost > 0.0005) {
+            $totalCost = round($movementCost, 2);
+        } elseif ($layerValue > 0.0005) {
+            $totalCost = round($layerValue, 2);
+        } elseif ($storedTotal > 0.0005) {
+            $totalCost = round($storedTotal, 2);
+        } else {
+            $avg = (float) ($medicine->average_purchase_price ?? $medicine->cost ?? 0);
+            $totalCost = round($stockQty * $avg, 2);
+        }
+
+        return [
+            'total_cost' => $totalCost,
+            'unit_cost' => $stockQty > 0 ? round($totalCost / $stockQty, 4) : 0.0,
+        ];
+    }
+
+    /**
+     * On-hand inventory cost from purchase and sale movements (matches recorded COGS).
+     */
+    public function getMedicineMovementCost(Medicine $medicine, ?Carbon $asOfDate = null): float
+    {
+        $asOfDate = $asOfDate ?? now();
+
+        $purchasedCost = (float) MedicinePurchase::where('medicine_id', $medicine->id)
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('purchase_date', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(fn (MedicinePurchase $purchase) => $purchase->computedLineNetCost());
+
+        $salesCogs = (float) PharmacySale::where('medicine_id', $medicine->id)
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('sold_at', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(fn (PharmacySale $sale) => $sale->resolvedCogsAmount());
+
+        $returnsCogs = (float) PharmacyReturn::query()
+            ->whereHas('sale', fn ($query) => $query->where('medicine_id', $medicine->id))
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('returned_at', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(fn (PharmacyReturn $return) => $return->resolvedCogsAmount());
+
+        return max(0.0, $purchasedCost - $salesCogs + $returnsCogs);
+    }
+
+    /**
+     * Remaining stock value from purchase layers (weighted average of unsold batches).
+     */
+    private function calculateMedicineRemainingStockValue(
+        Medicine $medicine,
+        ?Carbon $asOfDate = null,
+        bool $excludeOpeningStock = false
+    ): float {
+        $asOfDate = $asOfDate ?? now();
+        $totalStockQuantity = (int) $medicine->stock_quantity;
+
+        if ($totalStockQuantity <= 0) {
+            return 0.0;
+        }
+
+        $remainingQuantity = $totalStockQuantity;
+        if ($excludeOpeningStock) {
+            $openingStockQty = MedicinePurchase::where('medicine_id', $medicine->id)
+                ->where('stock_type', 'opening')
+                ->where(function ($query) use ($asOfDate) {
+                    $query->whereDate('purchase_date', '<=', $asOfDate)
+                        ->orWhereDate('created_at', '<=', $asOfDate);
+                })
+                ->sum('quantity');
+
+            $totalSales = PharmacySale::where('medicine_id', $medicine->id)
+                ->where(function ($query) use ($asOfDate) {
+                    $query->whereDate('sold_at', '<=', $asOfDate)
+                        ->orWhereDate('created_at', '<=', $asOfDate);
+                })
+                ->sum('quantity');
+
+            $remainingOpeningStock = max(0, $openingStockQty - $totalSales);
+            $remainingQuantity = max(0, $totalStockQuantity - $remainingOpeningStock);
+        }
+
+        if ($remainingQuantity <= 0) {
+            return 0.0;
+        }
+
+        $purchasesQuery = MedicinePurchase::where('medicine_id', $medicine->id);
+        if ($excludeOpeningStock) {
+            $purchasesQuery->where('stock_type', '!=', 'opening');
+        }
+
+        $purchases = $purchasesQuery->where(function ($query) use ($asOfDate) {
+            $query->whereDate('purchase_date', '<=', $asOfDate)
+                ->orWhereDate('created_at', '<=', $asOfDate);
+        })
+            ->orderBy('purchase_date', 'asc')
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $purchaseQueue = [];
+        foreach ($purchases as $purchase) {
+            $purchaseQueue[] = [
+                'quantity' => $purchase->quantity,
+                'unit_cost' => $purchase->computedLineUnitCost(),
+            ];
+        }
+
+        $this->applyNetSalesAndReturnsToPurchaseQueue(
+            $purchaseQueue,
+            $medicine->id,
+            $asOfDate,
+            self::getValuationMethod() === self::METHOD_LIFO
+        );
+
+        $totalRemainingQty = 0;
+        $totalRemainingCost = 0.0;
+
+        foreach ($purchaseQueue as $purchase) {
+            if ($purchase['quantity'] > 0) {
+                $totalRemainingQty += $purchase['quantity'];
+                $totalRemainingCost += $purchase['quantity'] * $purchase['unit_cost'];
+            }
+        }
+
+        if ($totalRemainingQty > 0 && abs($totalRemainingQty - $remainingQuantity) <= 0.01) {
+            return $totalRemainingCost;
+        }
+
+        if ($totalRemainingQty > 0 && abs($totalRemainingQty - $remainingQuantity) > 0.01) {
+            $medicineCost = (float) ($medicine->cost ?? $medicine->average_purchase_price ?? 0);
+            if ($medicineCost > 0) {
+                return $remainingQuantity * $medicineCost;
+            }
+
+            $storedTotal = (float) ($medicine->total_cost ?? 0);
+            if ($storedTotal > 0 && $totalStockQuantity > 0) {
+                return $remainingQuantity * ($storedTotal / $totalStockQuantity);
+            }
+        } elseif ($totalRemainingQty > 0) {
+            $weightedAvgCost = $totalRemainingCost / $totalRemainingQty;
+
+            return min($remainingQuantity, $totalRemainingQty) * $weightedAvgCost;
+        } elseif ($remainingQuantity > 0) {
+            $medicineCost = (float) ($medicine->cost ?? $medicine->average_purchase_price ?? 0);
+            if ($medicineCost > 0) {
+                return $remainingQuantity * $medicineCost;
+            }
+
+            $storedTotal = (float) ($medicine->total_cost ?? 0);
+            if ($storedTotal > 0 && $totalStockQuantity > 0) {
+                return $remainingQuantity * ($storedTotal / $totalStockQuantity);
+            }
+        }
+
+        return 0.0;
+    }
+
+    /**
+     * Purchased cost, sales COGS, and return COGS as of date (opening stock_type excluded from purchases).
+     *
+     * @return array{purchased_cost: float, sales_cogs: float, returns_cogs: float}
+     */
+    public function getInventoryMovementTotals(?Carbon $asOfDate = null): array
+    {
+        $asOfDate = $asOfDate ?? now();
+
+        $purchasedCost = (float) MedicinePurchase::where('stock_type', 'purchased')
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('purchase_date', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(function (MedicinePurchase $purchase) {
+                $amount = (float) ($purchase->net_cost ?? $purchase->total_cost ?? 0);
+                if ($amount <= 0 && $purchase->purchase_price && $purchase->quantity) {
+                    $amount = (float) $purchase->purchase_price * (float) $purchase->quantity;
+                }
+
+                return $amount;
+            });
+
+        $salesCogs = (float) PharmacySale::query()
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('sold_at', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(fn (PharmacySale $sale) => $sale->resolvedCogsAmount());
+
+        $returnsCogs = (float) PharmacyReturn::query()
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('returned_at', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(fn (PharmacyReturn $return) => $return->resolvedCogsAmount());
+
+        return [
+            'purchased_cost' => round($purchasedCost, 2),
+            'sales_cogs' => round($salesCogs, 2),
+            'returns_cogs' => round($returnsCogs, 2),
+        ];
+    }
+
+    /**
+     * Resolve Inventory Valuation asset account for journal-based opening balance.
+     */
+    public function resolveInventoryValuationAccount(): ?FinancialAccount
+    {
+        return FinancialAccount::where('account_category', 'Asset')
+            ->where('status', 'active')
+            ->where(function ($query) {
+                $query->where('account_name', 'Inventory Valuation')
+                    ->orWhere('account_name', 'like', '%Inventory Valuation%');
+            })
+            ->orderByRaw("CASE WHEN account_name = 'Inventory Valuation' THEN 0 ELSE 1 END")
+            ->orderBy('id')
+            ->first();
+    }
+
+    /**
+     * Opening inventory on the balance sheet comes only from posted journal entries (not stock rows).
+     */
+    public function getPostedOpeningInventoryJournalDebit(?Carbon $asOfDate = null): float
+    {
+        $asOfDate = $asOfDate ?? now();
+        $account = $this->resolveInventoryValuationAccount();
+        if (!$account) {
+            return 0.0;
+        }
+
+        $entries = JournalEntry::where('status', 'posted')
+            ->whereDate('accounting_date', '<=', $asOfDate)
+            ->where(function ($query) use ($account) {
+                $query->whereRaw('LOWER(COALESCE(notes, "")) LIKE ?', ['%opening%'])
+                    ->orWhereHas('items', function ($q) use ($account) {
+                        $q->where('financial_account_id', $account->id)
+                            ->where(function ($iq) {
+                                $iq->whereRaw('LOWER(COALESCE(label, "")) LIKE ?', ['%opening%'])
+                                    ->orWhereRaw('LOWER(COALESCE(label, "")) LIKE ?', ['%opening balance%']);
+                            });
+                    });
+            })
+            ->with('items')
+            ->get();
+
+        $net = 0.0;
+        foreach ($entries as $entry) {
+            foreach ($entry->items as $item) {
+                if ((int) $item->financial_account_id !== (int) $account->id) {
+                    continue;
+                }
+                $net += (float) ($item->debit ?? 0) - (float) ($item->credit ?? 0);
+            }
+        }
+
+        return max(0, round($net, 2));
+    }
+
+    /**
+     * Whether any opening stock exists in inventory data without requiring it on the balance sheet.
+     */
+    public function hasUnjournaledOpeningStock(?Carbon $asOfDate = null): bool
+    {
+        $asOfDate = $asOfDate ?? now();
+
+        $dataOpeningCost = (float) MedicinePurchase::where('stock_type', 'opening')
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('purchase_date', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(function (MedicinePurchase $purchase) {
+                $amount = (float) ($purchase->net_cost ?? $purchase->total_cost ?? 0);
+                if ($amount <= 0 && $purchase->purchase_price && $purchase->quantity) {
+                    $amount = (float) $purchase->purchase_price * (float) $purchase->quantity;
+                }
+
+                return $amount;
+            });
+
+        if ($dataOpeningCost <= 0.01) {
+            return false;
+        }
+
+        $journaled = $this->getPostedOpeningInventoryJournalDebit($asOfDate);
+
+        return $dataOpeningCost > $journaled + 0.01;
+    }
+
+    /**
+     * Inventory at cost from purchase and sale movements (matches Income Statement COGS).
+     *
+     * Accounting identity: Inventory Asset + Net COGS = Total Purchase Cost
+     */
+    public function calculateInventoryValueFromMovements(?Carbon $asOfDate = null): float
+    {
+        $asOfDate = $asOfDate ?? now();
+
+        $purchaseCost = (float) MedicinePurchase::query()
+            ->where('stock_type', '!=', 'opening')
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('purchase_date', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(function (MedicinePurchase $purchase) {
+                $amount = (float) ($purchase->net_cost ?? $purchase->total_cost ?? 0);
+                if ($amount <= 0 && $purchase->purchase_price && $purchase->quantity) {
+                    $amount = (float) $purchase->purchase_price * (float) $purchase->quantity;
+                }
+
+                return $amount;
+            });
+
+        $salesCogs = (float) PharmacySale::query()
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('sold_at', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(fn (PharmacySale $sale) => $sale->resolvedCogsAmount());
+
+        $returnsCogs = (float) PharmacyReturn::query()
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('returned_at', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->get()
+            ->sum(fn (PharmacyReturn $return) => $return->resolvedCogsAmount());
+
+        return max(0, round($purchaseCost - $salesCogs + $returnsCogs, 2));
     }
 
     /**
@@ -114,20 +470,104 @@ class InventoryValuationService
      */
     public function calculatePurchasedStockValue(?Carbon $asOfDate = null): float
     {
-        $method = self::getValuationMethod();
+        return $this->calculatePurchasedStockValueFromMovements($asOfDate);
+    }
+
+    /**
+     * Purchased inventory asset = purchases (at cost) − COGS on sales + COGS restored on returns.
+     * Matches balance sheet reality when sale/return journal entries are posted.
+     */
+    public function calculatePurchasedStockValueFromMovements(?Carbon $asOfDate = null): float
+    {
+        $movements = $this->getInventoryMovementTotals($asOfDate);
+
+        return max(0, round(
+            $movements['purchased_cost'] - $movements['sales_cogs'] + $movements['returns_cogs'],
+            2
+        ));
+    }
+
+    /**
+     * Apply net sales (gross minus returns) and restore returned units to a FIFO purchase queue.
+     *
+     * @param  array<int, array{quantity: int|float, unit_cost: float, date?: mixed}>  $purchaseQueue
+     */
+    private function applyNetSalesAndReturnsToPurchaseQueue(array &$purchaseQueue, int $medicineId, ?Carbon $asOfDate = null, bool $lifo = false): void
+    {
         $asOfDate = $asOfDate ?? now();
 
-        // Calculate Purchased Stock value using selected method (FIFO/LIFO/Weighted Average)
-        // Exclude opening stock from these calculations
-        $purchasedStockValue = match($method) {
-            self::METHOD_FIFO => $this->calculateFIFO($asOfDate, true), // true = exclude opening stock
-            self::METHOD_LIFO => $this->calculateLIFO($asOfDate, true), // true = exclude opening stock
-            self::METHOD_WEIGHTED_AVERAGE => $this->calculateWeightedAverage($asOfDate, true), // true = exclude opening stock
-            self::METHOD_SPECIFIC_IDENTIFICATION => $this->calculateSpecificIdentification($asOfDate, true), // true = exclude opening stock
-            default => $this->calculateWeightedAverage($asOfDate, true), // true = exclude opening stock
-        };
+        $sales = PharmacySale::where('medicine_id', $medicineId)
+            ->withSum('returns', 'quantity')
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('sold_at', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->orderBy('sold_at', 'asc')
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
 
-        return (float) $purchasedStockValue;
+        foreach ($sales as $sale) {
+            // Deduct gross sold qty; returns are added back below at their restored cost.
+            $saleQuantity = max(0, (int) $sale->quantity);
+
+            while ($saleQuantity > 0) {
+                $index = null;
+                if ($lifo) {
+                    for ($i = count($purchaseQueue) - 1; $i >= 0; $i--) {
+                        if ($purchaseQueue[$i]['quantity'] > 0) {
+                            $index = $i;
+                            break;
+                        }
+                    }
+                } else {
+                    foreach ($purchaseQueue as $i => $purchase) {
+                        if ($purchase['quantity'] > 0) {
+                            $index = $i;
+                            break;
+                        }
+                    }
+                }
+
+                if ($index === null) {
+                    break;
+                }
+
+                $deducted = min($purchaseQueue[$index]['quantity'], $saleQuantity);
+                $purchaseQueue[$index]['quantity'] -= $deducted;
+                $saleQuantity -= $deducted;
+            }
+        }
+
+        $returns = PharmacyReturn::query()
+            ->whereHas('sale', fn ($q) => $q->where('medicine_id', $medicineId))
+            ->where(function ($query) use ($asOfDate) {
+                $query->whereDate('returned_at', '<=', $asOfDate)
+                    ->orWhereDate('created_at', '<=', $asOfDate);
+            })
+            ->orderBy('returned_at', 'asc')
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        foreach ($returns as $return) {
+            $qty = (int) $return->quantity;
+            if ($qty <= 0) {
+                continue;
+            }
+
+            $lineCost = $return->resolvedCogsAmount();
+            $unitCost = $qty > 0 ? ($lineCost / $qty) : 0.0;
+            if ($unitCost <= 0 && (float) ($return->total_cost ?? 0) > 0) {
+                $unitCost = (float) $return->total_cost / $qty;
+            }
+
+            $purchaseQueue[] = [
+                'quantity' => $qty,
+                'unit_cost' => $unitCost,
+                'date' => $return->returned_at ?? $return->created_at,
+            ];
+        }
     }
 
     /**
@@ -186,7 +626,7 @@ class InventoryValuationService
             foreach ($openingStockPurchases as $purchase) {
                 $openingStockQueue[] = [
                     'quantity' => $purchase->quantity,
-                    'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                    'unit_cost' => $purchase->computedLineUnitCost(),
                     'date' => $purchase->purchase_date ?? $purchase->created_at,
                 ];
             }
@@ -324,23 +764,17 @@ class InventoryValuationService
             foreach ($purchases as $purchase) {
                 $purchaseQueue[] = [
                     'quantity' => $purchase->quantity,
-                    'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                    'unit_cost' => $purchase->computedLineUnitCost(),
                 ];
             }
             
-            // Deduct sales from purchase queue
-            foreach ($sales as $sale) {
-                $saleQuantity = $sale->quantity;
-                foreach ($purchaseQueue as $index => &$purchase) {
-                    if ($saleQuantity <= 0) break;
-                    if ($purchase['quantity'] <= 0) continue;
-                    
-                    $deducted = min($purchase['quantity'], $saleQuantity);
-                    $purchase['quantity'] -= $deducted;
-                    $saleQuantity -= $deducted;
-                }
-            }
-            
+            $this->applyNetSalesAndReturnsToPurchaseQueue(
+                $purchaseQueue,
+                $medicine->id,
+                $asOfDate,
+                self::getValuationMethod() === self::METHOD_LIFO
+            );
+
             // Calculate weighted average value of remaining stock
             // Sum up remaining quantities and their costs
             $totalRemainingQty = 0;
@@ -467,41 +901,22 @@ class InventoryValuationService
                 ->orderBy('id', 'asc')
                 ->get();
 
-            // Get all sales ordered by date (oldest first) - to track what was sold
-            $sales = PharmacySale::where('medicine_id', $medicine->id)
-                ->where(function($query) use ($asOfDate) {
-                    if ($asOfDate) {
-                        $query->whereDate('sold_at', '<=', $asOfDate)
-                              ->orWhereDate('created_at', '<=', $asOfDate);
-                    }
-                })
-                ->orderBy('sold_at', 'asc')
-                ->orderBy('created_at', 'asc')
-                ->orderBy('id', 'asc')
-                ->get();
-
             // Simulate FIFO: Track remaining stock from purchases
             $purchaseQueue = [];
             foreach ($purchases as $purchase) {
                 $purchaseQueue[] = [
                     'quantity' => $purchase->quantity,
-                    'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                    'unit_cost' => $purchase->computedLineUnitCost(),
                     'date' => $purchase->purchase_date ?? $purchase->created_at,
                 ];
             }
 
-            // Deduct sales from purchase queue (FIFO)
-            foreach ($sales as $sale) {
-                $saleQuantity = $sale->quantity;
-                foreach ($purchaseQueue as $index => &$purchase) {
-                    if ($saleQuantity <= 0) break;
-                    if ($purchase['quantity'] <= 0) continue;
-
-                    $deducted = min($purchase['quantity'], $saleQuantity);
-                    $purchase['quantity'] -= $deducted;
-                    $saleQuantity -= $deducted;
-                }
-            }
+            $this->applyNetSalesAndReturnsToPurchaseQueue(
+                $purchaseQueue,
+                $medicine->id,
+                $asOfDate,
+                self::getValuationMethod() === self::METHOD_LIFO
+            );
 
             // Calculate value of remaining stock (most recent purchases first for FIFO)
             // Actually, FIFO means oldest are sold first, so remaining stock is valued at newer prices
@@ -605,41 +1020,17 @@ class InventoryValuationService
                 ->orderBy('id', 'desc')
                 ->get();
 
-            // Get all sales ordered by date (newest first) - to track what was sold
-            $sales = PharmacySale::where('medicine_id', $medicine->id)
-                ->where(function($query) use ($asOfDate) {
-                    if ($asOfDate) {
-                        $query->whereDate('sold_at', '<=', $asOfDate)
-                              ->orWhereDate('created_at', '<=', $asOfDate);
-                    }
-                })
-                ->orderBy('sold_at', 'desc')
-                ->orderBy('created_at', 'desc')
-                ->orderBy('id', 'desc')
-                ->get();
-
             // Simulate LIFO: Track remaining stock from purchases (newest sold first)
             $purchaseStack = [];
             foreach ($purchases as $purchase) {
                 $purchaseStack[] = [
                     'quantity' => $purchase->quantity,
-                    'unit_cost' => ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity),
+                    'unit_cost' => $purchase->computedLineUnitCost(),
                     'date' => $purchase->purchase_date ?? $purchase->created_at,
                 ];
             }
 
-            // Deduct sales from purchase stack (LIFO - newest purchases sold first)
-            foreach ($sales as $sale) {
-                $saleQuantity = $sale->quantity;
-                foreach ($purchaseStack as $index => &$purchase) {
-                    if ($saleQuantity <= 0) break;
-                    if ($purchase['quantity'] <= 0) continue;
-
-                    $deducted = min($purchase['quantity'], $saleQuantity);
-                    $purchase['quantity'] -= $deducted;
-                    $saleQuantity -= $deducted;
-                }
-            }
+            $this->applyNetSalesAndReturnsToPurchaseQueue($purchaseStack, $medicine->id, $asOfDate, true);
 
             // Calculate value of remaining stock (oldest purchases for LIFO)
             // LIFO means newest are sold first, so remaining stock is valued at older prices
@@ -844,7 +1235,7 @@ class InventoryValuationService
         // Build purchase queue with remaining quantities and purchase IDs
         $purchaseQueue = [];
         foreach ($purchases as $purchase) {
-            $unitCost = ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity);
+            $unitCost = $purchase->computedLineUnitCost();
             $purchaseDate = $purchase->purchase_date ?? $purchase->created_at;
             $purchaseQueue[] = [
                 'purchase_id' => $purchase->id,
@@ -987,7 +1378,7 @@ class InventoryValuationService
         // Build purchase stack with remaining quantities and purchase IDs
         $purchaseStack = [];
         foreach ($purchases as $purchase) {
-            $unitCost = ($purchase->net_cost ?? $purchase->total_cost ?? 0) / max(1, $purchase->quantity);
+            $unitCost = $purchase->computedLineUnitCost();
             $purchaseDate = $purchase->purchase_date ?? $purchase->created_at;
             $purchaseStack[] = [
                 'purchase_id' => $purchase->id,
@@ -1103,9 +1494,7 @@ class InventoryValuationService
                 ->get();
             
             if ($purchases->count() > 0) {
-                $totalCost = $purchases->sum(function($p) {
-                    return $p->net_cost ?? $p->total_cost ?? 0;
-                });
+                $totalCost = $purchases->sum(fn ($p) => $p->computedLineNetCost());
                 $totalQuantity = $purchases->sum('quantity');
                 $avgPrice = $totalQuantity > 0 ? ($totalCost / $totalQuantity) : 0;
             }
@@ -1235,55 +1624,48 @@ class InventoryValuationService
      */
     public function calculateReturnCostWithBreakdown(int $medicineId, int $returnQuantity, array $originalCogsBreakdown, $returnDate): array
     {
-        // If we have the original COGS breakdown, use it to calculate proportional return cost
+        // Reverse the sale's COGS layers in LIFO order (last consumed layer is restored first).
+        // This matches FIFO inventory: returning 5 units from a 10-unit sale restores the last 5 sold.
         if (!empty($originalCogsBreakdown)) {
-            $totalOriginalQty = array_sum(array_column($originalCogsBreakdown, 'quantity'));
-            
-            if ($totalOriginalQty > 0) {
-                $returnBreakdown = [];
-                $totalReturnCost = 0;
-                $remainingReturnQty = $returnQuantity;
-                
-                // Proportionally allocate the return across the original purchases
-                foreach ($originalCogsBreakdown as $entry) {
-                    if ($remainingReturnQty <= 0) break;
-                    
-                    // Calculate how many units from this purchase should be returned
-                    $proportion = $entry['quantity'] / $totalOriginalQty;
-                    $returnFromThisPurchase = min(
-                        round($returnQuantity * $proportion),
-                        $remainingReturnQty,
-                        $entry['quantity']
-                    );
-                    
-                    if ($returnFromThisPurchase > 0) {
-                        $costForThisReturn = $returnFromThisPurchase * $entry['unit_cost'];
-                        
-                        $returnBreakdown[] = [
-                            'purchase_id' => $entry['purchase_id'] ?? null,
-                            'purchase_date' => $entry['purchase_date'] ?? null,
-                            'quantity' => $returnFromThisPurchase,
-                            'unit_cost' => $entry['unit_cost'],
-                            'total_cost' => $costForThisReturn,
-                            'batch_number' => $entry['batch_number'] ?? null,
-                        ];
-                        
-                        $totalReturnCost += $costForThisReturn;
-                        $remainingReturnQty -= $returnFromThisPurchase;
-                    }
+            $returnBreakdown = [];
+            $totalReturnCost = 0.0;
+            $remainingReturnQty = $returnQuantity;
+            $layers = array_reverse($originalCogsBreakdown);
+
+            foreach ($layers as $entry) {
+                if ($remainingReturnQty <= 0) {
+                    break;
                 }
-                
-                // If there's still remaining quantity (due to rounding), add it proportionally
-                if ($remainingReturnQty > 0 && !empty($returnBreakdown)) {
-                    $lastEntry = &$returnBreakdown[count($returnBreakdown) - 1];
-                    $lastEntry['quantity'] += $remainingReturnQty;
-                    $lastEntry['total_cost'] = $lastEntry['quantity'] * $lastEntry['unit_cost'];
-                    $totalReturnCost = array_sum(array_column($returnBreakdown, 'total_cost'));
+
+                $layerQty = (int) ($entry['quantity'] ?? 0);
+                if ($layerQty <= 0) {
+                    continue;
                 }
-                
+
+                $unitCost = (float) ($entry['unit_cost'] ?? 0);
+                $returnFromThisPurchase = min($remainingReturnQty, $layerQty);
+
+                if ($returnFromThisPurchase > 0 && $unitCost > 0) {
+                    $costForThisReturn = $returnFromThisPurchase * $unitCost;
+
+                    $returnBreakdown[] = [
+                        'purchase_id' => $entry['purchase_id'] ?? null,
+                        'purchase_date' => $entry['purchase_date'] ?? null,
+                        'quantity' => $returnFromThisPurchase,
+                        'unit_cost' => $unitCost,
+                        'total_cost' => round($costForThisReturn, 4),
+                        'batch_number' => $entry['batch_number'] ?? null,
+                    ];
+
+                    $totalReturnCost += $costForThisReturn;
+                    $remainingReturnQty -= $returnFromThisPurchase;
+                }
+            }
+
+            if ($remainingReturnQty <= 0 && $totalReturnCost > 0) {
                 return [
                     'total_cost' => round($totalReturnCost, 2),
-                    'breakdown' => $returnBreakdown,
+                    'breakdown' => array_reverse($returnBreakdown),
                 ];
             }
         }

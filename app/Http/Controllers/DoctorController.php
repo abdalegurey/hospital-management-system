@@ -6,6 +6,7 @@ use App\Models\Doctor;
 use App\Models\Department;
 use App\Models\User;
 use App\Models\Appointment;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
@@ -114,64 +115,132 @@ class DoctorController extends Controller
      */
     public function appointments(Request $request)
     {
+        $user = $this->ensureDoctorUser();
+
+        $filters = $this->doctorAppointmentFilters($request);
+        $query = $this->buildDoctorAppointmentsQuery((int) $user->doctor->id, $filters);
+
+        $appointments = $query->paginate(15)->withQueryString();
+        $statusOptions = $this->doctorAppointmentStatusOptions();
+
+        return view('doctor.appointments', compact('appointments', 'filters', 'statusOptions'));
+    }
+
+    /**
+     * Export doctor appointments list as PDF (uses current filters).
+     */
+    public function appointmentsPdf(Request $request)
+    {
+        $user = $this->ensureDoctorUser();
+
+        $filters = $this->doctorAppointmentFilters($request);
+        $appointments = $this->buildDoctorAppointmentsQuery((int) $user->doctor->id, $filters)->get();
+        $filterSummary = $this->doctorAppointmentFilterSummary($filters, $user->doctor);
+        $doctorName = trim(($user->doctor->first_name ?? '') . ' ' . ($user->doctor->last_name ?? ''));
+
+        $pdf = Pdf::loadView('doctor.appointments-pdf', compact(
+            'appointments',
+            'filters',
+            'filterSummary',
+            'doctorName'
+        ))->setPaper('a4', 'portrait');
+
+        $fileName = 'My_Appointments_' . now()->format('Y-m-d_His') . '.pdf';
+
+        return $pdf->stream($fileName);
+    }
+
+    protected function ensureDoctorUser()
+    {
         $user = Auth::user();
-        
-        // Ensure user is a doctor and has a doctor profile
-        if ($user->role !== 'Doctor' || !$user->doctor) {
+
+        if ($user->role !== 'Doctor' || ! $user->doctor) {
             abort(403, 'Access denied. Only doctors can view appointments.');
         }
 
-        $filters = $request->only(['search', 'status', 'date_range']);
-        
-        // Get appointments for this doctor
-        $query = Appointment::where('doctor_id', $user->doctor->id)
+        return $user;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function doctorAppointmentFilters(Request $request): array
+    {
+        $request->validate([
+            'start_date' => 'nullable|date',
+            'end_date' => 'nullable|date|after_or_equal:start_date',
+            'status' => 'nullable|string|max:50',
+            'search' => 'nullable|string|max:255',
+            'date_range' => 'nullable|in:today,week,month',
+        ]);
+
+        return $request->only(['search', 'status', 'date_range', 'start_date', 'end_date']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    protected function buildDoctorAppointmentsQuery(int $doctorId, array $filters)
+    {
+        $query = Appointment::where('doctor_id', $doctorId)
             ->with(['patient', 'department'])
+            ->withCount([
+                'prescriptions',
+                'labRequests',
+                'radiologyRequests',
+                'surgeries',
+                'admissions',
+            ])
             ->orderBy('appointment_date', 'desc');
 
-        // Search filter
-        if (!empty($filters['search'])) {
-            $searchTerm = trim($filters['search']);
+        if (! empty($filters['search'])) {
+            $searchTerm = trim((string) $filters['search']);
             $query->where(function ($q) use ($searchTerm) {
                 $q->where('reason', 'like', "%{$searchTerm}%")
-                  ->orWhere('global_appointment_code', 'like', "%{$searchTerm}%");
-                
-                // Check for daily appointment number patterns
+                    ->orWhere('global_appointment_code', 'like', "%{$searchTerm}%");
+
                 $dailyNumber = null;
-                
-                // Pattern 1: "daily 2", "daily#2", "daily2", "daily #2"
+
                 if (preg_match('/daily\s*#?\s*(\d+)/i', $searchTerm, $matches)) {
-                    $dailyNumber = (int)$matches[1];
+                    $dailyNumber = (int) $matches[1];
+                } elseif (is_numeric($searchTerm)) {
+                    $dailyNumber = (int) $searchTerm;
+                } elseif (preg_match('/^#?\s*(\d+)$/', $searchTerm, $matches)) {
+                    $dailyNumber = (int) $matches[1];
                 }
-                // Pattern 2: Just a number (e.g., "2")
-                elseif (is_numeric($searchTerm)) {
-                    $dailyNumber = (int)$searchTerm;
-                }
-                // Pattern 3: Starts with # followed by number (e.g., "#2")
-                elseif (preg_match('/^#?\s*(\d+)$/', $searchTerm, $matches)) {
-                    $dailyNumber = (int)$matches[1];
-                }
-                
-                // If we found a daily number, search for it
+
                 if ($dailyNumber !== null) {
                     $q->orWhere('daily_appointment_number', $dailyNumber);
                 }
-                
+
                 $q->orWhereHas('patient', function ($q) use ($searchTerm) {
-                      $q->where('first_name', 'like', "%{$searchTerm}%")
+                    $q->where('first_name', 'like', "%{$searchTerm}%")
                         ->orWhere('last_name', 'like', "%{$searchTerm}%")
                         ->orWhere('phone', 'like', "%{$searchTerm}%")
                         ->orWhere('email', 'like', "%{$searchTerm}%");
-                  });
+                });
             });
         }
 
-        // Status filter
-        if (!empty($filters['status'])) {
+        if (! empty($filters['status'])) {
             $query->where('status', $filters['status']);
         }
 
-        // Date range filter
-        if (!empty($filters['date_range'])) {
+        $startDate = $filters['start_date'] ?? null;
+        $endDate = $filters['end_date'] ?? null;
+
+        if ($startDate || $endDate) {
+            if ($startDate && $endDate) {
+                $query->whereBetween('appointment_date', [
+                    \Carbon\Carbon::parse($startDate)->startOfDay(),
+                    \Carbon\Carbon::parse($endDate)->endOfDay(),
+                ]);
+            } elseif ($startDate) {
+                $query->where('appointment_date', '>=', \Carbon\Carbon::parse($startDate)->startOfDay());
+            } else {
+                $query->where('appointment_date', '<=', \Carbon\Carbon::parse($endDate)->endOfDay());
+            }
+        } elseif (! empty($filters['date_range'])) {
             switch ($filters['date_range']) {
                 case 'today':
                     $query->whereDate('appointment_date', today());
@@ -180,24 +249,52 @@ class DoctorController extends Controller
                     $query->whereBetween('appointment_date', [now()->startOfWeek(), now()->endOfWeek()]);
                     break;
                 case 'month':
-                    $query->whereMonth('appointment_date', now()->month)
-                          ->whereYear('appointment_date', now()->year);
+                    $query->whereBetween('appointment_date', [now()->startOfMonth(), now()->endOfMonth()]);
                     break;
             }
         }
 
-        $appointments = $query->paginate(15)->withQueryString();
+        return $query;
+    }
 
-        $statusOptions = [
-            'Scheduled' => 'Scheduled',
-            'Confirmed' => 'Confirmed',
-            'In Progress' => 'In Progress',
-            'Completed' => 'Completed',
-            'Cancelled' => 'Cancelled',
-            'No Show' => 'No Show',
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array<string, string>
+     */
+    protected function doctorAppointmentFilterSummary(array $filters, Doctor $doctor): array
+    {
+        $summary = [
+            'Doctor' => 'Dr. ' . trim(($doctor->first_name ?? '') . ' ' . ($doctor->last_name ?? '')),
         ];
 
-        return view('doctor.appointments', compact('appointments', 'filters', 'statusOptions'));
+        if (! empty($filters['start_date']) || ! empty($filters['end_date'])) {
+            $from = ! empty($filters['start_date'])
+                ? \Carbon\Carbon::parse($filters['start_date'])->format('M d, Y')
+                : 'Any';
+            $to = ! empty($filters['end_date'])
+                ? \Carbon\Carbon::parse($filters['end_date'])->format('M d, Y')
+                : 'Any';
+            $summary['Date range'] = "{$from} – {$to}";
+        } elseif (! empty($filters['date_range'])) {
+            $summary['Quick date'] = match ($filters['date_range']) {
+                'today' => 'Today',
+                'week' => 'This week',
+                'month' => 'This month',
+                default => ucfirst((string) $filters['date_range']),
+            };
+        } else {
+            $summary['Date range'] = 'All dates';
+        }
+
+        $summary['Status'] = ! empty($filters['status']) ? (string) $filters['status'] : 'All';
+        $summary['Search'] = ! empty($filters['search']) ? (string) $filters['search'] : 'None';
+
+        return $summary;
+    }
+
+    protected function doctorAppointmentStatusOptions(): array
+    {
+        return array_combine(Appointment::STATUS_OPTIONS, Appointment::STATUS_OPTIONS);
     }
 
     /**

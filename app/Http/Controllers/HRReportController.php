@@ -224,8 +224,27 @@ class HRReportController extends Controller
                 ];
             });
         
-        // Combine and sort
-        $employees = $hrStaffEmployees->concat($usersWithoutHRStaff)->sortBy('full_name')->values();
+        // Combine and sort — attendance report filters by hr_staff.id
+        $employees = $hrStaffEmployees->concat($usersWithoutHRStaff)
+            ->sortBy('full_name')
+            ->values()
+            ->map(function ($emp) {
+                if ($emp instanceof HRStaff) {
+                    return [
+                        'id' => $emp->id,
+                        'user_id' => $emp->user_id,
+                        'full_name' => $emp->full_name,
+                        'role' => $emp->role ?? $emp->user?->role ?? '',
+                    ];
+                }
+
+                return [
+                    'id' => $emp->id,
+                    'user_id' => $emp->user_id ?? null,
+                    'full_name' => $emp->full_name,
+                    'role' => $emp->role ?? '',
+                ];
+            });
 
         return view('hr.reports.attendance', compact('attendance', 'employees', 'stats', 'validated'));
     }

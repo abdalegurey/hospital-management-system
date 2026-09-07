@@ -1,19 +1,35 @@
-<header class="fixed top-0 left-0 z-50 w-full bg-white shadow md:h-20">
-      <div class="relative flex items-center justify-between px-4 py-4 md:px-6">
-        <!-- Menu Button (Mobile) -->
-        <button id="menu-button" class="text-gray-700 lg:hidden">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+@php
+  $navUserRole = strtolower(trim(auth()->user()->role ?? ''));
+  $navIsGuard = in_array($navUserRole, ['guard', 'security', 'watchman'], true);
+@endphp
+<header class="fixed top-0 left-0 z-50 w-full bg-white shadow h-16">
+      <div class="relative flex h-16 items-center justify-between gap-3 px-4 md:px-6">
+        @if(!$navIsGuard)
+        <button type="button"
+                id="menu-button"
+                class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-gray-700 hover:bg-gray-100 lg:hidden"
+                aria-label="Open menu"
+                aria-expanded="false"
+                aria-controls="app-sidebar">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
+        @else
+        <div class="w-10 shrink-0 lg:hidden" aria-hidden="true"></div>
+        @endif
         
-        <div class="ml-auto flex items-center space-x-4">
+        <div class="ml-auto flex items-center gap-3 sm:gap-4">
           <!-- Notifications -->
           <div class="relative notification-bell" x-data="{ open: false }">
             <button @click="open = !open" class="relative text-gray-700 hover:text-gray-900 focus:outline-none">
               <i class="fas fa-bell text-xl"></i>
               @php
-                $unreadCount = \App\Models\Notification::unreadCountForRole(Auth::id(), Auth::user()->role);
+                $unreadCount = \Illuminate\Support\Facades\Cache::remember(
+                    'nav.unread_count.' . Auth::id() . '.' . strtolower(trim(Auth::user()->role ?? '')),
+                    30,
+                    fn () => \App\Models\Notification::unreadCountForRole(Auth::id(), Auth::user()->role)
+                );
               @endphp
               <span class="notification-badge absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-bold {{ $unreadCount > 0 ? '' : 'hidden' }}">
                 {{ $unreadCount > 9 ? '9+' : $unreadCount }}
@@ -42,17 +58,16 @@
               <div class="max-h-96 overflow-y-auto">
                 @php
                   // Filter notifications by role - each role only sees their relevant notifications
-                  // Group by lab_request_id to prevent duplicates for the same request
                   $recentNotifications = \App\Models\Notification::where('user_id', Auth::id())
-                    ->forRole(Auth::user()->role) // Apply role-based filtering
+                    ->forRole(Auth::user()->role)
                     ->orderBy('created_at', 'desc')
+                    ->limit(30)
                     ->get()
                     ->unique(function ($notification) {
-                        // For lab_request_paid notifications, group by lab_request_id
                         if ($notification->type === 'lab_request_paid' && isset($notification->data['lab_request_id'])) {
                             return $notification->type . '_' . $notification->data['lab_request_id'];
                         }
-                        // For other notifications, use id to ensure uniqueness
+
                         return $notification->id;
                     })
                     ->take(5)

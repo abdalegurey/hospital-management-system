@@ -8,6 +8,9 @@
         <!-- Date Filter -->
         <div class="bg-white rounded-lg shadow p-4 mb-4">
             <form method="GET" action="{{ route('accounting.income-statement.journals') }}" class="flex items-end gap-4">
+                @if(!empty($filterInfo['cash_flow_investing']))
+                    <input type="hidden" name="cash_flow_investing" value="{{ $filterInfo['cash_flow_investing'] }}">
+                @endif
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Period</label>
                     <select name="period" class="px-4 py-2 border border-gray-300 rounded-md">
@@ -40,8 +43,13 @@
                         <p class="text-sm text-gray-600">
                             Period: {{ \Carbon\Carbon::parse($startDate ?? now()->startOfMonth()->format('Y-m-d'))->format('M d, Y') }} 
                             to {{ \Carbon\Carbon::parse($endDate ?? now()->format('Y-m-d'))->format('M d, Y') }}
-                            @if(isset($filterInfo) && ($filterInfo['source_type'] || $filterInfo['transaction_type'] || $filterInfo['expense_category'] || $filterInfo['expense_type']))
+                            @if(isset($filterInfo) && ($filterInfo['source_type'] || $filterInfo['transaction_type'] || $filterInfo['expense_category'] || $filterInfo['expense_type'] || !empty($filterInfo['cash_flow_investing'])))
                                 | 
+                                @if(!empty($filterInfo['cash_flow_investing']))
+                                    <span class="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs">
+                                        Cash flow — investing ({{ $filterInfo['cash_flow_investing'] === 'cash_in' ? 'cash in' : 'cash out' }})
+                                    </span>
+                                @endif
                                 @if($filterInfo['transaction_type'])
                                     <span class="px-2 py-1 bg-blue-100 text-blue-800 rounded text-xs">{{ ucfirst($filterInfo['transaction_type']) }}</span>
                                 @endif
@@ -212,6 +220,9 @@
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse(isset($journals) ? $journals : [] as $journal)
+                        @php
+                            $txnInflow = in_array($journal->transaction_type, ['income', 'transfer_in'], true);
+                        @endphp
                         <tr>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                                 {{ $journal->transaction_date->format('M d, Y') }}
@@ -226,8 +237,8 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
-                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full {{ $journal->transaction_type === 'income' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
-                                    {{ ucfirst($journal->transaction_type) }}
+                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full {{ $txnInflow ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
+                                    {{ ucfirst(str_replace('_', ' ', $journal->transaction_type)) }}
                                 </span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
@@ -236,8 +247,8 @@
                             <td class="px-6 py-4 text-sm text-gray-600">
                                 {{ $journal->description ?? 'N/A' }}
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono {{ $journal->transaction_type === 'income' ? 'text-green-600' : 'text-red-600' }}">
-                                {{ $journal->transaction_type === 'income' ? '+' : '-' }}${{ number_format($journal->amount, 2) }}
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono {{ $txnInflow ? 'text-green-600' : 'text-red-600' }}">
+                                {{ $txnInflow ? '+' : '-' }}${{ number_format($journal->amount, 2) }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-mono text-gray-600">
                                 ${{ number_format($journal->new_balance ?? 0, 2) }}

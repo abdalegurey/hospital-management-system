@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class TransplantAppointment extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Traits\HasServiceAccountingLinks;
 
     public const STATUS_SCHEDULED = 'scheduled';
     public const STATUS_IN_PROGRESS = 'in_progress';
@@ -22,6 +22,7 @@ class TransplantAppointment extends Model
     ];
 
     protected $fillable = [
+        'journal_entry_id',
         'patient_id',
         'transplant_doctor_id',
         'created_by',

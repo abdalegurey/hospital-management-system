@@ -133,7 +133,7 @@
                                     </tr>
                                     <tr>
                                         <td class="px-4 py-2 text-sm text-gray-700 font-semibold">Balance</td>
-                                        <td class="px-4 py-2 text-sm text-red-700 text-right font-semibold">${{ number_format($balance, 2) }}</td>
+                                        <td class="px-4 py-2 text-sm {{ $balance <= 0.01 ? 'text-green-700' : 'text-red-700' }} text-right font-semibold">${{ number_format($balance, 2) }}</td>
                                     </tr>
                                 </tfoot>
                             @endif
@@ -203,7 +203,7 @@
                             </div>
                             <div class="flex items-center justify-between border-t pt-3">
                                 <span class="text-gray-500">Balance</span>
-                                <span class="font-semibold text-red-700">${{ number_format($balance, 2) }}</span>
+                                <span class="font-semibold {{ $balance <= 0.01 ? 'text-green-700' : 'text-red-700' }}">${{ number_format($balance, 2) }}</span>
                             </div>
                         </div>
                     </div>

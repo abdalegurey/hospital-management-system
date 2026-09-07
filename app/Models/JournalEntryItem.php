@@ -21,8 +21,8 @@ class JournalEntryItem extends Model
     ];
 
     protected $casts = [
-        'debit' => 'decimal:2',
-        'credit' => 'decimal:2',
+        'debit' => 'decimal:3',
+        'credit' => 'decimal:3',
     ];
 
     // Relationships

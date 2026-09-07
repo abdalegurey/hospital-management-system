@@ -8,9 +8,10 @@ use Illuminate\Support\Str;
 
 class RadiologyRequest extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Traits\HasServiceAccountingLinks;
 
     protected $fillable = [
+        'journal_entry_id',
         'request_number',
         'appointment_id',
         'transplant_appointment_id',

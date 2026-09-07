@@ -46,6 +46,9 @@
                                     @endforeach
                                 </ul>
                             </div>
+                            <p class="mt-3 text-xs text-red-700">
+                                If the message is about stock, total quantity per medicine (including multiple rows) cannot exceed inventory.
+                            </p>
                         </div>
                     </div>
                 </div>
@@ -60,23 +63,11 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Select Customer (Optional)</label>
-                        <input type="text" id="customer-search"
-                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500 mb-2"
-                               placeholder="Search customer by name or phone...">
-                        <select name="customer_id" id="customer-select" 
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
-                            <option value="">-- Select Existing Customer --</option>
-                            @if(isset($customers) && $customers->count() > 0)
-                                @foreach($customers as $customer)
-                                    <option value="{{ $customer->id }}" 
-                                            data-name="{{ $customer->name ?? '' }}"
-                                            data-phone="{{ $customer->phone ?? '' }}"
-                                            {{ old('customer_id') == $customer->id ? 'selected' : '' }}>
-                                        {{ $customer->name ?? 'Unnamed' }} - {{ $customer->phone ?? 'No Phone' }}
-                                    </option>
-                                @endforeach
-                            @endif
-                        </select>
+                        @include('pharmacist.partials.customer-search-combobox', [
+                            'customers' => $customers ?? collect(),
+                            'selectedId' => old('customer_id'),
+                            'theme' => 'green',
+                        ])
                         <a href="{{ route('pharmacist.customers.create') }}" target="_blank" class="mt-2 text-sm text-blue-600 hover:underline block">
                             <i class="fas fa-plus mr-1"></i>Create New Customer
                         </a>
@@ -107,35 +98,25 @@
                 <!-- Medicine Selection -->
                 <div class="mb-6">
                     <h3 class="text-lg font-semibold text-gray-900 mb-4">Select Medicines</h3>
-                    
+                    <p class="text-sm text-gray-500 mb-3">Search by name or SKU — stock, type, and price show in the list.</p>
+                    <div id="invoice-stock-alert" class="mb-3 hidden rounded-md border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status"></div>
+
                     <div id="medicine-rows">
                         <!-- First row -->
                         <div class="medicine-row grid grid-cols-1 md:grid-cols-7 gap-4 mb-3">
                             <div class="md:col-span-2">
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Medicine <span class="text-red-500">*</span></label>
-                                <div class="relative mb-2">
-                                    <input type="text"
-                                           class="medicine-search w-full pl-9 pr-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
-                                           placeholder="Type medicine name...">
-                                    <span class="absolute left-3 top-2.5 text-gray-400">
-                                        <i class="fas fa-search"></i>
-                                    </span>
-                                </div>
-                                <select name="items[0][medicine_id]" required class="medicine-select w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
-                                    <option value="">-- Select Medicine --</option>
-                                    @foreach($medicines as $medicine)
-                                        <option value="{{ $medicine->id }}" 
-                                                data-price="{{ $medicine->unit_price }}"
-                                                data-stock="{{ $medicine->stock_quantity }}">
-                                            {{ $medicine->name }} (Stock: {{ $medicine->stock_quantity }})
-                                        </option>
-                                    @endforeach
-                                </select>
+                                @include('pharmacist.partials.medicine-search-combobox', [
+                                    'fieldName' => 'items[0][medicine_id]',
+                                    'medicines' => $medicines,
+                                    'theme' => 'green',
+                                ])
                             </div>
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Quantity <span class="text-red-500">*</span></label>
                                 <input type="number" name="items[0][quantity]" required min="1" value="1"
                                        class="item-quantity w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
+                                <p class="stock-warning-msg mt-1 hidden text-xs leading-tight text-red-600"></p>
                             </div>
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Unit Price <span class="text-red-500">*</span></label>
@@ -162,6 +143,14 @@
                             </div>
                         </div>
                     </div>
+
+                    <template id="invoice-medicine-combobox-tpl">
+                        @include('pharmacist.partials.medicine-search-combobox', [
+                            'fieldName' => 'items[__INDEX__][medicine_id]',
+                            'medicines' => $medicines,
+                            'theme' => 'green',
+                        ])
+                    </template>
 
                     <!-- Add Medicine Button -->
                     <button type="button" onclick="addMedicineRow()" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 transition">
@@ -228,6 +217,109 @@
 <script>
 let rowCount = 0;
 
+function getInvoiceMedicineMeta(medicineId, row) {
+    const select = row.querySelector('.medicine-select');
+    if (!select) return null;
+    if (!select.dataset.allOptions) {
+        buildOptionData(select);
+    }
+    const list = JSON.parse(select.dataset.allOptions || '[]');
+    return list.find(o => String(o.value) === String(medicineId));
+}
+
+function syncInvoiceStockUi() {
+    const banner = document.getElementById('invoice-stock-alert');
+    const rows = document.querySelectorAll('#medicine-rows .medicine-row');
+
+    rows.forEach(row => {
+        const qtyInput = row.querySelector('.item-quantity');
+        const warn = row.querySelector('.stock-warning-msg');
+        if (warn) {
+            warn.classList.add('hidden');
+            warn.textContent = '';
+        }
+        if (qtyInput) qtyInput.classList.remove('border-red-500');
+    });
+
+    if (banner) {
+        banner.classList.add('hidden');
+        banner.textContent = '';
+    }
+
+    const agg = {};
+    rows.forEach(row => {
+        const sel = row.querySelector('.medicine-select');
+        const id = sel && sel.value ? String(sel.value) : '';
+        if (!id) return;
+        const qty = parseInt(row.querySelector('.item-quantity')?.value, 10) || 0;
+        agg[id] = (agg[id] || 0) + qty;
+    });
+
+    const problems = [];
+    Object.keys(agg).forEach(medId => {
+        const needed = agg[medId];
+        const sampleRow = [...rows].find(r => r.querySelector('.medicine-select')?.value === medId);
+        const meta = sampleRow ? getInvoiceMedicineMeta(medId, sampleRow) : null;
+        if (!meta) return;
+        const stock = parseInt(meta.stock, 10);
+        const stockSafe = Number.isNaN(stock) ? 0 : stock;
+        if (needed > stockSafe) {
+            const title = (meta.medicineLabel && String(meta.medicineLabel).trim())
+                ? String(meta.medicineLabel).trim()
+                : (String(meta.text || '').split(/\s\(/)[0].trim() || 'This medicine');
+            problems.push({ medId, needed, stock: stockSafe, name: title });
+        }
+    });
+
+    problems.forEach(p => {
+        rows.forEach(row => {
+            const sel = row.querySelector('.medicine-select');
+            if (!sel || String(sel.value) !== String(p.medId)) return;
+            const qtyInput = row.querySelector('.item-quantity');
+            const warn = row.querySelector('.stock-warning-msg');
+            if (qtyInput) qtyInput.classList.add('border-red-500');
+            if (warn) {
+                warn.textContent = `Insufficient medicine: stock is ${p.stock}; this invoice totals ${p.needed}. Reduce quantity.`;
+                warn.classList.remove('hidden');
+            }
+        });
+    });
+
+    if (banner && problems.length > 0) {
+        banner.classList.remove('hidden');
+        const title = document.createElement('p');
+        title.className = 'font-semibold';
+        title.innerHTML = '<i class="fas fa-exclamation-triangle mr-2"></i>Insufficient medicine — check quantities highlighted below.';
+        banner.appendChild(title);
+        const desc = document.createElement('p');
+        desc.className = 'mt-2';
+        desc.textContent = problems.map(pr => `${pr.name}: inventory ${pr.stock}, requested ${pr.needed}.`).join(' ');
+        banner.appendChild(desc);
+    }
+}
+
+function invoiceHasStockViolations() {
+    const rows = document.querySelectorAll('#medicine-rows .medicine-row');
+    const agg = {};
+    rows.forEach(row => {
+        const sel = row.querySelector('.medicine-select');
+        const id = sel && sel.value ? String(sel.value) : '';
+        if (!id) return;
+        const qty = parseInt(row.querySelector('.item-quantity')?.value, 10) || 0;
+        agg[id] = (agg[id] || 0) + qty;
+    });
+    for (const medId of Object.keys(agg)) {
+        const needed = agg[medId];
+        const sampleRow = [...rows].find(r => r.querySelector('.medicine-select')?.value === medId);
+        const meta = sampleRow ? getInvoiceMedicineMeta(medId, sampleRow) : null;
+        if (!meta) continue;
+        const stock = parseInt(meta.stock, 10);
+        const stockSafe = Number.isNaN(stock) ? 0 : stock;
+        if (needed > stockSafe) return true;
+    }
+    return false;
+}
+
 function buildOptionData(select) {
     if (!select.dataset.allOptions) {
         const options = Array.from(select.options).map(option => ({
@@ -236,7 +328,8 @@ function buildOptionData(select) {
             price: option.getAttribute('data-price') || '',
             stock: option.getAttribute('data-stock') || '',
             name: option.getAttribute('data-name') || '',
-            phone: option.getAttribute('data-phone') || ''
+            phone: option.getAttribute('data-phone') || '',
+            medicineLabel: option.getAttribute('data-medicine-label') || ''
         }));
         select.dataset.allOptions = JSON.stringify(options);
     }
@@ -260,6 +353,7 @@ function renderFilteredOptions(select, keyword) {
         if (optionData.stock !== '') option.setAttribute('data-stock', optionData.stock);
         if (optionData.name !== '') option.setAttribute('data-name', optionData.name);
         if (optionData.phone !== '') option.setAttribute('data-phone', optionData.phone);
+        if (optionData.medicineLabel !== '') option.setAttribute('data-medicine-label', optionData.medicineLabel);
         select.appendChild(option);
     });
 
@@ -279,54 +373,28 @@ function renderFilteredOptions(select, keyword) {
             if (selectedOption.stock !== '') option.setAttribute('data-stock', selectedOption.stock);
             if (selectedOption.name !== '') option.setAttribute('data-name', selectedOption.name);
             if (selectedOption.phone !== '') option.setAttribute('data-phone', selectedOption.phone);
+            if (selectedOption.medicineLabel !== '') option.setAttribute('data-medicine-label', selectedOption.medicineLabel);
             select.appendChild(option);
             select.value = selectedValue;
         }
     }
 }
 
-function pickFirstMatchingOption(row) {
-    const select = row.querySelector('.medicine-select');
-    if (!select) {
-        return;
-    }
-
-    const firstRealOption = Array.from(select.options).find(option => option.value);
-    if (firstRealOption) {
-        select.value = firstRealOption.value;
-        select.dispatchEvent(new Event('change'));
-    }
-}
-
 function addMedicineRow() {
     rowCount++;
+    const tpl = document.getElementById('invoice-medicine-combobox-tpl');
+    const medicineCell = tpl ? tpl.innerHTML.replace(/__INDEX__/g, rowCount) : '';
     const row = `
         <div class="medicine-row grid grid-cols-1 md:grid-cols-7 gap-4 mb-3">
             <div class="md:col-span-2">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Medicine <span class="text-red-500">*</span></label>
-                <div class="relative mb-2">
-                    <input type="text"
-                           class="medicine-search w-full pl-9 pr-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500"
-                           placeholder="Type medicine name...">
-                    <span class="absolute left-3 top-2.5 text-gray-400">
-                        <i class="fas fa-search"></i>
-                    </span>
-                </div>
-                <select name="items[${rowCount}][medicine_id]" required class="medicine-select w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
-                    <option value="">-- Select Medicine --</option>
-                    @foreach($medicines as $medicine)
-                        <option value="{{ $medicine->id }}" 
-                                data-price="{{ $medicine->unit_price }}"
-                                data-stock="{{ $medicine->stock_quantity }}">
-                            {{ $medicine->name }} (Stock: {{ $medicine->stock_quantity }})
-                        </option>
-                    @endforeach
-                </select>
+                ${medicineCell}
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Quantity <span class="text-red-500">*</span></label>
                 <input type="number" name="items[${rowCount}][quantity]" required min="1" value="1"
                        class="item-quantity w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-green-500">
+                <p class="stock-warning-msg mt-1 hidden text-xs leading-tight text-red-600"></p>
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Unit Price <span class="text-red-500">*</span></label>
@@ -363,6 +431,12 @@ function removeRow(button) {
 }
 
 function attachEventListeners() {
+    document.querySelectorAll('.medicine-search-combobox').forEach(function (combobox) {
+        if (combobox.dataset.mscInit !== '1' && window.MedicineSearchCombobox) {
+            MedicineSearchCombobox.init(combobox);
+        }
+    });
+
     document.querySelectorAll('.medicine-select').forEach(select => {
         if (select.dataset.changeBound === '1') {
             return;
@@ -380,9 +454,16 @@ function attachEventListeners() {
             if (stock && parseInt(stock) <= 0) {
                 alert(`⚠️ This medicine is out of stock!`);
                 this.value = '';
+                const combobox = row.querySelector('.medicine-search-combobox');
+                if (combobox) {
+                    const input = combobox.querySelector('.msc-input');
+                    if (input) input.value = '';
+                    if (combobox._mscRefresh) combobox._mscRefresh();
+                }
+                syncInvoiceStockUi();
                 return;
             }
-            
+
             calculateRowTotal(row);
         });
     });
@@ -395,33 +476,6 @@ function attachEventListeners() {
         input.addEventListener('input', function() {
             const row = this.closest('.medicine-row');
             calculateRowTotal(row);
-        });
-    });
-
-    document.querySelectorAll('.medicine-row').forEach(row => {
-        const searchInput = row.querySelector('.medicine-search');
-        const select = row.querySelector('.medicine-select');
-        if (!searchInput || !select || searchInput.dataset.searchBound === '1') {
-            return;
-        }
-
-        searchInput.dataset.searchBound = '1';
-        buildOptionData(select);
-        renderFilteredOptions(select, searchInput.value || '');
-
-        searchInput.addEventListener('focus', function() {
-            renderFilteredOptions(select, this.value);
-        });
-
-        searchInput.addEventListener('input', function() {
-            renderFilteredOptions(select, this.value);
-        });
-
-        searchInput.addEventListener('keydown', function(event) {
-            if (event.key === 'Enter') {
-                event.preventDefault();
-                pickFirstMatchingOption(row);
-            }
         });
     });
 }
@@ -452,16 +506,18 @@ function calculateTotal() {
     
     const tax = parseFloat(document.getElementById('tax-input').value) || 0;
     const grandTotal = subtotal + tax;
-    
+
     document.getElementById('grand-total').value = `$${grandTotal.toFixed(2)}`;
+    syncInvoiceStockUi();
 }
 
 // Attach listener to tax input
 document.getElementById('tax-input').addEventListener('input', calculateTotal);
 
 // Customer selection auto-fill
-if (document.getElementById('customer-select')) {
-    document.getElementById('customer-select').addEventListener('change', function() {
+const customerSelectEl = document.getElementById('customer-select');
+if (customerSelectEl) {
+    customerSelectEl.addEventListener('change', function() {
         const option = this.options[this.selectedIndex];
         if (option.value) {
             document.getElementById('customer-name').value = option.getAttribute('data-name') || '';
@@ -470,20 +526,25 @@ if (document.getElementById('customer-select')) {
     });
 }
 
-const customerSearchInput = document.getElementById('customer-search');
-const customerSelect = document.getElementById('customer-select');
-if (customerSearchInput && customerSelect) {
-    buildOptionData(customerSelect);
-    customerSearchInput.addEventListener('input', function() {
-        renderFilteredOptions(customerSelect, this.value);
-    });
+if (window.CustomerSearchCombobox) {
+    CustomerSearchCombobox.initIn();
 }
 
 // Initial attachment
 attachEventListeners();
+syncInvoiceStockUi();
 
 // Form validation before submit
 document.getElementById('sale-form').addEventListener('submit', function(e) {
+    syncInvoiceStockUi();
+    if (invoiceHasStockViolations()) {
+        e.preventDefault();
+        alert('Insufficient medicine: one or more lines request more than available stock. Please reduce quantities marked in red, then try again.');
+        const banner = document.getElementById('invoice-stock-alert');
+        if (banner) banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return false;
+    }
+
     // Check if at least one medicine is selected
     const medicineSelects = document.querySelectorAll('.medicine-select');
     let hasValidMedicine = false;

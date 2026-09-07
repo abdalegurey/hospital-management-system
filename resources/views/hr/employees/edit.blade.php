@@ -13,6 +13,16 @@
                 {{ session('error') }}
             </div>
         @endif
+        @if ($errors->any())
+            <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+                <p class="font-semibold">{{ $errors->count() }} error(s):</p>
+                <ul class="list-disc list-inside mt-2 text-sm">
+                    @foreach ($errors->all() as $msg)
+                        <li>{{ $msg }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
 
         <div class="bg-white rounded-lg shadow p-6">
             <form method="POST" action="{{ route('hr.employees.update', $employee) }}">
@@ -46,8 +56,9 @@
 
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Role *</label>
-                        <select name="role" required class="w-full border-gray-300 rounded-md @error('role') border-red-500 @enderror" id="role-select">
+                        <select name="role" required class="w-full border-gray-300 rounded-md @error('role') border-red-500 @enderror">
                             <option value="Doctor" {{ old('role', $employee->role) == 'Doctor' ? 'selected' : '' }}>Doctor</option>
+                            <option value="Radiologist" {{ old('role', $employee->role) == 'Radiologist' ? 'selected' : '' }}>Radiologist</option>
                             <option value="Nurse" {{ old('role', $employee->role) == 'Nurse' ? 'selected' : '' }}>Nurse</option>
                             <option value="Receptionist" {{ old('role', $employee->role) == 'Receptionist' ? 'selected' : '' }}>Receptionist</option>
                             <option value="Pharmacist" {{ old('role', $employee->role) == 'Pharmacist' ? 'selected' : '' }}>Pharmacist</option>
@@ -66,21 +77,6 @@
                             <option value="Admin" {{ old('role', $employee->role) == 'Admin' ? 'selected' : '' }}>Admin</option>
                         </select>
                         @error('role')
-                            <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <div id="department-field" style="{{ old('role', $employee->role) == 'Doctor' ? '' : 'display: none;' }}">
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Department <span id="dept-required" style="{{ old('role', $employee->role) == 'Doctor' ? '' : 'display: none;' }}">*</span></label>
-                        <select name="department_id" class="w-full border-gray-300 rounded-md @error('department_id') border-red-500 @enderror">
-                            <option value="">Select Department</option>
-                            @foreach($departments as $dept)
-                                <option value="{{ $dept->id }}" {{ old('department_id', $employee->department_id) == $dept->id ? 'selected' : '' }}>
-                                    {{ $dept->name }}
-                                </option>
-                            @endforeach
-                        </select>
-                        @error('department_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
                     </div>
@@ -143,24 +139,9 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', function() {
-        const roleSelect = document.getElementById('role-select');
-        const departmentField = document.getElementById('department-field');
-        const deptRequired = document.getElementById('dept-required');
         const employmentTypeSelect = document.getElementById('employment-type-select');
         const salaryField = document.getElementById('salary-field');
         const volunteerField = document.getElementById('volunteer-field');
-
-        roleSelect.addEventListener('change', function() {
-            if (this.value === 'Doctor') {
-                departmentField.style.display = 'block';
-                deptRequired.style.display = 'inline';
-                departmentField.querySelector('select').required = true;
-            } else {
-                departmentField.style.display = 'none';
-                deptRequired.style.display = 'none';
-                departmentField.querySelector('select').required = false;
-            }
-        });
 
         employmentTypeSelect.addEventListener('change', function() {
             if (this.value === 'Salary') {

@@ -156,6 +156,9 @@
         @endif
     </div>
 
+    <!-- Manual journal entry invoices (on account) -->
+    @include('accounting.partials.manual-journal-invoices-section', ['manualJournalInvoices' => $manualJournalInvoices ?? collect()])
+
     <!-- Radiology Payments Table -->
     <div class="bg-white rounded-lg shadow-lg overflow-hidden">
         <div class="overflow-x-auto">
@@ -170,6 +173,7 @@
                         <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Total Amount</th>
                         <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                         <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Status</th>
+                        <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                         <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                     </tr>
                 </thead>
@@ -319,6 +323,9 @@
                                     </span>
                                 @endif
                             </td>
+                            <td class="px-6 py-4 text-sm">
+                                @include('accounting.partials.journal-ref', ['model' => $radiologyRequest])
+                            </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
                                 <div class="flex items-center justify-center gap-2">
                                     <a href="{{ route('radiology.requests.show', $radiologyRequest) }}" 
@@ -373,7 +380,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="px-6 py-8 text-center text-gray-500">
+                            <td colspan="10" class="px-6 py-8 text-center text-gray-500">
                                 <i class="fas fa-x-ray text-4xl mb-3 block opacity-50"></i>
                                 <p class="text-lg font-semibold">No radiology requests found</p>
                                 <p class="text-sm mt-2">No radiology requests match your filter criteria.</p>

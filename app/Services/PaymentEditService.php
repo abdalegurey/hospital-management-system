@@ -288,6 +288,8 @@ class PaymentEditService
                 
                 $previousBalance = $newAccount->current_balance - $newAmount;
                 $newBalance = $newAccount->current_balance;
+
+                $this->syncPaymentReceiptJournal(Appointment::class, $appointment->id, $accountingTransaction);
             } else {
                 // Update FinancialTransaction
                 if (is_object($transaction) && method_exists($transaction, 'getAttributes')) {
@@ -368,7 +370,7 @@ class PaymentEditService
                     description: "Lab Request #{$labRequest->id} Discount"
                 );
             }
-            $this->syncRevenueRecognitionToCurrentDiscount(
+            app(\App\Services\SalesDiscountAccountingService::class)->syncRevenueRecognitionToCurrentDiscount(
                 sourceType: LabRequest::class,
                 sourceId: $labRequest->id,
                 grossAmount: $totalAmount,
@@ -541,6 +543,8 @@ class PaymentEditService
                         'edited_at' => now(),
                     ]);
                 }
+
+                $this->syncPaymentReceiptJournal(LabRequest::class, $labRequest->id, $accountingTransaction);
             } else {
                 // Update FinancialTransaction
                 // Only set original_amount if it's a real FinancialTransaction model
@@ -626,7 +630,7 @@ class PaymentEditService
                     description: "Radiology Request #{$radiologyRequest->id} Discount"
                 );
             }
-            $this->syncRevenueRecognitionToCurrentDiscount(
+            app(\App\Services\SalesDiscountAccountingService::class)->syncRevenueRecognitionToCurrentDiscount(
                 sourceType: RadiologyRequest::class,
                 sourceId: $radiologyRequest->id,
                 grossAmount: $totalAmount,
@@ -797,6 +801,8 @@ class PaymentEditService
                         'edited_at' => now(),
                     ]);
                 }
+
+                $this->syncPaymentReceiptJournal(RadiologyRequest::class, $radiologyRequest->id, $accountingTransaction);
             } else {
                 // Update FinancialTransaction
                 if (!isset($transaction->original_amount)) {
@@ -909,7 +915,7 @@ class PaymentEditService
                     description: "Surgery #{$surgery->id} Discount"
                 );
             }
-            $this->syncRevenueRecognitionToCurrentDiscount(
+            app(\App\Services\SalesDiscountAccountingService::class)->syncRevenueRecognitionToCurrentDiscount(
                 sourceType: Surgery::class,
                 sourceId: $surgery->id,
                 grossAmount: $grossAmount,
@@ -1073,6 +1079,8 @@ class PaymentEditService
                 
                 $previousBalance = $newAccount->current_balance - $newAmount;
                 $newBalance = $newAccount->current_balance;
+
+                $this->syncPaymentReceiptJournal(Surgery::class, $surgery->id, $accountingTransaction);
             } else {
                 // Update FinancialTransaction
                 if (is_object($transaction) && method_exists($transaction, 'getAttributes')) {
@@ -1154,7 +1162,7 @@ class PaymentEditService
                     description: "Admission #{$admission->id} Discount"
                 );
             }
-            $this->syncRevenueRecognitionToCurrentDiscount(
+            app(\App\Services\SalesDiscountAccountingService::class)->syncRevenueRecognitionToCurrentDiscount(
                 sourceType: Admission::class,
                 sourceId: $admission->id,
                 grossAmount: $grossAmount,
@@ -1318,6 +1326,8 @@ class PaymentEditService
                 
                 $previousBalance = $newAccount->current_balance - $newAmount;
                 $newBalance = $newAccount->current_balance;
+
+                $this->syncPaymentReceiptJournal(Admission::class, $admission->id, $accountingTransaction);
             } else {
                 // Update FinancialTransaction
                 if (is_object($transaction) && method_exists($transaction, 'getAttributes')) {
@@ -1400,7 +1410,7 @@ class PaymentEditService
                     description: "Emergency Billing #{$emergencyBilling->id} Discount"
                 );
             }
-            $this->syncRevenueRecognitionToCurrentDiscount(
+            app(\App\Services\SalesDiscountAccountingService::class)->syncRevenueRecognitionToCurrentDiscount(
                 sourceType: EmergencyBilling::class,
                 sourceId: $emergencyBilling->id,
                 grossAmount: $effectiveGrossAmount,
@@ -1564,6 +1574,8 @@ class PaymentEditService
                 
                 $previousBalance = $newAccount->current_balance - $newAmount;
                 $newBalance = $newAccount->current_balance;
+
+                $this->syncPaymentReceiptJournal(EmergencyBilling::class, $emergencyBilling->id, $accountingTransaction);
             } else {
                 // Update FinancialTransaction
                 if (is_object($transaction) && method_exists($transaction, 'getAttributes')) {
@@ -1618,85 +1630,20 @@ class PaymentEditService
         });
     }
 
-    private function syncRevenueRecognitionToCurrentDiscount(string $sourceType, int|string $sourceId, float $grossAmount, float $discountAmount): void
+    /**
+     * Refresh RCPT journal entry after in-place payment receipt line edits.
+     */
+    private function syncPaymentReceiptJournal(string $sourceType, int|string $sourceId, ?\App\Models\AccountingTransaction $accountingTransaction): void
     {
-        $grossAmount = max(0, (float) $grossAmount);
-        $discountAmount = max(0, min((float) $discountAmount, $grossAmount));
-        $netAmount = max(0, $grossAmount - $discountAmount);
-
-        $revenueTransaction = \App\Models\AccountingTransaction::where('source_type', $sourceType)
-            ->where('source_id', $sourceId)
-            ->where('reference', 'like', 'REV-%')
-            ->where('status', 'posted')
-            ->orderBy('id', 'desc')
-            ->first();
-
-        if (!$revenueTransaction) {
+        if (! $accountingTransaction) {
             return;
         }
 
-        $lines = $revenueTransaction->lines()->with('account')->get();
-        $revenueLine = $lines->where('credit', '>', 0)->sortByDesc('credit')->first();
-        $receivableLine = $lines->first(function ($line) {
-            $name = strtolower((string) ($line->account->account_name ?? ''));
-            $type = strtolower((string) ($line->account->account_type ?? ''));
-            return str_contains($name, 'receivable') || str_contains($type, 'receivable');
-        });
-
-        if (!$revenueLine || !$receivableLine) {
-            return;
-        }
-
-        $salesDiscountAccount = FinancialAccount::whereIn('account_name', ['Sales Discount', 'Sales Discounts'])
-            ->where('status', 'active')
-            ->first();
-
-        $discountLine = $lines->first(function ($line) use ($salesDiscountAccount) {
-            if ($salesDiscountAccount && (int) $line->account_id === (int) $salesDiscountAccount->id) {
-                return true;
-            }
-            $name = strtolower((string) ($line->account->account_name ?? ''));
-            return str_contains($name, 'sales discount');
-        });
-
-        $revenueLine->update(['credit' => $grossAmount, 'debit' => 0]);
-        $receivableLine->update(['debit' => $netAmount, 'credit' => 0]);
-
-        if ($discountAmount > 0.0001) {
-            if ($discountLine) {
-                $discountLine->update(['debit' => $discountAmount, 'credit' => 0]);
-            } elseif ($salesDiscountAccount) {
-                $revenueTransaction->lines()->create([
-                    'account_id' => $salesDiscountAccount->id,
-                    'debit' => $discountAmount,
-                    'credit' => 0,
-                    'description' => "Discount adjustment for source #{$sourceId}",
-                ]);
-            }
-        } elseif ($discountLine) {
-            $discountLine->delete();
-        }
-
-        // Remove old incremental discount-adjustment entries so discount is represented once (in REV entry).
-        $discountAdjustments = \App\Models\AccountingTransaction::where('source_type', $sourceType)
-            ->where('source_id', $sourceId)
-            ->where('reference', 'like', 'DISC-%')
-            ->get();
-
-        foreach ($discountAdjustments as $adjustment) {
-            $adjustment->lines()->delete();
-            $adjustment->delete();
-        }
-
-        $revenueTransaction->update(['total_amount' => $grossAmount]);
-
-        $accountIds = $revenueTransaction->lines()->pluck('account_id')->filter()->unique();
-        foreach ($accountIds as $accountId) {
-            $account = FinancialAccount::find($accountId);
-            if ($account) {
-                $account->recalculateBalance();
-            }
-        }
+        app(\App\Services\SalesDiscountAccountingService::class)->syncEditedPaymentReceipt(
+            $sourceType,
+            $sourceId,
+            $accountingTransaction
+        );
     }
 }
 

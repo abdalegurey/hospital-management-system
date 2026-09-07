@@ -15,6 +15,7 @@ class RolesSeeder extends Seeder
             'Doctor',
             'Pharmacist',
             'Lab_Technician',
+            'Radiologist',
             'HR_Manager',
             'Finance_Officer',
             'Accountant',

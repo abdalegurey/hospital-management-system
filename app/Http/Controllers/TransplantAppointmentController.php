@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\LoadsManualJournalInvoices;
 use App\Models\TransplantAppointment;
 use App\Models\Patient;
 use App\Models\User;
@@ -17,6 +18,8 @@ use Barryvdh\DomPDF\Facade\Pdf;
 
 class TransplantAppointmentController extends Controller
 {
+    use LoadsManualJournalInvoices;
+
     /**
      * Compute next daily_number for a doctor/day. Must be called inside an open DB transaction.
      * Uses row locking + unique constraint retry safety.
@@ -194,6 +197,8 @@ class TransplantAppointmentController extends Controller
                 'patient',
                 'transplantDoctor',
                 'financialAccount',
+                'journalEntry',
+                'serviceAccountingLinks.journalEntry',
                 'serviceRecords' => function ($q) {
                     $q->select([
                         'id',
@@ -260,7 +265,9 @@ class TransplantAppointmentController extends Controller
             'transplant_doctor_id' => $validated['transplant_doctor_id'] ?? null,
         ];
 
-        return view('transplant-appointments.index', compact('appointments', 'transplantDoctors', 'filters', 'summary'));
+        $manualJournalInvoices = $this->manualJournalInvoices($request, 'Appointment for Transplant Hair');
+
+        return view('transplant-appointments.index', compact('appointments', 'transplantDoctors', 'filters', 'summary', 'manualJournalInvoices'));
     }
 
     /**
@@ -437,6 +444,31 @@ class TransplantAppointmentController extends Controller
                             'status' => 'completed',
                             'transaction_date' => $validated['payment_date'] ?? now(),
                         ]);
+
+                        app(\App\Services\ServicePaymentAccountingService::class)->recordServicePayment(
+                            sourceType: TransplantAppointment::class,
+                            sourceId: $appointment->id,
+                            cashAccount: $account,
+                            grossAmount: (float) ($validated['consultation_fee'] ?? 0),
+                            discountAmount: (float) ($validated['discount'] ?? 0),
+                            amountPaid: $amount,
+                            transactionDate: $validated['payment_date'] ?? now(),
+                            descriptionPrefix: 'Transplant Appointment'
+                        );
+                    } elseif (($validated['payment_status'] ?? '') !== 'Free') {
+                        try {
+                            app(\App\Services\SalesDiscountAccountingService::class)->recognizeModelOnCreation(
+                                $appointment,
+                                (float) ($validated['consultation_fee'] ?? 0),
+                                (float) ($validated['discount'] ?? 0),
+                                $validated['appointment_date'] ?? now(),
+                                "Transplant Appointment #{$appointment->id} Revenue"
+                            );
+                        } catch (\Throwable $e) {
+                            \Log::error('Transplant appointment revenue recognition failed: '.$e->getMessage(), [
+                                'transplant_appointment_id' => $appointment->id,
+                            ]);
+                        }
                     }
 
                     // Safety: ensure a transaction row exists for paid/partial records (no balance changes)
@@ -697,6 +729,17 @@ class TransplantAppointmentController extends Controller
                     'status' => 'completed',
                     'transaction_date' => now(),
                 ]);
+
+                app(\App\Services\ServicePaymentAccountingService::class)->recordServicePayment(
+                    sourceType: TransplantAppointment::class,
+                    sourceId: $transplantAppointment->id,
+                    cashAccount: $account,
+                    grossAmount: (float) ($transplantAppointment->consultation_fee ?? 0),
+                    discountAmount: (float) ($validated['discount'] ?? $transplantAppointment->discount ?? 0),
+                    amountPaid: $deltaPaid,
+                    transactionDate: now(),
+                    descriptionPrefix: 'Transplant Appointment'
+                );
             }
 
             // Move money between accounts if the financial account was changed for an already-paid/partial appointment
@@ -914,6 +957,17 @@ class TransplantAppointmentController extends Controller
                     'status' => 'completed',
                     'transaction_date' => now(),
                 ]);
+
+                app(\App\Services\ServicePaymentAccountingService::class)->recordServicePayment(
+                    sourceType: TransplantAppointment::class,
+                    sourceId: $transplantAppointment->id,
+                    cashAccount: $account,
+                    grossAmount: (float) ($transplantAppointment->consultation_fee ?? 0),
+                    discountAmount: (float) $newDiscount,
+                    amountPaid: $creditedAmount,
+                    transactionDate: now(),
+                    descriptionPrefix: 'Transplant Appointment'
+                );
             }
 
             // Safety: ensure a transaction row exists for paid/partial records (no balance changes)

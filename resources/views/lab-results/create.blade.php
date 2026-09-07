@@ -1,11 +1,17 @@
 @extends('layouts.app')
 
 @section('content')
+@php
+    $hasExistingResults = $labRequest->labResults && $labRequest->labResults->isNotEmpty();
+@endphp
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         <div class="mb-6">
-            <h1 class="text-3xl font-bold">📝 Enter Lab Results</h1>
-            <p class="text-gray-600 mt-2">Lab Request #{{ $labRequest->id }} - Enter test results</p>
+            <h1 class="text-3xl font-bold">{{ $hasExistingResults ? '✏️ Edit Lab Results' : '📝 Enter Lab Results' }}</h1>
+            <p class="text-gray-600 mt-2">
+                Lab Request #{{ $labRequest->id }} -
+                {{ $hasExistingResults ? 'Update existing test results' : 'Enter test results' }}
+            </p>
         </div>
 
         @if ($errors->any())
@@ -139,9 +145,14 @@
             <div class="bg-gradient-to-r from-purple-50 to-blue-50 border-2 border-purple-300 rounded-lg p-6 mb-6">
                 <h3 class="font-bold text-lg text-purple-900 mb-2">Summary</h3>
                 <p class="text-gray-700">
-                    You are entering results for <strong>{{ $labRequest->tests->count() }}</strong> test(s).
-                    Once all results are submitted, this request will be marked as <strong class="text-green-600">Completed</strong>
-                    and the doctor will be able to view the results.
+                    @if($hasExistingResults)
+                        You are updating results for <strong>{{ $labRequest->tests->count() }}</strong> test(s).
+                        Saving will update existing records and keep this request synchronized.
+                    @else
+                        You are entering results for <strong>{{ $labRequest->tests->count() }}</strong> test(s).
+                        Once all results are submitted, this request will be marked as <strong class="text-green-600">Completed</strong>
+                        and the doctor will be able to view the results.
+                    @endif
                 </p>
             </div>
 
@@ -171,7 +182,7 @@
                 </a>
                 <button type="submit" 
                         class="px-8 py-4 bg-green-600 text-white rounded-lg hover:bg-green-700 font-bold shadow-lg">
-                    <i class="fas fa-check-circle mr-2"></i>Submit Results
+                    <i class="fas fa-check-circle mr-2"></i>{{ $hasExistingResults ? 'Update Results' : 'Submit Results' }}
                 </button>
             </div>
         </form>

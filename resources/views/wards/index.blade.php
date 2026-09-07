@@ -64,6 +64,7 @@
                                    title="Edit Ward">
                                     <i class="fas fa-edit mr-1"></i>Edit
                                 </a>
+                                @if(in_array(auth()->user()->role, ['Admin', 'HR_Manager', 'Accountant']))
                                 <form action="{{ route('wards.destroy', $ward) }}" 
                                       method="POST" 
                                       onsubmit="return confirm('⚠️ Are you sure you want to delete {{ addslashes($ward->name) }}? This will also affect all related admissions. This action cannot be undone.');" 
@@ -76,6 +77,7 @@
                                         <i class="fas fa-trash mr-1"></i>Delete
                                     </button>
                                 </form>
+                                @endif
                             </div>
                         </td>
                     </tr>

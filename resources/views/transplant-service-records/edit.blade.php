@@ -85,11 +85,15 @@
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-gray-500">Paid</span>
-                                <span class="font-mono text-green-700">${{ number_format($paid, 2) }}</span>
+                                <span class="font-mono text-green-700" id="summary_paid">${{ number_format($paid, 2) }}</span>
+                            </div>
+                            <div id="overpaid_notice" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3 mt-2">
+                                Discount exceeds the net due. Collected amount will be reduced by
+                                <strong id="overpaid_amount">$0.00</strong> to match the new total.
                             </div>
                             <div class="flex justify-between border-t pt-2">
                                 <span class="text-gray-500">Balance</span>
-                                <span id="summary_balance" class="font-mono {{ $isCancelled ? 'text-gray-700' : 'text-red-700' }}">${{ number_format($balance, 2) }}</span>
+                                <span id="summary_balance" class="font-mono {{ $isCancelled ? 'text-gray-700' : ($balance <= 0.01 ? 'text-green-700' : 'text-red-700') }}">${{ number_format($balance, 2) }}</span>
                             </div>
                         @endif
                         @if($isCancelled)
@@ -356,6 +360,9 @@
         const discountEl = document.getElementById('summary_discount');
         const totalEl = document.getElementById('summary_total');
         const balanceEl = document.getElementById('summary_balance');
+        const paidEl = document.getElementById('summary_paid');
+        const overpaidNotice = document.getElementById('overpaid_notice');
+        const overpaidAmountEl = document.getElementById('overpaid_amount');
         if (!discountInput || !subtotalEl || !discountEl || !totalEl || !balanceEl) return;
 
         const parseMoney = (v) => {
@@ -374,11 +381,22 @@
             const rawDiscount = parseMoney(discountInput.value);
             const discount = Math.max(0, Math.min(rawDiscount, subtotal));
             const total = Math.max(0, subtotal - discount);
-            const balance = Math.max(0, total - paidAmount);
+            const overpaid = Math.max(0, paidAmount - total);
+            const effectivePaid = Math.max(0, paidAmount - overpaid);
+            const balance = Math.max(0, total - effectivePaid);
 
             discountEl.textContent = '-$' + discount.toFixed(2);
             totalEl.textContent = '$' + total.toFixed(2);
             balanceEl.textContent = '$' + balance.toFixed(2);
+            balanceEl.classList.toggle('text-green-700', balance <= 0.01);
+            balanceEl.classList.toggle('text-red-700', balance > 0.01);
+            if (paidEl) {
+                paidEl.textContent = '$' + effectivePaid.toFixed(2);
+            }
+            if (overpaidNotice && overpaidAmountEl) {
+                overpaidNotice.classList.toggle('hidden', overpaid <= 0.01);
+                overpaidAmountEl.textContent = '$' + overpaid.toFixed(2);
+            }
         };
 
         discountInput.addEventListener('input', recalcSummary);

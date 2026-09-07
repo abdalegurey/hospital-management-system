@@ -16,7 +16,7 @@ class MedicineCategory extends Model
 
     public function medicines()
     {
-        return $this->hasMany(Medicine::class);
+        return $this->hasMany(Medicine::class, 'category_id');
     }
 }
 

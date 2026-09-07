@@ -48,9 +48,9 @@ class EmergencyBillingService
      */
     public function calculateDailyIncome(string $date): float
     {
-        return (float)EmergencyBilling::whereDate('payment_date', $date)
-            ->where('payment_status', '!=', 'Unpaid')
-            ->sum('amount_paid');
+        return EmergencyBilling::sumRecognizedRevenue(
+            EmergencyBilling::query()->whereDate('payment_date', $date)->where('payment_status', '!=', 'Unpaid')
+        );
     }
 
     /**
@@ -58,10 +58,12 @@ class EmergencyBillingService
      */
     public function calculateMonthlyIncome(int $month, int $year): float
     {
-        return (float)EmergencyBilling::whereYear('payment_date', $year)
-            ->whereMonth('payment_date', $month)
-            ->where('payment_status', '!=', 'Unpaid')
-            ->sum('amount_paid');
+        return EmergencyBilling::sumRecognizedRevenue(
+            EmergencyBilling::query()
+                ->whereYear('payment_date', $year)
+                ->whereMonth('payment_date', $month)
+                ->where('payment_status', '!=', 'Unpaid')
+        );
     }
 
     /**
@@ -69,9 +71,9 @@ class EmergencyBillingService
      */
     public function calculateYearlyIncome(int $year): float
     {
-        return (float)EmergencyBilling::whereYear('payment_date', $year)
-            ->where('payment_status', '!=', 'Unpaid')
-            ->sum('amount_paid');
+        return EmergencyBilling::sumRecognizedRevenue(
+            EmergencyBilling::query()->whereYear('payment_date', $year)->where('payment_status', '!=', 'Unpaid')
+        );
     }
 
     /**
@@ -79,9 +81,11 @@ class EmergencyBillingService
      */
     public function calculateIncomeForDateRange(string $startDate, string $endDate): float
     {
-        return (float)EmergencyBilling::whereBetween('payment_date', [$startDate, $endDate])
-            ->where('payment_status', '!=', 'Unpaid')
-            ->sum('amount_paid');
+        return EmergencyBilling::sumRecognizedRevenue(
+            EmergencyBilling::query()
+                ->whereBetween('payment_date', [$startDate, $endDate])
+                ->where('payment_status', '!=', 'Unpaid')
+        );
     }
 
     /**
@@ -89,15 +93,7 @@ class EmergencyBillingService
      */
     public function getTotalOutstandingBalance(): float
     {
-        $unpaid = (float)EmergencyBilling::where('payment_status', 'Unpaid')
-            ->sum('total_amount');
-        
-        $partial = (float)EmergencyBilling::where('payment_status', 'Partial')
-            ->sum('remaining_balance');
-
-        return $unpaid + $partial;
+        return (float) EmergencyBilling::whereIn('payment_status', ['Unpaid', 'Partial'])
+            ->sum(DB::raw('GREATEST(0, total_amount - amount_paid)'));
     }
 }
-
-
-

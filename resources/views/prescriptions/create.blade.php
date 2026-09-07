@@ -76,7 +76,7 @@
                 </div>
 
                 <!-- Doctor Selection (Hidden, pre-filled) -->
-                <input type="hidden" name="doctor_id" value="{{ $prefill['doctor_id'] ?? (optional(auth()->user()->doctor)->id ?? auth()->user()->id) }}">
+                <input type="hidden" name="doctor_id" value="{{ optional(auth()->user()->doctor)->id }}">
 
                 @if(!empty($prefill['appointment_id']))
                     <input type="hidden" name="appointment_id" value="{{ $prefill['appointment_id'] }}">
@@ -130,15 +130,13 @@
                                 <!-- Type of Medicine -->
                                 <div>
                                     <label class="block text-xs font-medium text-gray-700 mb-1">Type of Medicine</label>
-                                    <select name="medicines[0][type_of_medicine_id]" required
-                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
-                                        <option value="">Select type</option>
-                                        @foreach($typeOfMedicines as $type)
-                                            <option value="{{ $type->id }}" @selected(old('medicines.0.type_of_medicine_id') == $type->id)>
-                                                {{ $type->type_name }}
-                                            </option>
-                                        @endforeach
-                                    </select>
+                                    @include('pharmacist.partials.type-of-medicine-search-combobox', [
+                                        'fieldName' => 'medicines[0][type_of_medicine_id]',
+                                        'types' => $typeOfMedicines,
+                                        'selectedId' => old('medicines.0.type_of_medicine_id'),
+                                        'required' => true,
+                                        'compact' => true,
+                                    ])
                                 </div>
 
                                 <!-- Quantity -->
@@ -185,6 +183,15 @@
                         </div>
                     </div>
 
+                    <template id="prescription-type-combobox-tpl">
+                        @include('pharmacist.partials.type-of-medicine-search-combobox', [
+                            'fieldName' => 'medicines[__INDEX__][type_of_medicine_id]',
+                            'types' => $typeOfMedicines,
+                            'required' => true,
+                            'compact' => true,
+                        ])
+                    </template>
+
                     @error('medicines')
                         <p class="text-red-500 text-sm mt-2">{{ $message }}</p>
                     @enderror
@@ -226,8 +233,21 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const addBtn = document.getElementById('add-medicine');
     const container = document.getElementById('medicines-container');
+    const typeTpl = document.getElementById('prescription-type-combobox-tpl');
+
+    function initTypeComboboxes(root) {
+        if (!window.TypeOfMedicineSearchCombobox) return;
+        (root || document).querySelectorAll('.type-of-medicine-search-combobox').forEach(function (el) {
+            if (!el.closest('#prescription-type-combobox-tpl')) {
+                TypeOfMedicineSearchCombobox.init(el);
+            }
+        });
+    }
+
+    initTypeComboboxes(document);
 
     addBtn.addEventListener('click', function() {
+        const typeCell = typeTpl ? typeTpl.innerHTML.replace(/__INDEX__/g, medicineCount) : '';
         const medicineRow = `
             <div class="medicine-row border border-gray-200 p-4 rounded-lg bg-gray-50">
                             <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
@@ -239,13 +259,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     </div>
                                 <div>
                                     <label class="block text-xs font-medium text-gray-700 mb-1">Type of Medicine</label>
-                                    <select name="medicines[${medicineCount}][type_of_medicine_id]" required
-                                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
-                                        <option value="">Select type</option>
-                                        @foreach($typeOfMedicines as $type)
-                                            <option value="{{ $type->id }}">{{ $type->type_name }}</option>
-                                        @endforeach
-                                    </select>
+                                    ${typeCell}
                                 </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Quantity</label>
@@ -279,6 +293,8 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
         `;
         container.insertAdjacentHTML('beforeend', medicineRow);
+        const newRow = container.lastElementChild;
+        initTypeComboboxes(newRow);
         medicineCount++;
         attachRemoveHandlers();
     });

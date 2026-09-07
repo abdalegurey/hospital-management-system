@@ -127,20 +127,8 @@ class AccountingController extends Controller
         // Calculate service receivables (same as Balance Sheet) to add to Account Receivable
         $serviceReceivables = $this->calculateServiceReceivables($asOfDateTime);
         
-        // Calculate supplier payables (same as Balance Sheet) to add to Account Payable
-        $supplierPayables = 0;
-        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
-        foreach ($suppliers as $supplier) {
-            // Update balance to ensure it's current
-            $supplier->updateBalance();
-            // Refresh to get the updated total_balance from database
-            $supplier->refresh();
-            // Use total_balance directly from database (most accurate)
-            $balance = (float)($supplier->total_balance ?? $supplier->balance ?? 0);
-            if ($balance > 0.01) {
-                $supplierPayables += $balance;
-            }
-        }
+        // Calculate supplier payables fallback (only used when ledger AP is empty)
+        $supplierPayables = $this->calculateOperationalSupplierPayables();
 
         // Get all active financial accounts grouped by account type
         // Recalculate balances to ensure accuracy before displaying
@@ -369,8 +357,8 @@ class AccountingController extends Controller
                 $account->current_balance = $account->current_balance + $serviceReceivables;
             }
             
-            // Add supplier payables to the main Account Payable account to match Balance Sheet
-            if ($mainPayableAccount && $account->id === $mainPayableAccount->id) {
+            // Add supplier payables only when ledger AP is empty (avoid double counting)
+            if ($mainPayableAccount && $account->id === $mainPayableAccount->id && abs($account->current_balance) <= 0.01) {
                 $account->current_balance = $account->current_balance + $supplierPayables;
             }
             
@@ -481,15 +469,102 @@ class AccountingController extends Controller
             }
 
             $model = $debt['model'] ?? null;
-            if ($model) {
-                $sourceKey = get_class($model) . '|' . $model->getKey();
-                if (isset($ledgerSourceKeySet[$sourceKey])) {
-                    return $total;
-                }
+            if ($this->isDebtCoveredByReceivableLedger($model, $ledgerSourceKeySet)) {
+                return $total;
             }
 
             return $total + $balance;
         }, 0.0);
+    }
+
+    /**
+     * Sum unpaid supplier balances from operational supplier records.
+     */
+    private function calculateOperationalSupplierPayables(): float
+    {
+        $supplierPayables = 0.0;
+        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
+
+        foreach ($suppliers as $supplier) {
+            $supplier->updateBalance();
+            $supplier->refresh();
+            $balance = (float) ($supplier->total_balance ?? $supplier->balance ?? 0);
+            if ($balance > 0.01) {
+                $supplierPayables += $balance;
+            }
+        }
+
+        return $supplierPayables;
+    }
+
+    /**
+     * Balance sheet payables: posted ledger AP is authoritative; supplier balances are fallback only.
+     */
+    private function calculateBalanceSheetPayableTotals(): array
+    {
+        $liabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->where('account_category', 'Liability')
+            ->get();
+
+        foreach ($liabilityAccounts as $account) {
+            $account->recalculateBalance();
+        }
+
+        $accountsPayable = (float) $liabilityAccounts->sum('current_balance');
+        $supplierPayables = abs($accountsPayable) > 0.01
+            ? 0.0
+            : $this->calculateOperationalSupplierPayables();
+
+        return [
+            'accounts_payable' => $accountsPayable,
+            'supplier_payables' => $supplierPayables,
+            'total' => $accountsPayable + $supplierPayables,
+            'liability_accounts' => $liabilityAccounts,
+        ];
+    }
+
+    /**
+     * True when this debt is already represented on posted AR ledger lines
+     * (e.g. pharmacy invoice unpaid balance when its sale lines debited AR).
+     */
+    private function isDebtCoveredByReceivableLedger($model, array $ledgerSourceKeySet): bool
+    {
+        if (! $model) {
+            return false;
+        }
+
+        $sourceKey = get_class($model).'|'.$model->getKey();
+        if (isset($ledgerSourceKeySet[$sourceKey])) {
+            return true;
+        }
+
+        if ($model instanceof \App\Models\PharmacyInvoice) {
+            $model->loadMissing('sales');
+            foreach ($model->sales as $sale) {
+                $saleKey = \App\Models\PharmacySale::class.'|'.$sale->getKey();
+                if (isset($ledgerSourceKeySet[$saleKey])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Cost of sales accounts are reported on their own line, not in operating expenses.
+     */
+    private function isCostOfSalesAccount($account): bool
+    {
+        if (! $account) {
+            return false;
+        }
+
+        $name = strtolower(trim((string) ($account->account_name ?? '')));
+
+        return ($account->account_category ?? '') === 'Cost of Sales'
+            || str_contains($name, 'cost of sales')
+            || str_contains($name, 'cost of goods sold');
     }
 
     /**
@@ -1320,6 +1395,76 @@ class AccountingController extends Controller
      * Calculate balance using ledger lines plus legacy financial transactions
      * (avoids double counting when both exist).
      */
+    /**
+     * Trial Balance: each active account's balance as of a date, split into debit/credit columns.
+     * Uses posted double-entry journal lines only so debits always equal credits.
+     */
+    public function trialBalance(Request $request)
+    {
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+
+        $accounts = \App\Models\FinancialAccount::where('status', 'active')
+            ->orderBy('account_number')
+            ->orderBy('account_name')
+            ->get();
+
+        $rows = [];
+        $totalDebit = 0.0;
+        $totalCredit = 0.0;
+
+        foreach ($accounts as $account) {
+            $postedDebit = (float) \App\Models\AccountingTransactionLine::where('account_id', $account->id)
+                ->whereHas('transaction', function ($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')->whereDate('transaction_date', '<=', $asOfDateTime);
+                })->sum('debit');
+            $postedCredit = (float) \App\Models\AccountingTransactionLine::where('account_id', $account->id)
+                ->whereHas('transaction', function ($q) use ($asOfDateTime) {
+                    $q->where('status', 'posted')->whereDate('transaction_date', '<=', $asOfDateTime);
+                })->sum('credit');
+
+            $opening = (float) ($account->opening_balance ?? 0);
+            $isDebitNormalAcct = in_array($account->account_category, ['Asset', 'Expense'], true);
+            $balance = $isDebitNormalAcct
+                ? $opening + $postedDebit - $postedCredit
+                : $opening + $postedCredit - $postedDebit;
+
+            if (abs($balance) < 0.01) {
+                continue;
+            }
+
+            $debit = 0.0;
+            $credit = 0.0;
+
+            if ($isDebitNormalAcct) {
+                $balance >= 0 ? $debit = $balance : $credit = -$balance;
+            } else {
+                $balance >= 0 ? $credit = $balance : $debit = -$balance;
+            }
+
+            $totalDebit += $debit;
+            $totalCredit += $credit;
+
+            $rows[] = [
+                'account' => $account,
+                'debit' => round($debit, 2),
+                'credit' => round($credit, 2),
+            ];
+        }
+
+        $totalDebit = round($totalDebit, 2);
+        $totalCredit = round($totalCredit, 2);
+        $isBalanced = abs($totalDebit - $totalCredit) < 0.01;
+
+        return view('accounting.trial-balance', compact(
+            'rows',
+            'totalDebit',
+            'totalCredit',
+            'isBalanced',
+            'asOfDate'
+        ));
+    }
+
     private function calculateAccountBalanceFromLedgerAndLegacy($account, $asOfDateTime): float
     {
         $ledgerLines = \App\Models\AccountingTransactionLine::where('account_id', $account->id)
@@ -1472,9 +1617,7 @@ class AccountingController extends Controller
             }
         }
         
-        // CRITICAL: For Inventory Valuation accounts, include purchase entries
-        // Purchases don't create AccountingLedger entries, but they should be included in balance
-        // This ensures the balance matches what's shown in the transactions modal
+        // For Inventory Valuation accounts, include purchase entries only when not already posted to ledger lines.
         if (stripos($account->account_name ?? '', 'Inventory') !== false && $account->account_category === 'Asset') {
             $purchaseEntries = \App\Models\MedicinePurchase::where('stock_type', 'purchased')
                 ->where(function($query) use ($asOfDateTime) {
@@ -1482,15 +1625,20 @@ class AccountingController extends Controller
                           ->orWhereDate('created_at', '<=', $asOfDateTime);
                 })
                 ->get();
-            
+
             foreach ($purchaseEntries as $purchase) {
+                $purchaseSourceKey = \App\Models\MedicinePurchase::class.'|'.$purchase->id;
+                if (in_array($purchaseSourceKey, $ledgerSources, true)
+                    || in_array($purchaseSourceKey, $allLedgerSources, true)) {
+                    continue;
+                }
+
                 $amount = (float) ($purchase->net_cost ?? $purchase->total_cost ?? 0);
                 if ($amount <= 0 && $purchase->purchase_price && $purchase->quantity) {
                     $amount = (float) $purchase->purchase_price * (float) $purchase->quantity;
                 }
-                
+
                 if ($amount > 0) {
-                    // Purchases increase inventory (Debit)
                     $totalDebit += $amount;
                 }
             }
@@ -1694,34 +1842,11 @@ class AccountingController extends Controller
         
         // ===== LIABILITIES =====
         
-        // Current Liabilities - ACCOUNTING RULE: Use ledger-based liability accounts
-        $liabilityAccounts = \App\Models\FinancialAccount::where('status', 'active')
-            ->where('account_category', 'Liability')
-            ->get();
-        
-        foreach ($liabilityAccounts as $account) {
-            $account->recalculateBalance();
-        }
-        
-        $accountsPayable = $liabilityAccounts->sum('current_balance');
-        
-        // Calculate Supplier Payables (unpaid supplier balances)
-        $supplierPayables = 0;
-        $suppliers = \App\Models\Supplier::where('status', 'active')->get();
-        foreach ($suppliers as $supplier) {
-            // Update balance to ensure it's current
-            $supplier->updateBalance();
-            // Refresh to get the updated total_balance from database
-            $supplier->refresh();
-            // Use total_balance directly from database (most accurate)
-            $balance = (float)($supplier->total_balance ?? $supplier->balance ?? 0);
-            if ($balance > 0.01) {
-                $supplierPayables += $balance;
-            }
-        }
-        
-        // Total Current Liabilities = Accounts Payable (ledger) + Supplier Payables
-        $totalCurrentLiabilities = $accountsPayable + $supplierPayables;
+        // Current Liabilities - ledger AP first; supplier balances only when ledger AP is empty
+        $payableTotals = $this->calculateBalanceSheetPayableTotals();
+        $accountsPayable = $payableTotals['accounts_payable'];
+        $supplierPayables = $payableTotals['supplier_payables'];
+        $totalCurrentLiabilities = $payableTotals['total'];
         
         // Total Liabilities
         $totalLiabilities = $totalCurrentLiabilities;
@@ -1872,7 +1997,7 @@ class AccountingController extends Controller
                     || stripos($account->account_type, 'cost') !== false
                 );
                 
-                if ($isExpenseAccount) {
+                if ($isExpenseAccount && ! $this->isCostOfSalesAccount($account)) {
                     // For expense accounts: debit increases expense, credit decreases expense
                     if ($item->debit > 0) {
                         $journalExpenseAmount += $item->debit;
@@ -2086,7 +2211,7 @@ class AccountingController extends Controller
                     || stripos($account->account_type, 'cost') !== false
                 );
                 
-                if ($isExpenseAccount) {
+                if ($isExpenseAccount && ! $this->isCostOfSalesAccount($account)) {
                     // For expense accounts: debit increases expense, credit decreases expense
                     if ($item->debit > 0) {
                         $currentYearJournalExpenseAmount += $item->debit;
@@ -3481,7 +3606,7 @@ class AccountingController extends Controller
                     || stripos($account->account_type, 'cost') !== false
                 );
                 
-                if ($isExpenseAccount) {
+                if ($isExpenseAccount && ! $this->isCostOfSalesAccount($account)) {
                     // For expense accounts: debit increases expense, credit decreases expense
                     if ($item->debit > 0) {
                         $journalExpenseAmount += $item->debit;
@@ -3509,6 +3634,8 @@ class AccountingController extends Controller
                                    ->whereRaw('LOWER(account_type) LIKE ?', ['%expense%']);
                       });
             })
+            ->get()
+            ->reject(fn ($account) => $this->isCostOfSalesAccount($account))
             ->pluck('id');
 
         $ledgerExpenseLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $expenseAccountIds)
@@ -3725,7 +3852,7 @@ class AccountingController extends Controller
                     || stripos($account->account_type, 'cost') !== false
                 );
                 
-                if ($isExpenseAccount && $item->debit > 0) {
+                if ($isExpenseAccount && ! $this->isCostOfSalesAccount($account) && $item->debit > 0) {
                     $otherExpenseDetails[] = [
                         'date' => $journalEntry->accounting_date->format('Y-m-d'),
                         'description' => $item->label . ($item->partner ? ' - ' . $item->partner : '') . ' (Journal: ' . $journalEntry->entry_number . ')',
@@ -4939,6 +5066,8 @@ class AccountingController extends Controller
                                                ->whereRaw('LOWER(account_type) LIKE ?', ['%expense%']);
                                   });
                         })
+                        ->get()
+                        ->reject(fn ($account) => $this->isCostOfSalesAccount($account))
                         ->pluck('id');
 
                     $ledgerExpenseLines = \App\Models\AccountingTransactionLine::whereIn('account_id', $expenseAccountIds)
@@ -5012,7 +5141,7 @@ class AccountingController extends Controller
                                 || stripos($account->account_type, 'cost') !== false
                             );
                             
-                            if ($isExpenseAccount && $item->debit > 0) {
+                            if ($isExpenseAccount && ! $this->isCostOfSalesAccount($account) && $item->debit > 0) {
                                 $mappedTransactions[] = [
                                     'date' => $journalEntry->accounting_date->format('Y-m-d'),
                                     'description' => $item->label . ($item->partner ? ' - ' . $item->partner : '') . ' (Journal: ' . $journalEntry->entry_number . ')',
@@ -5491,6 +5620,606 @@ class AccountingController extends Controller
         }
     }
 
+
+    /**
+     * Full-page balance sheet detail views (replaces modals for AR, AP, equity, etc.).
+     */
+    public function balanceSheetDetails(Request $request)
+    {
+        $request->validate([
+            'type' => 'required|in:accounts-receivable,accounts-payable,supplier-payables,equity,cash-accounts,prepayments',
+            'as_of_date' => 'nullable|date',
+            'equity_type' => 'nullable|in:retained,unallocated',
+            'period' => 'nullable|in:current,previous',
+            'start_date' => 'nullable|date',
+            'end_date' => 'nullable|date',
+            'search' => 'nullable|string|max:200',
+        ]);
+
+        $type = $request->input('type');
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
+        $filters = [
+            'start_date' => $request->input('start_date'),
+            'end_date' => $request->input('end_date'),
+            'search' => $request->input('search'),
+        ];
+
+        $title = match ($type) {
+            'accounts-receivable' => 'Accounts Receivable - Details',
+            'accounts-payable' => 'Accounts Payable - Details',
+            'supplier-payables' => 'Supplier Payables - Details',
+            'cash-accounts' => 'Bank and Cash Accounts',
+            'prepayments' => 'Prepayment Accounts',
+            'equity' => $this->balanceSheetEquityDetailsTitle(
+                $request->input('equity_type', 'retained'),
+                $request->input('period', 'current')
+            ),
+            default => 'Balance Sheet Details',
+        };
+
+        $data = ['success' => true];
+        $accounts = null;
+
+        if ($type === 'accounts-receivable') {
+            $internal = $this->internalJsonRequest($request, ['as_of_date' => $asOfDate]);
+            $payload = $this->getAccountsReceivableDetails($internal)->getData(true);
+            if (! ($payload['success'] ?? false)) {
+                abort(500, $payload['message'] ?? 'Unable to load receivables.');
+            }
+            $rows = $payload['receivables'] ?? [];
+            $rows = $this->filterBalanceSheetDetailRows($rows, $filters);
+            $data = array_merge($payload, [
+                'receivables' => $rows,
+                'total_amount' => collect($rows)->sum('total_amount'),
+                'total_discount' => collect($rows)->sum('discount'),
+                'total_paid' => collect($rows)->sum('paid'),
+                'total_balance' => collect($rows)->sum('balance'),
+                'total_debit' => collect($rows)->sum('debit'),
+                'total_credit' => collect($rows)->sum('credit'),
+            ]);
+        } elseif ($type === 'accounts-payable') {
+            $internal = $this->internalJsonRequest($request, ['as_of_date' => $asOfDate]);
+            $payload = $this->getAccountsPayableDetails($internal)->getData(true);
+            if (! ($payload['success'] ?? false)) {
+                abort(500, $payload['message'] ?? 'Unable to load payables.');
+            }
+            $rows = $payload['payables'] ?? [];
+            $rows = $this->filterBalanceSheetDetailRows($rows, $filters);
+            $data = array_merge($payload, [
+                'payables' => $rows,
+                'total_amount' => collect($rows)->sum('total_amount'),
+                'total_paid' => collect($rows)->sum('paid'),
+                'total_balance' => collect($rows)->sum('balance'),
+                'total_debit' => collect($rows)->sum('debit'),
+                'total_credit' => collect($rows)->sum('credit'),
+            ]);
+        } elseif ($type === 'supplier-payables') {
+            $internal = $this->internalJsonRequest($request, ['as_of_date' => $asOfDate]);
+            $payload = $this->getSupplierPayablesDetails($internal)->getData(true);
+            if (! ($payload['success'] ?? false)) {
+                abort(500, $payload['message'] ?? 'Unable to load supplier payables.');
+            }
+            $rows = $payload['payables'] ?? [];
+            $rows = $this->filterBalanceSheetDetailRows($rows, $filters);
+            $data = array_merge($payload, [
+                'payables' => $rows,
+                'total_amount' => collect($rows)->sum('total_amount'),
+                'total_paid' => collect($rows)->sum('paid'),
+                'total_balance' => collect($rows)->sum('balance'),
+                'total_debit' => collect($rows)->sum('debit'),
+                'total_credit' => collect($rows)->sum('credit'),
+            ]);
+        } elseif ($type === 'equity') {
+            $equityType = $request->input('equity_type', 'retained');
+            $period = $request->input('period', 'current');
+            $internal = $this->internalJsonRequest($request, [
+                'as_of_date' => $asOfDate,
+                'equity_type' => $equityType,
+                'period' => $period,
+            ]);
+            $payload = $this->getEquityDetails($internal)->getData(true);
+            if (! ($payload['success'] ?? false)) {
+                abort(500, $payload['message'] ?? 'Unable to load equity details.');
+            }
+            $rows = $payload['transactions'] ?? [];
+            $rows = $this->filterBalanceSheetDetailRows($rows, $filters);
+            $data = array_merge($payload, [
+                'transactions' => $rows,
+                'total_amount' => collect($rows)->sum('amount'),
+                'total_debit' => collect($rows)->sum('debit'),
+                'total_credit' => collect($rows)->sum('credit'),
+            ]);
+        } elseif ($type === 'cash-accounts') {
+            $accounts = \App\Models\FinancialAccount::where('status', 'active')
+                ->where('account_category', '!=', 'Liability')
+                ->where(function ($query) {
+                    $query->where('account_type', 'Bank and Cash')
+                        ->orWhereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other']);
+                })
+                ->get();
+            foreach ($accounts as $account) {
+                $account->current_balance = $this->calculateAccountBalanceFromLedgerAndLegacy($account, $asOfDateTime);
+            }
+            $accounts = $accounts->filter(function ($account) {
+                if (stripos($account->account_name ?? '', 'inventory') !== false) {
+                    return false;
+                }
+
+                return abs($account->current_balance) > 0.01;
+            })->values();
+            $data['total_balance'] = $accounts->sum('current_balance');
+        } else {
+            $accounts = \App\Models\FinancialAccount::where('status', 'active')
+                ->where('account_type', 'Prepayments')
+                ->get()
+                ->filter(fn ($account) => abs($account->current_balance) > 0.01)
+                ->values();
+            $data['total_balance'] = $accounts->sum('current_balance');
+        }
+
+        return view('accounting.balance-sheet-details', [
+            'type' => $type,
+            'title' => $title,
+            'asOfDate' => $asOfDate,
+            'filters' => $filters,
+            'data' => $data,
+            'accounts' => $accounts,
+            'equityType' => $request->input('equity_type'),
+            'period' => $request->input('period'),
+        ]);
+    }
+
+    /**
+     * Full-page income statement line detail (replaces account details modal).
+     */
+    public function incomeStatementDetails(Request $request)
+    {
+        $request->validate([
+            'account_type' => 'required|string|max:100',
+            'account_name' => 'required|string|max:200',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after_or_equal:start_date',
+            'financial_account_id' => 'nullable|integer|exists:financial_accounts,id',
+        ]);
+
+        $internal = $this->internalJsonRequest($request, $request->only([
+            'account_type',
+            'account_name',
+            'start_date',
+            'end_date',
+            'financial_account_id',
+        ]));
+
+        $response = $this->getAccountDetails($internal);
+        $data = $response->getData(true);
+
+        if (! ($data['success'] ?? false)) {
+            abort(422, $data['message'] ?? 'Unable to load account details.');
+        }
+
+        return view('accounting.income-statement-details', [
+            'accountType' => $request->input('account_type'),
+            'accountName' => $request->input('account_name'),
+            'startDate' => $request->input('start_date'),
+            'endDate' => $request->input('end_date'),
+            'financialAccountId' => $request->input('financial_account_id'),
+            'data' => $data,
+        ]);
+    }
+
+    private function balanceSheetEquityDetailsTitle(string $equityType, string $period): string
+    {
+        if ($equityType === 'retained') {
+            return $period === 'current'
+                ? 'Current Year Retained Earnings - Details'
+                : 'Previous Years Retained Earnings - Details';
+        }
+
+        return $period === 'current'
+            ? 'Current Year Unallocated Earnings - Details'
+            : 'Previous Years Unallocated Earnings - Details';
+    }
+
+    private function internalJsonRequest(Request $request, array $params = []): Request
+    {
+        $internal = Request::create('', 'POST', $params);
+        $internal->setUserResolver(fn () => $request->user());
+
+        return $internal;
+    }
+
+    private function resolveJournalEntryIdFromAccountingTransaction(?\App\Models\AccountingTransaction $transaction): ?int
+    {
+        if (! $transaction) {
+            return null;
+        }
+
+        if ($transaction->journal_entry_id) {
+            return (int) $transaction->journal_entry_id;
+        }
+
+        if ($transaction->source_type === \App\Models\JournalEntry::class && $transaction->source_id) {
+            return (int) $transaction->source_id;
+        }
+
+        if ($transaction->source_type && $transaction->source_id) {
+            return $this->resolveJournalEntryIdFromSource($transaction->source_type, $transaction->source_id);
+        }
+
+        return null;
+    }
+
+    private function resolveJournalEntryIdFromSource(?string $sourceType, $sourceId): ?int
+    {
+        if (! $sourceType || $sourceId === null || $sourceId === '' || ! class_exists($sourceType)) {
+            return null;
+        }
+
+        if ($sourceType === \App\Models\JournalEntry::class) {
+            return (int) $sourceId;
+        }
+
+        $model = $sourceType::find($sourceId);
+        if (! $model) {
+            return null;
+        }
+
+        if (! empty($model->journal_entry_id)) {
+            return (int) $model->journal_entry_id;
+        }
+
+        if (method_exists($model, 'resolveJournalEntryModel')) {
+            $journalEntry = $model->resolveJournalEntryModel();
+
+            return $journalEntry?->id;
+        }
+
+        if (method_exists($model, 'journalEntryUrl')) {
+            $url = $model->journalEntryUrl();
+            if ($url && preg_match('/journal-entries\/(\d+)/', $url, $matches)) {
+                return (int) $matches[1];
+            }
+        }
+
+        $link = \App\Models\ServiceAccountingLink::query()
+            ->where('source_type', $sourceType)
+            ->where('source_id', (string) $sourceId)
+            ->whereNotNull('journal_entry_id')
+            ->orderByRaw("CASE link_type WHEN 'receipt' THEN 1 WHEN 'revenue' THEN 2 WHEN 'cogs' THEN 3 ELSE 4 END")
+            ->first();
+
+        if ($link?->journal_entry_id) {
+            return (int) $link->journal_entry_id;
+        }
+
+        $accountingTransaction = \App\Models\AccountingTransaction::query()
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('status', 'posted')
+            ->orderByDesc('id')
+            ->first();
+
+        return $this->resolveJournalEntryIdFromAccountingTransaction($accountingTransaction);
+    }
+
+    private function resolveJournalEntryIdFromFinancialTransaction(FinancialTransaction $transaction): ?int
+    {
+        if ($transaction->source_type === \App\Models\JournalEntry::class && $transaction->source_id) {
+            return (int) $transaction->source_id;
+        }
+
+        if ($transaction->accounting_transaction_id) {
+            $accountingTransaction = $transaction->relationLoaded('accountingTransaction')
+                ? $transaction->accountingTransaction
+                : $transaction->accountingTransaction()->first();
+
+            $journalEntryId = $this->resolveJournalEntryIdFromAccountingTransaction($accountingTransaction);
+            if ($journalEntryId) {
+                return $journalEntryId;
+            }
+        }
+
+        if ($transaction->source_type && $transaction->source_id) {
+            $journalEntryId = $this->resolveJournalEntryIdFromSource($transaction->source_type, $transaction->source_id);
+            if ($journalEntryId) {
+                return $journalEntryId;
+            }
+        }
+
+        return $this->resolveJournalEntryIdFromReference(
+            $transaction->transaction_number,
+            $transaction->description
+        );
+    }
+
+    private function resolveJournalEntryIdFromReference(?string $reference, ?string $description = null): ?int
+    {
+        foreach (array_filter([$reference, $description]) as $text) {
+            if (preg_match('/\b(JE|JRN)-\d{4}-\d+\b/i', $text, $matches)) {
+                $journalEntry = \App\Models\JournalEntry::query()
+                    ->where('entry_number', $matches[0])
+                    ->first();
+
+                if ($journalEntry) {
+                    return (int) $journalEntry->id;
+                }
+            }
+
+            if (preg_match('/REV[-_\s]*PHARMACYSALE[-_\s]*(\d+)/i', $text, $matches)) {
+                $journalEntryId = $this->resolveJournalEntryIdFromSource(\App\Models\PharmacySale::class, $matches[1]);
+                if ($journalEntryId) {
+                    return $journalEntryId;
+                }
+            }
+
+            if (preg_match('/PharmacySale[-_](\d+)/i', $text, $matches)
+                || preg_match('/Pharmacy sale #(\d+)/i', $text, $matches)) {
+                $journalEntryId = $this->resolveJournalEntryIdFromSource(\App\Models\PharmacySale::class, $matches[1]);
+                if ($journalEntryId) {
+                    return $journalEntryId;
+                }
+            }
+
+            if (preg_match('/Prescription sale #(\d+)/i', $text, $matches)) {
+                $journalEntryId = $this->resolveJournalEntryIdFromSource(\App\Models\Prescription::class, $matches[1]);
+                if ($journalEntryId) {
+                    return $journalEntryId;
+                }
+            }
+
+            if (preg_match('/EXP(?:-UPDATE)?[-_]([a-f0-9-]+)/i', $text, $matches)) {
+                $journalEntryId = $this->resolveJournalEntryIdFromSource(\App\Models\Expense::class, $matches[1]);
+                if ($journalEntryId) {
+                    return $journalEntryId;
+                }
+            }
+
+            if (preg_match('/\b(TXN-\d{4}-\d+)\b/i', $text, $matches)) {
+                $financialTransaction = FinancialTransaction::query()
+                    ->where('transaction_number', $matches[1])
+                    ->first();
+
+                if ($financialTransaction) {
+                    $journalEntryId = $this->resolveJournalEntryIdFromFinancialTransaction($financialTransaction);
+                    if ($journalEntryId) {
+                        return $journalEntryId;
+                    }
+                }
+            }
+
+            if (preg_match('/\bPUR-(\d+)\b/i', $text, $matches)) {
+                $journalEntryId = $this->resolveJournalEntryIdFromSource(
+                    \App\Models\MedicinePurchase::class,
+                    (int) $matches[1]
+                );
+                if ($journalEntryId) {
+                    return $journalEntryId;
+                }
+
+                $journalEntry = \App\Models\JournalEntry::query()
+                    ->where('reference', 'PUR-' . $matches[1])
+                    ->where('status', 'posted')
+                    ->value('id');
+                if ($journalEntry) {
+                    return (int) $journalEntry;
+                }
+            }
+
+            if (preg_match('/\bSUP-PAY-(\d+)\b/i', $text, $matches)) {
+                $journalEntryId = $this->resolveJournalEntryIdFromSource(
+                    \App\Models\SupplierPayment::class,
+                    (int) $matches[1]
+                );
+                if ($journalEntryId) {
+                    return $journalEntryId;
+                }
+
+                $journalEntry = \App\Models\JournalEntry::query()
+                    ->where('reference', 'SUP-PAY-' . $matches[1])
+                    ->where('status', 'posted')
+                    ->value('id');
+                if ($journalEntry) {
+                    return (int) $journalEntry;
+                }
+            }
+
+            if (preg_match('/^(?:VOID-)?(?:RCPT|REV|DISC)[-_]/i', $text)) {
+                $referenceCandidates = array_values(array_unique(array_filter([
+                    $text,
+                    preg_replace('/-P\d+$/i', '', $text),
+                    preg_replace('/-T\d+$/i', '', $text),
+                ])));
+
+                foreach ($referenceCandidates as $candidate) {
+                    $journalEntryId = \App\Models\JournalEntry::query()
+                        ->where('reference', $candidate)
+                        ->where('status', 'posted')
+                        ->value('id');
+                    if ($journalEntryId) {
+                        return (int) $journalEntryId;
+                    }
+
+                    $accountingTransaction = \App\Models\AccountingTransaction::query()
+                        ->where(function ($query) use ($candidate) {
+                            $query->where('reference', $candidate)
+                                ->orWhere('transaction_number', $candidate);
+                        })
+                        ->where('status', 'posted')
+                        ->orderByDesc('id')
+                        ->first();
+
+                    if ($accountingTransaction) {
+                        $journalEntryId = $this->resolveJournalEntryIdFromAccountingTransaction($accountingTransaction);
+                        if ($journalEntryId) {
+                            return $journalEntryId;
+                        }
+                    }
+                }
+
+                if (preg_match('/(?:VOID-)?(?:RCPT|REV|DISC)[-_]+([A-Z]+)[-_]+(\d+)/i', $text, $matches)) {
+                    $modelClass = $this->resolveServiceModelClassFromReferenceSegment($matches[1]);
+                    if ($modelClass) {
+                        $journalEntryId = $this->resolveJournalEntryIdFromSource($modelClass, (int) $matches[2]);
+                        if ($journalEntryId) {
+                            return $journalEntryId;
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function resolveServiceModelClassFromReferenceSegment(string $segment): ?string
+    {
+        $normalized = strtoupper(preg_replace('/[^A-Z]/', '', $segment));
+
+        return match ($normalized) {
+            'APPOINTMENT' => \App\Models\Appointment::class,
+            'LABREQUEST' => \App\Models\LabRequest::class,
+            'RADIOLOGYREQUEST' => \App\Models\RadiologyRequest::class,
+            'SURGERY' => \App\Models\Surgery::class,
+            'ADMISSION' => \App\Models\Admission::class,
+            'PHARMACYSALE' => \App\Models\PharmacySale::class,
+            'PRESCRIPTION' => \App\Models\Prescription::class,
+            'TRANSPLANTAPPOINTMENT' => \App\Models\TransplantAppointment::class,
+            'TRANSPLANTSERVICERECORD' => \App\Models\TransplantServiceRecord::class,
+            'EMERGENCYBILLING' => \App\Models\EmergencyBilling::class,
+            default => null,
+        };
+    }
+
+    private function enrichBalanceSheetDetailJournalLinks(array $rows): array
+    {
+        foreach ($rows as &$row) {
+            if (! empty($row['journal_entry_id'])) {
+                continue;
+            }
+
+            $journalEntryId = null;
+            if (! empty($row['source_type']) && ! empty($row['source_id'])) {
+                $journalEntryId = $this->resolveJournalEntryIdFromSource(
+                    $row['source_type'],
+                    $row['source_id']
+                );
+            }
+
+            if (! $journalEntryId) {
+                $journalEntryId = $this->resolveJournalEntryIdFromReference(
+                    $row['reference'] ?? null,
+                    $row['description'] ?? null
+                );
+            }
+
+            if ($journalEntryId) {
+                $row['journal_entry_id'] = $journalEntryId;
+            }
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    private function resolveBalanceSheetDetailJournalEntryId(
+        ?\App\Models\AccountingTransaction $transaction,
+        ?string $reference = null,
+        ?string $description = null
+    ): ?int {
+        $journalEntryId = $this->resolveJournalEntryIdFromAccountingTransaction($transaction);
+        if ($journalEntryId) {
+            return $journalEntryId;
+        }
+
+        return $this->resolveJournalEntryIdFromReference($reference, $description);
+    }
+
+    private function enrichAccountTransactionJournalLinks(array $transactions): array
+    {
+        static $cache = [];
+
+        foreach ($transactions as &$transaction) {
+            if (! empty($transaction['journal_entry_id'])) {
+                continue;
+            }
+
+            $cacheKey = implode('|', [
+                $transaction['source_type'] ?? '',
+                (string) ($transaction['source_id'] ?? ''),
+                $transaction['reference'] ?? '',
+                $transaction['description'] ?? '',
+            ]);
+
+            if (array_key_exists($cacheKey, $cache)) {
+                if ($cache[$cacheKey]) {
+                    $transaction['journal_entry_id'] = $cache[$cacheKey];
+                }
+                continue;
+            }
+
+            $journalEntryId = null;
+
+            if (! empty($transaction['source_type']) && ! empty($transaction['source_id'])) {
+                $journalEntryId = $this->resolveJournalEntryIdFromSource(
+                    $transaction['source_type'],
+                    $transaction['source_id']
+                );
+            }
+
+            if (! $journalEntryId) {
+                $journalEntryId = $this->resolveJournalEntryIdFromReference(
+                    $transaction['reference'] ?? null,
+                    $transaction['description'] ?? null
+                );
+            }
+
+            $cache[$cacheKey] = $journalEntryId;
+            if ($journalEntryId) {
+                $transaction['journal_entry_id'] = $journalEntryId;
+            }
+        }
+        unset($transaction);
+
+        return $transactions;
+    }
+
+    private function filterBalanceSheetDetailRows(array $rows, array $filters): array
+    {
+        $search = strtolower(trim($filters['search'] ?? ''));
+        $startDate = $filters['start_date'] ?? null;
+        $endDate = $filters['end_date'] ?? null;
+
+        return array_values(array_filter($rows, function (array $row) use ($search, $startDate, $endDate) {
+            $rowDate = $row['date'] ?? null;
+            if ($startDate && $rowDate && $rowDate < $startDate) {
+                return false;
+            }
+            if ($endDate && $rowDate && $rowDate > $endDate) {
+                return false;
+            }
+            if ($search === '') {
+                return true;
+            }
+
+            $haystack = strtolower(implode(' ', array_filter([
+                $row['date'] ?? '',
+                $row['type'] ?? '',
+                $row['description'] ?? '',
+                $row['reference'] ?? '',
+                $row['patient_name'] ?? '',
+                $row['customer_name'] ?? '',
+                $row['partner_name'] ?? '',
+                $row['supplier_name'] ?? '',
+                $row['vendor_name'] ?? '',
+                $row['phone'] ?? '',
+                $row['patient_phone'] ?? '',
+                $row['customer_phone'] ?? '',
+            ])));
+
+            return str_contains($haystack, $search);
+        }));
+    }
     /**
      * Get detailed Accounts Receivable data
      */
@@ -5676,14 +6405,20 @@ class AccountingController extends Controller
                         'balance' => $balance,
                         'debit' => $debit,
                         'credit' => $credit,
-                        'journal_entry_id' => $transaction->source_type === \App\Models\JournalEntry::class ? $transaction->source_id : null,
+                        'journal_entry_id' => $this->resolveBalanceSheetDetailJournalEntryId(
+                            $transaction,
+                            $reference,
+                            $line->description ?? ($transaction->description ?? null)
+                        ),
+                        'source_type' => $transaction->source_type,
+                        'source_id' => $transaction->source_id,
                         'include_in_totals' => $isRevenueLine,
                     ];
                 }
             }
             foreach ($debts as $debt) {
                 $debtModel = $debt['model'] ?? null;
-                if ($debtModel && isset($ledgerSourceKeySet[get_class($debtModel) . '|' . $debtModel->getKey()])) {
+                if ($this->isDebtCoveredByReceivableLedger($debtModel, $ledgerSourceKeySet ?? [])) {
                     continue;
                 }
 
@@ -5733,6 +6468,17 @@ class AccountingController extends Controller
                 
                 // Get type
                 $type = $debt['type'] ?? 'Unknown';
+
+                $journalEntryId = null;
+                if ($debtModel) {
+                    $journalEntryId = $this->resolveJournalEntryIdFromSource(get_class($debtModel), $debtModel->getKey());
+                }
+                if (! $journalEntryId) {
+                    $journalEntryId = $this->resolveJournalEntryIdFromReference(
+                        is_string($reference) ? $reference : null,
+                        $debt['description'] ?? null
+                    );
+                }
                 
                 $receivables[] = [
                     'date' => $dateStr,
@@ -5750,12 +6496,14 @@ class AccountingController extends Controller
                     'balance' => $balance,
                     'debit' => $balance,
                     'credit' => $paidAmount,
-                    'journal_entry_id' => null,
+                    'journal_entry_id' => $journalEntryId,
+                    'source_type' => $debtModel ? get_class($debtModel) : null,
+                    'source_id' => $debtModel?->getKey(),
                     'include_in_totals' => true,
                 ];
             }
             
-            
+            $receivables = $this->enrichBalanceSheetDetailJournalLinks($receivables);
             // Sort by date (oldest first) to calculate running balance correctly
             usort($receivables, function($a, $b) {
                 $dateCompare = strcmp($a['date'], $b['date']);
@@ -6081,20 +6829,26 @@ class AccountingController extends Controller
                 }
 
                 $supplierName = $partnerName ?? ($accountNames[$line->account_id] ?? 'N/A');
+                $reference = $transaction->reference ?? $transaction->transaction_number ?? 'N/A';
+                $journalEntryId = $this->resolveBalanceSheetDetailJournalEntryId(
+                    $transaction,
+                    $reference,
+                    $line->description ?? $transaction->description ?? null
+                );
 
                 $payables[] = [
                     'supplier_name' => $supplierName,
                     'vendor_name' => $supplierName,
                     'phone' => null,
                     'type' => $transaction->source_type === \App\Models\JournalEntry::class ? 'Journal Entry' : 'Ledger',
-                    'reference' => $transaction->reference ?? $transaction->transaction_number ?? 'N/A',
+                    'reference' => $reference,
                     'date' => $dateStr,
                     'total_amount' => $credit > 0 ? $credit : $debit,
                     'paid' => $debit,
                     'balance' => $balance,
                     'debit' => $debit,
                     'credit' => $credit,
-                    'journal_entry_id' => $transaction->source_type === \App\Models\JournalEntry::class ? $transaction->source_id : null,
+                    'journal_entry_id' => $journalEntryId,
                 ];
             }
         }
@@ -6181,7 +6935,7 @@ class AccountingController extends Controller
                         'balance' => $balance,
                         'debit' => $debit,
                         'credit' => $credit,
-                        'journal_entry_id' => null, // Can be enhanced later to link to journal entries
+                        'journal_entry_id' => $invoice->journal_entry_id ?? null,
                     ];
                 }
             }
@@ -6584,6 +7338,41 @@ class AccountingController extends Controller
         ]);
     }
 
+    /**
+     * Full-page account transaction history (balance sheet / chart of accounts links).
+     */
+    public function accountTransactions(Request $request)
+    {
+        $request->validate([
+            'account_id' => 'required|integer|exists:financial_accounts,id',
+            'as_of_date' => 'nullable|date',
+            'return_to' => 'nullable|in:balance-sheet,chart-of-accounts',
+        ]);
+
+        $account = \App\Models\FinancialAccount::findOrFail($request->input('account_id'));
+        $asOfDate = $request->input('as_of_date', now()->format('Y-m-d'));
+        $returnTo = $request->input('return_to', 'balance-sheet');
+
+        $internal = $this->internalJsonRequest($request, [
+            'account_id' => $account->id,
+            'as_of_date' => $asOfDate,
+        ]);
+
+        $response = $this->getAccountTransactions($internal);
+        $data = $response->getData(true);
+
+        if (! ($data['success'] ?? false)) {
+            abort(422, $data['message'] ?? 'Unable to load account transactions.');
+        }
+
+        return view('accounting.account-transactions', [
+            'account' => $account,
+            'asOfDate' => $asOfDate,
+            'returnTo' => $returnTo,
+            'data' => $data,
+        ]);
+    }
+
     public function getAccountTransactions(Request $request)
     {
         $accountId = $request->input('account_id');
@@ -6656,7 +7445,7 @@ class AccountingController extends Controller
                 $transaction = $line->transaction;
                 $reference = $transaction->reference ?? $transaction->transaction_number ?? 'N/A';
                 $description = $line->description ?? ($transaction->description ?? 'Transaction');
-                $journalEntryId = $transaction->source_type === \App\Models\JournalEntry::class ? $transaction->source_id : null;
+                $journalEntryId = $this->resolveJournalEntryIdFromAccountingTransaction($transaction);
                 
                 return [
                     'date' => $transaction->transaction_date->format('Y-m-d'),
@@ -6668,6 +7457,8 @@ class AccountingController extends Controller
                     'balance' => $transaction->total_amount ?? 0,
                     'created_by' => $transaction->creator->name ?? 'System',
                     'journal_entry_id' => $journalEntryId,
+                    'source_type' => $transaction->source_type,
+                    'source_id' => $transaction->source_id,
                 ];
             });
 
@@ -6866,7 +7657,7 @@ class AccountingController extends Controller
                 $query->whereNull('source_type')
                       ->orWhere('source_type', '!=', \App\Models\JournalEntry::class);
             })
-            ->with(['source', 'creator'])
+            ->with(['source', 'creator', 'accountingTransaction'])
             ->orderBy('transaction_date', 'desc')
             ->orderBy('id', 'desc')
             ->get()
@@ -6897,6 +7688,8 @@ class AccountingController extends Controller
                 } elseif (in_array($transaction->transaction_type, ['expense', 'transfer_out', 'liability_payment', 'refund'])) {
                     $credit = $transaction->amount;
                 }
+
+                $journalEntryId = $this->resolveJournalEntryIdFromFinancialTransaction($transaction);
                 
                 return [
                     'date' => $transaction->transaction_date->format('Y-m-d'),
@@ -6907,7 +7700,9 @@ class AccountingController extends Controller
                     'credit' => $credit,
                     'balance' => $transaction->new_balance ?? 0,
                     'created_by' => $transaction->creator->name ?? 'System',
-                    'journal_entry_id' => null,
+                    'journal_entry_id' => $journalEntryId,
+                    'source_type' => $transaction->source_type,
+                    'source_id' => $transaction->source_id,
                 ];
             });
 
@@ -7139,19 +7934,11 @@ class AccountingController extends Controller
         );
         
         if ($isPayableAccount) {
-            $suppliers = \App\Models\Supplier::where('status', 'active')->get();
-            foreach ($suppliers as $supplier) {
-                // Update balance to ensure it's current
-                $supplier->updateBalance();
-                // Refresh to get the updated total_balance from database
-                $supplier->refresh();
-                // Use total_balance directly from database (most accurate)
-                $balance = (float)($supplier->total_balance ?? $supplier->balance ?? 0);
-                if ($balance > 0.01) {
-                    $supplierPayables += $balance;
-                }
+            $ledgerPayableBalance = $actualBalance;
+            if (abs($ledgerPayableBalance) <= 0.01) {
+                $supplierPayables = $this->calculateOperationalSupplierPayables();
+                $actualBalance = $actualBalance + $supplierPayables;
             }
-            $actualBalance = $actualBalance + $supplierPayables;
         }
         
         // Calculate running balance for each transaction
@@ -7194,7 +7981,7 @@ class AccountingController extends Controller
             }
         }
         
-        // Add individual supplier payables entries with supplier details
+        // Add individual supplier payables entries only when ledger AP is empty
         if ($isPayableAccount && $supplierPayables > 0.01) {
             $supplierPayableEntries = $this->getSupplierPayableDetails($asOfDateTime);
             // Sort by date to maintain chronological order
@@ -7227,6 +8014,8 @@ class AccountingController extends Controller
             $asOfDateTime = Carbon::parse($asOfDate)->endOfDay();
             $breakdown = $this->calculateIncomeAccountBreakdown($account, $asOfDateTime);
         }
+
+        $transactions = $this->enrichAccountTransactionJournalLinks($transactions);
         
         return response()->json([
             'success' => true,

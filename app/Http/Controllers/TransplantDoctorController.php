@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\TransplantAppointment;
 use App\Models\TransplantServiceRecord;
+use App\Models\Appointment;
 use App\Models\Patient;
 use App\Models\Prescription;
 use App\Models\LabRequest;
@@ -11,6 +12,7 @@ use App\Models\LabTestManagement;
 use App\Models\RadiologyRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Pagination\LengthAwarePaginator;
 use App\Services\DoctorProfileService;
 
 class TransplantDoctorController extends Controller
@@ -38,40 +40,34 @@ class TransplantDoctorController extends Controller
     public function dashboard()
     {
         $user = Auth::user();
-        $doctorId = $user->id;
+        $doctorId = $this->doctorProfileId($user);
 
-        // Get appointments for this doctor only
-        $appointments = TransplantAppointment::where('transplant_doctor_id', $doctorId)
-            ->with(['patient'])
-            ->orderBy('appointment_date', 'desc')
-            ->limit(10)
-            ->get();
+        // Transplant-specific appointments + reception bookings on the linked doctor profile
+        $appointments = $this->mergedAppointmentsQuery($user, $doctorId)
+            ->take(10)
+            ->values();
 
         // Get service records for this doctor only
-        $serviceRecords = TransplantServiceRecord::where('transplant_doctor_id', $doctorId)
+        $serviceRecords = TransplantServiceRecord::where('transplant_doctor_id', $user->id)
             ->with(['patient', 'services'])
             ->orderBy('created_at', 'desc')
             ->limit(10)
             ->get();
 
-        // Get patients assigned to this doctor (through appointments)
-        $patientIds = TransplantAppointment::where('transplant_doctor_id', $doctorId)
-            ->pluck('patient_id')
-            ->unique();
+        $patientIds = $this->patientIdsForDoctor($user, $doctorId);
         $patients = Patient::whereIn('id', $patientIds)
             ->orderBy('first_name')
             ->get();
 
+        $allAppointments = $this->mergedAppointmentsQuery($user, $doctorId);
+
         // Statistics
         $stats = [
-            'total_appointments' => TransplantAppointment::where('transplant_doctor_id', $doctorId)->count(),
-            'scheduled_appointments' => TransplantAppointment::where('transplant_doctor_id', $doctorId)
-                ->where('status', 'scheduled')->count(),
-            'in_progress_appointments' => TransplantAppointment::where('transplant_doctor_id', $doctorId)
-                ->where('status', 'in_progress')->count(),
-            'completed_appointments' => TransplantAppointment::where('transplant_doctor_id', $doctorId)
-                ->where('status', 'completed')->count(),
-            'total_service_records' => TransplantServiceRecord::where('transplant_doctor_id', $doctorId)->count(),
+            'total_appointments' => $allAppointments->count(),
+            'scheduled_appointments' => $allAppointments->filter(fn ($apt) => $this->isScheduledStatus($apt->status ?? ''))->count(),
+            'in_progress_appointments' => $allAppointments->filter(fn ($apt) => $this->isInProgressStatus($apt->status ?? ''))->count(),
+            'completed_appointments' => $allAppointments->filter(fn ($apt) => $this->isCompletedStatus($apt->status ?? ''))->count(),
+            'total_service_records' => TransplantServiceRecord::where('transplant_doctor_id', $user->id)->count(),
             'total_patients' => $patientIds->count(),
         ];
 
@@ -84,12 +80,58 @@ class TransplantDoctorController extends Controller
     public function appointments()
     {
         $user = Auth::user();
-        $appointments = TransplantAppointment::where('transplant_doctor_id', $user->id)
-            ->with(['patient'])
-            ->orderBy('appointment_date', 'desc')
-            ->paginate(15);
+        $appointments = $this->paginateMergedAppointments($user, $this->doctorProfileId($user));
 
         return view('transplant-doctor.appointments', compact('appointments'));
+    }
+
+    /**
+     * Choose a consultation service for an appointment (dedicated page).
+     */
+    public function consultationActions(Request $request)
+    {
+        $user = Auth::user();
+        $doctorProfileId = $this->doctorProfileId($user);
+        $source = $request->query('source', 'general');
+        $appointmentId = (int) $request->query('appointment_id');
+
+        if ($appointmentId <= 0) {
+            abort(404, 'Appointment not found.');
+        }
+
+        if ($source === 'transplant') {
+            $appointment = TransplantAppointment::with('patient')->findOrFail($appointmentId);
+            if ((int) $appointment->transplant_doctor_id !== (int) $user->id) {
+                abort(403, 'You can only manage your own appointments.');
+            }
+            $reference = $appointment->daily_number ? '#'.$appointment->daily_number : ('TX-APT-'.$appointment->id);
+            $showRoute = route('transplant-appointments.show', $appointment);
+            $actionParams = [
+                'patientId' => $appointment->patient_id,
+                'doctorId' => $doctorProfileId,
+                'transplantAppointmentId' => $appointment->id,
+            ];
+        } else {
+            $appointment = Appointment::with(['patient', 'doctor'])->findOrFail($appointmentId);
+            if (! $doctorProfileId || (int) $appointment->doctor_id !== $doctorProfileId) {
+                abort(403, 'You can only manage your own appointments.');
+            }
+            $reference = $appointment->global_appointment_code ?? ('APT-'.$appointment->id);
+            $showRoute = route('appointments.show', $appointment);
+            $actionParams = [
+                'patientId' => $appointment->patient_id,
+                'doctorId' => $appointment->doctor_id,
+                'appointmentId' => $appointment->id,
+            ];
+        }
+
+        return view('transplant-doctor.consultation-actions', [
+            'appointment' => $appointment,
+            'appointmentSource' => $source,
+            'reference' => $reference,
+            'showRoute' => $showRoute,
+            'actionParams' => $actionParams,
+        ]);
     }
 
     /**
@@ -98,9 +140,8 @@ class TransplantDoctorController extends Controller
     public function patients()
     {
         $user = Auth::user();
-        $patientIds = TransplantAppointment::where('transplant_doctor_id', $user->id)
-            ->pluck('patient_id')
-            ->unique();
+        $doctorId = $this->doctorProfileId($user);
+        $patientIds = $this->patientIdsForDoctor($user, $doctorId);
         $patients = Patient::whereIn('id', $patientIds)
             ->orderBy('first_name')
             ->paginate(15);
@@ -187,5 +228,89 @@ class TransplantDoctorController extends Controller
             ->paginate(15);
 
         return view('transplant-doctor.radiology-requests', compact('radiologyRequests'));
+    }
+
+    protected function doctorProfileId($user): ?int
+    {
+        $user->loadMissing('doctor');
+
+        return $user->doctor?->id ? (int) $user->doctor->id : null;
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, TransplantAppointment|Appointment>
+     */
+    protected function mergedAppointmentsQuery($user, ?int $doctorProfileId)
+    {
+        $transplantAppointments = TransplantAppointment::query()
+            ->where('transplant_doctor_id', $user->id)
+            ->with(['patient'])
+            ->get()
+            ->each(function (TransplantAppointment $appointment) {
+                $appointment->appointment_source = 'transplant';
+            });
+
+        $generalAppointments = collect();
+        if ($doctorProfileId) {
+            $generalAppointments = Appointment::query()
+                ->where('doctor_id', $doctorProfileId)
+                ->with(['patient', 'doctor'])
+                ->get()
+                ->each(function (Appointment $appointment) {
+                    $appointment->appointment_source = 'general';
+                });
+        }
+
+        return $transplantAppointments
+            ->concat($generalAppointments)
+            ->sortByDesc(fn ($appointment) => $appointment->appointment_date)
+            ->values();
+    }
+
+    protected function paginateMergedAppointments($user, ?int $doctorProfileId, int $perPage = 15): LengthAwarePaginator
+    {
+        $merged = $this->mergedAppointmentsQuery($user, $doctorProfileId);
+        $page = max(1, (int) request()->get('page', 1));
+        $offset = ($page - 1) * $perPage;
+
+        return new LengthAwarePaginator(
+            $merged->slice($offset, $perPage)->values(),
+            $merged->count(),
+            $perPage,
+            $page,
+            ['path' => request()->url(), 'query' => request()->query()]
+        );
+    }
+
+    protected function patientIdsForDoctor($user, ?int $doctorProfileId)
+    {
+        $patientIds = TransplantAppointment::query()
+            ->where('transplant_doctor_id', $user->id)
+            ->pluck('patient_id');
+
+        if ($doctorProfileId) {
+            $patientIds = $patientIds->merge(
+                Appointment::query()
+                    ->where('doctor_id', $doctorProfileId)
+                    ->pluck('patient_id')
+            );
+        }
+
+        return $patientIds->filter()->unique()->values();
+    }
+
+    protected function isScheduledStatus(string $status): bool
+    {
+        return in_array(strtolower($status), ['scheduled', 'pending payment'], true);
+    }
+
+    protected function isInProgressStatus(string $status): bool
+    {
+        return strtolower($status) === 'in progress' || $status === 'in_progress';
+    }
+
+    protected function isCompletedStatus(string $status): bool
+    {
+        return strtolower($status) === 'completed';
     }
 }

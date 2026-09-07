@@ -4,11 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Traits\HasServiceAccountingLinks;
 use App\Traits\Searchable;
 
 class Appointment extends Model
 {
-    use HasFactory, Searchable;
+    use HasFactory, HasServiceAccountingLinks, Searchable;
 
     public const STATUS_SCHEDULED = 'Scheduled';
     public const STATUS_IN_PROGRESS = 'In Progress';
@@ -25,6 +26,7 @@ class Appointment extends Model
     ];
 
     protected $fillable = [
+        'journal_entry_id',
         'patient_id',
         'doctor_id',
         'department_id',
@@ -168,6 +170,43 @@ class Appointment extends Model
     public function radiologyRequests()
     {
         return $this->hasMany(RadiologyRequest::class);
+    }
+
+    public function admissions()
+    {
+        return $this->hasMany(Admission::class);
+    }
+
+    /**
+     * Services provided during this appointment (uses withCount when available).
+     */
+    public function servicesSummaryLine(): string
+    {
+        $items = [];
+
+        $prescriptions = (int) ($this->prescriptions_count ?? $this->prescriptions()->count());
+        $labs = (int) ($this->lab_requests_count ?? $this->labRequests()->count());
+        $radiology = (int) ($this->radiology_requests_count ?? $this->radiologyRequests()->count());
+        $surgeries = (int) ($this->surgeries_count ?? $this->surgeries()->count());
+        $admissions = (int) ($this->admissions_count ?? $this->admissions()->count());
+
+        if ($prescriptions > 0) {
+            $items[] = 'Prescription (' . $prescriptions . ')';
+        }
+        if ($labs > 0) {
+            $items[] = 'Lab (' . $labs . ')';
+        }
+        if ($radiology > 0) {
+            $items[] = 'Radiology (' . $radiology . ')';
+        }
+        if ($surgeries > 0) {
+            $items[] = 'Surgery (' . $surgeries . ')';
+        }
+        if ($admissions > 0) {
+            $items[] = 'Admission (' . $admissions . ')';
+        }
+
+        return $items === [] ? 'None' : implode(', ', $items);
     }
 
     public function parentAppointment()

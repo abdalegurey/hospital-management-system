@@ -105,6 +105,34 @@
             </form>
         </div>
 
+        @if($fromDate && $toDate)
+            <div class="bg-gradient-to-br from-amber-500 to-orange-600 text-white rounded-lg shadow-lg p-6 mb-6">
+                <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div>
+                        <p class="text-amber-100 text-sm font-medium">Filtered Period</p>
+                        <p class="text-lg font-semibold mt-1">
+                            {{ \Carbon\Carbon::parse($fromDate)->format('M d, Y') }}
+                            &mdash;
+                            {{ \Carbon\Carbon::parse($toDate)->format('M d, Y') }}
+                        </p>
+                    </div>
+                    <div class="flex gap-8">
+                        <div>
+                            <p class="text-amber-100 text-sm font-medium">Total Income</p>
+                            <p class="text-3xl font-bold mt-1">${{ number_format($filteredIncome, 2) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-amber-100 text-sm font-medium">Sales</p>
+                            <p class="text-3xl font-bold mt-1">{{ number_format($filteredCount) }}</p>
+                        </div>
+                    </div>
+                    <div class="bg-white bg-opacity-20 rounded-full p-4 self-start md:self-center">
+                        <i class="fas fa-calendar-check text-3xl"></i>
+                    </div>
+                </div>
+            </div>
+        @endif
+
         <!-- Walk-in Sales Table -->
         <div class="bg-white rounded-lg shadow overflow-hidden">
             <div class="overflow-x-auto">
@@ -123,33 +151,46 @@
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Paid Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Account</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Pharmacist</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
-                        @forelse($sales as $sale)
+                        @forelse($sales as $batch)
+                        @php
+                            $returnedQty = (int) ($batch->returned_quantity ?? 0);
+                            $netQuantity = (int) ($batch->net_quantity ?? 0);
+                            $originalQuantity = (int) ($batch->quantity ?? 0);
+                            $netSubtotal = (float) ($batch->net_subtotal ?? 0);
+                            $originalSubtotal = (float) ($batch->line_subtotal_gross ?? 0);
+                            $totalCostGross = (float) ($batch->total_cost ?? 0);
+                            $netCost = (float) ($batch->net_cost ?? 0);
+                            $netPaidAmount = (float) ($batch->net_amount ?? 0);
+                            $originalPaidAmount = (float) ($batch->total_amount ?? 0);
+                            $profitGross = (float) ($batch->profit ?? 0);
+                            $netProfit = (float) ($batch->net_profit ?? $batch->adjusted_net_profit ?? 0);
+                            $cogsModalId = $batch->cogs_leader_id ?? $batch->leader_id;
+                        @endphp
                         <tr class="hover:bg-gray-50">
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                                {{ $sale->sold_at->format('M d, Y') }}
-                                <div class="text-xs text-gray-500">{{ $sale->sold_at->format('h:i A') }}</div>
+                                {{ $batch->sold_at->format('M d, Y') }}
+                                <div class="text-xs text-gray-500">{{ $batch->sold_at->format('h:i A') }}</div>
                             </td>
                             <td class="px-6 py-4">
-                                <div class="font-medium text-gray-900">{{ $sale->medicine_name }}</div>
-                                @if($sale->notes)
-                                    <div class="text-xs text-gray-500">{{ Str::limit($sale->notes, 30) }}</div>
+                                <div class="font-medium text-gray-900">{{ $batch->medicine_name }}</div>
+                                @if($batch->lines->count() > 1)
+                                    <div class="text-xs text-gray-500">{{ $batch->lines->count() }} items in one sale</div>
                                 @endif
-                                @if(isset($sale->returned_quantity) && $sale->returned_quantity > 0)
+                                @if($batch->notes)
+                                    <div class="text-xs text-gray-500">{{ Str::limit($batch->notes, 30) }}</div>
+                                @endif
+                                @if($returnedQty > 0)
                                     <div class="text-xs text-orange-600 mt-1">
-                                        <i class="fas fa-undo mr-1"></i>Returned: {{ $sale->returned_quantity }} units
+                                        <i class="fas fa-undo mr-1"></i>Returned: {{ $returnedQty }} units
                                     </div>
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
-                                @php
-                                    $netQuantity = isset($sale->net_quantity) ? $sale->net_quantity : $sale->quantity;
-                                    $originalQuantity = $sale->quantity;
-                                    $returnedQty = isset($sale->returned_quantity) ? $sale->returned_quantity : 0;
-                                @endphp
                                 @if($returnedQty > 0)
                                     <div class="text-gray-700">{{ $netQuantity }}</div>
                                     <div class="text-xs text-gray-400 line-through">{{ $originalQuantity }}</div>
@@ -159,13 +200,13 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-700">
-                                ${{ number_format($sale->unit_price, 2) }}
+                                @if($batch->unit_price_label)
+                                    <span class="text-gray-500">{{ $batch->unit_price_label }}</span>
+                                @else
+                                    ${{ number_format((float) $batch->unit_price, 2) }}
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
-                                @php
-                                    $netSubtotal = isset($sale->net_amount) ? $sale->net_amount : ($sale->quantity * $sale->unit_price);
-                                    $originalSubtotal = $sale->quantity * $sale->unit_price;
-                                @endphp
                                 @if($returnedQty > 0)
                                     <div class="text-gray-700">${{ number_format($netSubtotal, 2) }}</div>
                                     <div class="text-xs text-gray-400 line-through">${{ number_format($originalSubtotal, 2) }}</div>
@@ -174,54 +215,39 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
-                                @php
-                                    $purchasePrice = $sale->purchase_price ?? 0;
-                                    $totalCost = $sale->total_cost ?? ($purchasePrice * $sale->quantity);
-                                    $netCost = $totalCost;
-                                    if ($returnedQty > 0 && $sale->quantity > 0) {
-                                        $proportion = ($sale->quantity - $returnedQty) / $sale->quantity;
-                                        $netCost = $totalCost * $proportion;
-                                    }
-                                @endphp
-                                <div class="text-blue-600 font-medium">${{ number_format($purchasePrice, 2) }}</div>
-                                <div class="text-xs text-gray-500">per unit</div>
+                                @if($batch->purchase_price_label)
+                                    <div class="text-blue-600 font-medium text-sm">{{ $batch->purchase_price_label }}</div>
+                                    <div class="text-xs text-gray-500">per unit varies</div>
+                                @else
+                                    @php $purchasePrice = (float) ($batch->purchase_price ?? 0); @endphp
+                                    <div class="text-blue-600 font-medium">${{ number_format($purchasePrice, 2) }}</div>
+                                    <div class="text-xs text-gray-500">per unit</div>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
                                 @if($returnedQty > 0)
                                     <div class="text-blue-600 font-medium">${{ number_format($netCost, 2) }}</div>
-                                    <div class="text-xs text-gray-400 line-through">${{ number_format($totalCost, 2) }}</div>
+                                    <div class="text-xs text-gray-400 line-through">${{ number_format($totalCostGross, 2) }}</div>
                                 @else
-                                    <div class="text-blue-600 font-medium">${{ number_format($totalCost, 2) }}</div>
+                                    <div class="text-blue-600 font-medium">${{ number_format($totalCostGross, 2) }}</div>
                                 @endif
-                                @if($sale->cogs_breakdown && is_array($sale->cogs_breakdown) && count($sale->cogs_breakdown) > 0)
-                                    <button onclick="showCOGSBreakdown({{ $sale->id }})" class="text-xs text-indigo-600 hover:text-indigo-800 mt-1 underline">
+                                @if($batch->lines->contains(fn ($l) => ! empty($l->cogs_breakdown)))
+                                    <button type="button" onclick="showCOGSBreakdown({{ $cogsModalId }})" class="text-xs text-indigo-600 hover:text-indigo-800 mt-1 underline">
                                         <i class="fas fa-info-circle mr-1"></i>View Breakdown
                                     </button>
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
-                                @php
-                                    // Calculate net paid amount first (needed for profit calculation)
-                                    $netPaidAmount = isset($sale->net_amount) ? $sale->net_amount : ($sale->total_amount - ($sale->discount ?? 0));
-                                    $originalPaidAmount = $sale->total_amount - ($sale->discount ?? 0);
-                                    
-                                    // Calculate profit
-                                    $profit = $sale->profit ?? ($sale->total_amount - $totalCost);
-                                    $netProfit = isset($sale->net_profit) ? $sale->net_profit : $profit;
-                                    if ($returnedQty > 0 && $netCost > 0) {
-                                        $netProfit = $netPaidAmount - $netCost;
-                                    }
-                                @endphp
                                 @if($returnedQty > 0)
                                     <div class="font-bold text-green-600">${{ number_format($netProfit, 2) }}</div>
-                                    <div class="text-xs text-gray-400 line-through">${{ number_format($profit, 2) }}</div>
+                                    <div class="text-xs text-gray-400 line-through">${{ number_format($profitGross, 2) }}</div>
                                 @else
-                                    <div class="font-bold text-green-600">${{ number_format($profit, 2) }}</div>
+                                    <div class="font-bold text-green-600">${{ number_format($netProfit, 2) }}</div>
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                @if($sale->discount && $sale->discount > 0)
-                                    <span class="font-semibold text-red-600">-${{ number_format($sale->discount, 2) }}</span>
+                                @if($batch->discount && $batch->discount > 0)
+                                    <span class="font-semibold text-red-600">-${{ number_format($batch->discount, 2) }}</span>
                                 @else
                                     <span class="text-gray-400">$0.00</span>
                                 @endif
@@ -235,42 +261,50 @@
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
-                                @if($sale->financialAccount)
+                                @if($batch->financialAccount)
                                     <span class="px-2 py-1 bg-indigo-100 text-indigo-800 rounded text-xs">
-                                        {{ $sale->financialAccount->account_name }}
+                                        {{ $batch->financialAccount->account_name }}
                                     </span>
                                 @else
                                     <span class="text-gray-400 text-xs">Not recorded</span>
                                 @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                                {{ $sale->pharmacist->name }}
+                                {{ $batch->pharmacist->name }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                @if(!empty($batch->accounting_sale))
+                                    @include('accounting.partials.journal-ref', ['model' => $batch->accounting_sale])
+                                @else
+                                    <span class="text-gray-400 text-xs">—</span>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-center">
                                 <div class="flex justify-center gap-2">
-                                    <button onclick="viewSale({{ $sale->id }})" class="text-blue-600 hover:text-blue-900" title="View Details">
+                                    <button type="button" onclick="viewSale({{ $batch->leader_id }})" class="text-blue-600 hover:text-blue-900" title="View Details">
                                         <i class="fas fa-eye"></i>
                                     </button>
-                                    <a href="{{ route('pharmacist.walk-in-sale.receipt', $sale->id) }}" class="text-indigo-600 hover:text-indigo-900" title="Receipt">
+                                    <a href="{{ route('pharmacist.walk-in-sale.receipt', $batch->leader_id) }}" class="text-indigo-600 hover:text-indigo-900" title="Receipt">
                                         <i class="fas fa-receipt"></i>
                                     </a>
-                                    <a href="{{ route('pharmacist.walk-in-sale.edit', $sale->id) }}" class="text-yellow-600 hover:text-yellow-900" title="Edit">
+                                    <a href="{{ route('pharmacist.walk-in-sale.edit', $batch->leader_id) }}" class="text-yellow-600 hover:text-yellow-900" title="Edit first line">
                                         <i class="fas fa-edit"></i>
                                     </a>
-                                    @if($sale->financial_account_id)
-                                        <a href="{{ route('pharmacist.sales.return', $sale->id) }}" class="text-orange-600 hover:text-orange-900" title="Return/Refund">
+                                    @if(!empty($batch->can_return))
+                                        <a href="{{ route('pharmacist.sales.return', $batch->leader_id) }}" class="text-orange-600 hover:text-orange-900" title="Return/Refund">
                                             <i class="fas fa-undo"></i>
                                         </a>
+                                    @elseif($returnedQty > 0)
+                                        <span class="text-gray-300 cursor-not-allowed" title="Fully returned">
+                                            <i class="fas fa-undo"></i>
+                                        </span>
                                     @endif
-                                    <button onclick="confirmDelete({{ $sale->id }})" class="text-red-600 hover:text-red-900" title="Delete">
-                                        <i class="fas fa-trash"></i>
-                                    </button>
                                 </div>
                             </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="13" class="px-6 py-12 text-center">
+                            <td colspan="14" class="px-6 py-12 text-center">
                                 <div class="flex flex-col items-center">
                                     <i class="fas fa-shopping-cart text-6xl text-gray-300 mb-4"></i>
                                     <p class="text-gray-500 text-lg">No walk-in sales found</p>
@@ -337,7 +371,8 @@ function buildWalkInSaleUrl(template, saleId) {
 }
 
 function viewSale(saleId) {
-    fetch(buildWalkInSaleUrl(walkInSaleViewUrlTemplate, saleId), {
+    const url = buildWalkInSaleUrl(walkInSaleViewUrlTemplate, saleId) + '?batch=1';
+    fetch(url, {
         method: 'GET',
         headers: {
             'Accept': 'application/json',
@@ -352,6 +387,63 @@ function viewSale(saleId) {
         })
         .then(data => {
             let breakdownHtml = '';
+            const renderLineBreakdown = (line) => {
+                if (!line.cogs_breakdown || !line.cogs_breakdown.length) return '';
+                return `
+                    <div class="bg-indigo-50 p-3 rounded mt-2">
+                        <h5 class="font-semibold text-indigo-900 text-sm mb-1">${line.medicine_name} — COGS (${line.valuation_method || 'N/A'})</h5>
+                        <table class="w-full text-xs">
+                            <thead>
+                                <tr class="border-b border-indigo-200">
+                                    <th class="text-left py-1 text-indigo-700">Purchase Date</th>
+                                    <th class="text-right py-1 text-indigo-700">Qty</th>
+                                    <th class="text-right py-1 text-indigo-700">Unit Cost</th>
+                                    <th class="text-right py-1 text-indigo-700">Subtotal</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${line.cogs_breakdown.map(batch => `
+                                    <tr class="border-b border-indigo-100">
+                                        <td class="py-1 text-gray-700">${batch.purchase_date || 'N/A'}</td>
+                                        <td class="py-1 text-right text-gray-700">${parseFloat(batch.quantity).toFixed(2)}</td>
+                                        <td class="py-1 text-right text-blue-600">$${parseFloat(batch.unit_cost).toFixed(4)}</td>
+                                        <td class="py-1 text-right font-semibold text-indigo-600">$${parseFloat(batch.subtotal).toFixed(4)}</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+            };
+
+            if (data.batch && Array.isArray(data.lines)) {
+                const linesHtml = data.lines.map(line => {
+                    const sub = (parseFloat(line.quantity) || 0) * (parseFloat(line.unit_price) || 0);
+                    const paid = (parseFloat(line.total_amount) || 0) - (parseFloat(line.discount) || 0);
+                    return `
+                        <div class="border border-gray-200 rounded p-3 mb-3 bg-white">
+                            <p class="text-sm font-semibold text-gray-900">${line.medicine_name}</p>
+                            <p class="text-xs text-gray-600">Qty ${line.quantity} × $${parseFloat(line.unit_price).toFixed(2)} → Subtotal $${sub.toFixed(2)}</p>
+                            ${line.discount > 0 ? `<p class="text-xs text-red-600">Discount -$${parseFloat(line.discount).toFixed(2)}</p>` : ''}
+                            <p class="text-sm text-green-700 font-bold">Paid $${paid.toFixed(2)} · COGS $${parseFloat(line.total_cost || 0).toFixed(2)} · Profit $${parseFloat(line.profit || 0).toFixed(2)}</p>
+                            ${renderLineBreakdown(line)}
+                        </div>
+                    `;
+                }).join('');
+                document.getElementById('modalContent').innerHTML = `
+                    <div class="space-y-3">
+                        <p class="text-sm text-gray-700"><strong>Date:</strong> ${data.sold_at}</p>
+                        <p class="text-sm text-gray-700"><strong>Medicines:</strong> ${data.medicine_name}</p>
+                        <div class="max-h-96 overflow-y-auto">${linesHtml}</div>
+                        ${data.notes ? `<p class="text-sm text-gray-600"><strong>Notes:</strong> ${data.notes}</p>` : ''}
+                        <p class="text-sm text-gray-600"><strong>Pharmacist:</strong> ${data.pharmacist}</p>
+                        ${data.account ? `<p class="text-sm text-gray-600"><strong>Account:</strong> ${data.account}</p>` : ''}
+                    </div>
+                `;
+                document.getElementById('viewModal').classList.remove('hidden');
+                return;
+            }
+
             if (data.cogs_breakdown && data.cogs_breakdown.length > 0) {
                 breakdownHtml = `
                     <div class="bg-indigo-50 p-4 rounded mt-4">

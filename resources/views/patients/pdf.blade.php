@@ -4,86 +4,94 @@
 
 @section('styles')
 <style>
-        body {
-            font-family: 'DejaVu Sans', "Helvetica Neue", Arial, sans-serif;
-            font-size: 12px;
-            color: #1f2937;
-            background-color: #f8fafc;
+        .pdf-content {
+            padding: 8px 16px 36px 16px !important;
         }
-        .header {
+        .letter-meta {
             text-align: center;
-            margin-bottom: 28px;
-            padding-bottom: 16px;
-            border-bottom: 3px solid #2563eb;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #cbd5e1;
         }
-        .header h1 {
-            font-size: 20px;
-            margin-bottom: 6px;
-            color: #1d4ed8;
+        .letter-meta h1 {
+            font-size: 13px;
+            font-weight: bold;
+            color: #1e40af;
+            margin: 0 0 2px 0;
+            letter-spacing: 0.3px;
         }
-        .header p {
-            margin: 2px 0;
-            color: #6b7280;
+        .letter-meta .subtitle {
+            font-size: 10px;
+            color: #475569;
+            margin: 0;
+        }
+        .letter-meta .generated {
+            font-size: 8px;
+            color: #94a3b8;
+            margin: 3px 0 0 0;
         }
         .section {
-            margin-bottom: 22px;
-            background-color: #ffffff;
-            border-radius: 10px;
+            margin-bottom: 10px;
             border: 1px solid #e2e8f0;
+            border-radius: 4px;
             overflow: hidden;
+            page-break-inside: avoid;
         }
         .section-title {
-            background-color: #2563eb;
-            color: #ffffff;
-            padding: 10px 14px;
-            font-size: 14px;
+            background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%);
+            color: #fff;
+            padding: 4px 8px;
+            font-size: 9px;
             font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
         }
         .info-grid {
-            display: table;
-            width: 100%;
-        }
-        .info-row {
-            display: table-row;
-        }
-        .info-label,
-        .info-value {
-            display: table-cell;
-            padding: 8px 14px;
-            border-bottom: 1px solid #e2e8f0;
-            vertical-align: top;
-        }
-        .info-label {
-            width: 28%;
-            font-weight: bold;
-            background-color: #f8fafc;
-        }
-        .info-value:last-child,
-        .info-label:last-child {
-            border-bottom: none;
-        }
-        table {
             width: 100%;
             border-collapse: collapse;
         }
-        th, td {
-            border: 1px solid #e2e8f0;
-            padding: 8px;
-            font-size: 11px;
-            text-align: left;
+        .info-grid td {
+            padding: 3px 8px;
+            font-size: 8.5px;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: top;
         }
-        th {
+        .info-grid tr:last-child td {
+            border-bottom: none;
+        }
+        .info-label {
+            width: 26%;
+            font-weight: bold;
+            color: #64748b;
+            background-color: #f8fafc;
+        }
+        .info-value {
+            color: #1e293b;
+        }
+        .compact-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .compact-table th,
+        .compact-table td {
+            border: 1px solid #e2e8f0;
+            padding: 3px 5px;
+            font-size: 7.5px;
+            text-align: left;
+            line-height: 1.25;
+        }
+        .compact-table th {
             background-color: #f1f5f9;
             font-weight: bold;
-            color: #1f2937;
+            color: #334155;
             text-transform: uppercase;
-            letter-spacing: .04em;
+            font-size: 7px;
         }
         .badge {
             display: inline-block;
-            padding: 3px 8px;
-            border-radius: 999px;
-            font-size: 10px;
+            padding: 1px 5px;
+            border-radius: 3px;
+            font-size: 7px;
             font-weight: 600;
         }
         .badge-scheduled { background-color: #dbeafe; color: #1e40af; }
@@ -91,92 +99,110 @@
         .badge-pending { background-color: #fef3c7; color: #92400e; }
         .badge-cancelled { background-color: #fee2e2; color: #991b1b; }
         .no-data {
-            padding: 16px;
+            padding: 8px;
             text-align: center;
-            color: #9ca3af;
+            color: #94a3b8;
+            font-size: 8px;
             font-style: italic;
         }
-        .footer {
-            margin-top: 34px;
-            text-align: center;
-            font-size: 10px;
-            color: #6b7280;
+        .two-col-wrap {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 10px;
         }
-    </style>
-</head>
-<body>
-    <div class="header">
-        <h1>Hospital Management System</h1>
-        <p>Patient Summary Report</p>
-        <p>Generated on {{ now()->format('F d, Y h:i A') }}</p>
+        .two-col-wrap > tbody > tr > td {
+            width: 50%;
+            vertical-align: top;
+            padding: 0 4px 0 0;
+        }
+        .two-col-wrap > tbody > tr > td:last-child {
+            padding: 0 0 0 4px;
+        }
+</style>
+@endsection
+
+@section('content')
+    <div class="letter-meta">
+        <h1>Patient Summary Report</h1>
+        <p class="subtitle">Confidential Medical Record</p>
+        <p class="generated">Generated on {{ now()->format('F d, Y h:i A') }}</p>
     </div>
 
-    <div class="section">
-        <div class="section-title">Patient Profile</div>
-        <div class="info-grid">
-            <div class="info-row">
-                <div class="info-label">Patient ID</div>
-                <div class="info-value">#{{ $patient->id }}</div>
-            </div>
-            <div class="info-row">
-                <div class="info-label">Full Name</div>
-                <div class="info-value">{{ $patient->name }}</div>
-            </div>
-            <div class="info-row">
-                <div class="info-label">Age</div>
-                <div class="info-value">{{ $patient->calculated_age ?? 'N/A' }} years</div>
-            </div>
-            <div class="info-row">
-                <div class="info-label">Gender</div>
-                <div class="info-value">{{ $patient->gender }}</div>
-            </div>
-            <div class="info-row">
-                <div class="info-label">Registered On</div>
-                <div class="info-value">{{ optional($patient->created_at)->format('F d, Y') }}</div>
-            </div>
-        </div>
-    </div>
-
-    <div class="section">
-        <div class="section-title">Contact Information</div>
-        <div class="info-grid">
-            <div class="info-row">
-                <div class="info-label">Phone</div>
-                <div class="info-value">{{ $patient->phone ?? 'Not provided' }}</div>
-            </div>
-            <div class="info-row">
-                <div class="info-label">Email</div>
-                <div class="info-value">{{ $patient->email ?? 'Not provided' }}</div>
-            </div>
-            <div class="info-row">
-                <div class="info-label">Address</div>
-                <div class="info-value">{{ $patient->address ?? 'Not provided' }}</div>
-            </div>
-        </div>
-    </div>
+    <table class="two-col-wrap">
+        <tr>
+            <td>
+                <div class="section">
+                    <div class="section-title">Patient Profile</div>
+                    <table class="info-grid">
+                        <tr>
+                            <td class="info-label">Patient ID</td>
+                            <td class="info-value">#{{ $patient->id }}</td>
+                        </tr>
+                        <tr>
+                            <td class="info-label">Full Name</td>
+                            <td class="info-value">{{ $patient->name ?? trim($patient->first_name . ' ' . $patient->last_name) }}</td>
+                        </tr>
+                        <tr>
+                            <td class="info-label">Age</td>
+                            <td class="info-value">{{ $patient->calculated_age ?? 'N/A' }} years</td>
+                        </tr>
+                        <tr>
+                            <td class="info-label">Gender</td>
+                            <td class="info-value">{{ $patient->gender ?? '—' }}</td>
+                        </tr>
+                        <tr>
+                            <td class="info-label">Registered</td>
+                            <td class="info-value">{{ optional($patient->created_at)->format('M d, Y') }}</td>
+                        </tr>
+                    </table>
+                </div>
+            </td>
+            <td>
+                <div class="section">
+                    <div class="section-title">Contact Information</div>
+                    <table class="info-grid">
+                        <tr>
+                            <td class="info-label">Phone</td>
+                            <td class="info-value">{{ $patient->phone ?? 'Not provided' }}</td>
+                        </tr>
+                        <tr>
+                            <td class="info-label">Email</td>
+                            <td class="info-value">{{ $patient->email ?? 'Not provided' }}</td>
+                        </tr>
+                        <tr>
+                            <td class="info-label">Address</td>
+                            <td class="info-value">{{ $patient->address ?? 'Not provided' }}</td>
+                        </tr>
+                    </table>
+                </div>
+            </td>
+        </tr>
+    </table>
 
     @if($patient->medical_history || $patient->blood_group || $patient->emergency_contact_name)
     <div class="section">
         <div class="section-title">Additional Details</div>
-        <div class="info-grid">
-            <div class="info-row">
-                <div class="info-label">Blood Group</div>
-                <div class="info-value">{{ $patient->blood_group ?? 'Not recorded' }}</div>
-            </div>
-            <div class="info-row">
-                <div class="info-label">Emergency Contact</div>
-                <div class="info-value">
-                    {{ $patient->emergency_contact_name ?? 'Not recorded' }}<br>
-                    {{ $patient->emergency_contact_phone ?? '' }}
-                </div>
-            </div>
+        <table class="info-grid">
+            <tr>
+                <td class="info-label">Blood Group</td>
+                <td class="info-value">{{ $patient->blood_group ?? 'Not recorded' }}</td>
+            </tr>
+            <tr>
+                <td class="info-label">Emergency Contact</td>
+                <td class="info-value">
+                    {{ $patient->emergency_contact_name ?? 'Not recorded' }}
+                    @if($patient->emergency_contact_phone)
+                        — {{ $patient->emergency_contact_phone }}
+                    @endif
+                </td>
+            </tr>
             @if($patient->medical_history)
-            <div class="info-row">
-                <div class="info-label">Medical History</div>
-                <div class="info-value">{{ $patient->medical_history }}</div>
-            </div>
+            <tr>
+                <td class="info-label">Medical History</td>
+                <td class="info-value">{{ $patient->medical_history }}</td>
+            </tr>
             @endif
-        </div>
+        </table>
     </div>
     @endif
 
@@ -185,26 +211,26 @@
         @if($patient->appointments->isEmpty())
             <div class="no-data">No appointments recorded.</div>
         @else
-            <table>
+            <table class="compact-table">
                 <thead>
                     <tr>
-                        <th>Date & Time</th>
-                        <th>Doctor</th>
-                        <th>Status</th>
+                        <th style="width:22%">Date</th>
+                        <th style="width:22%">Doctor</th>
+                        <th style="width:14%">Status</th>
                         <th>Reason</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach($patient->appointments->take(8) as $appointment)
                         <tr>
-                            <td>{{ optional($appointment->appointment_date)->format('M d, Y h:i A') ?? 'Pending' }}</td>
+                            <td>{{ optional($appointment->appointment_date)->format('M d, Y') ?? 'Pending' }}</td>
                             <td>{{ optional($appointment->doctor)->full_name ?? 'Not assigned' }}</td>
                             <td>
                                 <span class="badge badge-{{ strtolower($appointment->status ?? 'pending') }}">
                                     {{ ucfirst($appointment->status ?? 'pending') }}
                                 </span>
                             </td>
-                            <td>{{ \Illuminate\Support\Str::limit($appointment->reason ?? '—', 60) }}</td>
+                            <td>{{ \Illuminate\Support\Str::limit($appointment->reason ?? '—', 45) }}</td>
                         </tr>
                     @endforeach
                 </tbody>
@@ -217,20 +243,20 @@
         @if($patient->labTests->isEmpty() && $patient->surgeries->isEmpty())
             <div class="no-data">No lab or radiology records available.</div>
         @else
-            <table>
+            <table class="compact-table">
                 <thead>
                     <tr>
-                        <th>Date</th>
-                        <th>Type</th>
+                        <th style="width:18%">Date</th>
+                        <th style="width:16%">Type</th>
                         <th>Description</th>
-                        <th>Status</th>
+                        <th style="width:14%">Status</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach($patient->labTests->take(6) as $lab)
                         <tr>
                             <td>{{ optional($lab->created_at)->format('M d, Y') }}</td>
-                            <td>Lab Request</td>
+                            <td>Lab</td>
                             <td>{{ $lab->test_name ?? '—' }}</td>
                             <td>
                                 <span class="badge badge-{{ strtolower($lab->status ?? 'pending') }}">
@@ -255,11 +281,9 @@
             </table>
         @endif
     </div>
-
 @endsection
 
 @section('footer')
-    <p><strong>Hospital Management System</strong> — Confidential patient record</p>
-    <p>Document ID: PAT-{{ $patient->id }}-{{ now()->format('YmdHis') }}</p>
+    <p style="font-size:8px;margin:0;"><strong>Hospital Management System</strong> — Confidential patient record</p>
+    <p style="font-size:7px;margin:2px 0 0 0;color:#94a3b8;">Document ID: PAT-{{ $patient->id }}-{{ now()->format('YmdHis') }}</p>
 @endsection
-

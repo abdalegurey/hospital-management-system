@@ -21,6 +21,7 @@ class AccountTransfer extends Model
         'approved_by',
         'debit_transaction_id',
         'credit_transaction_id',
+        'journal_entry_id',
         'status',
         'transfer_date',
     ];
@@ -75,6 +76,11 @@ class AccountTransfer extends Model
     public function creditTransaction()
     {
         return $this->belongsTo(FinancialTransaction::class, 'credit_transaction_id');
+    }
+
+    public function journalEntry()
+    {
+        return $this->belongsTo(JournalEntry::class, 'journal_entry_id');
     }
 
     // Scopes

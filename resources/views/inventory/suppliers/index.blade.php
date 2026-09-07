@@ -25,7 +25,12 @@
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="flex items-center justify-between">
                     <div>
-                        <p class="text-sm text-gray-600">Total Payable</p>
+                        <p class="text-sm text-gray-600">
+                            Total Payable
+                            @if(!empty($hasPeriod))
+                                <span class="text-xs text-gray-400">(period)</span>
+                            @endif
+                        </p>
                         <p class="text-2xl font-bold text-gray-900">${{ number_format($totalPayable, 2) }}</p>
                     </div>
                     <div class="bg-gray-100 rounded-full p-3">
@@ -37,7 +42,12 @@
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="flex items-center justify-between">
                     <div>
-                        <p class="text-sm text-gray-600">Total Paid</p>
+                        <p class="text-sm text-gray-600">
+                            Total Paid
+                            @if(!empty($hasPeriod))
+                                <span class="text-xs text-gray-400">(period)</span>
+                            @endif
+                        </p>
                         <p class="text-2xl font-bold text-green-600">${{ number_format($totalPaid, 2) }}</p>
                     </div>
                     <div class="bg-green-100 rounded-full p-3">
@@ -49,7 +59,12 @@
             <div class="bg-white rounded-lg shadow p-6">
                 <div class="flex items-center justify-between">
                     <div>
-                        <p class="text-sm text-gray-600">Outstanding Balance</p>
+                        <p class="text-sm text-gray-600">
+                            Outstanding Balance
+                            @if(!empty($hasPeriod))
+                                <span class="text-xs text-gray-400">(period)</span>
+                            @endif
+                        </p>
                         <p class="text-2xl font-bold text-red-600">${{ number_format($totalBalance, 2) }}</p>
                     </div>
                     <div class="bg-red-100 rounded-full p-3">
@@ -62,7 +77,7 @@
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-4 mb-6">
-            <form method="GET" action="{{ route('inventory.suppliers.index') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <form method="GET" action="{{ route('inventory.suppliers.index') }}" class="grid grid-cols-1 md:grid-cols-6 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Search</label>
                     <input type="text" name="search" value="{{ request('search') }}" 
@@ -91,7 +106,26 @@
                 </div>
                 @endcan
 
-                <div class="flex items-end gap-2">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Date From</label>
+                    <input type="date" name="date_from" value="{{ request('date_from') }}"
+                           class="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Date To</label>
+                    <input type="date" name="date_to" value="{{ request('date_to') }}"
+                           class="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                </div>
+
+                <div class="flex items-end gap-2 flex-wrap">
+                    @can('inventory.view_profit')
+                    <a href="{{ route('inventory.suppliers.export-pdf', request()->only(['search', 'status', 'payment_status', 'date_from', 'date_to'])) }}"
+                       target="_blank"
+                       class="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700">
+                        <i class="fas fa-file-pdf mr-2"></i>PDF
+                    </a>
+                    @endcan
                     <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
                         <i class="fas fa-search mr-2"></i>Filter
                     </button>
@@ -100,6 +134,12 @@
                     </a>
                 </div>
             </form>
+            @if(!empty($hasPeriod))
+            <p class="mt-3 text-sm text-gray-500">
+                Showing supplier activity from {{ \Carbon\Carbon::parse($dateFrom)->format('M d, Y') }}
+                to {{ \Carbon\Carbon::parse($dateTo)->format('M d, Y') }}.
+            </p>
+            @endif
         </div>
 
         <!-- Suppliers Table -->
@@ -124,10 +164,11 @@
                     <tbody class="bg-white divide-y divide-gray-200">
                         @forelse($suppliers as $supplier)
                         @php
-                            $totalPayable = $supplier->total_payable ?? 0;
-                            $totalPaid = $supplier->total_paid ?? 0;
-                            $balance = $supplier->balance ?? 0;
-                            $paymentStatus = $supplier->payment_status ?? 'none';
+                            $totalPayable = (float) ($supplier->row_total_payable ?? $supplier->total_payable ?? 0);
+                            $totalPaid = (float) ($supplier->row_total_paid ?? $supplier->total_paid ?? 0);
+                            $balance = (float) ($supplier->row_balance ?? $supplier->balance ?? 0);
+                            $paymentStatus = $supplier->row_payment_status ?? $supplier->payment_status ?? 'none';
+                            $activityCount = (int) ($supplier->row_activity_count ?? $supplier->activity_count ?? 0);
                         @endphp
                         <tr class="hover:bg-gray-50">
                             <td class="px-4 py-4">
@@ -148,7 +189,7 @@
                                 </div>
                                 @endif
                             </td>
-                            <td class="px-4 py-4 text-center font-semibold text-gray-900">{{ $supplier->purchases_count }}</td>
+                            <td class="px-4 py-4 text-center font-semibold text-gray-900">{{ $activityCount }}</td>
                             @can('inventory.view_profit')
                             <td class="px-4 py-4 text-right font-semibold text-gray-900">${{ number_format($totalPayable, 2) }}</td>
                             <td class="px-4 py-4 text-right font-semibold text-green-600">${{ number_format($totalPaid, 2) }}</td>

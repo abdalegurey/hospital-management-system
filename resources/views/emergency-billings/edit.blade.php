@@ -75,7 +75,7 @@
                                onchange="calculateTotals()">
                         <div class="flex-1">
                             <span class="font-semibold text-gray-900">{{ $service->service_name }}</span>
-                            <span class="ml-2 text-green-600 font-bold">${{ number_format($service->price, 2) }}</span>
+                            <span class="ml-2 text-green-600 font-bold">${{ number_format((float) ($service->price ?? 0), 2) }}</span>
                         </div>
                     </label>
                 </div>
@@ -238,13 +238,29 @@ function calculateTotals() {
     document.getElementById('discount-amount').textContent = discount.toFixed(2);
     document.getElementById('total-amount').textContent = totalAmount.toFixed(2);
 
+    const status = document.getElementById('payment_status')?.value;
+    const amountPaidInput = document.getElementById('amount_paid');
+    if (amountPaidInput && status === 'Paid') {
+        amountPaidInput.value = totalAmount.toFixed(2);
+    } else if (amountPaidInput) {
+        const currentPaid = parseFloat(amountPaidInput.value || 0);
+        if (currentPaid > totalAmount) {
+            amountPaidInput.value = totalAmount.toFixed(2);
+        }
+    }
+
     updateBalance();
 }
 
 // Update remaining balance
 function updateBalance() {
     const totalAmount = parseFloat(document.getElementById('total-amount').textContent || 0);
-    const amountPaid = parseFloat(document.getElementById('amount_paid').value || 0);
+    const amountPaidInput = document.getElementById('amount_paid');
+    let amountPaid = parseFloat(amountPaidInput?.value || 0);
+    if (amountPaid > totalAmount) {
+        amountPaid = totalAmount;
+        amountPaidInput.value = totalAmount.toFixed(2);
+    }
     const remaining = Math.max(0, totalAmount - amountPaid);
     
     document.getElementById('remaining-balance').value = '$' + remaining.toFixed(2);

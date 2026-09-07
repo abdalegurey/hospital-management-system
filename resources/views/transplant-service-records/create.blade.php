@@ -6,6 +6,7 @@
         $normalizedRole = strtolower(trim(auth()->user()->role ?? ''));
         $requiresAppointment = $requiresAppointment ?? in_array($normalizedRole, ['receptionist', 'admin'], true);
         $backUrl = $backUrl ?? url()->previous();
+        $transplantDoctorOptions = collect($transplantDoctors ?? []);
     @endphp
     <div class="max-w-6xl mx-auto sm:px-6 lg:px-8">
         <div class="mb-6 flex items-start justify-between gap-4">
@@ -42,6 +43,18 @@
                         </div>
                         <div class="p-6 space-y-5">
                             <div>
+                                @if($normalizedRole === 'transplant_hear_doctor')
+                                    @include('transplant-doctor.partials.appointment-selector', [
+                                        'appointments' => $appointments ?? collect(),
+                                        'transplantAppointments' => $transplantAppointments ?? collect(),
+                                        'selectedAppointmentId' => old('appointment_id', $prefillGeneralAppointmentId ?? null),
+                                        'selectedTransplantAppointmentId' => old('transplant_appointment_id', $prefillAppointmentId ?? null),
+                                        'selectorId' => 'transplant_appointment_id',
+                                        'inputClass' => 'w-full px-4 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500',
+                                        'labelClass' => 'block text-sm font-medium text-gray-700 mb-2',
+                                        'label' => 'Appointment (Optional)',
+                                    ])
+                                @else
                                 <label for="transplant_appointment_id" class="block text-sm font-medium text-gray-700 mb-2">
                                     Appointment
                                     @if($requiresAppointment)
@@ -64,9 +77,14 @@
                                         </option>
                                     @endforeach
                                 </select>
+                                @endif
                                 @error('transplant_appointment_id')
                                     <p class="text-red-500 text-xs mt-2">{{ $message }}</p>
                                 @enderror
+                                @error('appointment_id')
+                                    <p class="text-red-500 text-xs mt-2">{{ $message }}</p>
+                                @enderror
+                                @if($normalizedRole !== 'transplant_hear_doctor')
                                 <p class="text-xs text-gray-500 mt-2" id="appointment_hint">
                                     @if($requiresAppointment)
                                         Appointment is required for Receptionist/Admin (to assign the transplant doctor).
@@ -74,6 +92,7 @@
                                         Selecting an appointment will auto-fill the patient.
                                     @endif
                                 </p>
+                                @endif
                             </div>
 
                             @if(in_array($normalizedRole, ['receptionist', 'admin'], true))
@@ -84,10 +103,10 @@
                                     <select name="transplant_doctor_id" id="transplant_doctor_id"
                                             class="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
                                         <option value="">-- Select Transplant Doctor (Optional) --</option>
-                                        @foreach($transplantDoctors ?? [] as $doctor)
+                                        @foreach($transplantDoctorOptions as $doctor)
                                             <option value="{{ $doctor->id }}"
                                                     @selected(old('transplant_doctor_id') == $doctor->id)>
-                                                {{ $doctor->name ?? ($doctor->first_name . ' ' . $doctor->last_name) }}
+                                                {{ $doctor->name }}
                                             </option>
                                         @endforeach
                                     </select>
@@ -212,6 +231,7 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', () => {
+        const normalizedRole = @json($normalizedRole);
         // Money is hidden for transplant doctors (Receptionist handles payments).
         const apptSelect = document.getElementById('transplant_appointment_id');
         const patientSelect = document.getElementById('patient_id');
@@ -260,7 +280,11 @@
             toggleDoctorSelection(); // Initial check
         }
 
-        if (apptSelect && patientSelect) {
+        if (normalizedRole === 'transplant_hear_doctor') {
+            if (typeof initTransplantDoctorAppointmentSelector === 'function') {
+                initTransplantDoctorAppointmentSelector('transplant_appointment_id', 'patient_id');
+            }
+        } else if (apptSelect && patientSelect) {
             const syncPatientFromAppointment = () => {
                 const opt = apptSelect.options[apptSelect.selectedIndex];
                 const patientId = opt?.dataset?.patientId;
@@ -270,7 +294,6 @@
             };
 
             apptSelect.addEventListener('change', syncPatientFromAppointment);
-            // Initial load (prefilled appointment)
             syncPatientFromAppointment();
         }
 

@@ -170,12 +170,12 @@
                     </div>
                     <div class="flex justify-between">
                         <span class="opacity-90">Emergency Payments:</span>
-                        <span class="font-bold">₹{{ number_format($monthlyEmergencyRevenueCurrent ?? 0, 2) }}</span>
+                        <span class="font-bold">₹{{ number_format($displayMonthlyEmergencyRevenue ?? $monthlyEmergencyRevenueCurrent ?? 0, 2) }}</span>
                     </div>
                     <div class="border-t border-green-400 pt-2 mt-2">
                         <div class="flex justify-between text-lg font-bold">
                             <span>Total:</span>
-                            <span>₹{{ number_format($monthlyTotalRevenueCurrent ?? 0, 2) }}</span>
+                            <span>₹{{ number_format($displayMonthlyTotalRevenue ?? $monthlyTotalRevenueCurrent ?? 0, 2) }}</span>
                         </div>
                     </div>
                 </div>
@@ -445,6 +445,12 @@
                 </div>
             </div>
             <div class="p-6">
+                @php
+                    $appointmentTransactions = $appointmentTransactions ?? collect();
+                    $labTransactions = $labTransactions ?? collect();
+                    $surgeryTransactions = $surgeryTransactions ?? collect();
+                    $radiologyTransactions = $radiologyTransactions ?? collect();
+                @endphp
                 <!-- Appointment Transactions -->
                 <div class="mb-8">
                     <h3 class="text-lg font-bold text-gray-900 mb-4 flex items-center">
@@ -461,14 +467,16 @@
                                     <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
                                     <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Department</th>
                                     <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Consultation Fee</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                                 </tr>
                             </thead>
                             <tbody class="bg-white divide-y divide-gray-200">
-                                @forelse($appointmentTransactions ?? [] as $appointment)
+                                @forelse($appointmentTransactions as $appointment)
+                                @php /** @var \App\Models\Appointment $appointment */ @endphp
                                 <tr class="hover:bg-gray-50">
                                     <td class="px-4 py-3 text-sm">
-                                        {{ $appointment->appointment_date->format('M d, Y') }}
-                                        <div class="text-xs text-gray-500">{{ $appointment->appointment_date->format('h:i A') }}</div>
+                                        {{ optional($appointment->appointment_date)->format('M d, Y') }}
+                                        <div class="text-xs text-gray-500">{{ optional($appointment->appointment_date)->format('h:i A') }}</div>
                                     </td>
                                     <td class="px-4 py-3 text-sm font-semibold">{{ $appointment->patient?->first_name ?? '' }} {{ $appointment->patient?->last_name ?? '' }}</td>
                                     <td class="px-4 py-3 text-sm">Dr. {{ $appointment->doctor?->first_name ?? '' }} {{ $appointment->doctor?->last_name ?? '' }}</td>
@@ -479,10 +487,11 @@
                                             <div class="text-xs text-gray-500">Paid: ₹{{ number_format($appointment->amount_paid ?? 0, 2) }}</div>
                                         @endif
                                     </td>
+                                    <td class="px-4 py-3 text-sm">@include('accounting.partials.journal-ref', ['model' => $appointment])</td>
                                 </tr>
                                 @empty
                                 <tr>
-                                    <td colspan="5" class="px-6 py-8 text-center text-gray-500">
+                                    <td colspan="6" class="px-6 py-8 text-center text-gray-500">
                                         <i class="fas fa-calendar-times text-3xl mb-2"></i>
                                         <p>No appointment transactions for {{ $selectedMonthName }}</p>
                                     </td>
@@ -510,11 +519,13 @@
                                     <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Tests</th>
                                     <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                                     <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                                 </tr>
                             </thead>
                             <tbody class="bg-white divide-y divide-gray-200">
-                                @forelse($labTransactions ?? [] as $lab)
+                                @forelse($labTransactions as $lab)
                                 @php
+                                    /** @var \App\Models\LabRequest $lab */
                                     $finalAmount = ($lab->total_amount ?? 0) - ($lab->discount ?? 0);
                                     $paidAmount = $lab->paid_amount ?? 0;
                                     $balanceDue = max(0, $finalAmount - $paidAmount);
@@ -545,10 +556,11 @@
                                             <div class="text-xs text-red-600">Balance: ₹{{ number_format($balanceDue, 2) }}</div>
                                         @endif
                                     </td>
+                                    <td class="px-4 py-3 text-sm">@include('accounting.partials.journal-ref', ['model' => $lab])</td>
                                 </tr>
                                 @empty
                                 <tr>
-                                    <td colspan="6" class="px-6 py-8 text-center text-gray-500">
+                                    <td colspan="7" class="px-6 py-8 text-center text-gray-500">
                                         <i class="fas fa-vial text-3xl mb-2"></i>
                                         <p>No lab payment transactions for {{ $selectedMonthName }}</p>
                                     </td>
@@ -577,11 +589,13 @@
                                     <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Doctor</th>
                                     <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                                     <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                                 </tr>
                             </thead>
                             <tbody class="bg-white divide-y divide-gray-200">
-                                @forelse($surgeryTransactions ?? [] as $surgery)
+                                @forelse($surgeryTransactions as $surgery)
                                 @php
+                                    /** @var \App\Models\Surgery $surgery */
                                     $baseCost = $surgery->surgery_cost ?? $surgery->price ?? 0;
                                     $discount = $surgery->discount ?? 0;
                                     $finalAmount = max(0, $baseCost - $discount);
@@ -614,10 +628,11 @@
                                             <div class="text-xs text-red-600">Balance: ₹{{ number_format($balanceDue, 2) }}</div>
                                         @endif
                                     </td>
+                                    <td class="px-4 py-3 text-sm">@include('accounting.partials.journal-ref', ['model' => $surgery])</td>
                                 </tr>
                                 @empty
                                 <tr>
-                                    <td colspan="7" class="px-6 py-8 text-center text-gray-500">
+                                    <td colspan="8" class="px-6 py-8 text-center text-gray-500">
                                         <i class="fas fa-procedures text-3xl mb-2"></i>
                                         <p>No surgery payment transactions for {{ $selectedMonthName }}</p>
                                     </td>
@@ -647,13 +662,16 @@
                                     <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Payment Status</th>
                                     <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Total Amount</th>
                                     <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount Paid</th>
+                                    <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                                 </tr>
                             </thead>
                             <tbody class="bg-white divide-y divide-gray-200">
-                                @forelse($radiologyTransactions ?? [] as $radiology)
+                                @forelse($radiologyTransactions as $radiology)
                                 @php
-                                    $totalAmount = $radiology->total_amount ?? 0;
-                                    $paidAmount = $radiology->amount_paid ?? 0;
+                                    /** @var \App\Models\RadiologyRequest $radiology */
+                                    $totalAmount = (float) ($radiology->total_amount ?? 0);
+                                    $paidAmount = (float) ($radiology->amount_paid ?? 0);
+                                    $radiologyDiscount = (float) ($radiology->discount ?? 0);
                                     $balanceDue = max(0, $totalAmount - $paidAmount);
                                     $statusKey = $paidAmount >= $totalAmount - 0.01 && $paidAmount > 0 ? 'paid' : ($paidAmount > 0 ? 'partial' : 'unpaid');
                                     $statusBadge = match($statusKey) {
@@ -686,8 +704,8 @@
                                     </td>
                                     <td class="px-4 py-3 text-sm text-right font-bold text-blue-600">
                                         ₹{{ number_format($totalAmount, 2) }}
-                                        @if($radiology->discount > 0)
-                                            <div class="text-xs text-gray-500">Discount: ₹{{ number_format($radiology->discount, 2) }}</div>
+                                        @if($radiologyDiscount > 0)
+                                            <div class="text-xs text-gray-500">Discount: ₹{{ number_format($radiologyDiscount, 2) }}</div>
                                         @endif
                                     </td>
                                     <td class="px-4 py-3 text-sm text-right font-bold text-green-600">
@@ -696,10 +714,11 @@
                                             <div class="text-xs text-red-600">Balance: ₹{{ number_format($balanceDue, 2) }}</div>
                                         @endif
                                     </td>
+                                    <td class="px-4 py-3 text-sm">@include('accounting.partials.journal-ref', ['model' => $radiology])</td>
                                 </tr>
                                 @empty
                                 <tr>
-                                    <td colspan="8" class="px-6 py-8 text-center text-gray-500">
+                                    <td colspan="9" class="px-6 py-8 text-center text-gray-500">
                                         <i class="fas fa-x-ray text-3xl mb-2"></i>
                                         <p>No radiology payment transactions for {{ $selectedMonthName }}</p>
                                     </td>
@@ -930,6 +949,13 @@
         </div>
         @endif
 
+        @php
+            $appointmentPaymentsForReceptionist = $appointmentPaymentsForReceptionist ?? collect();
+            $radiologyPaymentsForReceptionist = $radiologyPaymentsForReceptionist ?? collect();
+            $admissionPaymentsForReceptionist = $admissionPaymentsForReceptionist ?? collect();
+            $emergencyBillingsForReceptionist = $emergencyBillingsForReceptionist ?? collect();
+        @endphp
+
         @if($paymentType === 'all' || $paymentType === 'appointment')
         <div class="bg-white rounded-lg shadow border border-gray-100 mb-8">
             <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -953,8 +979,9 @@
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-100 text-sm">
-                        @forelse($appointmentPaymentsForReceptionist ?? [] as $appointment)
+                        @forelse($appointmentPaymentsForReceptionist as $appointment)
                             @php
+                                /** @var \App\Models\Appointment $appointment */
                                 $consultationFee = $appointment->consultation_fee ?? 0;
                                 $amountPaid = $appointment->amount_paid ?? 0;
                                 $balance = max(0, $consultationFee - $amountPaid);
@@ -1035,8 +1062,9 @@
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-100 text-sm">
-                        @forelse($radiologyPaymentsForReceptionist ?? [] as $radiology)
+                        @forelse($radiologyPaymentsForReceptionist as $radiology)
                             @php
+                                /** @var \App\Models\RadiologyRequest $radiology */
                                 $totalAmount = $radiology->total_amount ?? 0;
                                 $discount = $radiology->discount ?? 0;
                                 $finalAmount = max(0, $totalAmount - $discount);
@@ -1119,8 +1147,9 @@
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-100 text-sm">
-                        @forelse($admissionPaymentsForReceptionist ?? [] as $admission)
+                        @forelse($admissionPaymentsForReceptionist as $admission)
                             @php
+                                /** @var \App\Models\Admission $admission */
                                 $totalAmount = $admission->total_amount ?? 0;
                                 $discount = $admission->discount ?? 0;
                                 $finalAmount = max(0, $totalAmount - $discount);
@@ -1203,8 +1232,9 @@
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-100 text-sm">
-                        @forelse($emergencyBillingsForReceptionist ?? [] as $emergency)
+                        @forelse($emergencyBillingsForReceptionist as $emergency)
                             @php
+                                /** @var \App\Models\EmergencyBilling $emergency */
                                 $totalAmount = $emergency->total_amount ?? 0;
                                 $paidAmount = $emergency->amount_paid ?? 0;
                                 $balance = $emergency->remaining_balance ?? 0;

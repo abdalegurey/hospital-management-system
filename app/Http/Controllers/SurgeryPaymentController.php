@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\LoadsManualJournalInvoices;
 use App\Models\Surgery;
+use App\Models\Doctor;
 use App\Models\Revenue;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
@@ -11,6 +13,8 @@ use Illuminate\Support\Facades\DB;
 
 class SurgeryPaymentController extends Controller
 {
+    use LoadsManualJournalInvoices;
+
     public function __construct()
     {
         $this->middleware('auth');
@@ -40,7 +44,7 @@ class SurgeryPaymentController extends Controller
         $filters = $request->only(['search', 'status', 'start_date', 'end_date', 'payment_status', 'doctor_id']);
         $statusFilter = $filters['status'] ?? 'awaiting_payment';
         
-        $surgeries = Surgery::with(['patient', 'doctor', 'paymentReceivedBy', 'cancelledBy', 'financialAccount'])
+        $surgeries = Surgery::with(['patient', 'doctor', 'paymentReceivedBy', 'cancelledBy', 'financialAccount', 'journalEntry', 'serviceAccountingLinks.journalEntry'])
             ->where(function($query) {
                 // Show surgeries that are awaiting payment OR partially paid OR cancelled
                 $query->whereIn('status', ['Pending Payment', 'pending_payment', 'awaiting_payment', 'Scheduled', 'scheduled'])
@@ -93,12 +97,14 @@ class SurgeryPaymentController extends Controller
             ->paginate(15);
 
         // Get all doctors for filter dropdown
-        $doctors = \App\Models\Doctor::orderBy('first_name')->orderBy('last_name')->get();
+        $doctors = Doctor::orderBy('first_name')->orderBy('last_name')->get();
         
         // Get filtered count
         $filteredCount = $surgeries->total();
 
-        return view('surgery-payments.index', compact('surgeries', 'filters', 'statusFilter', 'doctors', 'filteredCount'));
+        $manualJournalInvoices = $this->manualJournalInvoices($request, 'Surgery');
+
+        return view('surgery-payments.index', compact('surgeries', 'filters', 'statusFilter', 'doctors', 'filteredCount', 'manualJournalInvoices'));
     }
 
     /**
@@ -211,18 +217,25 @@ class SurgeryPaymentController extends Controller
             // Revenue recognition (gross) and Sales Discount (contra-revenue)
             $salesDiscountService = app(\App\Services\SalesDiscountAccountingService::class);
             $salesDiscountService->recordRevenueRecognitionIfMissing(
-                sourceType: \App\Models\Surgery::class,
+                sourceType: Surgery::class,
                 sourceId: $surgery->id,
                 grossAmount: $surgeryCost,
                 discountAmount: $discount,
                 transactionDate: $surgery->surgery_date ?? now(),
                 description: "Surgery #{$surgery->id} Revenue"
             );
+            // REV is only created once; discounts added later must update the recognition lines (same as payment edits).
+            $salesDiscountService->syncRevenueRecognitionToCurrentDiscount(
+                Surgery::class,
+                $surgery->id,
+                (float) $surgeryCost,
+                (float) $discount
+            );
 
             // Record payment receipt (Cash/AR)
             $salesDiscountService->recordPaymentReceipt(
                 cashAccount: $account,
-                sourceType: \App\Models\Surgery::class,
+                sourceType: Surgery::class,
                 sourceId: $surgery->id,
                 amount: $newPayment,
                 transactionDate: now(),
@@ -248,6 +261,9 @@ class SurgeryPaymentController extends Controller
             NotificationService::notifyReceptionistSurgeryPaymentConfirmed($surgery, Auth::user());
 
             DB::commit();
+
+            app(\App\Services\AppointmentStatusService::class)
+                ->tryMarkCompletedFromConsultation($surgery->appointment_id);
 
             return redirect()->route('surgery-payments.index')
                 ->with('success', '✅ ' . ($paymentStatus === 'paid'
@@ -325,7 +341,7 @@ class SurgeryPaymentController extends Controller
             ->count();
 
         // Get all doctors for filter dropdown
-        $doctors = \App\Models\Doctor::orderBy('first_name')->orderBy('last_name')->get();
+        $doctors = Doctor::orderBy('first_name')->orderBy('last_name')->get();
         
         // Get filtered count
         $filteredCount = $surgeries->total();
@@ -333,4 +349,5 @@ class SurgeryPaymentController extends Controller
         return view('surgery-payments.history', compact('surgeries', 'filters', 'totalRevenue', 'totalSurgeries', 'paidSurgeries', 'doctors', 'filteredCount'));
     }
 }
+
 

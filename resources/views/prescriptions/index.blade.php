@@ -17,6 +17,9 @@
 
         <div class="flex justify-between items-center mb-6">
             <h1 class="text-3xl font-bold">Prescriptions</h1>
+            @if(in_array(auth()->user()->role, ['Doctor', 'transplant_hear_doctor'], true))
+                <p class="text-sm text-gray-500">Showing only prescriptions you created</p>
+            @endif
             @can('is_doctor')
                 <!-- <a href="{{ route('prescriptions.create') }}" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
                     <i class="fas fa-plus mr-2"></i>Create Prescription
@@ -144,19 +147,13 @@
                                                 </button>
                                             </form>
                                         @endcan
-                                        
+
                                         @cannot('update', $prescription)
                                             @cannot('delete', $prescription)
-                                                @if(auth()->user()->role === 'Doctor')
-                                                    @if($prescription->status === 'Completed')
-                                                        <span class="text-xs text-gray-500 italic px-2 py-1 bg-gray-100 rounded">
-                                                            <i class="fas fa-lock mr-1"></i>Completed
-                                                        </span>
-                                                    @elseif($prescription->doctor_id != auth()->user()->doctor->id)
-                                                        <span class="text-xs text-gray-500 italic px-2 py-1 bg-gray-100 rounded">
-                                                            <i class="fas fa-user-md mr-1"></i>Other doctor's
-                                                        </span>
-                                                    @endif
+                                                @if($prescription->status === 'Completed')
+                                                    <span class="text-xs text-gray-500 italic px-2 py-1 bg-gray-100 rounded">
+                                                        <i class="fas fa-lock mr-1"></i>Completed
+                                                    </span>
                                                 @endif
                                             @endcannot
                                         @endcannot

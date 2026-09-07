@@ -5,6 +5,7 @@
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
         @include('accounting.cash-flow-tabs')
 
+        <div class="cash-flow-report-20">
         <!-- Date Filter & Currency Selector -->
         <div class="bg-white rounded-lg shadow p-4 mb-4">
             <form method="GET" action="{{ route('accounting.cash-flow.currency') }}" class="flex items-end gap-4">
@@ -89,6 +90,7 @@
                 </table>
             </div>
         </div>
+        </div><!-- /.cash-flow-report-20 -->
     </div>
 </div>
 @endsection

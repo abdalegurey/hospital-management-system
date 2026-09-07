@@ -2,19 +2,24 @@
 
 namespace App\Models;
 
+use App\Traits\HasJournalEntryReference;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class MedicinePurchase extends Model
 {
-    use HasFactory;
+    use HasFactory, HasJournalEntryReference;
 
     protected $fillable = [
+        'journal_entry_id',
         'invoice_number',
         'medicine_id',
         'supplier_id',
         'stock_type', // 'purchased' or 'opening'
+        'payment_type',
+        'financial_account_id',
         'category',
         'quantity',
         'returned_quantity',
@@ -36,15 +41,76 @@ class MedicinePurchase extends Model
     protected $casts = [
         'purchase_date' => 'date',
         'expiry_date' => 'date',
-        'purchase_price' => 'decimal:2',
-        'gross_total' => 'decimal:2',
-        'discount_value' => 'decimal:2',
-        'discount_amount' => 'decimal:2',
-        'net_cost' => 'decimal:2',
-        'total_cost' => 'decimal:2',
+        'purchase_price' => 'decimal:4',
+        'gross_total' => 'decimal:4',
+        'discount_value' => 'decimal:4',
+        'discount_amount' => 'decimal:4',
+        'net_cost' => 'decimal:4',
+        'total_cost' => 'decimal:4',
         'returned_quantity' => 'integer',
         'returned_amount' => 'decimal:2',
     ];
+
+    /**
+     * Line net from current quantity, unit cost, and discount rules (ignores stale stored net_cost).
+     * Matches the updating() hook so list totals and dashboard cards stay consistent.
+     */
+    public function computedLineNetCost(): float
+    {
+        $gross = (float) $this->quantity * (float) $this->purchase_price;
+        $discount = 0.0;
+
+        if ($this->discount_type === 'percentage' && $this->discount_value) {
+            $discount = ($gross * (float) $this->discount_value) / 100;
+        } elseif ($this->discount_type === 'fixed' && $this->discount_value) {
+            $discount = min((float) $this->discount_value, $gross);
+        }
+
+        return max(0.0, $gross - $discount);
+    }
+
+    /**
+     * Per-unit absorbed cost from current quantity and discount rules (avoids stale net_cost / total_cost).
+     */
+    public function computedLineUnitCost(): float
+    {
+        $qty = (float) $this->quantity;
+        if ($qty <= 0) {
+            return 0.0;
+        }
+
+        return $this->computedLineNetCost() / $qty;
+    }
+
+    /**
+     * @param  Builder<MedicinePurchase>  $builder
+     */
+    public static function aggregateSumComputedLineNet(Builder $builder): float
+    {
+        $lineSql = <<<'SQL'
+(
+    (quantity * purchase_price) -
+    (
+        CASE
+            WHEN discount_type = 'percentage' AND COALESCE(discount_value, 0) > 0
+                THEN (quantity * purchase_price) * (discount_value / 100)
+            WHEN discount_type = 'fixed' AND COALESCE(discount_value, 0) > 0
+                THEN LEAST(COALESCE(discount_value, 0), quantity * purchase_price)
+            ELSE 0
+        END
+    )
+)
+SQL;
+        $lineSql = preg_replace('/\s+/', ' ', trim($lineSql));
+
+        $scalar = $builder->clone()
+            ->toBase()
+            ->reorder()
+            ->selectRaw('COALESCE(SUM(' . $lineSql . '), 0) as __aggregate_line_net')
+            ->value('__aggregate_line_net');
+
+        return (float) $scalar;
+    }
 
     /**
      * Boot method to auto-generate invoice number and calculate costs
@@ -135,6 +201,70 @@ class MedicinePurchase extends Model
         return $this->belongsTo(Supplier::class);
     }
 
+    public function financialAccount()
+    {
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
+    }
+
+    public function isCashPurchase(): bool
+    {
+        return ($this->payment_type ?? 'on_account') === 'cash';
+    }
+
+    public function paymentTypeLabel(): string
+    {
+        return $this->isCashPurchase() ? 'Cash / Bank' : 'On Account';
+    }
+
+    public function resolvedFinancialAccount(): ?FinancialAccount
+    {
+        if ($this->relationLoaded('financialAccount') && $this->financialAccount) {
+            return $this->financialAccount;
+        }
+
+        if (! empty($this->financial_account_id)) {
+            return FinancialAccount::find($this->financial_account_id);
+        }
+
+        if (! $this->isCashPurchase()) {
+            return null;
+        }
+
+        $journalEntry = $this->resolveJournalEntryModel();
+        if (! $journalEntry) {
+            return null;
+        }
+
+        $journalEntry->loadMissing('items.account');
+
+        foreach ($journalEntry->items as $item) {
+            if ((float) ($item->credit ?? 0) <= 0 || ! $item->account) {
+                continue;
+            }
+
+            if ($this->isCashBankAccount($item->account)) {
+                return $item->account;
+            }
+        }
+
+        return null;
+    }
+
+    public function paymentAccountLabel(): ?string
+    {
+        return $this->resolvedFinancialAccount()?->account_name;
+    }
+
+    protected function isCashBankAccount(FinancialAccount $account): bool
+    {
+        if (($account->account_category ?? '') !== 'Asset') {
+            return false;
+        }
+
+        return ($account->account_type ?? '') === 'Bank and Cash'
+            || in_array($account->account_type, ['Cash', 'Bank Account', 'Mobile Money', 'Credit Card', 'Other'], true);
+    }
+
     /**
      * Get the user who added this purchase
      */
@@ -203,16 +333,16 @@ class MedicinePurchase extends Model
     }
 
     /**
-     * Get total purchase cost for a date range
+     * Get total purchase cost for a date range (opening + purchased stock).
      */
     public static function getTotalCost($startDate = null, $endDate = null)
     {
-        // CRITICAL: Exclude opening stock from purchase cost calculations
-        $query = self::where('stock_type', 'purchased'); // Only purchased stock, exclude opening stock
+        $query = self::query();
         if ($startDate && $endDate) {
             $query->byDateRange($startDate, $endDate);
         }
-        return $query->sum('total_cost');
+
+        return self::aggregateSumComputedLineNet($query);
     }
 
     /**
@@ -221,10 +351,10 @@ class MedicinePurchase extends Model
     public static function getDailyCost($date = null)
     {
         $date = $date ?? now();
-        // CRITICAL: Exclude opening stock from purchase cost calculations
-        return self::whereDate('purchase_date', $date)
-            ->where('stock_type', 'purchased') // Only purchased stock, exclude opening stock
-            ->sum('total_cost');
+
+        return self::aggregateSumComputedLineNet(
+            self::query()->whereDate('purchase_date', $date)
+        );
     }
 
     /**
@@ -234,11 +364,12 @@ class MedicinePurchase extends Model
     {
         $year = $year ?? now()->year;
         $month = $month ?? now()->month;
-        // CRITICAL: Exclude opening stock from purchase cost calculations
-        return self::whereYear('purchase_date', $year)
-            ->whereMonth('purchase_date', $month)
-            ->where('stock_type', 'purchased') // Only purchased stock, exclude opening stock
-            ->sum('total_cost');
+
+        return self::aggregateSumComputedLineNet(
+            self::query()
+                ->whereYear('purchase_date', $year)
+                ->whereMonth('purchase_date', $month)
+        );
     }
 
     /**
@@ -247,9 +378,9 @@ class MedicinePurchase extends Model
     public static function getYearlyCost($year = null)
     {
         $year = $year ?? now()->year;
-        // CRITICAL: Exclude opening stock from purchase cost calculations
-        return self::whereYear('purchase_date', $year)
-            ->where('stock_type', 'purchased') // Only purchased stock, exclude opening stock
-            ->sum('total_cost');
+
+        return self::aggregateSumComputedLineNet(
+            self::query()->whereYear('purchase_date', $year)
+        );
     }
 }

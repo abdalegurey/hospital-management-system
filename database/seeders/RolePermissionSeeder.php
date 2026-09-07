@@ -86,6 +86,12 @@ class RolePermissionSeeder extends Seeder
                 'lab.results.view',
                 'notifications.receive.lab',
             ],
+            'Radiologist' => [
+                'radiology.tests.manage',
+                'radiology.requests.process',
+                'radiology.results.view',
+                'notifications.receive.radiology',
+            ],
             'Radiology_Technician' => [
                 'radiology.tests.manage',
                 'radiology.requests.process',

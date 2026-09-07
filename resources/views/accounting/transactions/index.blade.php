@@ -60,6 +60,7 @@
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Entry Type</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Description</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Created By</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Reference</th>
                         </tr>
@@ -87,6 +88,9 @@
                             </td>
                             <td class="px-6 py-4 text-sm text-gray-600">{{ Str::limit($transaction->description, 50) }}</td>
                             <td class="px-6 py-4 text-sm">
+                                @include('accounting.partials.journal-ref', ['model' => $transaction])
+                            </td>
+                            <td class="px-6 py-4 text-sm">
                                 {{ $transaction->creator->name ?? 'System' }}
                             </td>
                             <td class="px-6 py-4 text-sm">
@@ -100,7 +104,7 @@
                             </td>
                         </tr>
                         @empty
-                        <tr><td colspan="7" class="px-6 py-12 text-center text-gray-500">No transactions found</td></tr>
+                        <tr><td colspan="8" class="px-6 py-12 text-center text-gray-500">No transactions found</td></tr>
                         @endforelse
                     </tbody>
                 </table>

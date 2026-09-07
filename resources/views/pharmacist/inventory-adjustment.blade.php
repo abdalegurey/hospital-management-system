@@ -20,17 +20,14 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Medicine</label>
-                        <select name="medicine_id" id="medicine_id" class="w-full border-gray-300 rounded-md" required>
-                            <option value="">Select medicine</option>
-                            @foreach($medicines as $medicine)
-                                <option value="{{ $medicine->id }}"
-                                    data-stock="{{ $medicine->stock_quantity }}"
-                                    data-cost="{{ $medicine->actual_cost_per_unit ?? $medicine->average_purchase_price ?? $medicine->cost ?? 0 }}"
-                                    {{ old('medicine_id') == $medicine->id ? 'selected' : '' }}>
-                                    {{ $medicine->name }} (Stock: {{ $medicine->stock_quantity }})
-                                </option>
-                            @endforeach
-                        </select>
+                        <p class="text-xs text-gray-500 mb-2">Search by name or SKU — stock and avg cost show in the list.</p>
+                        @include('pharmacist.partials.medicine-search-combobox', [
+                            'fieldName' => 'medicine_id',
+                            'medicines' => $medicines,
+                            'optionsPartial' => 'pharmacist.partials.inventory-adjustment-medicine-option',
+                            'selectedId' => old('medicine_id'),
+                            'theme' => 'blue',
+                        ])
                         @error('medicine_id')
                             <p class="text-sm text-red-600 mt-1">{{ $message }}</p>
                         @enderror
@@ -147,12 +144,18 @@
 
 <script>
     (function() {
-        const medicineSelect = document.getElementById('medicine_id');
+        const combobox = document.querySelector('.medicine-search-combobox');
+        const medicineSelect = combobox ? combobox.querySelector('.medicine-select') : null;
         const currentStock = document.getElementById('current_stock');
         const currentCost = document.getElementById('current_cost');
         const unitCost = document.querySelector('input[name="unit_cost"]');
 
+        if (combobox && window.MedicineSearchCombobox) {
+            MedicineSearchCombobox.init(combobox);
+        }
+
         function updateCurrentValues() {
+            if (!medicineSelect) return;
             const option = medicineSelect.options[medicineSelect.selectedIndex];
             if (!option || !option.value) {
                 currentStock.value = '';
@@ -160,7 +163,7 @@
                 return;
             }
             const stock = option.getAttribute('data-stock') || '0';
-            const cost = option.getAttribute('data-cost') || '0';
+            const cost = option.getAttribute('data-cost') || option.getAttribute('data-price') || '0';
             currentStock.value = stock;
             currentCost.value = parseFloat(cost).toFixed(2);
             if (!unitCost.value) {
@@ -168,8 +171,10 @@
             }
         }
 
-        medicineSelect.addEventListener('change', updateCurrentValues);
-        updateCurrentValues();
+        if (medicineSelect) {
+            medicineSelect.addEventListener('change', updateCurrentValues);
+            updateCurrentValues();
+        }
     })();
 </script>
 @endsection

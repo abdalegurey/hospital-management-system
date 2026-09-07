@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Traits\HasJournalEntryReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class SupplierPayment extends Model
 {
-    use HasFactory;
+    use HasFactory, HasJournalEntryReference;
 
     protected $fillable = [
         'supplier_id',
@@ -25,6 +26,7 @@ class SupplierPayment extends Model
         'notes',
         'created_by',
         'payment_date',
+        'journal_entry_id',
     ];
 
     protected $casts = [

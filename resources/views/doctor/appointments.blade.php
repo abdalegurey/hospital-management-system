@@ -11,16 +11,26 @@
         </div>
 
         <!-- Filters -->
-        <form action="{{ route('doctor.appointments') }}" method="GET" class="bg-white shadow rounded-lg p-4 mb-6">
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <form action="{{ route('doctor.appointments') }}" method="GET" class="bg-white shadow rounded-lg p-4 mb-6" id="doctor-appointments-filter-form">
+            <div class="grid grid-cols-1 md:grid-cols-6 gap-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Date</label>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Quick Date</label>
                     <select name="date_range" class="w-full px-3 py-2 border rounded-md">
                         <option value="">All</option>
                         <option value="today" {{ ($filters['date_range'] ?? '')==='today' ? 'selected' : '' }}>Today</option>
                         <option value="week" {{ ($filters['date_range'] ?? '')==='week' ? 'selected' : '' }}>This Week</option>
                         <option value="month" {{ ($filters['date_range'] ?? '')==='month' ? 'selected' : '' }}>This Month</option>
                     </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+                    <input type="date" name="start_date" value="{{ $filters['start_date'] ?? '' }}"
+                           class="w-full px-3 py-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
+                    <input type="date" name="end_date" value="{{ $filters['end_date'] ?? '' }}"
+                           class="w-full px-3 py-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
@@ -50,9 +60,14 @@
                     </div>
                 </div>
             </div>
-            <div class="flex justify-end gap-2 mt-4">
+            <div class="flex flex-wrap justify-end gap-2 mt-4">
                 <a href="{{ route('doctor.appointments') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition">
                     <i class="fas fa-redo mr-1"></i>Reset
+                </a>
+                <a href="{{ route('doctor.appointments.pdf', request()->query()) }}"
+                   class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition"
+                   target="_blank" rel="noopener">
+                    <i class="fas fa-file-pdf mr-1"></i>PDF
                 </a>
                 <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition">
                     <i class="fas fa-search mr-1"></i>Apply
@@ -122,12 +137,17 @@
                                 <td class="px-6 py-4 text-sm">
                                     @php
                                         $followUpService = app(\App\Services\FollowUpService::class);
-                                        $followUpStatus = $followUpService->getFollowUpStatus($appointment->patient_id, $appointment->doctor_id);
+                                        $followUpStatus = $followUpService->getFollowUpStatusForAppointment($appointment);
                                     @endphp
                                     
                                     @if($followUpStatus['has_follow_up'])
                                         <div class="space-y-1">
-                                            @if($followUpStatus['is_valid'])
+                                            @if($followUpStatus['is_completed'] ?? false)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
+                                                    <i class="fas fa-check-double mr-1"></i>
+                                                    Completed
+                                                </span>
+                                            @elseif($followUpStatus['is_valid'])
                                                 <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">
                                                     <i class="fas fa-check-circle mr-1"></i>
                                                     Valid ({{ $followUpStatus['days_remaining'] }}d)
@@ -152,15 +172,11 @@
                                 <!-- Services Provided -->
                                 <td class="px-6 py-4 text-sm">
                                     @php
-                                        // Count services for THIS SPECIFIC APPOINTMENT only
-                                        $prescriptionsCount = \App\Models\Prescription::where('appointment_id', $appointment->id)->count();
-                                        $labRequestsCount = \App\Models\LabRequest::where('appointment_id', $appointment->id)->count();
-                                        $radiologyRequestsCount = \App\Models\RadiologyRequest::where('appointment_id', $appointment->id)->count();
-                                        $surgeriesCount = \App\Models\Surgery::where('appointment_id', $appointment->id)->count();
-                                        // Count ONLY admissions directly linked to this specific appointment
-                                        // Use appointment_id to ensure we only count admissions for THIS appointment
-                                        $admissionsCount = \App\Models\Admission::where('appointment_id', $appointment->id)->count();
-                                        
+                                        $prescriptionsCount = (int) ($appointment->prescriptions_count ?? 0);
+                                        $labRequestsCount = (int) ($appointment->lab_requests_count ?? 0);
+                                        $radiologyRequestsCount = (int) ($appointment->radiology_requests_count ?? 0);
+                                        $surgeriesCount = (int) ($appointment->surgeries_count ?? 0);
+                                        $admissionsCount = (int) ($appointment->admissions_count ?? 0);
                                         $totalServices = $prescriptionsCount + $labRequestsCount + $radiologyRequestsCount + $surgeriesCount + $admissionsCount;
                                     @endphp
                                     

@@ -2,13 +2,17 @@
 
 namespace App\Models;
 
+use App\Traits\HasJournalEntryReference;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
+/**
+ * @property-read ExpenseType|null $expenseType
+ */
 class Expense extends Model
 {
-    use HasFactory;
+    use HasFactory, HasJournalEntryReference;
 
     protected $primaryKey = 'id';
     public $incrementing = false;
@@ -43,6 +47,7 @@ class Expense extends Model
         'rejection_reason',
         'status',
         'created_by',
+        'journal_entry_id',
     ];
 
     protected $casts = [

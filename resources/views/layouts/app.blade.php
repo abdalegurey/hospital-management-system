@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="turbo-cache-control" content="no-preview">
 
   <title>{{ $OtherServices ?? 'Hospital  Management System' }}</title>
 
@@ -12,22 +13,15 @@
   <link href="https://fonts.bunny.net/css?family=figtree:400,500,600&display=swap" rel="stylesheet" />
  
 
-  <!-- Alpine.js -->
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <!-- Alpine.js is bundled via Vite (resources/js/app.js) — no CDN needed -->
 
-  
-  <!-- Scripts -->
- <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="{{asset('assets/css/fontawesome.css')}}" />
-    <link rel="stylesheet" href="{{asset('assets/css/style.css')}}" /> 
-    <script src="{{asset('assets/js/script.js')}}"></script>
-    <script src="{{asset('assets/js/all.min.js')}}"></script> 
-    @vite('resources/css/app.css')
-
-      <!-- Scripts -->
+  <!-- Styles & scripts (Tailwind via Vite build — do not use cdn.tailwindcss.com, it JIT-compiles on every page load) -->
   @vite(['resources/css/app.css', 'resources/js/app.js'])
+  <link rel="stylesheet" href="{{ asset('assets/css/fontawesome.css') }}" />
+  <link rel="stylesheet" href="{{ asset('assets/css/style.css') }}" />
+  <script defer src="{{ asset('assets/js/script.js') }}"></script>
+  <script defer src="{{ asset('assets/js/all.min.js') }}"></script>
 
-  
   <style>
     :root {
       font-family: 'Source Sans Pro';
@@ -46,7 +40,7 @@
     }
   </style>
 </head>
-<body class="font-sans antialiased bg-slate-200">
+<body class="font-sans antialiased bg-slate-200 app-dashboard-text text-base">
 
 <div class="flex h-screen">
   <!-- Sidebar -->
@@ -58,8 +52,8 @@
   @include('layouts.navigation')
 
     <!-- Content -->
-    <div class="h-full overflow-hidden pt-20" style="">
-      <main id="dashboard-main" class="h-[calc(100vh-10rem)] overflow-auto px-4 py-10">
+    <div class="h-full overflow-hidden pt-16">
+      <main id="dashboard-main" class="h-[calc(100vh-4rem)] overflow-auto px-4 py-6 sm:py-10">
         <!-- Flash Messages -->
         @if(session('success'))
           <div x-data="{ show: true }" 
@@ -143,59 +137,6 @@
     </div>
   </div>
 </div>
-
-<script>
-  const menuButton = document.getElementById('menu-button');
-  const sidebar = document.querySelector('aside');
-
-  menuButton.addEventListener('click', () => {
-    sidebar.classList.toggle('-translate-x-full');
-  });
-
-  document.addEventListener("DOMContentLoaded", function() {
-   
-   const queryField = document.getElementById('query');
-   if (queryField) {
-       queryField.value = '';
-   }
-
-   // Global currency symbol normalization: show $ everywhere in UI.
-   const normalizeCurrencySymbols = (root = document.body) => {
-     if (!root) return;
-     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-     let node;
-     while ((node = walker.nextNode())) {
-       if (node.nodeValue && node.nodeValue.includes('₹')) {
-         node.nodeValue = node.nodeValue.replaceAll('₹', '$');
-       }
-     }
-   };
-
-   normalizeCurrencySymbols();
-
-   const observer = new MutationObserver((mutations) => {
-     for (const mutation of mutations) {
-       if (mutation.type === 'characterData' && mutation.target.nodeValue?.includes('₹')) {
-         mutation.target.nodeValue = mutation.target.nodeValue.replaceAll('₹', '$');
-       } else if (mutation.type === 'childList') {
-         mutation.addedNodes.forEach((addedNode) => {
-           if (addedNode.nodeType === Node.TEXT_NODE && addedNode.nodeValue?.includes('₹')) {
-             addedNode.nodeValue = addedNode.nodeValue.replaceAll('₹', '$');
-           } else if (addedNode.nodeType === Node.ELEMENT_NODE) {
-             normalizeCurrencySymbols(addedNode);
-           }
-         });
-       }
-     }
-   });
-
-   observer.observe(document.body, {
-     childList: true,
-     subtree: true,
-     characterData: true,
-   });
-  })
-</script>
 
 @stack('scripts')
 

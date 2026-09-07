@@ -4,9 +4,21 @@
 @endphp
 
 @if(!$isGuard)
-<aside class="fixed inset-y-0 left-0 z-40 w-64 transform -translate-x-full bg-gray-800 text-white transition-transform duration-300 lg:relative lg:translate-x-0 mt-10">
-  <div class="flex items-center justify-center h-16 border-b border-gray-700">
-    <span class="text-2xl font-bold">🏥 HMS</span>
+<div id="sidebar-backdrop"
+     class="fixed inset-0 z-30 bg-slate-900/60 opacity-0 pointer-events-none transition-opacity duration-300 lg:hidden"
+     aria-hidden="true"></div>
+
+<aside id="app-sidebar"
+       class="fixed top-16 left-0 bottom-0 z-40 flex w-64 max-w-[85vw] flex-col bg-gray-800 text-white shadow-2xl transition-transform duration-300 ease-in-out -translate-x-full lg:static lg:top-auto lg:bottom-auto lg:z-auto lg:h-screen lg:max-w-none lg:shrink-0 lg:translate-x-0 lg:shadow-none"
+       aria-label="Main navigation">
+  <div class="flex h-14 shrink-0 items-center justify-between border-b border-gray-700 px-4 lg:h-16">
+    <span class="text-xl font-bold tracking-tight">🏥 HMS</span>
+    <button type="button"
+            id="sidebar-close"
+            class="rounded-lg p-2 text-gray-400 hover:bg-gray-700 hover:text-white lg:hidden"
+            aria-label="Close menu">
+      <i class="fas fa-times text-lg"></i>
+    </button>
   </div>
   
   <!-- Sidebar Search -->
@@ -17,7 +29,7 @@
            class="w-full px-3 py-2 bg-gray-700 text-white border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 placeholder-gray-400">
   </div>
   
-  <nav class="flex-1 overflow-y-auto max-h-screen">
+  <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6">
     <ul class="mt-6">
       <!-- Dashboard (for all roles except Doctor and transplant_hear_doctor - they have it in their own sections) -->
       @if(auth()->user()->role !== 'Doctor' && auth()->user()->role !== 'transplant_hear_doctor')
@@ -220,6 +232,14 @@
           <a href="{{ route('accounting.chart-of-accounts') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('accounting.chart-of-accounts*') ? 'bg-gray-700' : '' }}">
             <i class="fas fa-sitemap text-xl mr-4"></i>
             <span>Chart of Accounts</span>
+          </a>
+        </li>
+
+        <!-- Trial Balance -->
+        <li class="relative">
+          <a href="{{ route('accounting.trial-balance') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('accounting.trial-balance*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-columns text-xl mr-4"></i>
+            <span>Trial Balance</span>
           </a>
         </li>
 
@@ -773,25 +793,6 @@
           </a>
         </li>
 
-        <!-- Radiology Section -->
-        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Radiology</li>
-        
-        <!-- Radiology Departments Management -->
-        <li class="relative">
-          <a href="{{ route('radiology.radiology-departments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
-            <i class="fas fa-hospital text-xl mr-4"></i>
-            <span>Radiology Departments</span>
-          </a>
-        </li>
-
-        <!-- Radiology Tests Management -->
-        <li class="relative">
-          <a href="{{ route('radiology.tests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
-            <i class="fas fa-x-ray text-xl mr-4"></i>
-            <span>Radiology Tests</span>
-          </a>
-        </li>
-        
         <!-- Radiology Requests -->
         <li class="relative">
           <a href="{{ route('radiology.requests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
@@ -813,6 +814,24 @@
           <a href="{{ route('lab-tests-management.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-database text-xl mr-4"></i>
             <span>Lab Test Data Entry</span>
+          </a>
+        </li>
+      @endif
+
+      @if(in_array(auth()->user()->role, ['Admin', 'HR_Manager', 'Accountant']))
+        <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Radiology</li>
+
+        <li class="relative">
+          <a href="{{ route('radiology.radiology-departments.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('radiology.radiology-departments.*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-hospital text-xl mr-4"></i>
+            <span>Radiology Departments</span>
+          </a>
+        </li>
+
+        <li class="relative">
+          <a href="{{ route('radiology.tests.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('radiology.tests.*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-x-ray text-xl mr-4"></i>
+            <span>Radiology Tests</span>
           </a>
         </li>
       @endif
@@ -841,11 +860,8 @@
           <a href="{{ route('pharmacist.prescriptions') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-prescription-bottle-alt text-xl mr-4"></i>
             <span>Prescriptions</span>
-            @php
-              $pendingCount = \App\Models\Prescription::where('status', 'Pending')->count();
-            @endphp
-            @if($pendingCount > 0)
-              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full px-2 py-1">{{ $pendingCount }}</span>
+            @if(($sidebarPendingPrescriptions ?? 0) > 0)
+              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full px-2 py-1">{{ $sidebarPendingPrescriptions }}</span>
             @endif
           </a>
         </li>
@@ -945,6 +961,12 @@
               <a href="{{ route('pharmacist.purchases.create') }}" class="flex items-center py-2 pl-4 text-xs text-gray-400 hover:text-white transition">
                 <span class="w-2 h-2 bg-green-500 rounded-full mr-2"></span>
                 ➕ New Purchase
+              </a>
+            </li>
+            <li>
+              <a href="{{ route('medicine-categories.index') }}" class="flex items-center py-2 pl-4 text-xs text-gray-400 hover:text-white transition {{ request()->routeIs('medicine-categories.*') ? 'text-white' : '' }}">
+                <span class="w-2 h-2 bg-yellow-500 rounded-full mr-2"></span>
+                🗂️ Add Category
               </a>
             </li>
           </ul>
@@ -1101,6 +1123,14 @@
             <span>💊 Type of Medicines</span>
           </a>
         </li>
+
+        <!-- Medicine Categories -->
+        <li class="relative">
+          <a href="{{ route('medicine-categories.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('medicine-categories.*') ? 'bg-gray-700' : '' }}">
+            <i class="fas fa-tags text-xl mr-4"></i>
+            <span>🗂️ Add Category</span>
+          </a>
+        </li>
       @endif
 
       @if(in_array(auth()->user()->role, ['Admin', 'HR_Manager']))
@@ -1138,13 +1168,8 @@
           <a href="{{ route('radiology.requests.queue') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-clipboard-list text-xl mr-4"></i>
             <span>Radiology Requests Queue</span>
-            @php
-              $pendingCount = \App\Models\RadiologyRequest::whereIn('payment_status', ['Paid', 'Partial'])
-                ->whereDoesntHave('result')
-                ->count();
-            @endphp
-            @if($pendingCount > 0)
-              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full px-2 py-1">{{ $pendingCount }}</span>
+            @if(($sidebarPendingRadiologyCount ?? 0) > 0)
+              <span class="ml-auto bg-yellow-500 text-white text-xs font-bold rounded-full px-2 py-1">{{ $sidebarPendingRadiologyCount }}</span>
             @endif
           </a>
         </li>
@@ -1195,24 +1220,26 @@
         </li>
       @endif
 
-      @if(in_array(auth()->user()->role, ['Admin', 'Nurse', 'Doctor']))
+      @if(in_array(auth()->user()->role, ['Admin', 'Nurse', 'Doctor', 'HR_Manager', 'Accountant']))
         <li class="px-4 py-3 text-xs font-semibold text-gray-400 uppercase mt-6">Ward Management</li>
-        
-        <!-- Wards -->
-        <li class="relative">
-          <a href="{{ route('wards.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+
+        <!-- Wards (Admin, Nurse, Doctor, HR_Manager, Accountant) -->
+        <li class="relative" data-menu-text="Wards">
+          <a href="{{ route('wards.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('wards.*') ? 'bg-gray-700' : '' }}">
             <i class="fas fa-bed text-xl mr-4"></i>
             <span>Wards</span>
           </a>
         </li>
 
-        <!-- Admissions -->
-        <li class="relative">
-          <a href="{{ route('admissions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
+        <!-- Admissions (clinical roles only) -->
+        @if(in_array(auth()->user()->role, ['Admin', 'Nurse', 'Doctor']))
+        <li class="relative" data-menu-text="Admissions">
+          <a href="{{ route('admissions.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition {{ request()->routeIs('admissions.*') ? 'bg-gray-700' : '' }}">
             <i class="fas fa-hospital text-xl mr-4"></i>
             <span>Admissions</span>
           </a>
         </li>
+        @endif
       @endif
 
       @if(in_array(auth()->user()->role, ['Admin', 'Accountant']))
@@ -1223,14 +1250,6 @@
           <a href="{{ route('finance.expenses') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
             <i class="fas fa-receipt text-xl mr-4"></i>
             <span>Expenses</span>
-          </a>
-        </li>
-
-        <!-- Billing (Invoices) -->
-        <li class="relative">
-          <a href="{{ route('billing.index') }}" class="relative flex items-center rounded-xl py-3 pl-4 text-sm text-gray-300 hover:bg-gray-700 transition">
-            <i class="fas fa-dollar-sign text-xl mr-4"></i>
-            <span>Invoices</span>
           </a>
         </li>
 

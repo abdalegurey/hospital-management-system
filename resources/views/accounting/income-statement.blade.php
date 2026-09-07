@@ -1,6 +1,21 @@
 @extends('layouts.app')
 
 @section('content')
+@php
+    $incomeDetailUrl = function (string $accountType, string $accountName, ?int $financialAccountId = null) use ($incomeStatement): string {
+        $params = [
+            'account_type' => $accountType,
+            'account_name' => $accountName,
+            'start_date' => $incomeStatement['start_date'],
+            'end_date' => $incomeStatement['end_date'],
+        ];
+        if ($financialAccountId) {
+            $params['financial_account_id'] = $financialAccountId;
+        }
+
+        return route('accounting.income-statement.details', $params);
+    };
+@endphp
 <style>
     .income-statement-report,
     .income-statement-report div,
@@ -101,8 +116,7 @@
                             $paymentStatus = $incomeStatement['revenue']['payment_status'] ?? [];
                         @endphp
                         
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer" 
-                             onclick="showAccountDetails('Revenue', 'Surgeries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        <a href="{{ $incomeDetailUrl('Revenue', 'Surgeries') }}" class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <div class="flex-1">
                                 <span>Surgeries</span>
                                 @if(isset($paymentStatus['surgeries']))
@@ -126,9 +140,8 @@
                                     ${{ number_format($incomeStatement['revenue']['breakdown']['surgeries'], 2) }}
                                 @endif
                             </span>
-                        </div>
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Revenue', 'Lab Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        </a>
+                        <a href="{{ $incomeDetailUrl('Revenue', 'Lab Services') }}" class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <div class="flex-1">
                                 <span>Lab Services</span>
                                 @if(isset($paymentStatus['lab']))
@@ -152,9 +165,8 @@
                                     ${{ number_format($incomeStatement['revenue']['breakdown']['lab'], 2) }}
                                 @endif
                             </span>
-                        </div>
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Revenue', 'Radiology Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        </a>
+                        <a href="{{ $incomeDetailUrl('Revenue', 'Radiology Services') }}" class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <div class="flex-1">
                                 <span>Radiology Services</span>
                                 @if(isset($paymentStatus['radiology']))
@@ -178,9 +190,8 @@
                                     ${{ number_format($incomeStatement['revenue']['breakdown']['radiology'], 2) }}
                                 @endif
                             </span>
-                        </div>
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Revenue', 'Appointments', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        </a>
+                        <a href="{{ $incomeDetailUrl('Revenue', 'Appointments') }}" class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <div class="flex-1">
                                 <span>Appointments</span>
                                 @if(isset($paymentStatus['appointments']))
@@ -204,10 +215,9 @@
                                     ${{ number_format($incomeStatement['revenue']['breakdown']['appointments'], 2) }}
                                 @endif
                             </span>
-                        </div>
+                        </a>
 
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Revenue', 'Appointment Transplant Hair Income', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        <a href="{{ $incomeDetailUrl('Revenue', 'Appointment Transplant Hair Income') }}" class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <div class="flex-1">
                                 <span>Appointment Transplant Hair Income</span>
                                 @if(isset($paymentStatus['transplant_appointments']))
@@ -231,10 +241,9 @@
                                     ${{ number_format($incomeStatement['revenue']['breakdown']['transplant_appointments'] ?? 0, 2) }}
                                 @endif
                             </span>
-                        </div>
+                        </a>
 
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Revenue', 'Services Transplant Hair Income', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        <a href="{{ $incomeDetailUrl('Revenue', 'Services Transplant Hair Income') }}" class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <div class="flex-1">
                                 <span>Services Transplant Hair Income</span>
                                 @if(isset($paymentStatus['transplant_services']))
@@ -258,10 +267,9 @@
                                     ${{ number_format($incomeStatement['revenue']['breakdown']['transplant_services'] ?? 0, 2) }}
                                 @endif
                             </span>
-                        </div>
+                        </a>
 
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Revenue', 'Admissions', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        <a href="{{ $incomeDetailUrl('Revenue', 'Admissions') }}" class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <div class="flex-1">
                                 <span>Admissions</span>
                                 @if(isset($paymentStatus['admissions']))
@@ -285,9 +293,8 @@
                                     ${{ number_format($incomeStatement['revenue']['breakdown']['admissions'], 2) }}
                                 @endif
                             </span>
-                        </div>
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Revenue', 'Pharmacy Sales', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        </a>
+                        <a href="{{ $incomeDetailUrl('Revenue', 'Pharmacy Sales') }}" class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <div class="flex-1">
                                 <span>Pharmacy Sales</span>
                                 @if(isset($paymentStatus['pharmacy']))
@@ -311,9 +318,8 @@
                                     ${{ number_format($incomeStatement['revenue']['breakdown']['pharmacy'], 2) }}
                                 @endif
                             </span>
-                        </div>
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Revenue', 'Emergency Services', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        </a>
+                        <a href="{{ $incomeDetailUrl('Revenue', 'Emergency Services') }}" class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <div class="flex-1">
                                 <span>Emergency Services</span>
                                 @if(isset($paymentStatus['emergency']))
@@ -337,7 +343,7 @@
                                     ${{ number_format($incomeStatement['revenue']['breakdown']['emergency'] ?? 0, 2) }}
                                 @endif
                             </span>
-                        </div>
+                        </a>
                     </div>
                     
                     <!-- Revenue Summary (Gross, Discounts, Net) -->
@@ -348,12 +354,12 @@
                         </div>
                         {{-- Sales Discount (Contra-Revenue) --}}
                         @if(($incomeStatement['revenue']['sales_discounts'] ?? 0) > 0)
-                            <div class="flex justify-between text-red-700 hover:bg-red-50 px-2 py-1 rounded cursor-pointer"
-                                 onclick="showAccountDetails('Revenue', 'Sales Discount', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')"
-                                 title="Click to view Sales Discount details">
+                            <a href="{{ $incomeDetailUrl('Revenue', 'Sales Discount') }}"
+                               class="flex justify-between text-red-700 hover:bg-red-50 px-2 py-1 rounded"
+                               title="View Sales Discount details">
                                 <span class="hover:underline">Less: Sales Discounts</span>
                                 <span class="font-mono">-${{ number_format($incomeStatement['revenue']['sales_discounts'], 2) }}</span>
-                            </div>
+                            </a>
                         @endif
                         <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded">
                             <span>Net Revenue</span>
@@ -368,12 +374,12 @@
                     </div>
                     
                     <!-- Cost of Sales -->
-                    <div class="flex justify-between text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-2 py-1 rounded cursor-pointer mt-2 transition-colors"
-                         onclick="showAccountDetails('Cost of Sales', 'Cost of Goods Sold', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')"
-                         title="Click to view Cost of Sales details">
+                    <a href="{{ $incomeDetailUrl('Cost of Sales', 'Cost of Goods Sold') }}"
+                       class="flex justify-between text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-2 py-1 rounded mt-2 transition-colors"
+                       title="View Cost of Sales details">
                         <span class="hover:underline">Cost of Sales</span>
                         <span class="font-mono">${{ number_format($incomeStatement['cost_of_sales'], 2) }}</span>
-                    </div>
+                    </a>
                     
                     <!-- Gross Profit -->
                     <div class="flex justify-between font-bold bg-gray-100 px-4 py-2 rounded mt-2">
@@ -393,62 +399,84 @@
                     
                     <div id="expense-section" class="ml-6 mt-2 space-y-2">
                         <div>
-                            <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                                 onclick="showAccountDetails('Expense', 'General Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <a href="{{ $incomeDetailUrl('Expense', 'General Expenses') }}"
+                               class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                                 <span class="font-semibold">General Expenses</span>
                                 <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['expenses'], 2) }}</span>
-                            </div>
+                            </a>
                             @if(isset($incomeStatement['operating_expenses']['breakdown']['expense_details']) && count($incomeStatement['operating_expenses']['breakdown']['expense_details']) > 0)
                             <div class="ml-4 mt-1 space-y-1">
                                 @foreach($incomeStatement['operating_expenses']['breakdown']['expense_details'] as $expense)
-                                <div class="flex justify-between text-sm text-gray-600 px-2 py-0.5">
-                                    <span class="truncate" title="{{ $expense['description'] }}">
-                                        @if(isset($expense['expense_type']) && $expense['expense_type'])
-                                            <span class="font-semibold text-blue-600">{{ $expense['expense_type'] }}</span>: 
+                                @php
+                                    $expenseModalName = $expense['account_name'] ?? $expense['expense_type'] ?? ($expense['description'] ?? 'General Expenses');
+                                @endphp
+                                <a href="{{ $incomeDetailUrl('Expense', $expenseModalName, $expense['financial_account_id'] ?? null) }}"
+                                   class="flex justify-between text-sm text-gray-600 px-2 py-0.5 hover:bg-gray-50 rounded">
+                                    <span class="truncate cursor-pointer hover:underline text-blue-600 font-semibold expense-line-label" title="{{ $expense['description'] }}">
+                                        @if(!empty($expense['account_name']))
+                                            {{ $expense['account_name'] }}@if(($expense['line_count'] ?? 1) > 1)<span class="text-gray-400 text-xs font-normal"> · {{ $expense['line_count'] }} entries</span>@elseif(!empty($expense['expense_type']) && $expense['expense_type'] !== $expense['account_name'])<span class="text-gray-400 text-xs font-normal"> · {{ $expense['expense_type'] }}</span>@endif
+                                        @elseif(isset($expense['expense_type']) && $expense['expense_type'])
+                                            {{ $expense['expense_type'] }}@if(($expense['line_count'] ?? 1) > 1)<span class="text-gray-400 text-xs font-normal"> · {{ $expense['line_count'] }} entries</span>@elseif($expense['description'] && $expense['description'] !== $expense['expense_type']): {{ Str::limit($expense['description'], 30) }}@endif
+                                        @else
+                                            {{ Str::limit($expense['description'], 40) }}
                                         @endif
-                                        {{ Str::limit($expense['description'], 40) }}
                                     </span>
                                     <span class="font-mono text-xs">-${{ number_format($expense['amount'], 2) }}</span>
-                                </div>
+                                </a>
                                 @endforeach
                             </div>
                             @endif
                         </div>
                         @if($incomeStatement['operating_expenses']['breakdown']['salaries'] > 0)
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'Salaries', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        <a href="{{ $incomeDetailUrl('Expense', 'Salaries') }}"
+                           class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <span>Salaries & Wages</span>
                             <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['salaries'], 2) }}</span>
-                        </div>
+                        </a>
                         @endif
                         @if($incomeStatement['operating_expenses']['breakdown']['inventory_adjustment_loss'] > 0)
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'Inventory Adjustment Loss', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        <a href="{{ $incomeDetailUrl('Expense', 'Inventory Adjustment Loss') }}"
+                           class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <span>Inventory Adjustment Loss</span>
                             <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['inventory_adjustment_loss'], 2) }}</span>
-                        </div>
+                        </a>
                         @endif
                         @if($incomeStatement['operating_expenses']['depreciation'] > 0)
-                        <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                             onclick="showAccountDetails('Expense', 'Depreciation', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                        <a href="{{ $incomeDetailUrl('Expense', 'Depreciation') }}"
+                           class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                             <span>Depreciation</span>
                             <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['depreciation'], 2) }}</span>
-                        </div>
+                        </a>
                         @endif
                         @if($incomeStatement['operating_expenses']['breakdown']['other'] > 0)
                         <div>
-                            <div class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded cursor-pointer"
-                                 onclick="showAccountDetails('Expense', 'Other Expenses', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                            <a href="{{ $incomeDetailUrl('Expense', 'Other Expenses') }}"
+                               class="flex justify-between text-gray-700 hover:bg-gray-50 px-2 py-1 rounded">
                                 <span class="font-semibold">Other Expenses</span>
                                 <span class="font-mono">-${{ number_format($incomeStatement['operating_expenses']['breakdown']['other'], 2) }}</span>
-                            </div>
+                            </a>
                             @if(isset($incomeStatement['operating_expenses']['breakdown']['other_expense_details']) && count($incomeStatement['operating_expenses']['breakdown']['other_expense_details']) > 0)
                             <div class="ml-4 mt-1 space-y-1">
                                 @foreach($incomeStatement['operating_expenses']['breakdown']['other_expense_details'] as $expense)
-                                <div class="flex justify-between text-sm text-gray-600 px-2 py-0.5">
-                                    <span class="truncate" title="{{ $expense['description'] }}">{{ Str::limit($expense['description'], 40) }}</span>
+                                @php
+                                    $expenseModalName = $expense['account_name'] ?? $expense['expense_type'] ?? ($expense['description'] ?? 'Other Expense');
+                                @endphp
+                                <a href="{{ $incomeDetailUrl('Expense', $expenseModalName, $expense['financial_account_id'] ?? null) }}"
+                                   class="flex justify-between text-sm text-gray-600 px-2 py-0.5 hover:bg-gray-50 rounded">
+                                    <span class="truncate cursor-pointer hover:underline expense-line-label" title="{{ $expense['description'] ?? '' }}">
+                                        @if(!empty($expense['account_name']) || !empty($expense['expense_type']))
+                                            <span class="font-semibold text-blue-600">{{ $expense['account_name'] ?? $expense['expense_type'] }}</span>
+                                            @if(($expense['line_count'] ?? 1) > 1)
+                                                <span class="text-gray-400 text-xs"> · {{ $expense['line_count'] }} entries</span>
+                                            @elseif(!empty($expense['reference']))
+                                                <span class="text-gray-400 text-xs"> · {{ $expense['reference'] }}</span>
+                                            @endif
+                                        @else
+                                            {{ Str::limit($expense['description'], 40) }}
+                                        @endif
+                                    </span>
                                     <span class="font-mono text-xs">-${{ number_format($expense['amount'], 2) }}</span>
-                                </div>
+                                </a>
                                 @endforeach
                             </div>
                             @endif
@@ -476,11 +504,11 @@
                         <span class="font-mono">${{ number_format($incomeStatement['other_income'] ?? 0, 2) }}</span>
                     </div>
                     @if(($incomeStatement['inventory_adjustment_gain'] ?? 0) > 0)
-                    <div class="flex justify-between text-sm text-gray-600 hover:bg-gray-50 px-6 py-1 rounded cursor-pointer"
-                         onclick="showAccountDetails('Other Income', 'Increase Adjustment', '{{ $incomeStatement['start_date'] }}', '{{ $incomeStatement['end_date'] }}')">
+                    <a href="{{ $incomeDetailUrl('Other Income', 'Increase Adjustment') }}"
+                       class="flex justify-between text-sm text-gray-600 hover:bg-gray-50 px-6 py-1 rounded">
                         <span>Increase Adjustment</span>
                         <span class="font-mono">${{ number_format($incomeStatement['inventory_adjustment_gain'], 2) }}</span>
-                    </div>
+                    </a>
                     @endif
                     <div class="flex justify-between text-gray-700 px-2 py-1">
                         <span>Other Expense</span>
@@ -503,13 +531,34 @@
 </div>
 
 <!-- Modal for Account Details -->
-<div id="accountDetailsModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
+<div id="accountDetailsModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full" style="z-index: 9999;">
     <div class="relative top-20 mx-auto p-5 border w-11/12 md:w-3/4 lg:w-2/3 shadow-lg rounded-md bg-white">
         <div class="flex justify-between items-center mb-4">
             <h3 class="text-lg font-bold text-gray-900" id="modalTitle">Account Details</h3>
             <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
                 <i class="fas fa-times"></i>
             </button>
+        </div>
+        <div id="accountDetailsDateFilter" class="mb-4 p-3 bg-gray-50 rounded-lg border border-gray-200">
+            <form id="accountDetailsFilterForm" class="flex flex-wrap items-end gap-3" onsubmit="applyAccountDetailsDateFilter(event)">
+                <div>
+                    <label for="modalStartDate" class="block text-xs font-medium text-gray-600 mb-1">Start Date</label>
+                    <input type="date" id="modalStartDate" name="start_date"
+                           class="px-3 py-2 border border-gray-300 rounded-md text-sm">
+                </div>
+                <div>
+                    <label for="modalEndDate" class="block text-xs font-medium text-gray-600 mb-1">End Date</label>
+                    <input type="date" id="modalEndDate" name="end_date"
+                           class="px-3 py-2 border border-gray-300 rounded-md text-sm">
+                </div>
+                <button type="submit" class="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700">
+                    <i class="fas fa-search mr-1"></i>Search
+                </button>
+                <button type="button" onclick="resetAccountDetailsDateFilter()"
+                        class="px-4 py-2 bg-gray-200 text-gray-700 text-sm rounded hover:bg-gray-300">
+                    Reset
+                </button>
+            </form>
         </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
@@ -556,19 +605,73 @@ function toggleSection(section) {
     }
 }
 
-function showAccountDetails(accountType, accountName, startDate, endDate) {
-    const modal = document.getElementById('accountDetailsModal');
-    const modalTitle = document.getElementById('modalTitle');
+let accountDetailsContext = {
+    accountType: null,
+    accountName: null,
+    defaultStartDate: null,
+    defaultEndDate: null,
+};
+
+function showExpenseLineDetail(expense, startDate, endDate) {
+    if (!expense) {
+        return;
+    }
+    if (expense.journal_entry_id && !expense.account_name && !expense.expense_type && typeof window.showJournalEntryDetails === 'function') {
+        window.showJournalEntryDetails(parseInt(expense.journal_entry_id, 10));
+        return;
+    }
+    const accountName = expense.account_name || expense.expense_type || 'General Expenses';
+    showAccountDetails('Expense', accountName, startDate, endDate, expense.financial_account_id || null);
+}
+
+function showAccountDetails(accountType, accountName, startDate, endDate, financialAccountId) {
+    const params = new URLSearchParams({
+        account_type: accountType,
+        account_name: accountName,
+        start_date: startDate || '',
+        end_date: endDate || '',
+    });
+    if (financialAccountId) {
+        params.set('financial_account_id', String(financialAccountId));
+    }
+    window.location.href = '{{ route("accounting.income-statement.details") }}?' + params.toString();
+}
+
+function applyAccountDetailsDateFilter(event) {
+    if (event) {
+        event.preventDefault();
+    }
+    const startDate = document.getElementById('modalStartDate').value;
+    const endDate = document.getElementById('modalEndDate').value;
+    if (!startDate || !endDate) {
+        alert('Please select both start and end dates.');
+        return;
+    }
+    if (startDate > endDate) {
+        alert('Start date cannot be after end date.');
+        return;
+    }
+    fetchAccountDetails(startDate, endDate);
+}
+
+function resetAccountDetailsDateFilter() {
+    if (!accountDetailsContext.defaultStartDate || !accountDetailsContext.defaultEndDate) {
+        return;
+    }
+    document.getElementById('modalStartDate').value = accountDetailsContext.defaultStartDate;
+    document.getElementById('modalEndDate').value = accountDetailsContext.defaultEndDate;
+    fetchAccountDetails(accountDetailsContext.defaultStartDate, accountDetailsContext.defaultEndDate);
+}
+
+function fetchAccountDetails(startDate, endDate) {
+    const accountType = accountDetailsContext.accountType;
+    const accountName = accountDetailsContext.accountName;
     const tbody = document.getElementById('transactionsTableBody');
-    const totalDebit = document.getElementById('totalDebit');
-    const totalCredit = document.getElementById('totalCredit');
-    
-    modalTitle.textContent = accountName + ' - Details';
+
+    resetAccountDetailsTable();
     tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4">Loading...</td></tr>';
-    modal.classList.remove('hidden');
-    
-    // Fetch account details via AJAX
-    fetch('{{ route("accounting.account-details") }}', {
+
+    fetch('{{ route("accounting.account-details.api") }}', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -1202,8 +1305,10 @@ function createJournalEntryLink(amount, journalEntryId, colorClass, colorStyle) 
 window.showJournalEntryDetails = showJournalEntryDetails;
 window.closeJournalEntryDetailsModal = closeJournalEntryDetailsModal;
 window.createJournalEntryLink = createJournalEntryLink;
+window.showAccountDetails = showAccountDetails;
+window.showExpenseLineDetail = showExpenseLineDetail;
 
-// Event delegation for journal entry links (for dynamically added content)
+// Click expense name/amount on Income Statement → navigate to detail page (links handle this directly)
 document.addEventListener('click', function(e) {
     const link = e.target.closest('[data-journal-entry-id]');
     if (link) {

@@ -88,7 +88,7 @@
 
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow p-6 mb-6">
-            <form method="GET" action="{{ route('pharmacist.profit-report') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <form method="GET" action="{{ route('pharmacist.profit-report') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">From Date</label>
                     <input type="date" name="from_date" value="{{ $fromDate }}" 
@@ -104,6 +104,15 @@
                     <input type="text" name="search" value="{{ $search ?? '' }}" 
                            placeholder="Medicine, customer..." 
                            class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Category</label>
+                    @include('pharmacist.partials.category-search-combobox', [
+                        'categories' => $categories,
+                        'selectedValue' => $category ?? request('category'),
+                        'placeholder' => 'Search category...',
+                        'allLabel' => 'All Categories',
+                    ])
                 </div>
                 <div class="flex items-end gap-2">
                     <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
@@ -217,8 +226,7 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-blue-600 font-bold">
                                 @php
-                                    // Use net profit if returns exist
-                                    $netProfit = $sale->net_profit ?? $sale->profit ?? ($sale->total_amount - $totalCost);
+                                    $netProfit = $sale->displayNetProfit();
                                     $grossProfit = $sale->profit ?? ($sale->total_amount - $totalCost);
                                 @endphp
                                 @if($returnedQty > 0)
@@ -277,14 +285,24 @@ function exportPDF() {
     const fromDate = document.querySelector('input[name="from_date"]').value;
     const toDate = document.querySelector('input[name="to_date"]').value;
     const search = document.querySelector('input[name="search"]').value;
+    const category = document.querySelector('select[name="category"]').value;
     
     let url = '{{ route("pharmacist.profit-report.pdf") }}?';
     if (fromDate) url += 'from_date=' + fromDate + '&';
     if (toDate) url += 'to_date=' + toDate + '&';
     if (search) url += 'search=' + encodeURIComponent(search) + '&';
+    if (category) url += 'category=' + encodeURIComponent(category) + '&';
     
     window.location.href = url;
 }
+
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.category-search-combobox').forEach(function (combobox) {
+        if (window.CategorySearchCombobox) {
+            CategorySearchCombobox.init(combobox);
+        }
+    });
+});
 </script>
 @endsection
 

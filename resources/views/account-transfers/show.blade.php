@@ -8,9 +8,30 @@
                 <h1 class="text-3xl font-bold">Transfer Details</h1>
                 <p class="text-gray-600 mt-1">Transfer #{{ $transfer->transfer_number }}</p>
             </div>
-            <a href="{{ route('account-transfers.index') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
-                <i class="fas fa-arrow-left mr-2"></i>Back
-            </a>
+            <div class="flex items-center gap-2">
+                @if($transfer->status === 'pending')
+                <form method="POST" action="{{ route('account-transfers.post', $transfer) }}"
+                      onsubmit="return confirm('Post this transfer? Money will be moved between accounts and the journal entry will be posted.');">
+                    @csrf
+                    <button type="submit" class="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">
+                        <i class="fas fa-check-circle mr-2"></i>Post
+                    </button>
+                </form>
+                @endif
+                <a href="{{ route('account-transfers.edit', $transfer) }}" class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700">
+                    <i class="fas fa-edit mr-2"></i>Edit
+                </a>
+                <form method="POST" action="{{ route('account-transfers.destroy', $transfer) }}" onsubmit="return confirm('Delete this transfer? This removes the transfer record from this list.');">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">
+                        <i class="fas fa-trash mr-2"></i>Delete
+                    </button>
+                </form>
+                <a href="{{ route('account-transfers.index') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700">
+                    <i class="fas fa-arrow-left mr-2"></i>Back
+                </a>
+            </div>
         </div>
 
         <!-- Transfer Info -->
@@ -50,6 +71,19 @@
                 <div>
                     <label class="text-sm font-medium text-gray-500">Transferred By</label>
                     <p class="text-lg">{{ $transfer->transferredBy->name ?? 'N/A' }}</p>
+                </div>
+                <div>
+                    <label class="text-sm font-medium text-gray-500">Journal Entry</label>
+                    @if($transfer->journalEntry)
+                        <p class="text-lg">
+                            <a href="{{ route('accounting.journal-entries.show', $transfer->journalEntry->id) }}"
+                               class="text-blue-600 hover:underline font-mono">
+                                {{ $transfer->journalEntry->entry_number }}
+                            </a>
+                        </p>
+                    @else
+                        <p class="text-lg text-gray-500">Not linked</p>
+                    @endif
                 </div>
                 @if($transfer->reason)
                 <div class="md:col-span-2">

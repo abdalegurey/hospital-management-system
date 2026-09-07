@@ -9,7 +9,7 @@ use App\Models\User;
 
 class LabRequest extends Model
 {
-    use HasFactory;
+    use HasFactory, \App\Traits\HasServiceAccountingLinks;
 
     // Keep constants for backward compatibility
     public const STATUS_SCHEDULED = 'Scheduled';
@@ -38,6 +38,7 @@ class LabRequest extends Model
     ];
 
     protected $fillable = [
+        'journal_entry_id',
         'appointment_id',
         'transplant_appointment_id',
         'global_appointment_code',
@@ -323,8 +324,19 @@ class LabRequest extends Model
         return $this->testDetails();
     }
 
+    protected ?\Illuminate\Support\Collection $preloadedTests = null;
+
+    public function setPreloadedTests(\Illuminate\Support\Collection $tests): void
+    {
+        $this->preloadedTests = $tests;
+    }
+
     public function getTestsAttribute()
     {
+        if ($this->preloadedTests !== null) {
+            return $this->preloadedTests;
+        }
+
         $tests = $this->testDetails();
 
         if ($tests->isEmpty() && $this->custom_test_name) {

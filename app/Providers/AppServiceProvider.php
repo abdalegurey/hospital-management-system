@@ -5,6 +5,8 @@ namespace App\Providers;
 use Illuminate\Support\ServiceProvider;
 use Doctrine\DBAL\Types\Type;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\View;
+use App\View\Composers\SidebarComposer;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -40,5 +42,7 @@ class AppServiceProvider extends ServiceProvider
             // Silently fail if database is not available (e.g., during composer install)
             // This prevents errors during initial setup
         }
+
+        View::composer('layouts.admin-sidebar', SidebarComposer::class);
     }
 }

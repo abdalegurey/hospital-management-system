@@ -7,6 +7,15 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
+/**
+ * @property-read \App\Models\User|null $creator
+ * @property-read \App\Models\User|null $approver
+ * @property string|null $source_type
+ * @property int|string|null $source_id
+ * @property string|null $transaction_number
+ * @property string|null $reference
+ * @property \Illuminate\Support\Carbon|null $transaction_date
+ */
 class AccountingTransaction extends Model
 {
     use HasFactory, SoftDeletes;
@@ -19,6 +28,7 @@ class AccountingTransaction extends Model
         'total_amount',
         'source_type',
         'source_id',
+        'journal_entry_id',
         'created_by',
         'approved_by',
         'status',
@@ -38,7 +48,9 @@ class AccountingTransaction extends Model
                 $transaction->transaction_number = self::generateTransactionNumber();
             }
             if (!$transaction->created_by) {
-                $transaction->created_by = auth()->id();
+                $transaction->created_by = auth()->id()
+                    ?? \App\Models\User::query()->orderBy('id')->value('id')
+                    ?? 1;
             }
             if (!$transaction->status) {
                 $transaction->status = 'posted';
@@ -74,6 +86,11 @@ class AccountingTransaction extends Model
         $totalCredit = $this->lines()->sum('credit');
         
         return abs($totalDebit - $totalCredit) < 0.01; // Allow for floating point precision
+    }
+
+    public function journalEntry()
+    {
+        return $this->belongsTo(JournalEntry::class);
     }
 
     /**

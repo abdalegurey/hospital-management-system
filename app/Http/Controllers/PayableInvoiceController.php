@@ -6,8 +6,12 @@ use App\Models\PayableInvoice;
 use App\Models\PayablePayment;
 use App\Models\PayableAuditLog;
 use App\Models\FinancialAccount;
+use App\Models\Supplier;
 use App\Services\PayablePaymentService;
+use App\Services\SupplierManualPaymentSyncService;
+use App\Services\SupplierManualPurchaseSyncService;
 use App\Services\DoubleEntryAccountingService;
+use App\Services\ServiceJournalEntryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -34,7 +38,14 @@ class PayableInvoiceController extends Controller
      */
     public function index(Request $request)
     {
-        $query = PayableInvoice::with(['creator', 'updater'])->latest();
+        try {
+            app(SupplierManualPurchaseSyncService::class)->reconcileAll();
+            app(SupplierManualPaymentSyncService::class)->reconcileAll();
+        } catch (\Throwable $e) {
+            \Log::warning('Payable invoice index supplier journal reconcile: ' . $e->getMessage());
+        }
+
+        $query = PayableInvoice::with(['creator', 'updater', 'journalEntry.items.account'])->latest();
 
         // Filters
         if ($request->has('payment_status')) {
@@ -95,6 +106,15 @@ class PayableInvoiceController extends Controller
                 
                 if ($destinationLine && $destinationLine->account) {
                     $invoice->destination_account = $destinationLine->account;
+                }
+            }
+
+            if (! isset($invoice->destination_account) && $invoice->journalEntry) {
+                $debitItem = $invoice->journalEntry->items
+                    ->first(fn ($item) => (float) $item->debit > 0.0001 && $item->account);
+
+                if ($debitItem?->account) {
+                    $invoice->destination_account = $debitItem->account;
                 }
             }
         }
@@ -202,21 +222,12 @@ class PayableInvoiceController extends Controller
      */
     public function create()
     {
-        // Get asset accounts for destination (where money goes)
-        $assetAccounts = FinancialAccount::active()
-            ->where(function($query) {
-                $query->where('account_category', 'Asset')
-                      ->orWhere(function($subQuery) {
-                          // For backward compatibility, include accounts without category as Assets
-                          $subQuery->whereNull('account_category')
-                                   ->whereIn('account_type', ['Cash', 'Bank Account', 'Mobile Money']);
-                      });
-            })
-            ->orderBy('account_name')
-            ->distinct()
-            ->get();
+        $assetAccounts = $this->cashAndBankAccountsWithFreshBalances();
+
+        $supplierPickerItems = $this->supplierPickerItems();
+        $selectedSupplierId = $this->resolveSupplierPickerSelection(old('company_supplier_name'));
         
-        return view('accounting.payable-invoices.create', compact('assetAccounts'));
+        return view('accounting.payable-invoices.create', compact('assetAccounts', 'supplierPickerItems', 'selectedSupplierId'));
     }
 
     /**
@@ -262,41 +273,23 @@ class PayableInvoiceController extends Controller
                 ]);
             }
 
-            // Get destination account
-            $destinationAccount = FinancialAccount::findOrFail($validated['destination_account_id']); // Asset
+            $destinationAccount = FinancialAccount::findOrFail($validated['destination_account_id']);
 
             if (!$sourceAccount->isActive() || !$destinationAccount->isActive()) {
                 return back()->withInput()->with('error', 'Selected accounts must be active.');
             }
 
-            // Validate account categories (with backward compatibility)
-            $sourceCategory = $sourceAccount->account_category;
-            $destinationCategory = $destinationAccount->account_category;
-            
-            // For backward compatibility: if category is null, check account type
-            if (!$sourceCategory) {
-                if ($sourceAccount->account_type === 'Credit Card') {
-                    $sourceCategory = 'Liability';
-                } else {
-                    $sourceCategory = 'Liability'; // Default for payable accounts
-                }
+            if (! in_array($destinationAccount->account_type, FinancialAccount::liquidityAccountTypes(), true)) {
+                return back()->withInput()->with('error', 'Destination account must be a Cash or Bank account.');
             }
-            
-            if (!$destinationCategory) {
-                if (in_array($destinationAccount->account_type, ['Cash', 'Bank Account', 'Mobile Money'])) {
-                    $destinationCategory = 'Asset';
-                } else {
-                    $destinationCategory = 'Asset'; // Default
-                }
+
+            $sourceCategory = $sourceAccount->account_category;
+            if (!$sourceCategory) {
+                $sourceCategory = $sourceAccount->account_type === 'Credit Card' ? 'Liability' : 'Liability';
             }
 
             if ($sourceCategory !== 'Liability') {
-                // Update account category if it's not set correctly
                 $sourceAccount->update(['account_category' => 'Liability']);
-            }
-
-            if ($destinationCategory !== 'Asset') {
-                return back()->withInput()->with('error', 'Destination account must be an Asset account (Cash/Bank).');
             }
 
             // Create invoice
@@ -331,6 +324,13 @@ class PayableInvoiceController extends Controller
                 'source_id' => $invoice->id,
             ]);
 
+            app(\App\Services\ServiceAccountingLinkService::class)->recordLink(
+                PayableInvoice::class,
+                $invoice->id,
+                $transaction->fresh()
+            );
+            app(\App\Services\JournalEntryLinkService::class)->attachFromTransaction($invoice, $transaction->fresh());
+
             DB::commit();
 
             return redirect()->route('payable-invoices.show', $invoice)
@@ -346,6 +346,12 @@ class PayableInvoiceController extends Controller
      */
     public function show(PayableInvoice $payableInvoice)
     {
+        $paidFromRows = (float) $payableInvoice->payments()->sum('payment_amount');
+        if (abs($paidFromRows - (float) $payableInvoice->amount_paid) > 0.001) {
+            $payableInvoice->recalculateFromPayments();
+            $payableInvoice->refresh();
+        }
+
         $payableInvoice->load(['payments.financialAccount', 'payments.recordedBy', 'creator', 'updater', 'auditLogs.user']);
 
         $accounts = FinancialAccount::active()->get();
@@ -358,8 +364,22 @@ class PayableInvoiceController extends Controller
      */
     public function edit(PayableInvoice $payableInvoice)
     {
-        $accounts = FinancialAccount::active()->get();
-        return view('accounting.payable-invoices.edit', compact('payableInvoice', 'accounts'));
+        $selectedAccountId = old('financial_account_id', $payableInvoice->payments()->latest()->first()?->financial_account_id);
+        $accounts = $this->cashAndBankAccountsWithFreshBalances(
+            $selectedAccountId ? (int) $selectedAccountId : null
+        );
+
+        $supplierPickerItems = $this->supplierPickerItems();
+        $selectedSupplierId = $this->resolveSupplierPickerSelection(
+            old('company_supplier_name', $payableInvoice->company_supplier_name)
+        );
+
+        return view('accounting.payable-invoices.edit', compact(
+            'payableInvoice',
+            'accounts',
+            'supplierPickerItems',
+            'selectedSupplierId'
+        ));
     }
 
     /**
@@ -386,6 +406,12 @@ class PayableInvoiceController extends Controller
                 return back()->withInput()->with('error', 'Amount paid cannot exceed total invoice amount.');
             }
 
+            $journalEntryService = app(ServiceJournalEntryService::class);
+            $mainJournalEntry = $payableInvoice->resolveJournalEntryModel();
+            $mainJournalEntryId = $mainJournalEntry?->id;
+            $paymentJournalEntryIds = collect();
+            $paymentJournalEntryId = null;
+
             // Reverse old accounting effects (no stacking)
             $oldTransactions = \App\Models\AccountingTransaction::where('source_type', PayableInvoice::class)
                 ->where('source_id', $payableInvoice->id)
@@ -393,6 +419,10 @@ class PayableInvoiceController extends Controller
 
             $affectedAccountIds = collect();
             foreach ($oldTransactions as $transaction) {
+                if ($transaction->journal_entry_id && (int) $transaction->journal_entry_id !== (int) $mainJournalEntryId) {
+                    $paymentJournalEntryId = $transaction->journal_entry_id;
+                    $paymentJournalEntryIds->push($transaction->journal_entry_id);
+                }
                 $affectedAccountIds = $affectedAccountIds->merge($transaction->lines()->pluck('account_id'));
                 $transaction->lines()->delete();
                 $transaction->delete();
@@ -414,6 +444,10 @@ class PayableInvoiceController extends Controller
                     ->whereIn('source_id', $paymentIds)
                     ->get();
                 foreach ($paymentTransactions as $transaction) {
+                    if ($transaction->journal_entry_id) {
+                        $paymentJournalEntryId = $paymentJournalEntryId ?? $transaction->journal_entry_id;
+                        $paymentJournalEntryIds->push($transaction->journal_entry_id);
+                    }
                     $affectedAccountIds = $affectedAccountIds->merge($transaction->lines()->pluck('account_id'));
                     $transaction->lines()->delete();
                     $transaction->delete();
@@ -429,6 +463,17 @@ class PayableInvoiceController extends Controller
                     ->update(['status' => 'reversed']);
             }
             PayablePayment::where('payable_invoice_id', $payableInvoice->id)->delete();
+
+            $preserveJournalEntryIds = collect([$mainJournalEntryId, $paymentJournalEntryId])
+                ->filter()
+                ->map(fn ($id) => (int) $id)
+                ->unique();
+
+            foreach ($paymentJournalEntryIds->unique() as $journalEntryId) {
+                if (! $preserveJournalEntryIds->contains((int) $journalEntryId)) {
+                    $journalEntryService->deleteJournalEntry((int) $journalEntryId);
+                }
+            }
 
             // Get or create liability account
             // Use the main "Account Payable" account instead of creating individual accounts
@@ -465,8 +510,8 @@ class PayableInvoiceController extends Controller
                 $sourceAccount->update(['account_category' => 'Liability']);
             }
 
-            if ($destinationAccount->account_category !== 'Asset') {
-                return back()->withInput()->with('error', 'Destination account must be an Asset account (Cash/Bank).');
+            if (! in_array($destinationAccount->account_type, FinancialAccount::liquidityAccountTypes(), true)) {
+                return back()->withInput()->with('error', 'Destination account must be a Cash or Bank account.');
             }
 
             // Update invoice details
@@ -493,16 +538,38 @@ class PayableInvoiceController extends Controller
                 amount: $validated['total_amount'],
                 description: "Payable Invoice: {$payableInvoice->company_supplier_name} - {$validated['service_description']}",
                 reference: $payableInvoice->invoice_number ?? 'PAY-INV-' . $payableInvoice->id,
-                transactionDate: $validated['invoice_date']
+                transactionDate: $validated['invoice_date'],
+                sourceId: $payableInvoice->id,
+                replaceJournalEntryId: $mainJournalEntryId
             );
 
-            $transaction->update(['source_id' => $payableInvoice->id]);
+            app(\App\Services\ServiceAccountingLinkService::class)->recordLink(
+                PayableInvoice::class,
+                $payableInvoice->id,
+                $transaction->fresh()
+            );
+            app(\App\Services\JournalEntryLinkService::class)->attachFromTransaction($payableInvoice, $transaction->fresh(), true);
 
             $amountPaid = floatval($validated['amount_paid'] ?? 0);
             if ($amountPaid > 0) {
-                $paymentBefore = $destinationAccount->refresh()->current_balance;
+                $destinationAccount->recalculateBalance();
+                $destinationAccount->refresh();
+                $paymentBefore = (float) $destinationAccount->current_balance;
 
-                $paymentTx = $accountingService->createJournalEntry(
+                $payment = PayablePayment::create([
+                    'payable_invoice_id' => $payableInvoice->id,
+                    'financial_account_id' => $destinationAccount->id,
+                    'payment_amount' => $amountPaid,
+                    'payment_date' => $validated['invoice_date'],
+                    'balance_before' => $paymentBefore,
+                    'balance_after' => $paymentBefore,
+                    'notes' => 'Reapplied payment on edit',
+                    'recorded_by' => auth()->id(),
+                ]);
+
+                $paymentReference = 'PAY-PMT-' . ($payableInvoice->invoice_number ?? $payableInvoice->id);
+
+                $accountingService->createJournalEntry(
                     [
                         [
                             'account_id' => $sourceAccount->id,
@@ -518,23 +585,18 @@ class PayableInvoiceController extends Controller
                         ],
                     ],
                     'Payable Payment: ' . $payableInvoice->invoice_number . ' - ' . $payableInvoice->company_supplier_name,
-                    'PAY-INV-' . ($payableInvoice->invoice_number ?? $payableInvoice->id),
-                    PayableInvoice::class,
-                    $payableInvoice->id,
-                    $validated['invoice_date']
+                    $paymentReference,
+                    PayablePayment::class,
+                    $payment->id,
+                    $validated['invoice_date'],
+                    $paymentJournalEntryId ? (int) $paymentJournalEntryId : null
                 );
 
+                $destinationAccount->recalculateBalance();
                 $destinationAccount->refresh();
-                PayablePayment::create([
-                    'payable_invoice_id' => $payableInvoice->id,
-                    'financial_account_id' => $destinationAccount->id,
-                    'payment_amount' => $amountPaid,
-                    'payment_date' => $validated['invoice_date'],
-                    'balance_before' => $paymentBefore,
-                    'balance_after' => $destinationAccount->current_balance,
-                    'notes' => 'Reapplied payment on edit',
-                    'recorded_by' => auth()->id(),
-                ]);
+                $payment->update(['balance_after' => (float) $destinationAccount->current_balance]);
+            } elseif ($paymentJournalEntryId) {
+                $journalEntryService->deleteJournalEntry((int) $paymentJournalEntryId);
             }
 
             $payableInvoice->setAttribute('amount_paid', $amountPaid);
@@ -572,7 +634,7 @@ class PayableInvoiceController extends Controller
             return back()->with('error', 'This invoice is already fully paid.');
         }
 
-        $accounts = FinancialAccount::active()->get();
+        $accounts = $this->cashAndBankAccountsWithFreshBalances();
 
         return view('accounting.payable-invoices.payment', compact('payableInvoice', 'accounts'));
     }
@@ -693,5 +755,60 @@ class PayableInvoiceController extends Controller
         } catch (\Exception $e) {
             return back()->with('error', 'Failed to delete invoice: ' . $e->getMessage());
         }
+    }
+
+    protected function supplierPickerItems(): array
+    {
+        return Supplier::where('status', 'active')
+            ->orderBy('name')
+            ->get(['id', 'name', 'company_name', 'phone'])
+            ->map(fn (Supplier $supplier) => [
+                'id' => $supplier->id,
+                'label' => $supplier->name,
+                'meta' => collect([$supplier->company_name, $supplier->phone])->filter()->implode(' · '),
+                'displayName' => $supplier->company_name ?: $supplier->name,
+            ])
+            ->values()
+            ->all();
+    }
+
+    protected function resolveSupplierPickerSelection(?string $companySupplierName): ?int
+    {
+        if (! $companySupplierName) {
+            return null;
+        }
+
+        $supplier = Supplier::where('status', 'active')
+            ->where(function ($query) use ($companySupplierName) {
+                $query->where('name', $companySupplierName)
+                    ->orWhere('company_name', $companySupplierName);
+            })
+            ->first();
+
+        return $supplier?->id;
+    }
+
+    protected function cashAndBankAccountsWithFreshBalances(?int $includeAccountId = null): \Illuminate\Support\Collection
+    {
+        $accounts = FinancialAccount::active()
+            ->liquidPaymentSources()
+            ->orderBy('account_name')
+            ->get();
+
+        foreach ($accounts as $account) {
+            $account->recalculateBalance();
+            $account->refresh();
+        }
+
+        if ($includeAccountId && ! $accounts->contains('id', $includeAccountId)) {
+            $extra = FinancialAccount::where('id', $includeAccountId)->where('status', 'active')->first();
+            if ($extra) {
+                $extra->recalculateBalance();
+                $extra->refresh();
+                $accounts = $accounts->push($extra)->sortBy('account_name')->values();
+            }
+        }
+
+        return $accounts;
     }
 }

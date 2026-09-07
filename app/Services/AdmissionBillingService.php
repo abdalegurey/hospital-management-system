@@ -251,6 +251,32 @@ class AdmissionBillingService
     }
 
     /**
+     * Post or update REV journal + journal_entry_id for this admission (accrual).
+     */
+    public function syncRevenueJournal(Admission $admission): void
+    {
+        $admission->loadMissing(['equipmentUsages.equipment', 'ward']);
+        $bill = $this->calculateBill($admission);
+
+        $gross = (float) ($bill['subtotal'] ?? $bill['total_amount'] ?? 0);
+        $discount = (float) ($bill['discount'] ?? $admission->discount ?? 0);
+
+        if ($gross <= 0.0001) {
+            return;
+        }
+
+        $sales = app(\App\Services\SalesDiscountAccountingService::class);
+        $sales->recordRevenueRecognitionIfMissing(
+            \App\Models\Admission::class,
+            $admission->id,
+            $gross,
+            $discount,
+            $admission->admission_date ?? now(),
+            "Admission #{$admission->id} Revenue"
+        );
+    }
+
+    /**
      * Get outstanding balance across all admissions
      */
     public function getTotalOutstandingBalance(): float

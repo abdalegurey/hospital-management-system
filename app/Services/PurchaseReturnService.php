@@ -6,6 +6,7 @@ use App\Models\MedicinePurchase;
 use App\Models\PurchaseReturn;
 use App\Models\Medicine;
 use App\Models\Supplier;
+use App\Services\PurchaseReturnAccountingService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -165,7 +166,6 @@ class PurchaseReturnService
                 'return_date' => now(),
             ]);
 
-            // ===== STEP 6: Log the transaction =====
             Log::info('Purchase Return Processed', [
                 'return_number' => $purchaseReturn->return_number,
                 'purchase_id' => $purchase->id,
@@ -185,6 +185,15 @@ class PurchaseReturnService
                 'processed_by' => Auth::id(),
                 'processed_by_name' => Auth::user()->name ?? 'System',
             ]);
+
+            try {
+                PurchaseReturnAccountingService::syncReturnJournal($purchaseReturn);
+            } catch (\Throwable $e) {
+                Log::warning('Purchase return journal not posted', [
+                    'purchase_return_id' => $purchaseReturn->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
 
             return $purchaseReturn;
         });

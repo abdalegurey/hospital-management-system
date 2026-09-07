@@ -2,13 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\AccountingController;
 use App\Models\Finance;
 use App\Models\Expense;
+use App\Models\FinancialAccount;
 use App\Models\HRStaff;
 use App\Models\Surgery;
 use App\Models\LabRequest;
 use App\Models\Patient;
+use App\Models\Supplier;
+use App\Services\AccrualRevenueService;
+use App\Services\InventoryValuationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -31,95 +37,84 @@ class FinanceController extends Controller
     /**
      * Display Finance Dashboard
      */
-    public function index(Request $request)
+    public function index(Request $request, AccrualRevenueService $accrualRevenueService)
     {
-        $dateRange = $request->input('date_range', 'monthly'); // daily, weekly, monthly, yearly
-        $selectedMonth = $request->input('month', now()->month);
-        $selectedYear = $request->input('year', now()->year);
+        $data = $this->buildDashboardData($request, $accrualRevenueService);
+
+        return view('finance.dashboard', $data);
+    }
+
+    /**
+     * Export Finance Dashboard as PDF (uses the same filters as the dashboard).
+     */
+    public function dashboardPdf(Request $request, AccrualRevenueService $accrualRevenueService)
+    {
+        $data = $this->buildDashboardData($request, $accrualRevenueService);
+        $filterSummary = $this->buildDashboardFilterSummary($request, $data);
+
+        $pdf = PDF::loadView('finance.dashboard-pdf', array_merge($data, compact('filterSummary')))
+            ->setPaper('a4', 'portrait');
+
+        $filename = 'finance-dashboard-' . $data['filterStartDate']->format('Y-m-d')
+            . '-to-' . $data['filterEndDate']->format('Y-m-d') . '.pdf';
+
+        return $pdf->stream($filename);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function buildDashboardData(Request $request, AccrualRevenueService $accrualRevenueService): array
+    {
+        $dateRange = $request->input('date_range', 'monthly');
+        $selectedMonth = (int) $request->input('month', now()->month);
+        $selectedYear = (int) $request->input('year', now()->year);
         $startDate = $request->input('start_date');
         $endDate = $request->input('end_date');
 
-        // Calculate date range
-        if ($dateRange === 'daily') {
-            $filterStartDate = now()->startOfDay();
-            $filterEndDate = now()->endOfDay();
-        } elseif ($dateRange === 'weekly') {
-            $filterStartDate = now()->startOfWeek();
-            $filterEndDate = now()->endOfWeek();
-        } elseif ($dateRange === 'monthly') {
-            $filterStartDate = Carbon::create($selectedYear, $selectedMonth, 1)->startOfMonth();
-            $filterEndDate = Carbon::create($selectedYear, $selectedMonth, 1)->endOfMonth();
-        } elseif ($dateRange === 'yearly') {
-            $filterStartDate = Carbon::create($selectedYear, 1, 1)->startOfYear();
-            $filterEndDate = Carbon::create($selectedYear, 12, 31)->endOfYear();
-        } elseif ($dateRange === 'custom' && $startDate && $endDate) {
-            $filterStartDate = Carbon::parse($startDate)->startOfDay();
-            $filterEndDate = Carbon::parse($endDate)->endOfDay();
-        } else {
-            $filterStartDate = now()->startOfMonth();
-            $filterEndDate = now()->endOfMonth();
-        }
+        [$filterStartDate, $filterEndDate] = $this->resolveDashboardDateRange(
+            $dateRange,
+            $selectedMonth,
+            $selectedYear,
+            $startDate,
+            $endDate
+        );
 
-        // Revenue calculations from FinancialTransaction
-        $incomeTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$filterStartDate, $filterEndDate])
-            ->whereIn('transaction_type', ['income', 'transfer_in'])
-            ->get();
+        $accrualRevenue = $accrualRevenueService->summarize($filterStartDate, $filterEndDate);
+        $totalRevenue = $accrualRevenue['total'];
+        $revenueStreams = $accrualRevenue['streams'];
+        $departmentalRevenue = $accrualRevenue['breakdown'];
+        $cashCollected = $accrualRevenue['cash_collected'];
 
-        $totalRevenue = $incomeTransactions->sum('amount');
-
-        // Revenue breakdown by source
-        $surgeryRevenue = $incomeTransactions->where('source_type', 'App\\Models\\Surgery')->sum('amount');
-        $labRevenue = $incomeTransactions->where('source_type', 'App\\Models\\LabRequest')->sum('amount');
-        $radiologyRevenue = $incomeTransactions->where('source_type', 'App\\Models\\RadiologyRequest')->sum('amount');
-        $appointmentRevenue = $incomeTransactions->where('source_type', 'App\\Models\\Appointment')->sum('amount');
-        $admissionRevenue = $incomeTransactions->where('source_type', 'App\\Models\\Admission')->sum('amount');
-        $pharmacyRevenue = $incomeTransactions->whereIn('source_type', [
-            'App\\Models\\PharmacySale', 
-            'App\\Models\\PharmacyInvoice', 
-            'App\\Models\\Prescription'
-        ])->sum('amount');
-        $patientRevenue = Patient::whereBetween('created_at', [$filterStartDate, $filterEndDate])->sum('price');
-
-        // Expense calculations from FinancialTransaction
         $expenseTransactions = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$filterStartDate, $filterEndDate])
             ->whereIn('transaction_type', ['expense', 'transfer_out'])
             ->get();
 
-        $expenses = $expenseTransactions->where('source_type', 'App\\Models\\Expense')->sum('amount');
         $salaryPayments = Finance::where('transaction_type', 'salary_payment')
             ->where('status', 'completed')
             ->whereBetween('transaction_date', [$filterStartDate, $filterEndDate])
             ->sum('amount');
 
         $totalExpenses = $expenseTransactions->sum('amount') + $salaryPayments;
-
-        // Profit calculation
         $profit = $totalRevenue - $totalExpenses;
 
-        // Expense breakdown by type
         $expenseBreakdown = Expense::where('status', 'approved')
             ->whereBetween('expense_date', [$filterStartDate, $filterEndDate])
             ->select('expense_type', DB::raw('SUM(amount) as total'))
             ->groupBy('expense_type')
             ->pluck('total', 'expense_type');
 
-        // Monthly revenue vs expense chart data (last 12 months)
         $monthlyData = [];
         for ($i = 11; $i >= 0; $i--) {
             $monthStart = now()->subMonths($i)->startOfMonth();
             $monthEnd = now()->subMonths($i)->endOfMonth();
-            
-            // Get revenue from FinancialTransaction
-            $monthRevenue = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$monthStart, $monthEnd])
-                ->whereIn('transaction_type', ['income', 'transfer_in'])
-                ->sum('amount');
 
-            // Get expenses from FinancialTransaction
+            $monthRevenue = $accrualRevenueService->summarize($monthStart, $monthEnd)['total'];
+
             $monthExpense = \App\Models\FinancialTransaction::whereBetween('transaction_date', [$monthStart, $monthEnd])
                 ->whereIn('transaction_type', ['expense', 'transfer_out'])
                 ->sum('amount');
-            
-            // Add salary payments
+
             $monthExpense += Finance::where('transaction_type', 'salary_payment')
                 ->where('status', 'completed')
                 ->whereBetween('transaction_date', [$monthStart, $monthEnd])
@@ -132,50 +127,46 @@ class FinanceController extends Controller
             ];
         }
 
-        // Active staff count by role
         $staffByRole = HRStaff::where('status', 'active')
             ->select('role', DB::raw('COUNT(*) as count'))
             ->groupBy('role')
             ->pluck('count', 'role');
 
-        // Pending expense approvals
         $pendingExpenses = Expense::where('status', 'pending')
             ->with(['createdBy', 'approvedBy'])
             ->orderBy('created_at', 'desc')
             ->limit(10)
             ->get();
 
-        // Departmental revenue (from actual transactions)
-        $departmentalRevenue = [
-            'Surgery' => $surgeryRevenue,
-            'Laboratory' => $labRevenue,
-            'Radiology' => $radiologyRevenue,
-            'Appointments' => $appointmentRevenue,
-            'Admissions' => $admissionRevenue,
-            'Pharmacy' => $pharmacyRevenue,
-            'Patient Registration' => $patientRevenue,
-        ];
+        $revenuePeriodLabel = match ($dateRange) {
+            'daily' => 'Today · ' . $filterStartDate->format('M d, Y'),
+            'weekly' => 'This Week · ' . $filterStartDate->format('M d') . ' – ' . $filterEndDate->format('M d, Y'),
+            'yearly' => 'Year ' . $selectedYear,
+            'custom' => $filterStartDate->format('M d, Y') . ' – ' . $filterEndDate->format('M d, Y'),
+            default => $filterStartDate->format('F Y'),
+        };
 
         $stats = [
             'total_revenue' => $totalRevenue,
+            'cash_collected' => $cashCollected,
             'total_expenses' => $totalExpenses,
             'profit' => $profit,
-            'surgery_revenue' => $surgeryRevenue,
-            'lab_revenue' => $labRevenue,
-            'patient_revenue' => $patientRevenue,
             'expense_count' => Expense::where('status', 'approved')->whereBetween('expense_date', [$filterStartDate, $filterEndDate])->count(),
             'salary_payments' => $salaryPayments,
             'pending_approvals' => Expense::where('status', 'pending')->count(),
             'active_staff_count' => HRStaff::where('status', 'active')->count(),
         ];
 
-        return view('finance.dashboard', compact(
+        return compact(
             'stats',
             'expenseBreakdown',
             'monthlyData',
             'staffByRole',
             'pendingExpenses',
             'departmentalRevenue',
+            'revenueStreams',
+            'revenuePeriodLabel',
+            'cashCollected',
             'dateRange',
             'selectedMonth',
             'selectedYear',
@@ -183,7 +174,75 @@ class FinanceController extends Controller
             'endDate',
             'filterStartDate',
             'filterEndDate'
-        ));
+        );
+    }
+
+    /**
+     * @return array{0: Carbon, 1: Carbon}
+     */
+    protected function resolveDashboardDateRange(
+        string $dateRange,
+        int $selectedMonth,
+        int $selectedYear,
+        ?string $startDate,
+        ?string $endDate
+    ): array {
+        if ($dateRange === 'daily') {
+            return [now()->startOfDay(), now()->endOfDay()];
+        }
+
+        if ($dateRange === 'weekly') {
+            return [now()->startOfWeek(), now()->endOfWeek()];
+        }
+
+        if ($dateRange === 'monthly') {
+            $start = Carbon::create($selectedYear, $selectedMonth, 1)->startOfMonth();
+            return [$start, $start->copy()->endOfMonth()];
+        }
+
+        if ($dateRange === 'yearly') {
+            $start = Carbon::create($selectedYear, 1, 1)->startOfYear();
+            return [$start, $start->copy()->endOfYear()];
+        }
+
+        if ($dateRange === 'custom' && $startDate && $endDate) {
+            return [Carbon::parse($startDate)->startOfDay(), Carbon::parse($endDate)->endOfDay()];
+        }
+
+        return [now()->startOfMonth(), now()->endOfMonth()];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, string>
+     */
+    protected function buildDashboardFilterSummary(Request $request, array $data): array
+    {
+        $labels = [
+            'daily' => 'Today',
+            'weekly' => 'This Week',
+            'monthly' => 'This Month',
+            'yearly' => 'This Year',
+            'custom' => 'Custom Range',
+        ];
+
+        $summary = [
+            'Period' => $data['revenuePeriodLabel'] ?? '',
+            'Date range' => $labels[$data['dateRange'] ?? 'monthly'] ?? ($data['dateRange'] ?? 'monthly'),
+            'From' => $data['filterStartDate']->format('M d, Y'),
+            'To' => $data['filterEndDate']->format('M d, Y'),
+        ];
+
+        if (($data['dateRange'] ?? '') === 'monthly') {
+            $summary['Month'] = date('F', mktime(0, 0, 0, (int) $data['selectedMonth'], 1));
+            $summary['Year'] = (string) $data['selectedYear'];
+        }
+
+        if (($data['dateRange'] ?? '') === 'yearly') {
+            $summary['Year'] = (string) $data['selectedYear'];
+        }
+
+        return $summary;
     }
 
     /**
@@ -262,8 +321,9 @@ class FinanceController extends Controller
             default              => 'other',
         };
 
-        // Get the financial account
-        $account = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+        // Get the financial account (Cash/Bank only)
+        $account = FinancialAccount::findOrFail($validated['financial_account_id']);
+        $this->assertCashOrBankAccount($account);
 
         // Check if account has sufficient balance
         if ($account->current_balance < $validated['amount']) {
@@ -328,7 +388,7 @@ class FinanceController extends Controller
             }
 
             // Get the financial account
-            $account = \App\Models\FinancialAccount::find($expense->financial_account_id);
+            $account = FinancialAccount::find($expense->financial_account_id);
             if (!$account) {
                 DB::rollBack();
                 return back()->with('error', 'Financial account not found.');
@@ -367,7 +427,7 @@ class FinanceController extends Controller
             $expenseAccount = null;
             if ($expenseType && $expenseType->affected_account_id) {
                 // Use the affected account from expense type
-                $expenseAccount = \App\Models\FinancialAccount::find($expenseType->affected_account_id);
+                $expenseAccount = FinancialAccount::find($expenseType->affected_account_id);
                 if (!$expenseAccount || $expenseAccount->account_category !== 'Expense') {
                     // If account not found or not an expense account, fall back to mapping
                     $expenseAccount = null;
@@ -377,13 +437,13 @@ class FinanceController extends Controller
             // If no affected account or it's invalid, use mapping logic
             if (!$expenseAccount) {
                 $expenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
-                $expenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                $expenseAccount = FinancialAccount::where('account_category', 'Expense')
                     ->where('account_name', $expenseAccountName)
                     ->where('status', 'active')
                     ->first();
                 
                 if (!$expenseAccount) {
-                    $expenseAccount = \App\Models\FinancialAccount::firstOrCreate(
+                    $expenseAccount = FinancialAccount::firstOrCreate(
                         [
                             'account_name' => $expenseAccountName,
                         ],
@@ -412,7 +472,7 @@ class FinanceController extends Controller
                 $expensePreviousBalance = $expenseAccount->current_balance;
 
                 $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
-                $accountingService->createJournalEntry(
+                $ledgerTransaction = $accountingService->createJournalEntry(
                     [
                         [
                             'account_id' => $expenseAccount->id,
@@ -433,6 +493,8 @@ class FinanceController extends Controller
                     $expense->id,
                     $expense->expense_date ?? now()
                 );
+
+                app(\App\Services\JournalEntryLinkService::class)->attachFromTransaction($expense, $ledgerTransaction);
 
                 // Record FinancialTransaction entries for reporting (do not adjust balances here)
                 $existingCashTransaction = \App\Models\FinancialTransaction::where('source_type', 'App\\Models\\Expense')
@@ -556,7 +618,7 @@ class FinanceController extends Controller
 
             if ($existingTransaction) {
                 // Expense was approved before, so we need to reverse the transaction on cash account
-                $account = \App\Models\FinancialAccount::find($existingTransaction->financial_account_id);
+                $account = FinancialAccount::find($existingTransaction->financial_account_id);
                 
                 if ($account) {
                     // Reverse the transaction: credit back the amount
@@ -593,7 +655,7 @@ class FinanceController extends Controller
 
             // Reverse transaction on expense account (Chart of Accounts)
             if ($existingExpenseAccountTransaction) {
-                $expenseAccount = \App\Models\FinancialAccount::find($existingExpenseAccountTransaction->financial_account_id);
+                $expenseAccount = FinancialAccount::find($existingExpenseAccountTransaction->financial_account_id);
                 
                 if ($expenseAccount) {
                     // Reverse the expense: decrease expense account balance (credit to expense account)
@@ -680,6 +742,24 @@ class FinanceController extends Controller
     }
 
     /**
+     * PDF report for filtered expenses list (uses same filters as the index page).
+     */
+    public function expensesListPdf(Request $request)
+    {
+        $expenses = $this->buildExpensesQuery($request)->get();
+        $filters = $request->only(['status', 'expense_type_id', 'expense_type', 'start_date', 'end_date']);
+        $filterSummary = $this->buildExpenseFilterSummary($filters);
+        $totalAmount = (float) $expenses->sum('amount');
+
+        $pdf = PDF::loadView('finance.expenses-list-pdf', compact('expenses', 'filters', 'filterSummary', 'totalAmount'))
+            ->setPaper('a4', 'landscape');
+
+        $filename = 'expenses-report-' . now()->format('Y-m-d-His') . '.pdf';
+
+        return $pdf->stream($filename);
+    }
+
+    /**
      * Show edit form for expense
      * CRITICAL: Only pending expenses can be edited
      */
@@ -694,7 +774,7 @@ class FinanceController extends Controller
         // Approved expenses can be edited (financial impact will be adjusted)
 
         $expense->load(['financialAccount', 'expenseType', 'createdBy']);
-        $accounts = \App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
+        $accounts = $this->cashAndBankAccountsWithReportingBalances(null, (int) $expense->financial_account_id);
         
         // Get active expense types grouped by category
         $expenseTypes = \App\Models\ExpenseType::where('status', 'active')
@@ -825,8 +905,9 @@ class FinanceController extends Controller
             default              => 'other',
         };
 
-        // Get the financial account
-        $newAccount = \App\Models\FinancialAccount::findOrFail($validated['financial_account_id']);
+        // Get the financial account (Cash/Bank only)
+        $newAccount = FinancialAccount::findOrFail($validated['financial_account_id']);
+        $this->assertCashOrBankAccount($newAccount);
 
         $currentStatus = $expense->status;
         $isApproved = $currentStatus === 'approved';
@@ -888,7 +969,7 @@ class FinanceController extends Controller
                 // Get old expense account (check affected_account_id first)
                 $oldExpenseAccount = null;
                 if ($oldExpenseType && $oldExpenseType->affected_account_id) {
-                    $oldExpenseAccount = \App\Models\FinancialAccount::find($oldExpenseType->affected_account_id);
+                    $oldExpenseAccount = FinancialAccount::find($oldExpenseType->affected_account_id);
                     if (!$oldExpenseAccount || $oldExpenseAccount->account_category !== 'Expense') {
                         $oldExpenseAccount = null;
                     }
@@ -897,7 +978,7 @@ class FinanceController extends Controller
                 // If no affected account, use mapping
                 if (!$oldExpenseAccount) {
                     $oldExpenseAccountName = $this->mapExpenseTypeToAccountName($oldExpenseType, $expense);
-                    $oldExpenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                    $oldExpenseAccount = FinancialAccount::where('account_category', 'Expense')
                         ->where('account_name', $oldExpenseAccountName)
                         ->where('status', 'active')
                         ->first();
@@ -906,7 +987,7 @@ class FinanceController extends Controller
                 // Get new expense account (check affected_account_id first)
                 $newExpenseAccount = null;
                 if ($expenseType && $expenseType->affected_account_id) {
-                    $newExpenseAccount = \App\Models\FinancialAccount::find($expenseType->affected_account_id);
+                    $newExpenseAccount = FinancialAccount::find($expenseType->affected_account_id);
                     if (!$newExpenseAccount || $newExpenseAccount->account_category !== 'Expense') {
                         $newExpenseAccount = null;
                     }
@@ -915,13 +996,13 @@ class FinanceController extends Controller
                 // If no affected account, use mapping
                 if (!$newExpenseAccount) {
                     $newExpenseAccountName = $this->mapExpenseTypeToAccountName($expenseType, $expense);
-                    $newExpenseAccount = \App\Models\FinancialAccount::where('account_category', 'Expense')
+                    $newExpenseAccount = FinancialAccount::where('account_category', 'Expense')
                         ->where('account_name', $newExpenseAccountName)
                         ->where('status', 'active')
                         ->first();
                     
                     if (!$newExpenseAccount) {
-                        $newExpenseAccount = \App\Models\FinancialAccount::firstOrCreate(
+                        $newExpenseAccount = FinancialAccount::firstOrCreate(
                             ['account_name' => $newExpenseAccountName],
                             [
                                 'account_type' => 'Expenses',
@@ -966,7 +1047,7 @@ class FinanceController extends Controller
                 // Create new journal entry for updated values
                 if ($newExpenseAccount && $newAccount) {
                     $accountingService = app(\App\Services\DoubleEntryAccountingService::class);
-                    $accountingService->createJournalEntry(
+                    $updatedLedger = $accountingService->createJournalEntry(
                         [
                             [
                                 'account_id' => $newExpenseAccount->id,
@@ -987,6 +1068,8 @@ class FinanceController extends Controller
                         $expense->id,
                         $validated['expense_date'] ?? now()
                     );
+
+                    app(\App\Services\JournalEntryLinkService::class)->attachFromTransaction($expense, $updatedLedger);
                 }
 
                 // Reverse existing financial transactions
@@ -1112,12 +1195,130 @@ class FinanceController extends Controller
     }
 
     /**
+     * Balances aligned with Chart of Accounts / Balance Sheet (not stale current_balance column).
+     */
+    protected function cashAndBankAccountsWithReportingBalances(?Carbon $asOfDateTime = null, ?int $includeAccountId = null): Collection
+    {
+        $accounts = $this->accountsWithReportingBalances($asOfDateTime)
+            ->filter(fn (FinancialAccount $account) => ($account->account_type ?? '') === 'Bank and Cash')
+            ->values();
+
+        if ($includeAccountId && ! $accounts->contains('id', $includeAccountId)) {
+            $extra = FinancialAccount::where('id', $includeAccountId)->where('status', 'active')->first();
+            if ($extra) {
+                $extra->current_balance = $this->resolveReportingBalanceForAccount(
+                    app(AccountingController::class),
+                    $extra,
+                    $asOfDateTime ?? now()->endOfDay(),
+                    (float) app(AccountingController::class)->calculateServiceReceivables($asOfDateTime ?? now()->endOfDay()),
+                    0.0
+                );
+                $accounts = $accounts->push($extra)->sortBy('account_name')->values();
+            }
+        }
+
+        return $accounts;
+    }
+
+    protected function assertCashOrBankAccount(FinancialAccount $account): void
+    {
+        if (($account->account_type ?? '') !== 'Bank and Cash') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'financial_account_id' => 'Please select a Cash or Bank account only.',
+            ]);
+        }
+    }
+
+    protected function accountsWithReportingBalances(?Carbon $asOfDateTime = null): Collection
+    {
+        $asOfDateTime = $asOfDateTime ?? now()->endOfDay();
+        /** @var AccountingController $accounting */
+        $accounting = app(AccountingController::class);
+
+        $supplierPayables = Supplier::unledgeredPayablesOverlayTotal();
+
+        $serviceReceivables = (float) $accounting->calculateServiceReceivables($asOfDateTime);
+
+        return FinancialAccount::where('status', 'active')
+            ->orderBy('account_name')
+            ->get()
+            ->map(function (FinancialAccount $account) use ($accounting, $asOfDateTime, $supplierPayables, $serviceReceivables) {
+                $account->current_balance = $this->resolveReportingBalanceForAccount(
+                    $accounting,
+                    $account,
+                    $asOfDateTime,
+                    $serviceReceivables,
+                    $supplierPayables
+                );
+
+                return $account;
+            });
+    }
+
+    protected function resolveReportingBalanceForAccount(
+        AccountingController $accounting,
+        FinancialAccount $account,
+        Carbon $asOfDateTime,
+        float $serviceReceivables,
+        float $supplierPayables
+    ): float {
+        if (stripos($account->account_name ?? '', 'sales discount') !== false) {
+            return round((float) $account->current_balance, 2);
+        }
+
+        if (
+            strcasecmp($account->account_name, 'Cost of Goods Sold') === 0
+            || strcasecmp($account->account_name, 'Cost of Sales') === 0
+        ) {
+            return round((float) $accounting->calculateCostOfSales(null, $asOfDateTime), 2);
+        }
+
+        if (
+            stripos($account->account_name ?? '', 'inventory valuation') !== false
+            && $account->account_category === 'Asset'
+        ) {
+            return round((float) (new InventoryValuationService())->calculateInventoryValue($asOfDateTime), 2);
+        }
+
+        if ($account->account_category === 'Income') {
+            $account->recalculateBalance();
+            $fromLedger = (float) $account->current_balance;
+            $breakdown = $accounting->calculateIncomeAccountBreakdown($account, $asOfDateTime);
+
+            return round(max($fromLedger, (float) ($breakdown['total_revenue'] ?? 0)), 2);
+        }
+
+        if (($account->account_type ?? '') === 'Bank and Cash') {
+            return round((float) $accounting->calculateAccountBalanceFromLedgerAndLegacy($account, $asOfDateTime), 2);
+        }
+
+        $account->recalculateBalance();
+        $balance = (float) $account->current_balance;
+
+        if (
+            strcasecmp($account->account_name, 'Account Receivable') === 0
+            || (stripos($account->account_name ?? '', 'account receivable') !== false
+                && stripos($account->account_name ?? '', 'bills') === false)
+        ) {
+            $balance += $serviceReceivables;
+        }
+
+        if (
+            strcasecmp($account->account_name, 'Account Payable') === 0
+            || stripos($account->account_name ?? '', 'account payable') !== false
+        ) {
+            $balance += $supplierPayables;
+        }
+
+        return round($balance, 2);
+    }
+
+    /**
      * List all expenses
      */
     public function expenses(Request $request)
     {
-        // Get active financial accounts
-        $accounts = \App\Models\FinancialAccount::where('status', 'active')->orderBy('account_name')->get();
+        $accounts = $this->cashAndBankAccountsWithReportingBalances();
         
         // Get active expense types grouped by category
         $expenseTypes = \App\Models\ExpenseType::where('status', 'active')
@@ -1145,30 +1346,9 @@ class FinanceController extends Controller
         // Get all users (for professional selection - can be any user)
         $users = \App\Models\User::orderBy('name')->get();
         
-        // Get expenses with filters
-        $query = Expense::with(['expenseType', 'financialAccount', 'createdBy', 'approvedBy', 'employee', 'professional']);
+        $expenses = $this->buildExpensesQuery($request)->paginate(20)->withQueryString();
         
-        // Apply filters
-        if ($request->filled('status') && $request->status !== 'all') {
-            $query->where('status', $request->status);
-        }
-        
-        if ($request->filled('expense_type_id')) {
-            $query->where('expense_type_id', $request->expense_type_id);
-        }
-        
-        if ($request->filled('start_date')) {
-            $query->where('expense_date', '>=', $request->start_date);
-        }
-        
-        if ($request->filled('end_date')) {
-            $query->where('expense_date', '<=', $request->end_date);
-        }
-        
-        $expenses = $query->orderBy('expense_date', 'desc')->paginate(20);
-        
-        // Get filters for view
-        $filters = $request->only(['status', 'expense_type_id', 'start_date', 'end_date']);
+        $filters = $request->only(['status', 'expense_type_id', 'expense_type', 'start_date', 'end_date']);
         
         return view('finance.expenses', compact('expenses', 'accounts', 'expenseTypes', 'users', 'employees', 'filters'));
     }
@@ -1279,5 +1459,63 @@ class FinanceController extends Controller
 
         // Default to generic "Expenses" account
         return 'Expenses';
+    }
+
+    private function buildExpensesQuery(Request $request)
+    {
+        $query = Expense::with(['expenseType', 'financialAccount', 'createdBy', 'approvedBy', 'employee', 'professional', 'journalEntry']);
+
+        if ($request->filled('status') && $request->status !== 'all') {
+            $query->where('status', $request->status);
+        }
+
+        if ($request->filled('expense_type_id')) {
+            $query->where('expense_type_id', $request->expense_type_id);
+        } elseif ($request->filled('expense_type')) {
+            $category = $request->expense_type;
+            $query->whereHas('expenseType', function ($q) use ($category) {
+                $q->where('category', $category);
+            });
+        }
+
+        if ($request->filled('start_date')) {
+            $query->whereDate('expense_date', '>=', $request->start_date);
+        }
+
+        if ($request->filled('end_date')) {
+            $query->whereDate('expense_date', '<=', $request->end_date);
+        }
+
+        return $query->orderByDesc('expense_date')->orderByDesc('id');
+    }
+
+    private function buildExpenseFilterSummary(array $filters): array
+    {
+        $summary = [];
+
+        if (! empty($filters['status'])) {
+            $summary['Status'] = ucfirst($filters['status']);
+        }
+
+        if (! empty($filters['expense_type_id'])) {
+            $type = \App\Models\ExpenseType::find($filters['expense_type_id']);
+            $summary['Expense Type'] = $type?->expense_name ?? 'Selected type';
+        } elseif (! empty($filters['expense_type'])) {
+            $summary['Expense Type'] = ucfirst(str_replace('_', ' ', $filters['expense_type']));
+        }
+
+        if (! empty($filters['start_date'])) {
+            $summary['From'] = $filters['start_date'];
+        }
+
+        if (! empty($filters['end_date'])) {
+            $summary['To'] = $filters['end_date'];
+        }
+
+        if ($summary === []) {
+            $summary['Filter'] = 'All expenses';
+        }
+
+        return $summary;
     }
 }

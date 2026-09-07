@@ -42,6 +42,9 @@ class EventServiceProvider extends ServiceProvider
         \App\Events\AppointmentScheduled::class => [
             \App\Listeners\NotifyDoctorOfNewAppointment::class,
         ],
+        \App\Events\AppointmentDoctorReassigned::class => [
+            \App\Listeners\NotifyDoctorsOfAppointmentReassignment::class,
+        ],
         \App\Events\AppointmentStarted::class => [
             \App\Listeners\NotifyDoctorOfAppointment::class,
         ],

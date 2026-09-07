@@ -39,7 +39,11 @@ class PayableAuditLog extends Model
             'payable_invoice_id' => $invoice?->id,
             'payable_payment_id' => $payment?->id,
             'action_type' => $actionType,
-            'user_id' => auth()->id(),
+            'user_id' => auth()->id()
+                ?? $payment?->recorded_by
+                ?? $invoice?->updated_by
+                ?? $invoice?->created_by
+                ?? 1,
             'old_values' => $oldValues,
             'new_values' => $newValues,
             'description' => $description ?? self::generateDescription($actionType, $invoice, $payment),

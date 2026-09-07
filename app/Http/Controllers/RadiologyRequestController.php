@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\LoadsManualJournalInvoices;
 use App\Models\RadiologyRequest;
 use App\Models\RadiologyTest;
 use App\Models\Patient;
@@ -18,6 +19,8 @@ use App\Services\DoctorProfileService;
 
 class RadiologyRequestController extends Controller
 {
+    use LoadsManualJournalInvoices;
+
     public function __construct()
     {
         $this->middleware('auth');
@@ -278,9 +281,18 @@ class RadiologyRequestController extends Controller
 
         $transplantAppointments = collect();
         if ((auth()->user()->role ?? '') === 'transplant_hear_doctor') {
-            app(DoctorProfileService::class)->ensureDoctorProfile(auth()->user());
+            $user = auth()->user();
+            $doctorProfile = app(DoctorProfileService::class)->ensureDoctorProfile($user);
+            $doctorProfileId = (int) $doctorProfile->id;
+
             $transplantAppointments = TransplantAppointment::with(['patient'])
-                ->where('transplant_doctor_id', auth()->id())
+                ->where('transplant_doctor_id', $user->id)
+                ->when($patientId, fn ($q) => $q->where('patient_id', $patientId))
+                ->orderByDesc('appointment_date')
+                ->get();
+
+            $appointments = Appointment::with(['patient', 'doctor'])
+                ->where('doctor_id', $doctorProfileId)
                 ->when($patientId, fn ($q) => $q->where('patient_id', $patientId))
                 ->orderByDesc('appointment_date')
                 ->get();
@@ -288,13 +300,25 @@ class RadiologyRequestController extends Controller
             if ($transplantAppointmentId) {
                 $tAppt = TransplantAppointment::with('patient')->find($transplantAppointmentId);
                 if ($tAppt) {
-                    if ((int)$tAppt->transplant_doctor_id !== (int)auth()->id()) {
+                    if ((int) $tAppt->transplant_doctor_id !== (int) $user->id) {
                         abort(403, 'You can only use your own transplant appointments.');
                     }
-                    // Auto-fill patient from transplant appointment if not set
                     $patientId = $patientId ?: $tAppt->patient_id;
-                    if (!$transplantAppointments->contains('id', $tAppt->id)) {
+                    if (! $transplantAppointments->contains('id', $tAppt->id)) {
                         $transplantAppointments->prepend($tAppt);
+                    }
+                }
+            }
+
+            if ($appointmentId) {
+                $selectedAppointment = Appointment::with(['patient', 'doctor'])->find($appointmentId);
+                if ($selectedAppointment) {
+                    if ((int) $selectedAppointment->doctor_id !== $doctorProfileId) {
+                        abort(403, 'You can only use your own appointments.');
+                    }
+                    $patientId = $patientId ?: $selectedAppointment->patient_id;
+                    if (! $appointments->contains('id', $selectedAppointment->id)) {
+                        $appointments->prepend($selectedAppointment);
                     }
                 }
             }
@@ -514,6 +538,18 @@ class RadiologyRequestController extends Controller
             }
             $radiologyRequest->radiologyTests()->sync($testPivotData);
 
+            try {
+                app(\App\Services\SalesDiscountAccountingService::class)->recognizeModelOnCreation(
+                    $radiologyRequest,
+                    (float) $totalAmount,
+                    (float) $discount
+                );
+            } catch (\Throwable $e) {
+                \Log::error('Radiology request revenue recognition failed: '.$e->getMessage(), [
+                    'radiology_request_id' => $radiologyRequest->id,
+                ]);
+            }
+
             // Send notification to Receptionist when doctor creates request
             if (in_array($user->role, ['Doctor', 'transplant_hear_doctor'], true)) {
                 $receptionists = \App\Models\User::where('role', 'Receptionist')->get();
@@ -552,6 +588,9 @@ class RadiologyRequestController extends Controller
             }
 
             DB::commit();
+
+            app(\App\Services\AppointmentStatusService::class)
+                ->markInProgressFromConsultation($radiologyRequest->appointment_id);
 
             return redirect()->route('radiology.requests.show', $radiologyRequest)
                 ->with('success', '✅ Radiology request created successfully with ' . count($selectedTestIds) . ' test(s)' . ($followUpMessage ?? '') . '!');
@@ -1021,7 +1060,7 @@ class RadiologyRequestController extends Controller
             abort(403, 'Access denied. Only Receptionist and Admin can view radiology payments.');
         }
 
-        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'radiologyTests', 'receptionist', 'appointment', 'cancelledBy'])
+        $query = RadiologyRequest::with(['patient', 'doctor', 'radiologyTest.department', 'radiologyTests', 'receptionist', 'appointment', 'cancelledBy', 'journalEntry', 'serviceAccountingLinks.journalEntry'])
             ->whereIn('payment_status', ['Unpaid', 'Partial', 'Pending Payment']);
 
         // Filters
@@ -1067,16 +1106,16 @@ class RadiologyRequestController extends Controller
             ->paginate(20)->withQueryString();
         
         // CRITICAL: Auto-fix records where balance is 0 but status is not "Paid"
-        foreach ($radiologyRequests as $request) {
-            $totalAmount = (float)($request->total_amount ?? 0);
-            $discount = (float)($request->discount ?? 0);
-            $amountPaid = (float)($request->amount_paid ?? 0);
+        foreach ($radiologyRequests as $radiologyRequestItem) {
+            $totalAmount = (float)($radiologyRequestItem->total_amount ?? 0);
+            $discount = (float)($radiologyRequestItem->discount ?? 0);
+            $amountPaid = (float)($radiologyRequestItem->amount_paid ?? 0);
             $amountAfterDiscount = max(0, $totalAmount - $discount);
             $balance = max(0, $amountAfterDiscount - $amountPaid);
             
             // If balance is 0 or very close to 0, but status is not "Paid", fix it
-            if ($balance <= 0.01 && $amountPaid > 0 && $request->payment_status !== 'Paid') {
-                $request->update([
+            if ($balance <= 0.01 && $amountPaid > 0 && $radiologyRequestItem->payment_status !== 'Paid') {
+                $radiologyRequestItem->update([
                     'payment_status' => 'Paid',
                     'amount_paid' => $amountAfterDiscount, // Ensure exact amount
                 ]);
@@ -1188,6 +1227,8 @@ class RadiologyRequestController extends Controller
             RadiologyRequest::STATUS_CANCELLED => 'Cancelled',
         ];
 
+        $manualJournalInvoices = $this->manualJournalInvoices($request, 'Radiology');
+
         return view('radiology.payments.index', compact(
             'radiologyRequests',
             'filters',
@@ -1201,7 +1242,8 @@ class RadiologyRequestController extends Controller
             'filteredRevenue',
             'filteredCount',
             'pendingCount',
-            'pendingAmount'
+            'pendingAmount',
+            'manualJournalInvoices'
         ));
     }
 
@@ -1436,6 +1478,9 @@ class RadiologyRequestController extends Controller
 
         // Refresh to get latest status
         $radiologyRequest->refresh();
+
+        app(\App\Services\AppointmentStatusService::class)
+            ->tryMarkCompletedFromConsultation($radiologyRequest->appointment_id);
         
         $message = "Payment processed successfully. ";
         if ($approveAfterPayment) {
@@ -1648,6 +1693,9 @@ class RadiologyRequestController extends Controller
             'status' => RadiologyRequest::STATUS_APPROVED,
             'approval_notes' => $request->input('approval_notes', 'Approved by ' . auth()->user()->name . ' on ' . now()->format('Y-m-d H:i:s')),
         ]);
+
+        app(\App\Services\AppointmentStatusService::class)
+            ->tryMarkCompletedFromConsultation($radiologyRequest->appointment_id);
 
         // Log the approval
         \Log::info('Radiology Request Approved', [

@@ -120,6 +120,8 @@
             </div>
         </div>
 
+        @include('accounting.partials.manual-journal-invoices-section', ['manualJournalInvoices' => $manualJournalInvoices ?? collect()])
+
         <div class="bg-white shadow rounded-xl overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200">
@@ -138,6 +140,7 @@
                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Services</th>
                                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created</th>
                             @endif
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Journal Entry</th>
                             <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                         </tr>
                     </thead>
@@ -232,6 +235,9 @@
                                         {{ optional($record->created_at)->format('M d, Y H:i') ?? '-' }}
                                     </td>
                                 @endif
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    @include('accounting.partials.journal-ref', ['model' => $record])
+                                </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
                                     <div class="flex justify-end gap-2">
                                         <a href="{{ route('transplant-service-records.show', $record) }}"
@@ -249,7 +255,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="{{ $canSeeMoney ? 9 : 5 }}" class="px-6 py-10 text-center text-sm text-gray-500">
+                                <td colspan="{{ $canSeeMoney ? 10 : 6 }}" class="px-6 py-10 text-center text-sm text-gray-500">
                                     No service records found.
                                 </td>
                             </tr>

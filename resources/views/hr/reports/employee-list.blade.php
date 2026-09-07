@@ -19,8 +19,14 @@
         </div>
 
         <!-- Filters -->
-        <div class="bg-white rounded-lg shadow p-4 mb-6">
-            <form method="GET" action="{{ route('hr.reports.employee-list') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-6 mb-6">
+            <div class="mb-4">
+                <h2 class="text-lg font-bold text-gray-800">
+                    <i class="fas fa-search text-blue-600 mr-2"></i>Search & Filter Employees
+                </h2>
+                <p class="text-sm text-gray-500 mt-1">Type to search roles (e.g. pharma, lab, doctor) · filter by status and department</p>
+            </div>
+            <form method="GET" action="{{ route('hr.reports.employee-list') }}" class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
                     <select name="status" class="w-full border-gray-300 rounded-md">
@@ -33,26 +39,10 @@
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Role</label>
-                    <select name="role" class="w-full border-gray-300 rounded-md">
-                        <option value="">All Roles</option>
-                        <option value="Doctor" {{ ($filters['role'] ?? '') == 'Doctor' ? 'selected' : '' }}>Doctor</option>
-                        <option value="Nurse" {{ ($filters['role'] ?? '') == 'Nurse' ? 'selected' : '' }}>Nurse</option>
-                        <option value="Receptionist" {{ ($filters['role'] ?? '') == 'Receptionist' ? 'selected' : '' }}>Receptionist</option>
-                        <option value="Finance_Officer" {{ ($filters['role'] ?? '') == 'Finance_Officer' ? 'selected' : '' }}>Finance Officer</option>
-                        <option value="Pharmacist" {{ ($filters['role'] ?? '') == 'Pharmacist' ? 'selected' : '' }}>Pharmacist</option>
-                        <option value="Lab_Technician" {{ ($filters['role'] ?? '') == 'Lab_Technician' ? 'selected' : '' }}>Lab Technician</option>
-                        <option value="HR_Manager" {{ ($filters['role'] ?? '') == 'HR_Manager' ? 'selected' : '' }}>HR Manager</option>
-                        <option value="Accountant" {{ ($filters['role'] ?? '') == 'Accountant' ? 'selected' : '' }}>Accountant</option>
-                        <option value="transplant_hear_doctor" {{ ($filters['role'] ?? '') == 'transplant_hear_doctor' ? 'selected' : '' }}>Transplant Hair Doctor</option>
-                        <option value="Guard" {{ ($filters['role'] ?? '') == 'Guard' ? 'selected' : '' }}>Guard</option>
-                        <option value="Security" {{ ($filters['role'] ?? '') == 'Security' ? 'selected' : '' }}>Security</option>
-                        <option value="Watchman" {{ ($filters['role'] ?? '') == 'Watchman' ? 'selected' : '' }}>Watchman</option>
-                        <option value="User" {{ ($filters['role'] ?? '') == 'User' ? 'selected' : '' }}>User</option>
-                        <option value="Videographer" {{ ($filters['role'] ?? '') == 'Videographer' ? 'selected' : '' }}>Videographer</option>
-                        <option value="Marketer" {{ ($filters['role'] ?? '') == 'Marketer' ? 'selected' : '' }}>Marketer</option>
-                        <option value="Anesthesia_Technician" {{ ($filters['role'] ?? '') == 'Anesthesia_Technician' ? 'selected' : '' }}>Anesthesia Technician</option>
-                        <option value="Admin" {{ ($filters['role'] ?? '') == 'Admin' ? 'selected' : '' }}>Admin</option>
-                    </select>
+                    @include('hr.partials.role-search-combobox', [
+                        'selectedValue' => $filters['role'] ?? null,
+                        'fieldId' => 'report_role',
+                    ])
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Department</label>
@@ -65,11 +55,11 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="md:col-span-4">
-                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                <div class="md:col-span-3 flex gap-2">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 font-medium">
                         <i class="fas fa-filter mr-2"></i>Filter
                     </button>
-                    <a href="{{ route('hr.reports.employee-list') }}" class="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 ml-2">
+                    <a href="{{ route('hr.reports.employee-list') }}" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200">
                         <i class="fas fa-redo mr-2"></i>Reset
                     </a>
                 </div>
@@ -206,5 +196,13 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (window.RoleSearchCombobox) {
+        RoleSearchCombobox.initIn();
+    }
+});
+</script>
 @endsection
 

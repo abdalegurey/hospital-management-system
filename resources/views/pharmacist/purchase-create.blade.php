@@ -182,36 +182,31 @@
                         Inventory Category <span class="text-red-500">*</span>
                     </label>
                     <div class="grid grid-cols-2 gap-4">
-                        <label class="flex items-center p-4 border-2 border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 transition pharmacy-category-option {{ old('category') == 'Pharmacy' ? 'border-purple-500 bg-purple-50' : '' }}">
-                            <input type="radio" name="category" value="Pharmacy" required 
-                                   class="mr-3" 
-                                   onchange="toggleCategoryFields('Pharmacy')"
-                                   {{ old('category', 'Pharmacy') == 'Pharmacy' ? 'checked' : '' }}>
-                            <div class="flex-1">
-                                <div class="flex items-center">
-                                    <i class="fas fa-pills text-2xl text-purple-600 mr-3"></i>
-                                    <div>
-                                        <div class="font-bold text-lg text-gray-900">💊 Pharmacy</div>
-                                        <div class="text-sm text-gray-600">Medicines, tablets, syrups, injections</div>
+                        @foreach($categories as $cat)
+                            @php
+                                $catName = $cat->name;
+                                $isSelected = old('category', $categories->contains('name', 'Pharmacy') ? 'Pharmacy' : ($categories->first()->name ?? '')) === $catName;
+                                $isPharmacy = strtolower($catName) === 'pharmacy';
+                                $icon = $isPharmacy ? 'fa-pills' : 'fa-tags';
+                                $emoji = $isPharmacy ? '💊' : '🗂️';
+                            @endphp
+                            <label class="flex items-center p-4 border-2 border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 transition category-option {{ $isSelected ? 'border-indigo-500 bg-indigo-50' : '' }}"
+                                   data-category-option="{{ $catName }}">
+                                <input type="radio" name="category" value="{{ $catName }}" required
+                                       class="mr-3"
+                                       onchange="toggleCategoryFields('{{ $catName }}')"
+                                       {{ $isSelected ? 'checked' : '' }}>
+                                <div class="flex-1">
+                                    <div class="flex items-center">
+                                        <i class="fas {{ $icon }} text-2xl text-indigo-600 mr-3"></i>
+                                        <div>
+                                            <div class="font-bold text-lg text-gray-900">{{ $emoji }} {{ $catName }}</div>
+                                            <div class="text-sm text-gray-600">{{ $cat->description ?: 'Category items' }}</div>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
-                        </label>
-                        <label class="flex items-center p-4 border-2 border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 transition supermarket-category-option {{ old('category') == 'Supermarket' ? 'border-green-500 bg-green-50' : '' }}">
-                            <input type="radio" name="category" value="Supermarket" required 
-                                   class="mr-3" 
-                                   onchange="toggleCategoryFields('Supermarket')"
-                                   {{ old('category') == 'Supermarket' ? 'checked' : '' }}>
-                            <div class="flex-1">
-                                <div class="flex items-center">
-                                    <i class="fas fa-shopping-basket text-2xl text-green-600 mr-3"></i>
-                                    <div>
-                                        <div class="font-bold text-lg text-gray-900">🛒 Supermarket</div>
-                                        <div class="text-sm text-gray-600">Food items, beverages, general products</div>
-                                    </div>
-                                </div>
-                            </div>
-                        </label>
+                            </label>
+                        @endforeach
                     </div>
                     @error('category')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
@@ -261,7 +256,8 @@
                     <div class="mt-2 bg-blue-50 border border-blue-200 rounded-lg p-3" id="opening_stock_info" style="display: none;">
                         <p class="text-sm text-blue-800">
                             <i class="fas fa-info-circle mr-1"></i>
-                            <strong>Opening Stock:</strong> This is initial inventory registration. No supplier, payment, or financial transaction will be created. Only Admin and Pharmacist can add opening stock.
+                            <strong>Opening Stock:</strong> Initial inventory before the system started. A journal entry is created automatically
+                            (Debit: Inventory Valuation — Credit: Opening Equity) so the Balance Sheet stays in balance. No supplier or payment is required.
                         </p>
                     </div>
                 </div>
@@ -476,16 +472,16 @@
                     <label class="block text-sm font-medium text-gray-700 mb-2">
                         Supplier <span class="text-red-500" id="supplier_required">*</span>
                     </label>
+                    <p class="text-xs text-gray-500 mb-2">Search by name, company, or phone number.</p>
                     <div class="flex gap-2">
-                        <select name="supplier_id" id="supplier_id"
-                                class="flex-1 px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-indigo-500 @error('supplier_id') border-red-500 @enderror">
-                            <option value="">-- Select Supplier --</option>
-                            @foreach($suppliers as $supplier)
-                                <option value="{{ $supplier->id }}" {{ old('supplier_id') == $supplier->id ? 'selected' : '' }}>
-                                    {{ $supplier->name }}{{ $supplier->company_name ? ' - ' . $supplier->company_name : '' }}
-                                </option>
-                            @endforeach
-                        </select>
+                        <div class="flex-1" id="supplier_picker_wrapper">
+                            @include('pharmacist.partials.supplier-search-combobox', [
+                                'fieldName' => 'supplier_id',
+                                'fieldId' => 'supplier_id',
+                                'suppliers' => $suppliers,
+                                'selectedId' => old('supplier_id'),
+                            ])
+                        </div>
                         <button type="button" onclick="openCreateSupplierModal()" 
                                 class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg shadow transition flex items-center whitespace-nowrap">
                             <i class="fas fa-plus mr-2"></i>Create
@@ -498,6 +494,17 @@
                         <i class="fas fa-info-circle mr-1"></i>
                         Supplier selection is required for payment tracking and inventory management
                     </p>
+                </div>
+
+                <div id="purchase_payment_section" class="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 col-span-full">
+                    @include('pharmacist.partials.purchase-payment-fields', [
+                        'financialAccounts' => $financialAccounts ?? collect(),
+                        'wrapId' => 'purchase-payment-type-wrap',
+                        'cashWrapId' => 'purchase-cash-account-wrap',
+                        'cashSelectId' => 'purchase-financial-account',
+                        'toggleFunction' => 'togglePurchasePaymentFields',
+                        'wrapperClass' => 'md:col-span-2',
+                    ])
                 </div>
 
 
@@ -816,12 +823,15 @@
         const newItemTitle = document.getElementById('new_item_title');
         
         // Update visual selection
-        document.querySelectorAll('.pharmacy-category-option, .supermarket-category-option').forEach(opt => {
-            opt.classList.remove('border-purple-500', 'bg-purple-50', 'border-green-500', 'bg-green-50');
+        document.querySelectorAll('.category-option').forEach(opt => {
+            opt.classList.remove('border-indigo-500', 'bg-indigo-50');
         });
-        
+        const selectedOption = document.querySelector(`[data-category-option="${category}"]`);
+        if (selectedOption) {
+            selectedOption.classList.add('border-indigo-500', 'bg-indigo-50');
+        }
+
         if (category === 'Pharmacy') {
-            document.querySelector('.pharmacy-category-option').classList.add('border-purple-500', 'bg-purple-50');
             // Show pharmacy fields, hide supermarket fields
             if (pharmacyFields) pharmacyFields.classList.remove('hidden');
             if (supermarketFields) supermarketFields.classList.add('hidden');
@@ -831,12 +841,11 @@
             if (expiryRequired) expiryRequired.classList.add('hidden');
             if (expiryNote) expiryNote.textContent = 'Optional for Pharmacy items';
             if (newItemTitle) newItemTitle.textContent = 'New Medicine Details';
-        } else if (category === 'Supermarket') {
-            document.querySelector('.supermarket-category-option').classList.add('border-green-500', 'bg-green-50');
-            // Show supermarket fields, hide pharmacy fields
+        } else {
+            // Non-pharmacy categories follow general/supermarket-style fields.
             if (pharmacyFields) pharmacyFields.classList.add('hidden');
             if (supermarketFields) supermarketFields.classList.remove('hidden');
-            // Expiry date optional for Supermarket
+            // Expiry date optional for non-pharmacy categories
             if (expiryField) expiryField.classList.add('hidden');
             if (expiryInput) expiryInput.removeAttribute('required');
             if (expiryRequired) expiryRequired.classList.add('hidden');
@@ -919,7 +928,7 @@
     
     // Initialize on page load
     document.addEventListener('DOMContentLoaded', function() {
-        const selectedCategory = document.querySelector('input[name="category"]:checked')?.value || 'Pharmacy';
+        const selectedCategory = document.querySelector('input[name="category"]:checked')?.value || '';
         toggleCategoryFields(selectedCategory);
 
         const multiToggle = document.getElementById('multi_product_mode');
@@ -1043,6 +1052,23 @@
         }
     }
 
+    function focusSupplierPicker() {
+        const combobox = document.querySelector('.supplier-search-combobox');
+        const input = combobox ? combobox.querySelector('.ssc-input') : null;
+        if (input) {
+            input.focus();
+            input.classList.add('border-red-500');
+        }
+    }
+
+    function clearSupplierPickerError() {
+        const combobox = document.querySelector('.supplier-search-combobox');
+        const input = combobox ? combobox.querySelector('.ssc-input') : null;
+        if (input) {
+            input.classList.remove('border-red-500');
+        }
+    }
+
     // Toggle fields based on Stock Entry Type
     function toggleStockType(stockType) {
         const supplierField = document.getElementById('supplier_field');
@@ -1050,25 +1076,59 @@
         const supplierRequired = document.getElementById('supplier_required');
         const supplierNote = document.getElementById('supplier_note');
         const openingStockInfo = document.getElementById('opening_stock_info');
+        const paymentSection = document.getElementById('purchase_payment_section');
         
         if (stockType === 'opening') {
             // Hide supplier field for opening stock
             supplierField.style.display = 'none';
             supplierSelect.removeAttribute('required');
             openingStockInfo.style.display = 'block';
+            if (paymentSection) {
+                paymentSection.style.display = 'none';
+            }
         } else {
             // Show supplier field for purchased stock
             supplierField.style.display = 'block';
             supplierSelect.setAttribute('required', 'required');
             openingStockInfo.style.display = 'none';
+            if (paymentSection) {
+                paymentSection.style.display = 'grid';
+            }
+            togglePurchasePaymentFields();
+        }
+    }
+
+    function togglePurchasePaymentFields() {
+        const paymentType = document.querySelector('input[name="payment_type"]:checked')?.value || 'on_account';
+        const cashWrap = document.getElementById('purchase-cash-account-wrap');
+        const cashSelect = document.getElementById('purchase-financial-account');
+        if (!cashWrap || !cashSelect) {
+            return;
+        }
+        const isCash = paymentType === 'cash';
+        cashWrap.classList.toggle('hidden', !isCash);
+        cashSelect.required = isCash;
+        if (!isCash) {
+            cashSelect.value = '';
         }
     }
     
     // Initialize on page load
     document.addEventListener('DOMContentLoaded', function() {
+        const supplierCombobox = document.querySelector('.supplier-search-combobox');
+        if (supplierCombobox && window.SupplierSearchCombobox) {
+            SupplierSearchCombobox.init(supplierCombobox);
+            const supplierSelect = document.getElementById('supplier_id');
+            if (supplierSelect) {
+                supplierSelect.addEventListener('change', clearSupplierPickerError);
+            }
+        }
+
         const selectedStockType = document.querySelector('input[name="stock_type"]:checked');
         if (selectedStockType) {
             toggleStockType(selectedStockType.value);
+        } else {
+            togglePurchasePaymentFields();
         }
     });
     
@@ -1144,11 +1204,31 @@
                 
                 // Add new supplier to dropdown
                 const supplierSelect = document.getElementById('supplier_id');
+                const supplierCombobox = supplierSelect ? supplierSelect.closest('.supplier-search-combobox') : null;
+                const display = data.supplier.name + (data.supplier.company_name ? ' - ' + data.supplier.company_name : '');
                 const newOption = document.createElement('option');
                 newOption.value = data.supplier.id;
-                newOption.textContent = data.supplier.name + (data.supplier.company_name ? ' - ' + data.supplier.company_name : '');
-                newOption.selected = true;
+                newOption.textContent = display;
+                newOption.setAttribute('data-supplier-label', data.supplier.name);
+                newOption.setAttribute('data-display', display);
+                newOption.setAttribute('data-company', data.supplier.company_name || '');
+                newOption.setAttribute('data-phone', data.supplier.phone || '');
+                newOption.setAttribute('data-email', data.supplier.email || '');
+                newOption.setAttribute('data-code', data.supplier.phone || ('#' + data.supplier.id));
+                newOption.setAttribute('data-name', [
+                    data.supplier.name,
+                    data.supplier.company_name,
+                    data.supplier.phone,
+                    data.supplier.email,
+                ].filter(Boolean).join(' ').toLowerCase());
                 supplierSelect.appendChild(newOption);
+
+                if (supplierCombobox && window.SupplierSearchCombobox) {
+                    SupplierSearchCombobox.refresh(supplierCombobox);
+                    SupplierSearchCombobox.selectByValue(supplierCombobox, data.supplier.id);
+                } else {
+                    newOption.selected = true;
+                }
                 
                 // Close modal after 1.5 seconds
                 setTimeout(() => {
@@ -1227,16 +1307,23 @@
                     if (!supplierId || supplierId === '' || supplierId === null) {
                         isValid = false;
                         errorMessages.push('⚠️ Please select a supplier for purchased stock.');
-                        if (supplierIdEl) {
-                            supplierIdEl.focus();
-                            supplierIdEl.classList.add('border-red-500');
-                        }
+                        focusSupplierPicker();
                     } else {
-                        if (supplierIdEl) supplierIdEl.classList.remove('border-red-500');
+                        clearSupplierPickerError();
                     }
                 } else {
                     // Opening stock doesn't need supplier
-                    if (supplierIdEl) supplierIdEl.classList.remove('border-red-500');
+                    clearSupplierPickerError();
+                }
+
+                if (stockType === 'purchased') {
+                    const paymentType = document.querySelector('input[name="payment_type"]:checked')?.value || 'on_account';
+                    const cashAccount = document.getElementById('purchase-financial-account');
+                    if (paymentType === 'cash' && (!cashAccount || !cashAccount.value)) {
+                        isValid = false;
+                        errorMessages.push('⚠️ Please select the cash/bank account used for this purchase.');
+                        cashAccount?.focus();
+                    }
                 }
                 
                 // Check category selection

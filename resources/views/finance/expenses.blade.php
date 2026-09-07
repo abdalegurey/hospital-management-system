@@ -14,24 +14,46 @@
         </div>
 
         <!-- Create Expense Form -->
-        <div class="bg-white rounded-lg shadow p-6 mb-6">
+        @php
+            $accountPickerItems = $accounts->map(fn ($account) => [
+                'id' => $account->id,
+                'label' => $account->account_name,
+                'meta' => 'Balance: $' . number_format($account->current_balance, 2),
+            ])->values();
+            $expenseTypePickerItems = collect($expenseTypes ?? [])->flatMap(function ($types, $category) {
+                return collect($types)->map(fn ($type) => [
+                    'id' => $type->id,
+                    'label' => $type->expense_name,
+                    'meta' => ucfirst(str_replace('_', ' ', $category)),
+                    'category' => $type->category ?? 'operational',
+                ]);
+            })->values();
+        @endphp
+        @include('finance.partials.searchable-combobox')
+        <div class="bg-white rounded-lg shadow p-6 mb-6 overflow-visible">
             <h2 class="text-xl font-bold mb-4">Create New Expense</h2>
             <form method="POST" action="{{ route('finance.expenses.create') }}">
                 @csrf
                 <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
-                    <!-- Financial Account Selection - MANDATORY -->
+                    <!-- Financial Account Selection - Cash/Bank only -->
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">
                             Select Account <span class="text-red-500">*</span>
                         </label>
-                        <select name="financial_account_id" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 @error('financial_account_id') border-red-500 @enderror">
-                            <option value="">-- Select Account --</option>
-                            @foreach(\App\Models\FinancialAccount::where('status', 'active')->get() as $account)
-                                <option value="{{ $account->id }}" {{ old('financial_account_id') == $account->id ? 'selected' : '' }}>
-                                    {{ $account->account_name }} (Balance: ${{ number_format($account->current_balance, 2) }})
-                                </option>
-                            @endforeach
-                        </select>
+                        <div class="finance-searchable-picker">
+                            <input type="hidden" name="financial_account_id" id="expense-account-value" value="{{ old('financial_account_id') }}" required>
+                            <div class="relative">
+                                <input type="text" id="expense-account-search"
+                                       class="finance-searchable-picker-input w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 @error('financial_account_id') border-red-500 @enderror"
+                                       placeholder="Search cash or bank account..."
+                                       autocomplete="off" role="combobox" aria-expanded="false" aria-controls="expense-account-list">
+                                <button type="button" id="expense-account-toggle" class="finance-searchable-picker-toggle" tabindex="-1" aria-label="Show accounts">
+                                    <i class="fas fa-chevron-down text-xs"></i>
+                                </button>
+                            </div>
+                            <ul id="expense-account-list" class="finance-searchable-picker-list hidden" role="listbox"></ul>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">Cash and bank accounts only</p>
                         @error('financial_account_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
@@ -39,29 +61,19 @@
 
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-2">Expense Type <span class="text-red-500">*</span></label>
-                        <select name="expense_type_id" id="expense_type_id" required
-                                class="w-full px-4 py-2 border border-gray-300 rounded-md @error('expense_type_id') border-red-500 @enderror">
-                            <option value="">-- Select Expense Type --</option>
-                            @if(isset($expenseTypes))
-                                @foreach($expenseTypes as $category => $types)
-                                    <optgroup label="{{ ucfirst(str_replace('_', ' ', $category)) }}">
-                                        @foreach($types as $type)
-                                            <option value="{{ $type->id }}" 
-                                                    data-category="{{ $type->category ?? 'operational' }}"
-                                                    {{ old('expense_type_id') == $type->id ? 'selected' : '' }}>
-                                                {{ $type->expense_name }}
-                                            </option>
-                                        @endforeach
-                                    </optgroup>
-                                @endforeach
-                            @else
-                                @foreach(\App\Models\ExpenseType::active()->orderBy('expense_name')->get() as $type)
-                                    <option value="{{ $type->id }}" {{ old('expense_type_id') == $type->id ? 'selected' : '' }}>
-                                        {{ $type->expense_name }}
-                                    </option>
-                                @endforeach
-                            @endif
-                        </select>
+                        <div class="finance-searchable-picker">
+                            <input type="hidden" name="expense_type_id" id="expense-type-value" value="{{ old('expense_type_id') }}" required>
+                            <div class="relative">
+                                <input type="text" id="expense-type-search"
+                                       class="finance-searchable-picker-input w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 @error('expense_type_id') border-red-500 @enderror"
+                                       placeholder="Search expense type..."
+                                       autocomplete="off" role="combobox" aria-expanded="false" aria-controls="expense-type-list">
+                                <button type="button" id="expense-type-toggle" class="finance-searchable-picker-toggle" tabindex="-1" aria-label="Show expense types">
+                                    <i class="fas fa-chevron-down text-xs"></i>
+                                </button>
+                            </div>
+                            <ul id="expense-type-list" class="finance-searchable-picker-list hidden" role="listbox"></ul>
+                        </div>
                         @error('expense_type_id')
                             <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                         @enderror
@@ -195,7 +207,6 @@
         
         <script>
             document.addEventListener('DOMContentLoaded', function() {
-                const expenseTypeSelect = document.getElementById('expense_type_id');
                 const salaryFields = document.getElementById('salary_fields');
                 const salaryFieldsRow2 = document.getElementById('salary_fields_row2');
                 const professionalFields = document.getElementById('professional_fields');
@@ -206,10 +217,7 @@
                 const calculatedAmountInput = document.getElementById('calculated_amount');
                 const amountInput = document.querySelector('input[name="amount"]');
                 
-                function toggleDynamicFields() {
-                    const selectedOption = expenseTypeSelect.options[expenseTypeSelect.selectedIndex];
-                    const category = selectedOption ? selectedOption.getAttribute('data-category') : null;
-                    
+                function toggleDynamicFields(category) {
                     // Hide all dynamic fields first
                     salaryFields.style.display = 'none';
                     salaryFieldsRow2.style.display = 'none';
@@ -231,6 +239,30 @@
                         professionalFields.style.display = 'block';
                     }
                 }
+                
+                initFinanceSearchablePicker({
+                    key: 'expense-account',
+                    hiddenInput: document.getElementById('expense-account-value'),
+                    searchInput: document.getElementById('expense-account-search'),
+                    listEl: document.getElementById('expense-account-list'),
+                    toggleBtn: document.getElementById('expense-account-toggle'),
+                    items: @json($accountPickerItems),
+                    selectedId: @json(old('financial_account_id')),
+                });
+
+                initFinanceSearchablePicker({
+                    key: 'expense-type',
+                    hiddenInput: document.getElementById('expense-type-value'),
+                    searchInput: document.getElementById('expense-type-search'),
+                    listEl: document.getElementById('expense-type-list'),
+                    toggleBtn: document.getElementById('expense-type-toggle'),
+                    items: @json($expenseTypePickerItems),
+                    selectedId: @json(old('expense_type_id')),
+                    onSelect: (item) => toggleDynamicFields(item?.category || null),
+                });
+
+                const typePicker = window.financeSearchablePickers['expense-type'];
+                toggleDynamicFields(typePicker?.selectedItem?.category || null);
                 
                 // Auto-fill salary when employee is selected
                 employeeSelect.addEventListener('change', function() {
@@ -266,10 +298,7 @@
                     }
                 }
                 
-                expenseTypeSelect.addEventListener('change', toggleDynamicFields);
-                
-                // Initialize on page load
-                toggleDynamicFields();
+                // Initialize on page load — expense type picker handles category via onSelect
                 
                 // If employee is already selected (from old form data), trigger calculation
                 if (employeeSelect.value) {
@@ -292,14 +321,17 @@
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Expense Type</label>
-                    <select name="expense_type" class="w-full px-4 py-2 border border-gray-300 rounded-md">
+                    <select name="expense_type_id" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                         <option value="">All Types</option>
-                        <option value="equipment" @selected(($filters['expense_type'] ?? '') === 'equipment')>Equipment</option>
-                        <option value="maintenance" @selected(($filters['expense_type'] ?? '') === 'maintenance')>Maintenance</option>
-                        <option value="medicine_purchase" @selected(($filters['expense_type'] ?? '') === 'medicine_purchase')>Medicine Purchase</option>
-                        <option value="utility" @selected(($filters['expense_type'] ?? '') === 'utility')>Utility</option>
-                        <option value="staff_supplies" @selected(($filters['expense_type'] ?? '') === 'staff_supplies')>Staff Supplies</option>
-                        <option value="others" @selected(($filters['expense_type'] ?? '') === 'others')>Others</option>
+                        @foreach($expenseTypes as $category => $types)
+                            <optgroup label="{{ ucfirst(str_replace('_', ' ', $category)) }}">
+                                @foreach($types as $type)
+                                    <option value="{{ $type->id }}" @selected(($filters['expense_type_id'] ?? '') == $type->id)>
+                                        {{ $type->expense_name }}
+                                    </option>
+                                @endforeach
+                            </optgroup>
+                        @endforeach
                     </select>
                 </div>
                 <div>
@@ -310,8 +342,16 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">End Date</label>
                     <input type="date" name="end_date" value="{{ $filters['end_date'] ?? '' }}" class="w-full px-4 py-2 border border-gray-300 rounded-md">
                 </div>
-                <div class="flex items-end">
-                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Filter</button>
+                <div class="flex items-end gap-2">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                        <i class="fas fa-filter mr-1"></i> Filter
+                    </button>
+                    <a href="{{ route('finance.expenses.list.pdf', request()->query()) }}"
+                       target="_blank"
+                       class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 inline-flex items-center"
+                       title="Open PDF with current filters">
+                        <i class="fas fa-file-pdf mr-1"></i> PDF
+                    </a>
                 </div>
             </form>
         </div>
@@ -329,6 +369,7 @@
                             <th class="px-6 py-3 text-right text-xs font-bold text-gray-700 uppercase">Amount</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Date</th>
+                            <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Journal Entry</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Created By</th>
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase">Approved By</th>
                             <th class="px-6 py-3 text-center text-xs font-bold text-gray-700 uppercase">Actions</th>
@@ -402,6 +443,9 @@
                                 </span>
                             </td>
                             <td class="px-6 py-4">{{ $expense->expense_date->format('M d, Y') }}</td>
+                            <td class="px-6 py-4">
+                                @include('accounting.partials.journal-ref', ['model' => $expense])
+                            </td>
                             <td class="px-6 py-4">{{ $expense->createdBy->name ?? 'N/A' }}</td>
                             <td class="px-6 py-4">
                                 @if($expense->approvedBy)
@@ -485,7 +529,7 @@
                             </td>
                         </tr>
                         @empty
-                        <tr><td colspan="9" class="px-6 py-12 text-center text-gray-500">No expenses found</td></tr>
+                        <tr><td colspan="11" class="px-6 py-12 text-center text-gray-500">No expenses found</td></tr>
                         @endforelse
                     </tbody>
                 </table>

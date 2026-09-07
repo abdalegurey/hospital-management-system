@@ -22,14 +22,21 @@
                         </a>
                     @endcan
                     @can('patients.manage')
-                        <form action="{{ route('patients.destroy', $patient) }}" method="POST" onsubmit="return confirm('Archive patient record?');">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit"
-                                    class="inline-flex items-center px-4 py-2 border border-red-300 text-red-600 rounded-lg hover:bg-red-50">
-                                <i class="fas fa-archive mr-2"></i>Archive
-                            </button>
-                        </form>
+                        @if($patient->hasServiceRecords())
+                            <span class="inline-flex items-center px-4 py-2 border border-gray-200 text-gray-400 rounded-lg cursor-not-allowed"
+                                  title="Cannot delete — patient has {{ $patient->serviceRecordsCount() }} linked service record(s).">
+                                <i class="fas fa-trash mr-2"></i>Delete
+                            </span>
+                        @else
+                            <form action="{{ route('patients.destroy', $patient) }}" method="POST" onsubmit="return confirm('Delete this patient record? This action cannot be undone.');">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit"
+                                        class="inline-flex items-center px-4 py-2 border border-red-300 text-red-600 rounded-lg hover:bg-red-50">
+                                    <i class="fas fa-trash mr-2"></i>Delete
+                                </button>
+                            </form>
+                        @endif
                     @endcan
                     @can('patients.manage')
                         <a href="{{ route('patients.pdf', $patient) }}"

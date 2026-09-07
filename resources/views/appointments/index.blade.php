@@ -148,6 +148,8 @@
             </div>
         @endif
 
+        @include('accounting.partials.manual-journal-invoices-section', ['manualJournalInvoices' => $manualJournalInvoices ?? collect()])
+
         <!-- Appointments Table -->
         <div class="bg-white rounded-lg shadow overflow-hidden">
             <div class="overflow-x-auto">
@@ -167,6 +169,7 @@
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Services</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Payment Status</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Financial Account</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Journal Entry</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
                         </tr>
                     </thead>
@@ -234,12 +237,17 @@
                                 <td class="px-6 py-4 whitespace-nowrap text-sm">
                                     @php
                                         $followUpService = app(\App\Services\FollowUpService::class);
-                                        $followUpStatus = $followUpService->getFollowUpStatus($appointment->patient_id, $appointment->doctor_id);
+                                        $followUpStatus = $followUpService->getFollowUpStatusForAppointment($appointment);
                                     @endphp
                                     
                                     @if($followUpStatus['has_follow_up'])
                                         <div class="space-y-1">
-                                            @if($followUpStatus['is_valid'])
+                                            @if($followUpStatus['is_completed'] ?? false)
+                                                <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
+                                                    <i class="fas fa-check-double mr-1"></i>
+                                                    Completed
+                                                </span>
+                                            @elseif($followUpStatus['is_valid'])
                                                 <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">
                                                     <i class="fas fa-check-circle mr-1"></i>
                                                     Valid ({{ $followUpStatus['days_remaining'] }}d left)
@@ -335,6 +343,9 @@
                                     @else
                                         <span class="text-gray-400">—</span>
                                     @endif
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm">
+                                    @include('accounting.partials.journal-ref', ['model' => $appointment])
                                 </td>
                                 <td class="px-6 py-4 text-sm">
                                     <div class="space-y-2">

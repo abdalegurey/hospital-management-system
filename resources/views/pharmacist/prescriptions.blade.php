@@ -8,15 +8,20 @@
             <h1 class="text-3xl font-bold text-gray-900">💊 Prescriptions</h1>
             <p class="text-gray-600 mt-1">Manage and process prescriptions</p>
         </div>
-        <a href="{{ route('pharmacist.dashboard') }}" 
-           class="bg-gray-600 text-white px-6 py-3 rounded-lg hover:bg-gray-700 shadow-lg transition">
-            <i class="fas fa-arrow-left mr-2"></i>Back to Dashboard
-        </a>
+        <div class="flex gap-3">
+            <a href="{{ route('pharmacist.dashboard') }}" 
+               class="bg-gray-600 text-white px-6 py-3 rounded-lg hover:bg-gray-700 shadow-lg transition">
+                <i class="fas fa-arrow-left mr-2"></i>Back to Dashboard
+            </a>
+            <button type="button" onclick="exportPDF()" class="bg-red-600 text-white px-6 py-3 rounded-lg hover:bg-red-700 shadow-lg transition">
+                <i class="fas fa-file-pdf mr-2"></i>Export PDF
+            </button>
+        </div>
     </div>
 
     <!-- Filters -->
     <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
-        <form method="GET" action="{{ route('pharmacist.prescriptions') }}" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <form method="GET" action="{{ route('pharmacist.prescriptions') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">Status</label>
                 <select name="status" class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
@@ -27,6 +32,18 @@
                         </option>
                     @endforeach
                 </select>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">From Date</label>
+                <input type="date" name="from_date" value="{{ request('from_date') }}"
+                       class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">To Date</label>
+                <input type="date" name="to_date" value="{{ request('to_date') }}"
+                       class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
             </div>
 
             <div>
@@ -44,6 +61,9 @@
                    class="bg-gray-600 text-white px-6 py-2 rounded-lg hover:bg-gray-700 transition font-bold shadow-lg">
                     <i class="fas fa-redo"></i>
                 </a>
+                <button type="button" onclick="exportPDF()" class="bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition font-bold shadow-lg" title="Export filtered list to PDF">
+                    <i class="fas fa-file-pdf"></i>
+                </button>
             </div>
         </form>
     </div>
@@ -153,5 +173,22 @@
         @endif
     </div>
 </div>
+
+<script>
+function exportPDF() {
+    const status = document.querySelector('select[name="status"]').value;
+    const fromDate = document.querySelector('input[name="from_date"]').value;
+    const toDate = document.querySelector('input[name="to_date"]').value;
+    const search = document.querySelector('input[name="search"]').value;
+
+    let url = '{{ route("pharmacist.prescriptions.list-pdf") }}?';
+    if (status) url += 'status=' + encodeURIComponent(status) + '&';
+    if (fromDate) url += 'from_date=' + fromDate + '&';
+    if (toDate) url += 'to_date=' + toDate + '&';
+    if (search) url += 'search=' + encodeURIComponent(search) + '&';
+
+    window.open(url, '_blank');
+}
+</script>
 @endsection
 
